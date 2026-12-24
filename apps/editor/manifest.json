@@ -717,6 +717,13 @@
       "default": false
     },
     {
+      "key": "labsRunErrors",
+      "type": "boolean",
+      "title": "Labs: Errors from your last run, in the code",
+      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTwoFiles",
       "type": "boolean",
       "title": "Labs: Keep a second file in view",
@@ -788,6 +795,13 @@
       "ui": {
         "slot": "context-menu"
       }
+    }
+  ],
+  "consumes": [
+    {
+      "id": "coding.lastrun",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "roles": [

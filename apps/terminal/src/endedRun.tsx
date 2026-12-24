@@ -1,6 +1,6 @@
 // A pane whose shell is gone says what was run in it last (lastRun.ts), and a press puts it at the prompt of a new shell there.
 import { mini } from "@mini/sdk";
-import { type LastRun, runWords } from "./lastRun";
+import { type LastRun, runWords } from "./keptRun";
 import type { LiveSession } from "./live";
 import { putCommand } from "./setupsLab";
 

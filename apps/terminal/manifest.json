@@ -452,6 +452,9 @@
     {"key": "agentNotifyWaiting", "type": "boolean", "title": "Notify when an agent needs me", "description": "Shows an alert when a coding agent is waiting for your permission or your answer and you are looking elsewhere.", "default": true},
     {"key": "agentNotifyDone", "type": "boolean", "title": "Notify when an agent finishes", "description": "Shows an alert when a coding agent finishes or stops with an error and you are looking elsewhere. Quick replies in the tab in front stay quiet.", "default": true}
   ],
+  "provides": [
+    { "id": "coding.lastrun", "version": "1.0.0" }
+  ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }

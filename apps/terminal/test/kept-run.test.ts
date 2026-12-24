@@ -1,7 +1,7 @@
 // What was run last in a pane, kept for when its shell is gone (lastRun.ts).
 import { expect, it } from "vitest";
 import type { CmdEntry } from "../src/cmdLog";
-import { keepRuns, lastRunOf, readRuns, runWords } from "../src/lastRun";
+import { keepRuns, lastRunOf, readRuns, runWords } from "../src/keptRun";
 
 const now = new Date(2026, 11, 24, 9, 0).getTime(), yesterday = new Date(2026, 11, 23, 18, 40).getTime();
 const cmd = (o: Partial<CmdEntry> = {}) => ({ n: 1, command: "npm test", untold: null, cwd: "/w", startedAt: yesterday - 12_000, endedAt: yesterday, running: false, exit: 1, ...o }) as CmdEntry;

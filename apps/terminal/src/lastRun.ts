@@ -1,74 +1,169 @@
-// What was run last in a pane, kept with the arrangement of the tabs, so a pane whose shell is gone ("Session ended", after Mini
-// quit) can say how it stood. The command's own words are kept only while the person lets Terminal keep past commands (the
-// `persistHistory` setting) and only when it may be kept at all (setups.ts `keepableCommand`: no passwords, one line); without
-// them it is how the command ended and when, and nothing more. Pure: App.tsx keeps and shows it.
-import type { CmdEntry } from "./cmdLog";
-import { took } from "./cmdStatus";
-import { keepableCommand } from "./setups";
+// The errors of the last run, for the Editor (`coding.lastrun`, @mini/sdk/last-run): of all sessions, the last command that failed
+// and named places in files, what came of it when it is run again, and tsc's watch mode, which never ends. Loaded only once the
+// Editor asks (lastRunLink.ts). Pure: no DOM, no SDK; kept in memory, one run.
+//
+// It says no more than Terminal shows: a command that was not kept has no text here either, and what looks like a secret is
+// covered whether or not the person covers it on screen, because it leaves this app.
+import { fitLastRun, type LastRun, type LastRunState, type RunFile } from "@mini/sdk/last-run";
+import { afterCommand, type Runs } from "./afterFail";
+import { shortCommand, type CmdEntry } from "./cmdLog";
+import type { LastCommand } from "./lastCommand";
+import { findProblems, worthReading, type Found } from "./problems";
+import { maskedText } from "./secretCover";
+import { READ_ROWS } from "./sessionLog";
 
-export interface LastRun {
-  command?: string;
-  /** Null: it was stopped, or the shell did not say. */
-  exit: number | null;
-  /** When it ended, or for one that never did, when it began. Unix ms. */
-  at: number;
-  took?: number;
-  /** It had not ended when the shell went away. */
-  running?: true;
+export interface RunSession { last: Pick<LastCommand, "entry" | "lines" | "tail"> }
+
+export interface LastRunsDeps {
+  sessions(): Iterable<[id: string, session: RunSession]>;
+  publish(state: LastRunState): void;
+  now?(): number;
 }
 
-const number = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+/** Where the published run is: the session, and the command itself. */
+export interface RunPlace { session: string; entry: CmdEntry }
+interface Current extends RunPlace { key: string | null; run: LastRun }
 
-export function lastRunOf(e: CmdEntry | null | undefined, words: boolean): LastRun | null {
-  if (!e) return null;
-  const at = e.running ? e.startedAt : e.endedAt;
-  // A screen drawn again repeats old marks, which say nothing about when; and leaving the shell is not what was worked on.
-  if (at === null || /^(?:exit|logout)\b/.test(e.command ?? "")) return null;
-  const command = words ? keepableCommand(e.command) : null;
-  return {
-    ...(command ? { command } : {}), exit: e.running ? null : e.exit, at,
-    ...(e.running ? { running: true as const } : e.startedAt !== null ? { took: Math.max(0, at - e.startedAt) } : {}),
-  };
+/** How often a running command's end is looked at while it prints. */
+const WATCH_MS = 300;
+// tsc -w, in its own words: a cycle is everything between the two.
+const CYCLE_FROM = /^\[[^\]]+\] (?:Starting compilation in watch mode|File change detected\. Starting incremental compilation)\.\.\.$/;
+const CYCLE_TO = /^\[[^\]]+\] Found (\d+) errors?\. Watching for file changes\.$/;
+
+export interface Cycle { /** The same for the same cycle. */ mark: string; found: Found | null; /** Still checking. */ busy: boolean }
+
+/** The newest cycle of `tsc -w` in these lines. Null when they end in anything else, or the errors read are not as many as tsc counted. */
+export function watchCycle(lines: readonly string[], at: { command: string | null; cwd: string }): Cycle | null {
+  let to = lines.length - 1;
+  while (to >= 0 && !lines[to]?.trim()) to--;
+  const last = lines[to]?.trim() ?? "";
+  if (CYCLE_FROM.test(last)) return { mark: last, found: null, busy: true };
+  const said = CYCLE_TO.exec(last);
+  if (!said) return null;
+  let from = to - 1;
+  while (from >= 0 && !CYCLE_FROM.test(lines[from]?.trim() ?? "")) from--;
+  if (from < 0) return null;
+  const found = findProblems(lines.slice(from + 1, to), at);
+  return found.errors === Number(said[1]) && !found.more ? { mark: `${lines[from]}\n${last}\n${JSON.stringify(found.files)}`, found, busy: false } : null;
 }
 
-/** What to keep now for the panes `ids`: the last command of those that run, what was kept before for the rest. */
-export function keepRuns(prev: Readonly<Record<string, LastRun>>, ids: Iterable<string>, entry: (id: string) => CmdEntry | null | undefined, words: boolean): Record<string, LastRun> {
-  const out: Record<string, LastRun> = {};
-  for (const id of ids) {
-    if (id === "__proto__") continue;
-    const run = lastRunOf(entry(id), words) ?? (Object.hasOwn(prev, id) ? prev[id] : undefined);
-    if (run) out[id] = words ? run : bare(run);
+const keyOf = (e: CmdEntry): string | null => (e.command === null ? null : `${e.command}\n${e.cwd}`);
+const listed = (f: Found): RunFile[] => f.files.map((file) => ({
+  path: file.path,
+  problems: file.problems.map((p) => ({ line: p.line, ...(p.col ? { column: p.col } : {}), words: maskedText(p.message).replace(/\p{Cc}+/gu, " "), ...(p.kind === "warning" ? { warning: true as const } : {}) })),
+}));
+
+export class LastRuns {
+  private current: Current | null = null;
+  private readonly runs: Runs = new Map();
+  private readonly seen = new Map<string, number>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The watch cycle read last in a session, and when the one now running began (null once it is done). */
+  private readonly cycles = new Map<string, { mark: string; since: number | null }>();
+  private count = 0;
+  private readonly born = Math.random().toString(36).slice(2, 8);
+  private readonly now: () => number;
+
+  constructor(private readonly d: LastRunsDeps) { this.now = d.now ?? Date.now; }
+
+  /** Somebody asks: what the sessions ended with until now. The newest that named something counts. */
+  begin(): void {
+    const done: { id: string; s: RunSession; e: CmdEntry; at: number }[] = [];
+    for (const [id, s] of this.d.sessions()) {
+      const e = s.last.entry;
+      if (e?.running) this.watch(id);
+      else if (e && e.endedAt !== null) done.push({ id, s, e, at: e.endedAt });
+    }
+    for (const x of done.sort((a, b) => a.at - b.at)) this.ended(x.id, false);
+    this.tell();
   }
-  return out;
-}
-const bare = ({ command: _, ...run }: LastRun): LastRun => run;
 
-/** What was kept, read back: what does not read as a run is dropped, and the words too when they may not be kept (any more). */
-export function readRuns(raw: unknown, words: boolean): Record<string, LastRun> {
-  const out: Record<string, LastRun> = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-  for (const [id, v] of Object.entries(raw).slice(0, 512)) {
-    if (!id || id.length > 200 || id === "__proto__" || !v || typeof v !== "object") continue;
-    const o = v as Record<string, unknown>, at = number(o.at), ran = number(o.took), command = words ? keepableCommand(o.command) : null;
-    if (!at || at <= 0) continue;
-    out[id] = { ...(command ? { command } : {}), exit: number(o.exit) ?? null, at, ...(ran !== undefined && ran >= 0 ? { took: ran } : {}), ...(o.running === true ? { running: true as const } : {}) };
+  private session(id: string): RunSession | undefined { for (const [k, s] of this.d.sessions()) if (k === id) return s; return undefined; }
+  private tell(): void { this.d.publish(fitLastRun(this.current?.run ?? null)); }
+  private patch(next: Partial<LastRun>): void {
+    if (!this.current) return;
+    this.current = { ...this.current, run: { ...this.current.run, ...next } };
+    this.tell();
   }
-  return out;
-}
 
-const DAY = 24 * 60 * 60 * 1000;
-const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
-/** "today 18:40", "yesterday 18:40", "Monday 18:40", "3 Dec 18:40", in the person's own clock. */
-export function whenWords(at: number, now: number): string {
-  const days = Math.round((midnight(now) - midnight(at)) / DAY), d = new Date(at);
-  const day = days <= 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? d.toLocaleDateString("en-US", { weekday: "long" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  return `${day} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-}
+  /** A command began in this session. */
+  started(id: string): void {
+    const e = this.session(id)?.last.entry, c = this.current;
+    if (!e?.running) return;
+    this.cycles.delete(id);
+    this.printed(id); // its first words may have come along with its start
+    if (c && !c.run.running && c.key !== null && c.key === keyOf(e)) this.patch({ running: true, watching: undefined });
+  }
 
-/** How it stood, to follow the command or "The last command": "failed yesterday 18:40, after 12s". */
-export function runWords(run: LastRun, now: number): string {
-  const when = whenWords(run.at, now);
-  if (run.running) return `was still running when the shell stopped. It began ${when}`;
-  const how = run.exit === 0 ? "finished" : run.exit === null || run.exit === 130 ? "was stopped" : "failed";
-  return `${how} ${when}${run.took !== undefined && run.took >= 1000 ? `, after ${took(run.took)}` : ""}`;
+  /** ... and ended. */
+  ended(id: string, tell = true): void {
+    const s = this.session(id), e = s?.last.entry;
+    if (!s || !e || e.running || this.seen.get(id) === e.n) return;
+    this.seen.set(id, e.n);
+    this.cycles.delete(id);
+    if (e.startedAt === null || e.endedAt === null) return; // a screen that was replayed is not news
+    const key = keyOf(e), c = this.current, same = !!c && key !== null && c.key === key;
+    const stopped = e.exit === null || e.exit === 130 || e.exit === 143;
+    if (stopped || (e.exit !== 0 && !worthReading(e.command, e.exit))) {
+      // The watch ended, or the try was stopped: what it said before stays said.
+      if (same && tell && (c.run.running || c.run.watching)) this.patch({ running: false, watching: undefined });
+      return;
+    }
+    const lines = e.exit === 0 ? null : s.last.lines(e)?.lines ?? null;
+    const found = lines && findProblems(lines, { command: e.command, cwd: e.cwd });
+    this.take(id, e, { exit: e.exit ?? 1, found, endedAt: e.endedAt, took: e.endedAt - e.startedAt, tell });
+  }
+
+  private take(id: string, e: CmdEntry, r: { exit: number; found: Found | null; endedAt: number; took: number; tell: boolean; watching?: true }): void {
+    const { exit, found } = r, key = keyOf(e), c = this.current, same = !!c && key !== null && c.key === key;
+    const said = afterCommand(this.runs, { key, exit, errors: found && !found.more ? found.errors : null });
+    // A command that passes, or names no place, is worth a word only when it is the one the Editor knows about.
+    if (!same && !(exit !== 0 && found?.total)) return;
+    const command = e.command === null ? null : maskedText(shortCommand(e));
+    this.current = {
+      session: id, entry: e, key,
+      run: {
+        id: `${this.born}-${++this.count}`, command, folder: e.cwd, endedAt: r.endedAt, took: Math.max(0, r.took), exit,
+        errors: found?.errors ?? 0, warnings: found?.warnings ?? 0, ...(found?.more ? { more: true as const } : {}), files: found ? listed(found) : [],
+        left: said?.kind === "failed" ? said.left : null, tries: said?.kind === "fixed" ? said.tries : (key !== null && this.runs.get(key)?.tries) || 1,
+        running: false, ...(r.watching ? { watching: true as const } : {}),
+      },
+    };
+    if (r.tell) this.tell();
+  }
+
+  /** The session printed something. Cheap: a running command's end is looked at a few times a second at most. */
+  printed(id: string): void { if (!this.timers.has(id)) this.watch(id); }
+
+  private watch(id: string): void {
+    if (!this.session(id)?.last.entry?.running) return;
+    const heard = this.now();
+    this.timers.set(id, setTimeout(() => { this.timers.delete(id); this.lookAtWatch(id, heard); }, WATCH_MS));
+  }
+
+  /** `heard`: when what is looked at began to come in. */
+  private lookAtWatch(id: string, heard: number): void {
+    const s = this.session(id), e = s?.last.entry;
+    if (!s || !e?.running) return;
+    const end = s.last.tail(6).filter((l) => l.trim()).at(-1)?.trim() ?? "";
+    if (!CYCLE_FROM.test(end) && !CYCLE_TO.test(end)) return;
+    const cycle = watchCycle(s.last.tail(READ_ROWS), { command: e.command, cwd: e.cwd }), was = this.cycles.get(id);
+    const now = this.now(), mine = this.current?.session === id && this.current.entry === e;
+    // It counted errors this could not read: the ones of the check before may be gone, so nothing is said at all.
+    if (!cycle) { if (mine) { this.current = null; this.tell(); } return; }
+    if (was?.mark === cycle.mark) return;
+    this.cycles.set(id, { mark: cycle.mark, since: cycle.busy ? heard : null });
+    if (cycle.busy) { if (mine) this.patch({ running: true }); return; }
+    const since = was?.since ?? heard; // the Editor compares it with when a file was written, so never earlier than it was
+    this.take(id, e, { exit: cycle.found?.errors ? 1 : 0, found: cycle.found, endedAt: now, took: now - since, tell: true, watching: true });
+    if (mine && this.current?.run.running) this.patch({ running: false });
+  }
+
+  /** The run with this id, only while it is the one published. */
+  place(runId: unknown): RunPlace | null { return typeof runId === "string" && this.current?.run.id === runId ? this.current : null; }
+
+  close(): void {
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+  }
 }
