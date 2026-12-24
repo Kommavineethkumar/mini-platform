@@ -30864,14 +30864,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "1587fb87896c626a7cfa83b81dc938471183354c3a41dc8b273a1d904849f031",
     "size": 540817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
