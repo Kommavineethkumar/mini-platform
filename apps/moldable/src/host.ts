@@ -55,13 +55,24 @@ export async function makeServices(): Promise<Services> {
   const word = passWord(store, () => !gate.closed);
   const gate = new FolderGate<unknown>({ context: () => mini.context?.workspace, same: (a, b) => a === b, tell: (w) => { void word.tell(w); } });
   mini.on("access", (change) => { gate.access(change); });
-  mini.on("context", () => { gate.contextChanged(); });
-  mini.on("visibility", (visible) => { if (visible) void gate.lookAgain(() => raw.list("")); });
+  mini.on("context", () => { gate.contextChanged(); void findFolder(); });
+  mini.on("visibility", (visible) => { if (!visible) return; void gate.lookAgain(() => raw.list("")); if (!ws.available) void findFolder(); });
   const ws = gate.guard(raw);
-  const folder = { gate, openLibrary: () => { mini.ui.openView(libraryTarget()); } };
+  // Whether this workspace has a folder: asked at the start, for another workspace, and on the way back from choosing one.
+  const findFolder = async () => {
+    const was = ws.available;
+    try { await ws.list(""); ws.available = true; void word.forget(mini.context?.workspace); }
+    catch (e) { if (!isFolderHeld(e)) ws.available = false; }
+    if (ws.available !== was) gate.contextChanged();
+  };
+  const folder = {
+    gate,
+    openLibrary: () => { mini.ui.openView(libraryTarget()); },
+    chooseFolder: () => { mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } }); },
+  };
   const [, tools] = await Promise.all([
-    // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder available."
-    ws.list("").then(() => word.forget(mini.context?.workspace), (e: unknown) => { if (!isFolderHeld(e)) ws.available = false; }),
+    // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder yet".
+    findFolder(),
     listTools(store),
   ]);
   const listActions: Services["listActions"] = async () =>
