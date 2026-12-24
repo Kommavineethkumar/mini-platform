@@ -10,7 +10,7 @@
 // Pure: worked out only from what the view already holds (the hours, backlog and tasks as last read, the workspace and
 // today's date), by the worker's own checks and in its order. Nothing is read, written, stored or sent. The sentence for the
 // shell names times, dates and counts, never what an hour or backlog item is called; the strip inside the pane does.
-import { categories, type Row } from "./core";
+import { categories, categoryName, type Row } from "./core";
 import { CHANGED_SINCE, undoChanged, undoDeleted, undoMade } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
@@ -327,7 +327,7 @@ export function dryCaption(run: CapitalDryRun): string {
 export function dryDetail(run: CapitalDryRun, today: string): string[] {
   switch (run.kind) {
     case "plan": {
-      const lines = [`At ${run.startTime} ${dayWords(run.date, today)}, ${run.category}, ${run.workMode} work, planned.`];
+      const lines = [`At ${run.startTime} ${dayWords(run.date, today)}, ${categoryName(run.category)}, ${run.workMode} work, planned.`];
       if (run.others) lines.push(`${plural(run.others, "other hour starts", "other hours start")} then too; Capital keeps both.`);
       return lines;
     }
@@ -338,7 +338,7 @@ export function dryDetail(run: CapitalDryRun, today: string): string[] {
       return lines;
     }
     case "deleteHour": return [`${whenOf(run.hour, today).replace(/^at/, "At")}, ${str(run.hour.status) === "completed" ? "closed, with its close-out" : "still planned"}.`];
-    case "add": return [`${plural(run.minutes, "minute", "minutes")}, ${run.energy} energy, ${run.category}. It would be open.`];
+    case "add": return [`${plural(run.minutes, "minute", "minutes")}, ${run.energy} energy, ${categoryName(run.category)}. It would be open.`];
     case "complete": return run.already ? ["Nothing would change but when it was last saved."] : ["It would leave the open backlog and its filters."];
     case "update": return run.changes.length ? [`Its ${listed(run.changes)} would change; the rest stays.`] : ["What you typed is what it already has."];
     case "deleteItem": return [`${plural(Number(run.item.minutes) || 0, "minute", "minutes")}, ${str(run.item.status) === "completed" ? "completed" : "open"}.`];

@@ -1,6 +1,6 @@
 import { type Dispatch, type StateUpdater, useState, useEffect } from "preact/hooks";
 import { Button, Checkbox, DateField, Segmented, TimeField, } from "@mini/kit";
-import { type Act, type ActAll, categories, type Row } from "./core";
+import { type Act, type ActAll, categories, categoryName, type Row } from "./core";
 import type { DryMark } from "./BarDryRun";
 import { CloseOut } from "./CloseOut";
 import { DayPlan, useDayRows } from "./DayPlan";
@@ -166,7 +166,7 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, ahe
     <InTheWay words={way} open={wayOut} onUse={setPickedTime}/>
     <MoreOptions hasValue={expectedOutput !== "" || category !== categories[0] || mode !== "human" || date !== day}>
      {label("What will be done by the end?",<input value={expectedOutput} onInput={e=>setExpected(e.currentTarget.value)}/>)}
-     {label("Category",<select value={category} onChange={e=>setCategory(e.currentTarget.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select>)}
+     {label("Category",<select value={category} onChange={e=>setCategory(e.currentTarget.value)}>{categories.map(c=><option key={c} value={c}>{categoryName(c)}</option>)}</select>)}
      {label("Who does it?",<select value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="human">Me</option><option value="agent">Agent</option><option value="oversight">Agent, and I check it</option></select>)}
      <DateField label="Date" required value={date} onInput={setPickedDate}/>
     </MoreOptions>

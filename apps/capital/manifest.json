@@ -89,7 +89,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The category for this action."
+            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "workMode": {
             "type": "string",
@@ -294,7 +294,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The category for this action."
+            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "energy": {
             "type": "string",
@@ -812,7 +812,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The updated category."
+            "description": "The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "energy": {
             "type": "string",

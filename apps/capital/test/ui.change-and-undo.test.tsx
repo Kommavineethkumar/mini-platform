@@ -288,3 +288,16 @@ it("shows the same week again after a visit to another section", async () => {
   await press("This week");
   expect(title()).toContain("This week");
 });
+
+it("shows categories in everyday words and saves the name Capital has always kept", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft", category: "Work & Domain Depth" });
+  await open();
+  expect(host.querySelector("article .row-main p")?.textContent).toBe("Planned · Main work");
+  const select = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Category"))?.querySelector("select");
+  await act(async () => { if (select) { select.value = "Artifact Creation"; select.dispatchEvent(new Event("change", { bubbles: true })); } });
+  expect(select?.selectedOptions[0]?.textContent).toBe("Making things");
+  await type("#intention", "Slides");
+  await submit("Plan hour");
+  expect([...store.values()].find(h => (h as { intention?: string }).intention === "Slides")).toMatchObject({ category: "Artifact Creation" });
+  expect(host.textContent).not.toMatch(/Artifact Creation|Domain Depth|Opportunity Development/);
+});

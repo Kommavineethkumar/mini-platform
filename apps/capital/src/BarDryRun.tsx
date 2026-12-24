@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { capitalDryRun, dryCaption, dryDetail, dryTarget, dryUndo, type CapitalDryContext, type CapitalDryRun, type DryAsk, type DryTarget } from "./barPreview";
+import { categoryName } from "./core";
 import { clockWord } from "./planTimes";
 
 /** The part of `mini.bar` Capital uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
@@ -61,7 +62,7 @@ export function dryMarkFor(drawn: DrawnDryRun | null, tab: string): DryMark | nu
   if (!t.ghost) return { id: t.id, ghost: null };
   const r = drawn.run;
   switch (r.kind) {
-    case "plan": return { id: null, ghost: { title: r.intention, meta: `planned · ${r.category}`, time: r.startTime } };
+    case "plan": return { id: null, ghost: { title: r.intention, meta: `planned · ${categoryName(r.category)}`, time: r.startTime } };
     case "add": return { id: null, ghost: { title: r.title, meta: `${r.minutes} minutes · ${r.energy}` } };
     case "queue": return { id: null, ghost: { title: r.title, meta: "inbox" } };
     default: return null;
