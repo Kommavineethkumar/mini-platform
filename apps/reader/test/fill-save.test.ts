@@ -57,7 +57,7 @@ describe("words and a signature on a page with no fields", () => {
   it.each(["rc4", "aes128", "aes256"])("are encrypted as the rest of the file is (%s)", async (how) => {
     const before = fixture(`form-lease-${how}.pdf`), out = await make(before, await lease(fixture("form-lease.pdf")));
     expect(await lookOver(before)).toMatchObject({ problem: null, encrypted: true });
-    expect(latin(out.subarray(before.length))).not.toContain("Tj");
+    expect(latin(out.subarray(before.length))).not.toMatch(/ rg \|/F\w+ [\d.]+ Tf/); // long enough that no chance run of coded bytes spells it
     expect(await wordsOf(out)).toContain("Zoë Łukasz");
   });
   it("go into a file whose list of objects is broken, which is then written again whole", async () => {

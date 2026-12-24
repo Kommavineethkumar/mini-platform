@@ -6,7 +6,7 @@ import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconBut
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
-import { runWasPrivate } from "../core/run-card";
+import { runMayShare, runWasPrivate } from "../core/run-card";
 import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
@@ -65,7 +65,7 @@ import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 import { copyChatLink, exportChatFromList } from "./export";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
-import { TeamDoor, useTeamDoor } from "./team/door";
+import { TeamDoor, useShares, useTeamDoor } from "./team/door";
 import { kindRefusal } from "../core/team/shared";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
@@ -85,9 +85,12 @@ const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.M
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
+const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
+const LazyBeacon = lazyModule(() => import("./team/Beacon").then((m) => m.Beacon));
+const LazyTipLine = lazyModule(() => import("./team/TipLine").then((m) => m.TipLine));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
 const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
@@ -827,7 +830,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </select>
         )}
         {canFilter && (
-          <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
+          <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)", gap: "var(--sp-05)", paddingInline: 0 }}>
             {CHAT_FILTERS.filter(([f]) => f === "all" || f === "bots" || f === filter || filled.has(f)).map(([f, label]) => {
               const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
               return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
@@ -910,7 +913,9 @@ function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarte
   if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
   if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
-  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
+  // A chore that repeats: the Agent finds the ready-made recipe. It takes the place of the terminal starter, which stays one "/" away as a skill.
+  if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
+  else if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
   out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
@@ -1056,6 +1061,7 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => { if (s.branchCompare) { if (s.conv) setCompare({ convId: s.conv.id }); c.set({ branchCompare: false }); } }, [s.branchCompare]);
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
+  const shares = useShares(c, team, convId);
   useEffect(() => setPage("chat"), [convId]);
   // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
   // asked is there again when its own chat is.
@@ -1218,6 +1224,7 @@ export function Chat({ c }: { c: Controller }) {
 
   return (
     <TeamDoor.Provider value={team.door}>
+    {team.door && Object.keys(shares.tells).length > 0 && <LazyBeacon key={team.door.scope.key} c={c} s={s} scope={team.door.scope} tells={shares.tells} />}
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {listOpen && !drawer && <ColumnResizer mini={c.mini} col="list" />}
@@ -1285,7 +1292,7 @@ export function Chat({ c }: { c: Controller }) {
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
-        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
@@ -1328,10 +1335,10 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                     } : {})}
-                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
-                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain conv={conv} change={change} /> } : {})} />}
+                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />
@@ -1358,6 +1365,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
+        {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
@@ -1365,6 +1373,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
+        {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
         <AgentBarDryRun c={c} />

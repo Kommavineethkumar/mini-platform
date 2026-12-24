@@ -3,7 +3,7 @@
 import type { PdfDocument } from "../pdf";
 import type { Blank } from "./blanks";
 import { added, asksToday, detailFor, learnt, offers, type Detail } from "./details";
-import { stillEmpty, askedCount, valueOf, type Field } from "./fields";
+import { stillEmpty, askedCount, answerOf, type Field } from "./fields";
 import { NOTHING, blankAt, changed, dateWords, extent, fitted, isEmpty, kept, markFor, redone, resized, signFor, starting, textAt, textFor, undone, withItem, withValue, withoutItem, type Filled, type Item, type Past, type TextItem, type Value } from "./items";
 import type { Look } from "./look";
 import type { PageRead } from "./read";
@@ -104,7 +104,7 @@ export class FillDesk {
     this.keepSoon();
     this.tell();
   }
-  value(f: Field): Value { return valueOf(f, this.filled); }
+  value(f: Field): Value { return answerOf(f, this.filled); }
   answer(f: Field, v: Value): void {
     if (f.locked || !this.permits.fields) return;
     const clean = typeof v === "string" ? cleanText(v).slice(0, f.most && f.most > 0 ? f.most : undefined) : v;
@@ -174,6 +174,14 @@ export class FillDesk {
     this.chosen = null;
     this.typing = blank && blank.kind !== "square" ? textFor(blank, at.page) : textAt(at.x, at.y, at.page, this.usual(p));
     this.tell();
+  }
+  /** A tool chosen from the keyboard on a page with no line or box to go to: it lands on the paper, ready for typing or the arrow keys. */
+  pressPaper(page: number): void {
+    const p = this.pages.get(page), had = this.filled.items.length;
+    if (!p || p.blanks.length || this.tool === "auto" || this.shown) return;
+    this.press({ page, x: p.width * 0.3, y: p.height * 0.35 });
+    const put = this.typing ? null : this.filled.items[had];
+    if (put) { this.chosen = put.id; this.focus = { id: put.id }; this.tool = "auto"; this.tell(); }
   }
   private usual(p: PageRead): number { const last = [...this.filled.items].reverse().find((i): i is TextItem => i.kind === "text" && !i.cells); return last?.size ?? Math.round(p.blanks[0]?.near ?? 11); }
   today(b: Blank | null, more = ""): string { return dateWords(`${b?.label ?? ""} ${b?.hint ?? ""} ${more}`, b?.cells?.length ?? 0); }

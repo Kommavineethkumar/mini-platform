@@ -1,7 +1,8 @@
 // Fill in and sign: making a signature: drawn, typed, or taken from a picture of one on paper. It is only ever a drawn mark, and
 // says so once, here. Kept on this device only when the person turns that on.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Segmented, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Segmented, Spinner } from "@mini/kit";
+import { Choice } from "./Choice";
 import { SCRIPT, pictureLook, pngUrl, typedLook } from "./canvas";
 import type { FillDesk } from "./desk";
 import { drawn, outline, svgPath, type Dot, type Look } from "./look";
@@ -42,6 +43,7 @@ export function SignatureDialog({ desk, as, onClose }: { desk: FillDesk; as: Whi
           {way === "draw" && <Pad strokes={strokes} onChange={setStrokes} what={what} />}
           {way === "type" && <><div class="sign-paper">{typed ? <LookView look={typed} label={name} /> : <span class="sign-hint" style={{ fontFamily: SCRIPT }}>Your name</span>}</div><Field label={as === "initials" ? "Your initials" : "Your name"} value={name} onInput={setName} autoFocus /></>}
           {way === "picture" && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: a place to drop a picture; "Choose a picture" under it does the same.
             <><div class="sign-paper" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); void read(e.dataTransfer?.files?.[0]); }}>
               {busy ? <span class="sign-hint" role="status"><Spinner size={14} label="" /> Taking the paper away…</span> : picture ? <LookView look={picture} label={`Your ${what}, without the paper`} /> : <span class="sign-hint">Sign on plain paper, take a photo, and choose it here. Only the ink is used.</span>}
             </div>
@@ -50,7 +52,7 @@ export function SignatureDialog({ desk, as, onClose }: { desk: FillDesk; as: Whi
           )}
         </>
       )}
-      <label class="fill-choice"><Toggle on={keep} onChange={setKeep} label="Keep it on this device" /><span><b>Keep it on this device</b><span class="muted">So you can use it again. You can remove it here at any time.</span></span></label>
+      <Choice on={keep} onChange={setKeep} label="Keep it on this device" sub="So you can use it again. You can remove it here at any time." />
       <p class="fill-note">This puts a picture of your {what} on the page. It is not a certified digital signature.</p>
     </Dialog>
   );

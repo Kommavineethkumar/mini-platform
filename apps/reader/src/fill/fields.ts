@@ -65,8 +65,8 @@ export function ordered(all: readonly Field[]): Field[] {
   return rows.flatMap((r) => r.items.sort((a, b) => a.x - b.x));
 }
 
-export const valueOf = (f: Field, filled: Filled): Value => filled.values[f.key] ?? f.had;
-export const isPressed = (f: Field, filled: Filled): boolean => (f.kind === "radio" ? valueOf(f, filled) === f.on : valueOf(f, filled) === true);
+export const answerOf = (f: Field, filled: Filled): Value => filled.values[f.key] ?? f.had;
+export const isPressed = (f: Field, filled: Filled): boolean => (f.kind === "radio" ? answerOf(f, filled) === f.on : answerOf(f, filled) === true);
 const isBlank = (v: Value): boolean => (typeof v === "string" ? v.trim() === "" : Array.isArray(v) ? v.length === 0 : !v);
 
 /**
@@ -79,7 +79,7 @@ export function stillEmpty(fields: readonly Field[], filled: Filled): Field[] {
     if (seen.has(f.key)) return false;
     seen.add(f.key);
     if (f.kind === "sign") return !filled.items.some((i) => i.kind === "sign" && i.page === f.page && i.x < f.x + f.w && i.x + i.w > f.x && i.y < f.y + f.h && i.y + i.h > f.y);
-    return isBlank(valueOf(f, filled));
+    return isBlank(answerOf(f, filled));
   });
 }
 export const asked = (fields: readonly Field[]): Field[] => fields.filter((f) => !f.locked && (f.kind !== "tick" || f.required));

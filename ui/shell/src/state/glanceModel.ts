@@ -5,6 +5,7 @@
 import { glanceOf, type ApprovalRequest, type RequestKind, type Risk } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
+import { askerOf } from "./askWords";
 import { summaryShown } from "./summaryShown";
 import { chatForGlance, parseAskText, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
 import { parseGlanceFiles, type GlanceFile } from "./glanceFiles";
@@ -72,6 +73,8 @@ export interface GlanceActivity {
   progress?: number | null;
   /** The short text for the island's compact view. */
   compact?: string;
+  /** When what it counts down to comes (ms since 1970): the menu bar says the time left from it. Absent: nothing counts down. */
+  endsAt?: number;
   ended?: boolean;
   actions: { id: string; label: string }[];
 }
@@ -285,12 +288,15 @@ const hostCardOf = (r: ApprovalRequest): ApprovalCard | undefined => (hostCard(r
 function request(r: ApprovalRequest, input: GlanceInput, card: ApprovalCard | undefined): GlanceRequest {
   const risk = card?.risk ?? r.risk;
   if (input.audience === "presenting") return { id: r.id, appId: "", appName: "Mini", summary: GLANCE_HIDDEN, risk, inPlace: false, hidden: true };
-  const appId = r.appId ?? "";
+  // A request another app raised is that app's: its name and icon, and what it wants without saying the name again.
+  const asker = askerOf(r);
+  const appId = (r.actor?.kind === "app" ? r.actor.appId : r.appId) ?? "";
+  const words = card ? safeText(card.title) : summaryShown(r);
   const line = card ? lineOf(card) : undefined;
   const stain = opt(requestStainHint(r, input.stainLab === true));
   return {
-    id: r.id, appId, appName: appId ? cut(input.nameOf(appId)) : "Mini",
-    summary: cut(card ? safeText(card.title) : summaryShown(r)), risk, inPlace: glanceInPlace(r, card, line, input.refused?.[r.id]),
+    id: r.id, appId, appName: asker ? cut(asker) : appId ? cut(input.nameOf(appId)) : "Mini",
+    summary: cut(asker && words.startsWith(`${asker} wants to `) ? words.slice(asker.length + 1) : words), risk, inPlace: glanceInPlace(r, card, line, input.refused?.[r.id]),
     ...(line ? { line: { ...line, what: cut(line.what), where: cut(line.where), cost: cut(line.cost), undo: cut(line.undo) } } : {}),
     ...(stain ? { stain } : {}),
   };
@@ -309,6 +315,7 @@ function activity(a: PresentedActivity): GlanceActivity {
   const p = (a as { progress?: number | null }).progress;
   if (p === null || (typeof p === "number" && Number.isFinite(p))) out.progress = p === null ? null : Math.min(1, Math.max(0, p));
   if (a.endedAt != null) out.ended = true;
+  else if (typeof a.endsAt === "number" && !a.stale) out.endsAt = a.endsAt;
   return out;
 }
 
@@ -317,7 +324,7 @@ function activity(a: PresentedActivity): GlanceActivity {
  * any other keeps only whose it is and how far it is, so a job's own words are never on a shared screen.
  */
 function unnamed(a: GlanceActivity): GlanceActivity {
-  const { subtitle: _s, compact: _c, ...rest } = a;
+  const { subtitle: _s, compact: _c, endsAt: _e, ...rest } = a;
   return { ...rest, title: a.appName, actions: [] };
 }
 

@@ -27,7 +27,8 @@ export function measure(text: string): number {
   if (canWrite(text)) return widthOf(text);
   const had = known.get(text);
   if (had !== undefined) return had;
-  const ctx = (shared ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
+  shared ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const ctx = shared;
   if (!ctx) return widthOf(text);
   ctx.font = `100px ${SANS}`;
   const w = ctx.measureText(text).width / 100;
@@ -55,7 +56,7 @@ function picture(text: string, advance: number): LetterPicture {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((data[(y * W + x) * 4 + 3] as number) > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   if (x1 < 0) return none;
   const width = x1 - x0 + 1, height = y1 - y0 + 1, row = (width + 7) >> 3, bits = new Uint8Array(row * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if ((data[((y + y0) * W + x + x0) * 4 + 3] as number) > 127) bits[y * row + (x >> 3)]! |= 128 >> (x & 7);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if ((data[((y + y0) * W + x + x0) * 4 + 3] as number) > 127) { const at = y * row + (x >> 3); bits[at] = (bits[at] ?? 0) | (128 >> (x & 7)); }
   return { text, advance, x: (x0 - pad) / em, y: (foot - y1 - 1) / em, w: width / em, h: height / em, width, height, bits };
 }
 

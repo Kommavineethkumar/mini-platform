@@ -2,8 +2,10 @@
 // Two people and one who may only look, with a real Portal and a real Mini each: what one does with a subscription of the team, and
 // what the others then read. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { Value } from "../src/teamSubs";
 
 const APP = "dev.mini.bills";
 const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
@@ -69,6 +71,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.says("1 does not need it");
     await asha.press("Plan to cancel Hosting");
     for (const p of [ben, vic]) await p.says("To be cancelled by");
+    // Two more changes in a row from her, each as soon as the page offers it.
+    const planned = (await until("the plan", () => room.entries().find((e) => e.id.startsWith("s:")))).seq;
+    await asha.press("Cancel Hosting by");
+    await asha.press("Keep it after all");
+    await until("planned to be cancelled again", () => { const b = asha.find("Plan to cancel") ?? asha.find("Hosting is cancelled"); if (b && words(b) === "Plan to cancel") b.click(); return room.entries().find((e) => e.id.startsWith("s:") && e.seq > planned && (e.value as { plan?: { say: string } }).plan?.say === "cancel"); });
 
     // Both change it over the same version: the second is told, and nothing is overwritten.
     const other = await asha.mini.collab.room("subscriptions", { presenceMs: 0 }), key = (await until("the subscription", () => room.entries().find((e) => e.id.startsWith("s:")))).id;
@@ -76,6 +83,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await room.update(key, { ...(seen.value as object), about: "Cancel under Billing" }, { ifSeq: seen.seq });
     await expect(other.update(key, { ...(seen.value as object), name: "Other" }, { ifSeq: seen.seq })).rejects.toMatchObject({ collabCode: "collab_conflict" });
     await vic.says("Cancel under Billing");
+
+    // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem }] = await Promise.all([import("../src/teamCopy"), import("../src/teamSubs")]);
+    const copy = await until("Asha's copy", async () => {
+      const [c] = await readCopies<Value>({ cap: asha.mini.cap } as unknown as WorkerCtx, "subscriptions", entryProblem, new Date().toISOString().slice(0, 10));
+      return c?.entries.some((e) => e.id === key && (e.value as { about?: string }).about === "Cancel under Billing") ? c : undefined;
+    });
+    expect(copy.me).toBe(t.of("Asha").id);
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("bills.team.v1", {})).toMatchObject({ count: 1, subscriptions: [{ name: "Hosting", state: "to cancel", lookedAfterBy: "You", notNeededBy: ["Ben"] }] });
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");

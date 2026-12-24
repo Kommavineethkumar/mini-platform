@@ -42,7 +42,7 @@ export function FillUi({ desk, session, page, onClose }: { desk: FillDesk; sessi
           {left.length > 0 && desk.tool === "auto" && <Button size="sm" kind="ghost" onClick={onward}>Next empty</Button>}
         </div>
         {desk.permits.place && <div class="fill-tools-row">
-          {TOOLS.map((t) => <button key={t.tool} type="button" class="fill-tool" aria-pressed={desk.tool === t.tool || (t.tool === "signature" && desk.tool === "initials")} onClick={() => desk.setTool(t.tool)}>{t.icon === "text" || t.icon === "sign" ? <Glyph name={t.icon} /> : <Icon name={t.icon} size={15} />}<span>{t.label}</span></button>)}
+          {TOOLS.map((t) => <button key={t.tool} type="button" class="fill-tool" aria-pressed={desk.tool === t.tool || (t.tool === "signature" && desk.tool === "initials")} onClick={(e) => { desk.setTool(t.tool); if (e.detail === 0) desk.pressPaper(page()); }}>{t.icon === "text" || t.icon === "sign" ? <Glyph name={t.icon} /> : <Icon name={t.icon} size={15} />}<span>{t.label}</span></button>)}
         </div>}
         <div class="fill-end">
           <IconButton icon="rotate-left" label="Undo" shortcut={formatShortcut("mod+z")} disabled={!desk.past.back.length && !desk.typing} onClick={() => desk.undo()} />

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
 import { clean, ended, entryProblem, leftOver, type Me, newId, planned, ROOM, type Row, rowsOf, runsOn, sameSub, sameWords, type Sub, subKey, tell, type Told, useKey, type Value } from "./teamSubs";
 import { explain } from "./useBills";
-import { useTeam, useTeamRoom } from "./useTeamRoom";
+import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
 const SLOW_MS = 10_000;
@@ -86,20 +86,26 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   async function run<R>(work: (r: NonNullable<typeof room>) => Promise<R>): Promise<R> {
     if (!room || !can) throw problem(viewOnly ? VIEW_ONLY : "The team's list can't be changed just now. Try again when you are back online.", "conflict");
     awaited.current++;
-    try { return await work(room); } catch (e) { throw why(e); } finally { awaited.current--; }
+    // One after the other: what is on the page may still wait for its own answer, and the next change goes over that one.
+    const mine = turn.current.then(() => work(room));
+    turn.current = mine.catch(() => {});
+    try { return await mine; } catch (e) { throw why(e); } finally { awaited.current--; }
   }
+  /** The number of the version the person saw: a change of their own that has been answered since has another one than the page was drawn with. */
+  const seqOf = (r: NonNullable<typeof room>, row: Pick<Row, "key" | "seq" | "sub">): number => { const e = r.get(row.key); return e?.value.kind === "sub" && sameSub(e.value, row.sub) ? e.seq : row.seq; };
   /** Writes the subscription over the version the person saw, and says how to put that one back. */
   const put = (row: Pick<Row, "key" | "seq" | "sub">, next: Sub): Promise<Back> => run(async (r) => {
     if (sameSub(row.sub, next)) return async () => {};
-    const { seq } = await r.update(row.key, next, { ifSeq: row.seq });
+    const { seq } = await r.update(row.key, next, { ifSeq: seqOf(r, row) });
     return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: seq }); });
   });
 
   return {
-    ...(scope ? { team: scope.label.project || scope.label.workspace || "your team" } : {}),
+    ...(scope ? { team: placeName(scope) } : {}),
     me, rows, viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),
@@ -116,7 +122,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     resume: (row) => put(row, runsOn(row.sub)),
     lookAfter: (row) => put(row, { ...row.sub, owner: { id: me.id, name: me.name } }),
     stop: (row) => run(async (r) => {
-      await r.remove(row.key, { ifSeq: row.seq });
+      await r.remove(row.key, { ifSeq: seqOf(r, row) });
       return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: q.get(row.key)?.seq ?? 0 }); });
     }),
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),

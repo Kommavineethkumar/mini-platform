@@ -2,8 +2,10 @@
 // Two people and one who may only look, with a real Portal and a real Mini each: what one does with a shared thing, and what the others
 // then read. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { Value } from "../src/equipment";
 
 const APP = "dev.mini.belongings";
 const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
@@ -78,6 +80,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     // Ben brings it back. Then both reach for it over the same version: the second is told, and nothing is overwritten.
     await ben.press("It's back");
     await asha.says("Free · Cellar");
+    // Two changes in a row from one person, each as soon as the page offers it.
+    await asha.press("Projector");
+    await asha.press("Take it");
+    await asha.press("It's back");
+    await until("back from both", () => { const v = room.entries()[0]?.value as { holder?: object; had?: object[] } | undefined; return v && !v.holder && v.had?.length === 2; });
     const other = await asha.mini.collab.room("equipment", { presenceMs: 0 });
     const seen = await until("the same version for both", () => { const e = room.entries()[0]; return e && !(e.value as { holder?: object }).holder && other.get(e.id)?.seq === e.seq ? e : undefined; });
     const taken = { ...(seen.value as object), holder: { id: id("Ben"), name: "Ben", since: "2026-12-24" } };
@@ -85,8 +92,34 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await expect(other.update(seen.id, { ...(seen.value as object), place: "Attic" }, { ifSeq: seen.seq })).rejects.toMatchObject({ collabCode: "collab_conflict" });
     for (const p of [asha, vic]) await p.says("Ben has it since");
 
-    // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
+    // Asha and Ben are on two computers and pick the same day: the one who was second keeps the form, and reads who has it.
+    const days = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const later = await until("the thing as it is now", () => { const e = room.entries()[0]; return (e?.value as { holder?: object } | undefined)?.holder ? e : undefined; });
     await asha.press("Projector");
+    await asha.press("Book days");
+    await asha.fill("From", days(20));
+    await room.update(later.id, { ...(later.value as object), next: [{ id: id("Ben"), name: "Ben", from: days(19), to: days(21) }] }, { ifSeq: later.seq });
+    await vic.says("Booked days");
+    await until("the booking on her page", () => (other.entries()[0]?.value as { next?: object[] } | undefined)?.next?.length === 1);
+    await asha.anywhere("Book it");
+    await until("who has these days", () => /Ben has booked .* Pick other days\./.test(words(document.querySelector("[role=dialog]"))));
+    await asha.fill("From", days(23));
+    await asha.anywhere("Book it");
+    await until("both bookings", () => (room.entries()[0]?.value as { next?: object[] } | undefined)?.next?.length === 2);
+    await until("her form closed", () => !document.querySelector("[role=dialog]"));
+
+    // What Mini on Ben's computer keeps of the list is enough for his morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("../src/teamCopy"), import("../src/equipment")]);
+    const copy = await until("Ben's copy with both bookings", async () => {
+      const [c] = await readCopies<Value>({ cap: ben.mini.cap } as unknown as WorkerCtx, "equipment", entryProblem, days(0)), v = c?.entries[0]?.value;
+      return v?.kind === "item" && v.next?.length === 2 ? c : undefined;
+    });
+    expect(copy.me).toBe(id("Ben"));
+    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1 });
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Ben").action("belongings.shared.v1", { query: "projector" })).toMatchObject({ count: 1, things: [{ name: "Projector", hasIt: "You", lookedAfterBy: "Asha", booked: [{ by: "You" }, { by: "Asha" }] }] });
+
+    // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");
     await asha.anywhere("Stop sharing");
     await vic.says("share?");

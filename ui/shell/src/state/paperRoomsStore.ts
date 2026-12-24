@@ -64,7 +64,7 @@ import { setLockedPanes } from "./paneLocks";
 import { PREVIEW } from "./packPreview";
 
 /** How a pane's source is named when it was in no room. */
-export const LOOSE_NAME = "your Loose panes";
+export const LOOSE_NAME = "your panes outside a room";
 
 /** The lent panes this window shows now: view item id -> pass id. Only for the room this window is in. */
 export const borrowed = signal<ReadonlyMap<string, string>>(new Map());

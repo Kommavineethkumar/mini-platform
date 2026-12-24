@@ -6,9 +6,9 @@ import type { ShopList } from "./api";
 import { oneLine } from "./dish";
 import { typedText, counted } from "./sentences";
 import { backTo, entryProblem, gotKey, keyOf, lineKey, myName, opsBetween, type Person, readShared, PARTS_MAX, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
-import { capital, changeLine, isLeft, type Line, lineText, linesOf, put, type Shopping, THING_MAX, typedNeeds } from "./shopping";
+import { capital, changeLine, isLeft, type Line, lineText, linesOf, type Need, type Put, put, takeOut, type Shopping, THING_MAX, typedNeeds } from "./shopping";
 import { foodKey, groupName } from "./food";
-import { useTeamRoom } from "./useTeamRoom";
+import { codeOf, problem, roomError, useTeamRoom } from "./useTeamRoom";
 
 export interface SharedShopping {
   /** The workspace's or project's name. */
@@ -21,18 +21,11 @@ export interface SharedShopping {
   unreachable: boolean;
   /** Puts lines of the person's own list on this one, and answers with the way back. */
   take(lines: readonly Line[]): Promise<() => Promise<void>>;
+  /** Puts what shared dinners need on it. What it holds for the dinners in `again` (their `src`) is replaced. */
+  bring(needs: readonly Need[], again: readonly string[]): Promise<{ put: Put; back: () => Promise<void> }>;
 }
 
-const problem = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
-const codeOf = (e: unknown): string | undefined => (e as { code?: string } | null)?.code;
-/** What went wrong, for a person. The room's own errors speak of entries. */
-const plain = (e: unknown): Error => {
-  const code = codeOf(e);
-  if (code === "collab_conflict") return problem("Someone else just changed this. Look at it again, then try once more.", "conflict");
-  if (code === "collab_forbidden") return problem("You can look at this list but not change it.");
-  if (code === "collab_offline" || code === "network_error") return problem("Mini cannot reach your team just now. Try again when you are back online.");
-  return e instanceof Error ? e : new Error("That did not work. Try again.");
-};
+const plain = (e: unknown): Error => roomError(e, "list");
 const GONE = "That is not on the shopping list any more.";
 const TRIES = 3;
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
@@ -84,6 +77,14 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
         for (const l of lines) put(s, l.parts.map((p) => ({ ...signed(p, me), name: l.name, key: foodKey(l.name), group: l.group })), newId, l.at);
       });
       return back;
+    },
+    async bring(needs, again) {
+      const { out, back } = await change((s) => {
+        for (const src of again) takeOut(s, src);
+        // The dinner is the team's, not this person's: its id stays, so that it is never put on the list twice.
+        return put(s, needs.map((n) => ({ ...n, ...signed(n, me), src: n.src })), newId, Date.now());
+      });
+      return { put: out, back };
     },
     shop: list && {
       list,

@@ -1,6 +1,7 @@
 // Fill in and sign: the last step. It says what will be saved, where and under what name, and anything worth knowing first.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, Spinner } from "@mini/kit";
+import { Choice } from "./Choice";
 import type { FillDesk } from "./desk";
 import { DETAIL_NAMES } from "./details";
 import { stillEmpty } from "./fields";
@@ -45,8 +46,8 @@ export function SaveDialog({ desk, to, onClose, onDone }: { desk: FillDesk; to: 
       {desk.signed && <p class="fill-warn"><Icon name="warn" size={15} /><span>Someone has signed this PDF with a certificate. Their signature will show that the copy was changed after they signed. The original stays as it is.</span></p>}
       <Field label="Name" value={name} onInput={setName} trailing={<span class="muted">.pdf</span>} disabled={state === "saving"} />
       <p class="fill-note">{to.folder === null ? "The copy is downloaded, as this PDF is not in your workspace." : `Goes ${to.folder ? `in ${to.folder}, ` : ""}beside the original, which stays as it is.`}</p>
-      {more.length > 0 && learn !== null && <label class="fill-choice"><Toggle on={learn} onChange={(v) => { setLearn(v); to.setLearns(v); }} label="Remember these for next time" /><span><b>Remember for the next form</b><span class="muted">{more.map((d) => `${DETAIL_NAMES[d.kind]}: ${d.value.replace(/\n/g, ", ")}`).join(" · ")}. Kept on this device only.</span></span></label>}
-      {desk.hasFields && !desk.signed && <details class="set-disc fill-more"><summary>More options</summary><label class="fill-choice"><Toggle on={fixed} onChange={setFixed} label="Fix the answers in place" /><span><b>Fix the answers in place</b><span class="muted">The boxes become part of the page, so the answers are not easily changed.</span></span></label></details>}
+      {more.length > 0 && learn !== null && <Choice on={learn} onChange={(v) => { setLearn(v); to.setLearns(v); }} label="Remember for the next form" sub={`${more.map((d) => `${DETAIL_NAMES[d.kind]}: ${d.value.replace(/\n/g, ", ")}`).join(" · ")}. Kept on this device only.`} />}
+      {desk.hasFields && !desk.signed && <details class="set-disc fill-more"><summary>More options</summary><Choice on={fixed} onChange={setFixed} label="Fix the answers in place" sub="The boxes become part of the page, so the answers are not easily changed." /></details>}
       {problem && <><ErrorNote error={problem} />{to.folder !== null && <Button size="sm" icon="download" onClick={() => void save(true)}>Download it instead</Button>}</>}
     </Dialog>
   );

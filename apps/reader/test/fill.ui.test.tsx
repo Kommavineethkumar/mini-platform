@@ -108,6 +108,20 @@ describe("filling in", () => {
   });
 });
 
+describe("a page with nothing drawn to land on, from the keyboard", () => {
+  it("a tool puts its thing on the paper, and the arrow keys take it from there", async () => {
+    const desk = await show([]);
+    await press(by("Tick"));
+    const mark = desk.filled.items[0];
+    expect([mark?.kind, desk.tool, document.activeElement?.getAttribute("data-fill")]).toEqual(["mark", "auto", mark?.id]);
+    await key(document.activeElement, "ArrowRight");
+    expect(desk.filled.items[0]?.x).toBeGreaterThan(mark?.x ?? 1e9);
+    await press(by("Text"));
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+  });
+  it("leaves a page with lines alone: Tab goes to those", async () => { const desk = await show([line("Name", 200)]); await press(by("Text")); expect([desk.tool, desk.typing]).toEqual(["text", null]); });
+});
+
 describe("signing", () => {
   it("says once that it is a picture, and keeps nothing unless asked", async () => {
     const desk = await show([line("Signature", 400)]);

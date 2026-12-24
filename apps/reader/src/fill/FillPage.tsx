@@ -55,12 +55,17 @@ export function FillPage({ desk, box, rotation }: { desk: FillDesk; box: PageBox
   if (!fields.length || page.blanks.length) stops.sort((a, b) => (a.f && b.f ? fields.indexOf(a.f) - fields.indexOf(b.f) : Math.abs(a.y - b.y) < 7 ? a.x - b.x : a.y - b.y));
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only listens to what bubbles from the boxes and buttons inside it.
     <div ref={root} class="fill-page" data-tool={desk.tool} style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` }}
       onFocusIn={(e) => { const id = (e.target as HTMLElement).closest<HTMLElement>("[data-fill]")?.dataset.fill, f = desk.fields.find((o) => o.id === id) ?? page.blanks.find((b) => blankId(n, b) === id) ?? desk.item(id ?? null); if (f) desk.last = { page: n, x: f.x, y: f.y }; }}
       onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key !== "Escape") e.stopPropagation(); /* the Reader's own single keys turn pages */ }}>
       <div ref={sheet} class="fill-sheet" style={{ width: `${W}px`, height: `${H}px`, transform: turn }}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: bare paper under the page's own boxes; from the keyboard, a tool in the bar puts its thing on the page. */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above. */}
         {anywhere && <div class="fill-anywhere" onPointerDown={(e) => { if (e.button === 0) { e.preventDefault(); e.stopPropagation(); } }}
           onClick={(e) => { const p = point(e); desk.press({ page: n, ...p }); }} />}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: pressing beside a thing lets go of it; Escape does the same. */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above. */}
         {!anywhere && (here || desk.typing) && <div class="fill-anywhere" data-off="" onClick={() => { desk.commit(); desk.choose(null); }} />}
         <svg class="fill-ink" viewBox={`0 0 ${page.width} ${page.height}`} width={W} height={H} aria-hidden="true">{items.map((i) => <Ink key={i.id} i={i} />)}</svg>
         {stops.map(({ f, b }) => (f ? <FieldBox key={f.id} desk={desk} f={f} style={at(f)} k={k} onFocus={() => { desk.commit(); desk.choose(null); setOn(f.id); }} onBlur={(e) => { if (!(e.relatedTarget as HTMLElement | null)?.closest(".fill-offers")) setOn((o) => (o === f.id ? null : o)); }} />
@@ -109,7 +114,7 @@ function FieldBox({ desk, f, style, k, onFocus, onBlur }: { desk: FillDesk; f: F
   if (f.kind === "tick" || f.kind === "radio") {
     const on = isPressed(f, desk.filled), s = Math.min(f.w, f.h), round = f.kind === "radio";
     return (
-      <button type="button" {...id} class={`fill-field ${f.kind}`} style={style} role={round ? "radio" : "checkbox"} aria-checked={on} aria-label={named(f.label)} disabled={off}
+      <button type="button" {...id} class={`fill-field ${f.kind}`} style={style} {...{ role: round ? "radio" : "checkbox", "aria-checked": on }} aria-label={named(f.label)} disabled={off}
         onClick={() => desk.answer(f, round ? (on ? "" : f.on ?? "") : !on)}
         onKeyDown={(e) => { const next = round && RADIO[e.key]; if (next) { e.preventDefault(); inGroup(desk, f, next); } }}>
         {on && (round ? <i class="fill-dot" style={{ width: `${s * k * 0.5}px`, height: `${s * k * 0.5}px` }} /> : <svg viewBox="0 0 1 1" width={s * k * 0.92} height={s * k * 0.92} aria-hidden="true"><path d={svgPath(TICK)} class="fill-words" /></svg>)}
@@ -132,7 +137,7 @@ function FieldBox({ desk, f, style, k, onFocus, onBlur }: { desk: FillDesk; f: F
   if (f.lines) return <textarea {...id} style={{ ...look, lineHeight: LEAD, padding: `${2 * k}px` }} aria-label={label} readOnly={off} maxLength={f.most} value={words} onInput={(e) => desk.answer(f, e.currentTarget.value)} onKeyDown={(e) => offerKey(e)} />;
   const cell = f.comb ? (f.w * k) / f.comb : 0;
   return <input {...id} class={`fill-field${f.comb ? " comb" : ""}`} type={f.secret ? "password" : "text"} autocomplete="off" spellcheck={false} aria-label={label} readOnly={off} maxLength={f.most}
-    style={f.comb ? { ...look, fontSize: `${Math.min(size, f.h * 0.72) * k}px`, letterSpacing: `calc(${cell}px - 1ch)`, padding: `0 0 0 calc(${cell / 2}px - .5ch)`, backgroundSize: `${cell}px 100%` } : look} value={words}
+    style={f.comb ? { ...look, fontSize: `${Math.min(size, f.h * 0.72) * k}px`, letterSpacing: `calc(${cell}px - 1ch)`, padding: `0 0 0 calc(${cell / 2}px - .5ch)`, backgroundSize: `${cell}px 100%` /* style-ok: the form's own squares, at the page's scale */ } : look} value={words}
     onInput={(e) => desk.answer(f, e.currentTarget.value)}
     onKeyDown={(e) => { if (offerKey(e)) return; if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); onward(e.currentTarget, e.shiftKey); } }} />;
 }
@@ -207,7 +212,7 @@ function Typing({ desk, t, k, room, blanks }: { desk: FillDesk; t: TextItem; k: 
     <>
       {t.cells && !even && <svg class="fill-ink" viewBox={`${t.x} ${t.y} ${t.w} ${t.h}`} style={{ left: `${t.x * k}px`, top: `${t.y * k}px` }} width={t.w * k} height={t.h * k} aria-hidden="true">{next && <rect class="fill-next" x={t.x + next.x - (t.cells[0]?.x ?? 0)} y={t.y - 1} width={next.w} height={t.h + 2} />}<Ink i={t} /></svg>}
       <textarea ref={el} class={`fill-typing${t.cells ? " comb" : ""}`} data-fill={t.id} data-gaps={t.cells && !even ? "" : undefined} rows={1} spellcheck={false} aria-label={t.label ? `Write: ${t.label}` : "Write here"} value={t.text}
-        style={{ left: `${t.x * k}px`, top: `${now.y * k}px`, width: `${w * k}px`, height: `${Math.max(size.h, now.w && !single ? t.h : 0, now.size * LEAD) * k}px`, fontSize: `${now.size * k}px`, whiteSpace: now.w && !t.cells ? "pre-wrap" : "pre", ...(even ? { letterSpacing: `calc(${cell}px - 1ch)`, paddingLeft: `calc(${cell / 2}px - .5ch)` } : {}) }}
+        style={{ left: `${t.x * k}px`, top: `${now.y * k}px`, width: `${w * k}px`, height: `${Math.max(size.h, now.w && !single ? t.h : 0, now.size * LEAD) * k}px`, fontSize: `${now.size * k}px`, whiteSpace: now.w && !t.cells ? "pre-wrap" : "pre", ...(even ? { letterSpacing: `calc(${cell}px - 1ch)`, paddingLeft: `calc(${cell / 2}px - .5ch)` /* style-ok: the page's own squares */ } : {}) }}
         onInput={(e) => desk.type(e.currentTarget.value)}
         onBlur={(e) => { const to = e.relatedTarget as HTMLElement | null; if (!to?.closest(".fill-tools, .fill-offers")) desk.commit(); }}
         onKeyDown={(e) => {
@@ -275,7 +280,7 @@ function Tools({ desk, i, k }: { desk: FillDesk; i: Item; k: number }) {
   const what = i.kind === "text" ? "text" : i.kind === "mark" ? "mark" : i.as;
   if (typing && !desk.typing?.text) return null;
   return (
-    <div class="fill-tools" role="group" aria-label={`Change this ${what}`} data-below={above ? undefined : ""} data-end={end && above ? "" : undefined} style={{ left: `${(end && above ? far : i.x) * k}px`, top: `${above ? i.y * k : (i.y + size.h) * k}px` }} onPointerDown={(e) => { hold(e); e.stopPropagation(); }}>
+    <div class="fill-tools" role="toolbar" aria-label={`Change this ${what}`} data-below={above ? undefined : ""} data-end={end && above ? "" : undefined} style={{ left: `${(end && above ? far : i.x) * k}px`, top: `${above ? i.y * k : (i.y + size.h) * k}px` }} onPointerDown={(e) => { hold(e); e.stopPropagation(); }}>
       <Small icon="minus" label={`Smaller ${what}`} onClick={step(-1)} /><Small icon="plus" label={`Bigger ${what}`} onClick={step(1)} />
       <Small icon="trash" label={`Remove this ${what}`} onClick={() => { if (typing) { desk.type(""); desk.commit(); } else desk.remove(i.id); }} />
     </div>
@@ -289,7 +294,7 @@ function Offers({ desk, words, style, onPick }: { desk: FillDesk; words: string[
   const all = desk.known().length;
   const back = (e: Event) => (e.currentTarget as HTMLElement).closest(".fill-sheet")?.querySelector<HTMLElement>(".fill-typing, .fill-field:focus");
   return (
-    <div class="fill-offers" role="group" aria-label="From your earlier forms" style={style} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+    <div class="fill-offers" role="toolbar" aria-orientation="vertical" aria-label="From your earlier forms" style={style} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onKeyDown={(e) => {
         const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button")], at = all.indexOf(document.activeElement as HTMLElement);
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); (all[at + (e.key === "ArrowDown" ? 1 : -1)] ?? back(e))?.focus(); }

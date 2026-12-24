@@ -36,7 +36,7 @@ textarea.fill-field { overflow: auto; }
 .fill-field.sign { color: var(--link-read); font-size: var(--fs-meta); }
 
 /* ---- things put on the page */
-.fill-item { position: absolute; margin: -2px; padding: 2px; box-sizing: content-box; border: 0; border-radius: var(--r-2xs); background: transparent; pointer-events: auto; cursor: move; touch-action: none; outline: none; }
+.fill-item { position: absolute; margin: -2px; padding: 2px; box-sizing: content-box; border: 0; border-radius: var(--r-2xs); background: transparent; pointer-events: auto; cursor: move; touch-action: none; outline: none; /* style-ok: a hair of room to grab, taken back by the margin, so the thing stays where it prints */ }
 .fill-item:hover { box-shadow: 0 0 0 1px var(--fill-line); }
 .fill-item[data-chosen], .fill-item:focus-visible { box-shadow: 0 0 0 1.5px var(--link-read); /* style-ok: what is picked up, in the page's own link colour */ }
 .fill-corner { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box; border: 2px solid var(--page-bg); border-radius: var(--r-round); background: var(--link-read); pointer-events: auto; cursor: nwse-resize; touch-action: none; /* style-ok: centred on the corner it drags */ }

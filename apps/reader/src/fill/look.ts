@@ -137,7 +137,8 @@ export function inkOf({ width, height, data }: Pixels): Pixels | null {
   const seen = new Uint32Array(256);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x, p = Math.max(40, paperAt(x, y)), d = Math.max(0, 1 - (light[i] as number) / p);
-    dark[i] = d; seen[Math.min(255, Math.floor(d * 255))]!++;
+    const step = Math.min(255, Math.floor(d * 255));
+    dark[i] = d; seen[step] = (seen[step] ?? 0) + 1;
   }
   // The darkest hundredth of a hundredth sets what full ink is, so a pale pencil line still comes out dark.
   for (let i = 255, left = Math.max(12, n * 0.0015); i >= 0 && left > 0; i--) { left -= seen[i] as number; deepest = i / 255; }

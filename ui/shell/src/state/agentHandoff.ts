@@ -16,21 +16,26 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
- * open another (the Terminal keeps its own tabs). The changes the Editor was asked to show are the same: a list from yesterday must
+ * open another (the Terminal keeps its own tabs). The changes and the places the Editor was asked to show are the same: a list from yesterday must
  * not open over the person's files again. One found in something saved is dropped: nobody is asking for it now.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places"]);
+/**
+ * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
+ * signature would open the Add box again at every start, and the words would stay in the saved layout.
+ */
+const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (params: Record<string, unknown>): boolean => typeof params.intent === "string" && ONCE_INTENTS.has(params.intent);
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
-  if (isRecord(params) && usedOnce(params)) return withoutIntent(params);
+  if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
   if (appId !== AGENT || !isRecord(params) || !Object.keys(params).some((k) => ONCE.has(k))) return params;
   const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
   return Object.keys(rest).length ? rest : undefined;
@@ -41,7 +46,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   if (!isRecord(params)) return params;
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
-  if (usedOnce(params)) return withoutIntent(params);
+  if (usedOnce(appId, params)) return withoutIntent(params);
   if (appId !== AGENT || !(params.send === true || params.source === "palette")) return params;
   const { send: _send, source, ...rest } = params;
   // The Agent sends whatever the search bar hands it, so that name is not kept either.
