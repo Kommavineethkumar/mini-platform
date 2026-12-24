@@ -1,6 +1,7 @@
 import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
+import { bringUpdateSpec } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { costPlatform, CostLimit, addCost, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
@@ -52,6 +53,7 @@ import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
+import { withGuide } from "./team/guide";
 import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
 import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
 import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
@@ -103,6 +105,7 @@ import {
   ASK_TOOL,
   BOT_MEMORY_TOOLS,
   BOT_STATE_SET,
+  BRING_UPDATE,
   DELEGATE_PARALLEL_TOOL,
   DELEGATE_TOOL,
   ESCALATE_MODEL,
@@ -307,7 +310,7 @@ const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
-  WAKE_SET, WAKE_LIST, WAKE_CANCEL,
+  WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE,
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
 const MAX_CHECKPOINTS = 10;
@@ -1023,6 +1026,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const workRun = !!(opts.mail || opts.work || conv.workOf || conv.mailOf);
   if (workRun) opts.mode = stricterMode(opts.mode, "ask");
   const quietHistorySnapshot = conv.bot ? structuredCopy(conv.history) : undefined;
+  // A look is not a turn of the chat: what the chat said about itself before it is what it says after (`leaveNoTurn`).
+  const beforeLook = conv.bot && opts.look && !isSub ? { lastStatus: conv.lastStatus, updatedAt: conv.updatedAt, doneAt: conv.doneAt } : undefined;
   const runId = input.resume?.id ?? input.admission?.runId ?? input.runId ?? newId("run");
   const sessionStartedAt = now();
   const startedAt = input.resume?.startedAt ?? sessionStartedAt;
@@ -1478,7 +1483,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const instructionsWall = await walledInstructions(p.store, opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
     ? await loadProjectInstructions(p, { conversation: conv, actions, task: runId, mode: guard.mode, scope: runContext, now: now() }).catch(() => undefined)
     : undefined), filesHere, conv.worktree?.path);
-  const loadedProjectInfo = instructionsWall.info;
+  // The guidelines of the team this person works with, once they turned them on. A sub-agent has its parent's.
+  const loadedProjectInfo = isSub ? instructionsWall.info : await withGuide(p.store, instructionsWall.info, conv, reviewScope);
   const pinnedSource = isSub ? undefined : opts.pinnedContext ?? conv.pinnedContext;
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
@@ -1633,6 +1639,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Labs (Wake me later, off by default): a bot's own run may set its next one (core/bot-wakes.ts).
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
+  // The bot is looking around by itself (core/bot-look-run.ts): it may bring its person something.
+  const looking = conv.bot && !isSub ? opts.look : undefined;
   // Labs (Live board, off by default): the run draws its thinking on a Canvas board and answers people's edits there.
   if (opts.liveBoard?.canvas !== undefined && !isSub) conv.canvas = opts.liveBoard.canvas;
   const board = opts.liveBoard && !isSub
@@ -1649,7 +1657,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let noteSpend: () => void = () => {};
   await board?.readKit();
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
   // lists the tools again so the new tool's actions are there.
@@ -1925,7 +1933,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     conv!.lastStatus = status;
     conv!.updatedAt = run.endedAt;
     conv!.doneAt = run.endedAt;
-    if (run.todo) conv!.todo = run.todo;
+    if (run.todo && !beforeLook) conv!.todo = run.todo;
     // A skill's steps belong to the run that followed them. They stay with the chat only while one
     // of its stops still has to hold (`keepSkillPlan`).
     if (executingPlan?.skill && conv?.activePlan?.id === executingPlan.id) {
@@ -1960,6 +1968,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (result !== undefined) run.result = result;
     }
     offGuard();
+    // A bot that looked around by itself said nothing in the chat: what it brought is kept beside it (core/bot-updates.ts), and
+    // its run in the ledger. Nobody typed its prompt, so neither the thread nor the next turn carries it.
+    if (beforeLook) {
+      const at = conv!.items.findIndex((i) => i.kind === "run" && i.runId === runId);
+      if (at >= 0) conv!.items.splice(Math.max(0, at - 1), at > 0 && conv!.items[at - 1]!.kind === "user" ? 2 : 1);
+      conv!.history = quietHistorySnapshot ?? conv!.history;
+      if (checkpointId) conv!.checkpoints = conv!.checkpoints?.filter((c) => c.id !== checkpointId);
+      Object.assign(conv!, beforeLook, { lastStatus: beforeLook.lastStatus === "running" || beforeLook.lastStatus === "waiting" ? "stopped" : beforeLook.lastStatus });
+    }
     repairHistory(conv!.history);
     // Labs (Stain): a run that touched a private tab or ran Incognito leaves its chat before it ends.
     await leaveStainChatIfWalled(p, runId, run, stainChat);
@@ -2384,6 +2401,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const r = await execWakeTool(tu.name, tu.input, botMem, wakeConversationId, { now: now(), newId, runId });
       if (r?.changed && !botMemSandboxed) await opts.onBotWakesChanged?.().catch(() => undefined);
       return r ? res(botMemSandboxed && r.changed ? `${r.content} (Dry run: nothing was saved.)` : r.content, r.isError) : undefined;
+    }
+    if (tu.name === BRING_UPDATE) {
+      if (!looking) return res("Updates are only brought when you look around by yourself. Say it in your answer.", true);
+      const r = await looking.bring(tu.input, runId);
+      return "error" in r ? res(r.error, true) : res("Kept for them. When there is nothing else, call finish_quiet_check.");
     }
     if (BOT_MEMORY_TOOLS.has(tu.name)) {
       if (!conv!.bot) return res("This tool is only available to Bot conversations.", true);

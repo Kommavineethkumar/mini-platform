@@ -60,6 +60,8 @@ import { MoltMount } from "./Molt"; // An open app's new version changes in plac
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { widgetGlanceOpen } from "../state/widgetGlance";
+import { comingSheet } from "../state/comingStore";
+import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
@@ -85,6 +87,8 @@ const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) =
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
+const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
+const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.WrapUpDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
 /** Start a place with a set of first items. */
@@ -144,6 +148,8 @@ export function Overlays() {
       {stepsSheet.value && <FirstStepsDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {handSheet.value && <HandWorkDialog />}
+      {wrapSheet.value && <WrapUpDialog />}
+      {comingSheet.value && <ComingDialog />}
       {helpSheet.value && <FirstDayDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
