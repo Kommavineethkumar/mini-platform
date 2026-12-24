@@ -16,7 +16,7 @@ export function DeletedShared<T>({ past, what, place, there, describe, onBack, o
   /** The item is in its room, so it is not deleted (any more). */
   there: (of: string) => boolean;
   /** How an item is known: its title, and a line of what is in it. */
-  describe: (value: T) => { title: string; line?: string };
+  describe: (value: T, of: string) => { title: string; line?: string };
   /** Put it back in its room, where it is still gone. It rejects with words that can be shown. */
   onBack: (item: Gone<T>) => Promise<void>;
   onClose: () => void;
@@ -45,7 +45,7 @@ export function DeletedShared<T>({ past, what, place, there, describe, onBack, o
         {items?.length === 0 && <p class="muted">Nothing was deleted in the last 30 days.</p>}
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         {!!items?.length && <ul role="list" aria-label={`Recently deleted ${what}`}>{items.map((g) => {
-          const { title, line } = describe(g.value), who = `Deleted by ${g.mine ? "you" : g.by.name.trim() || "a teammate"}, ${low(ago(g.at))}`;
+          const { title, line } = describe(g.value, g.of), who = `Deleted by ${g.mine ? "you" : g.by.name.trim() || "a teammate"}, ${low(ago(g.at))}`;
           return (
             <li key={g.of} data-flip-key={g.of}>
               <ListRow size="lg" wrap title={title} sub={sure === g.of ? "Delete it for good, with its earlier versions? Nobody can bring it back then." : line ? `${who} · ${line}` : who}

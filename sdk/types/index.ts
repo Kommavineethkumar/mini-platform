@@ -1378,7 +1378,7 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope; teamScope?: CollabScope }
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
-  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }

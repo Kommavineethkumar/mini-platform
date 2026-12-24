@@ -1241,6 +1241,25 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (d.restored === true || (e as Record<string, unknown>).restored === true) restorePending = true;
     if (online) void resynced(); else void sync();
   });
+  // The network or the portal is back: look now, also in a hidden view (its unsent changes go out), not when the back-off ends.
+  const backAgain = () => {
+    if (online || closed || accessRemoved) return;
+    retries = 0;
+    if (timer) { clearTimeout(timer); timer = null; }
+    void sync();
+  };
+  // The host's live feed of this org stopped or came back. Stopped may be only the feed, so the portal is asked: a room that
+  // looks live while nothing can reach it is the worst of the two.
+  sub("portal.feed", (e) => {
+    const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
+    if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
+    if (d.open === true) backAgain(); else if (visible) void catchUp(true);
+  });
+  const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
+  if (network.addEventListener) {
+    network.addEventListener("online", backAgain);
+    offs.push(() => network.removeEventListener?.("online", backAgain));
+  }
   const offLocal = host.onLocal?.((m) => {
     if (closed || accessRemoved || m.room !== room || m.scopeKey !== scope.key) return;
     const receipt = m.payload;
@@ -1452,7 +1471,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     setVisible(v) {
       visible = v;
       if (!v && timer) { clearTimeout(timer); timer = null; }
-      if (v && !online) void sync();
+      if (v) backAgain();
     },
     close() {
       if (closed) return;
@@ -1715,8 +1734,16 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   // ---- status, throttled to 2/s towards the shell pill
   let lastStatusPost = -Infinity;
   let statusTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Changes kept on this device until the portal takes them. One on its way right now is not one: a count that blinks says nothing. */
+  const waiting = () => {
+    let n = 0;
+    if (scope.kind !== "personal") for (const op of pending.values()) if (durableDrafts.has(op)) n++;
+    return n;
+  };
+  let saidWaiting = 0;
+  const tellWaiting = () => { if (!closed && waiting() !== saidWaiting) postStatus(); };
   // The shell already hides its collaboration pill for a closed room.
-  const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
+  const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, ...((saidWaiting = waiting()) ? { waiting: saidWaiting } : {}), peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
   function postStatus() {
     if (preview || !host.post) return;
     const wait = lastStatusPost + 500 - Date.now();
@@ -1874,6 +1901,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       refresh(touched, "remote");
     }
     setStatus(r.offline ? "offline" : "live");
+    tellWaiting();
   }
 
   let reloading: Promise<void> | null = null;
@@ -1970,6 +1998,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     });
     if (num(res.head) && res.head > doc.head) doc.head = res.head;
     refresh(stale, "remote");
+    tellWaiting();
     return errors;
   }
 

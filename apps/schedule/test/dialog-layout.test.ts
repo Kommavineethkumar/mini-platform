@@ -73,6 +73,8 @@ describe("the folded lines", () => {
   it("says how much there is to talk about, and afterwards what came of it", () => {
     expect(talkSaid([], NOTHING, false)).toEqual({ title: "What to talk about" });
     expect(talkSaid([p("a"), p("b")], NOTHING, false)).toEqual({ title: "What to talk about", said: "2 points" });
+    expect(talkSaid([p("a")], NOTHING, false, 2)).toEqual({ title: "What to talk about", said: "1 point, 2 steps still open from before" });
+    expect(talkSaid([], NOTHING, false, 1)).toEqual({ title: "What to talk about", said: "1 step still open from before" });
     expect(talkSaid([p("a", true), p("b")], NOTHING, false)).toEqual({ title: "What to talk about", said: "2 points, 1 still open" });
     expect(talkSaid([p("a", true), p("b"), p("c")], left, true)).toEqual({ title: "What came of it", said: "1 decided, 1 next step, 2 not talked about" });
     expect(talkSaid([], NOTHING, true)).toEqual({ title: "What came of it" });
