@@ -13,7 +13,7 @@ import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, 
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
-import { kindOf, type NoteKind, type NoteView } from "../core";
+import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
 import { BatonReviewSlot, BatonStripSlot } from "../labs/BatonSlots";
 import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
@@ -48,7 +48,10 @@ export interface NoteEditorProps {
   current: NoteView | undefined; draft: string; draftTitle: string; previewDraft: string;
   mode: Mode; setMode: (next: Mode) => void;
   peerEditing: { name: string } | undefined;
-  togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>; deleting: string | null; onDelete: () => void; onShareBrief: () => void; copy: () => Promise<boolean>;
+  togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>;
+  /** Say whether agents may change the open note or only read it. Absent where agents cannot reach the notes (a team's). */
+  setAgentAccess?: (access: AgentAccess) => Promise<void>;
+  deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; copy: () => Promise<boolean>;
   /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
@@ -81,7 +84,7 @@ function selKey(sel: Sel): string {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, copy, files,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -149,7 +152,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
+                surface={surface} copy={copy} files={files} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} />
             </div>
           </div>
           {dayStrip}
@@ -227,6 +230,7 @@ export function NoteEditor({
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <>Edited {agoLow(current.updatedAt)}</>}
             <span style={{ flex: 1 }} />
+            {agentsOnlyRead(current) && <span class="agents-read" title="Only you can change this note. Change this under More."><Icon name="lock" size={11} /> Agents can only read</span>}
             <span class="count" title="Reading time at about 220 words a minute">{wordsLine(previewing?.words ?? wordsCount)}</span>
           </div>
         </>

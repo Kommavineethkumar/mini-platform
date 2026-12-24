@@ -831,8 +831,25 @@ impl Store {
             Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
-        conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+        conn.prepare_cached("PRAGMA data_version")
+            .and_then(|mut st| st.query_row([], |r| r.get::<_, i64>(0)))
             .ok()
+    }
+    /// Whether the kv cache may answer (and be filled by) the read that is about to run: true once it has been
+    /// checked against commits by other connections. False while the writer is busy, because waiting for it would put
+    /// readers behind writers; the caller then reads the database through the pool.
+    fn kv_cache_fresh(&self) -> bool {
+        // An in-memory store has one connection, so nobody else can write to it.
+        if self.path.is_none() {
+            return true;
+        }
+        match self.try_external_data_version() {
+            Some(version) => {
+                self.kv_cache.observe_external(version);
+                true
+            }
+            None => false,
+        }
     }
     pub fn workspace_revision(&self) -> u64 {
         self.workspace_revision.load(Ordering::SeqCst)
@@ -2938,8 +2955,11 @@ impl Store {
     /// falling back to SQLite (and populating the cache with a lock-free write-sequence guard) on miss.
     pub fn kv_get_arc(&self, namespace: &str, key: &str) -> MiniResult<Option<Arc<Value>>> {
         let prot_epoch = self.protection.lifecycle_epoch();
-        if let Some(hit) = self.kv_cache.get(prot_epoch, namespace, key) {
-            return Ok(hit);
+        let fresh = self.kv_cache_fresh();
+        if fresh {
+            if let Some(hit) = self.kv_cache.get(prot_epoch, namespace, key) {
+                return Ok(hit);
+            }
         }
         let write_seq = self.kv_cache.write_seq();
         let s: Option<String> = {
@@ -2958,7 +2978,7 @@ impl Store {
             }
             None => (None, 0),
         };
-        if self.protection.lifecycle_epoch() == prot_epoch {
+        if fresh && self.protection.lifecycle_epoch() == prot_epoch {
             self.kv_cache
                 .put_if_unmodified(prot_epoch, write_seq, namespace, key, val.clone(), raw_len);
         }
@@ -2988,9 +3008,15 @@ impl Store {
             return Ok(out);
         }
         let prot_epoch = self.protection.lifecycle_epoch();
+        let fresh = self.kv_cache_fresh();
         let mut misses: Vec<&str> = Vec::new();
         for k in keys {
-            match self.kv_cache.get(prot_epoch, namespace, k) {
+            let hit = if fresh {
+                self.kv_cache.get(prot_epoch, namespace, k)
+            } else {
+                None
+            };
+            match hit {
                 Some(Some(v)) => {
                     out.insert(k.clone(), (*v).clone());
                 }
@@ -3029,7 +3055,7 @@ impl Store {
             rows
         };
         let opener = self.protection.batch_opener("kv");
-        let can_cache = self.protection.lifecycle_epoch() == prot_epoch;
+        let can_cache = fresh && self.protection.lifecycle_epoch() == prot_epoch;
         for (k, s) in raw {
             let raw_len = s.len();
             let v = self.kv_value_with(&opener, namespace, &k, &s)?;

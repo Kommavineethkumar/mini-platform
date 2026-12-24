@@ -3,6 +3,8 @@
 // (`applyVisual`), and the answer says what was understood with the reading "From sentence to app" already makes (`readSentence`).
 // Pure: no I/O and no clock. The worker keeps the draft (persist.ts `addDraft`). Nothing here installs, exports or publishes: a draft
 // becomes an app only when a person presses Install in Builder and agrees to the install review (DECISIONS D31).
+// With a sentence, the draft also keeps the words (`asked`): opened in Mini, Start has them in its box, and Make it builds the app
+// with the person's model. The template draft stays for a copy with no model.
 import { blueprint } from "./blueprints";
 import { applyPlan, nsFromName, planFromPrompt, widgetTitlesFor, type Plan } from "./scaffold";
 import { couldNotMake, readSentence } from "./sentenceApp";
@@ -11,7 +13,7 @@ import { applyVisual, block, visualOf, type BlockKind, type VisualBlock } from "
 
 export const DRAFT_CREATE = "builder.draft.create.v1";
 /** The limits the manifest's input schema states. */
-export const MAX_SENTENCE = 600;
+export const MAX_SENTENCE = 2000;
 export const MAX_NAME = 40;
 export const MAX_BLOCKS = 12;
 export const MAX_BLOCK_TEXT = 200;
@@ -29,6 +31,8 @@ export interface DraftCreateOutput {
   /** The draft's id in Builder (its project id), not the id of an installed app: nothing is installed. */
   draftId: string;
   name: string;
+  /** What happens now, for whoever called this to pass on. */
+  next: string;
   /** The words Builder made something from, and what each made. */
   understood: { words: string; made: string[] }[];
   /** The words that asked for something Builder cannot make, each with the reason. */
@@ -63,6 +67,22 @@ function blocksOf(raw: unknown): VisualBlock[] {
   });
 }
 
+const NEXT_ASKED = 'Nothing is built yet. In Builder the person opens this app under Your apps, reads the words in the box and presses Make it; Builder then builds the whole app from them. "understood" and "notMade" are only about the plain template used on a Mini with no AI model, so do not tell the person something cannot be made because of them.';
+const NEXT_BLOCKS = "The page is laid out as a draft. The person opens it in Builder under Your apps to look at it, change it and add it to their Mini.";
+
+/** The words as they were given, with their lines, for the box on Start. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const asWritten = (v: string) => v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_SENTENCE);
+
+/**
+ * What Start offers for a draft an agent asked for: its words in the box, to read and change, and the project to build in. Null
+ * for any other draft, and once the app is built. Nothing is built from here: the person presses Make it.
+ */
+export function askedArrival(d: Pick<Draft, "projectId" | "asked" | "app" | "visual" | "name"> | null | undefined): { id: string; from: "agent"; title: string; prefill: string; project: string } | null {
+  if (!d?.projectId || d.app || d.visual || typeof d.asked !== "string" || !d.asked.trim()) return null;
+  return { id: `asked-${d.projectId}`, from: "agent", title: d.name, prefill: d.asked.slice(0, MAX_SENTENCE), project: d.projectId };
+}
+
 /** The plan with the name the caller gave, and everything that follows from a name. */
 function named(plan: Plan, name: string): Plan {
   if (!name || name === plan.name) return plan;
@@ -82,7 +102,9 @@ export function draftFromRequest(raw: unknown, projectId: string): { draft: Draf
   if (!words) throw invalid("Give a sentence that describes the app, or a name and its blocks.");
   const plan = named(planFromPrompt(words), name);
   const made = applyPlan(plan, { publisherId: "", publisherName: "" });
-  const draft = { ...(blocks.length ? applyVisual(made, { ...visualOf(made), blocks }) : made), projectId };
+  // Blocks are a page laid out already; words alone are what Start offers to build (`askedArrival`).
+  const asked = blocks.length || typeof input.sentence !== "string" ? "" : asWritten(input.sentence);
+  const draft = { ...(blocks.length ? applyVisual(made, { ...visualOf(made), blocks }) : made), projectId, ...(asked ? { asked } : {}) };
   const reading = readSentence(words, draft, plan);
   const label = new Map(reading.parts.map((p) => [p.id, p.detail ? `${p.label}: ${p.detail}` : p.label]));
   return {
@@ -90,6 +112,7 @@ export function draftFromRequest(raw: unknown, projectId: string): { draft: Draf
     output: {
       draftId: projectId,
       name: draft.name,
+      next: asked ? NEXT_ASKED : NEXT_BLOCKS,
       understood: reading.phrases.filter((p) => p.parts.length > 0).map((p) => ({ words: p.text, made: p.parts.map((id) => label.get(id) ?? id) })),
       notMade: couldNotMake(reading).map((p) => ({ words: p.text, reason: p.missing ?? "Builder has no blueprint that makes this." })),
     },

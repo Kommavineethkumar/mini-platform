@@ -264,8 +264,8 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
 /** Open apps the rail adds to its pinned icons, at most. */
 const RAIL_OPEN = 5;
 
-/** The list layouts whose rows the arrows walk (rows.tsx onListKey); the others keep their own keys. */
-const ARROW_LISTS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["browser", "day", "stacks", "zero", "sites"]);
+/** The layouts with keys of their own over their rows; in the others the arrows walk the list (rows.tsx onListKey). */
+const OWN_KEYS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["rooms", "journal", "tape"]);
 
 /** The header's "Sidebar layout" menu button. */
 function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: MouseEvent) => void }) {
@@ -497,6 +497,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           </button>
           {lay === "day" && <DayHeader />}
           {lay === "thread" && <ThreadHeader />}
+          {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
+          {(lay === "day" || lay === "stacks") && pins.length > 0 && (
+            <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
+              {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
+            </RovingStrip>
+          )}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
             <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
@@ -516,7 +522,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={!rail && !OWN_KEYS.has(lay) ? "" : undefined} onKeyDown={!rail && !OWN_KEYS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>

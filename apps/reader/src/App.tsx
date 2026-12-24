@@ -1,4 +1,4 @@
-import type { ComponentChildren, ComponentType } from "preact";
+import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
@@ -29,6 +29,8 @@ import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
+import { lazyPanel } from "./lazyPanel";
+import { useReaderLabs } from "./labs/useReaderLabs";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { ExcerptChip } from "./study/ExcerptChip";
@@ -44,29 +46,12 @@ import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
-type PanelPending = { loading?: ComponentChildren; onLoadFailed?: () => void };
-
-/** Defer secondary modal/panel chunks until first open; subsequent opens render synchronously from cache. */
-function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P & PanelPending> {
-  let cached: ComponentType<P> | null = null;
-  let pending: Promise<ComponentType<P>> | null = null;
-  return function LazyPanel(props: P & PanelPending) {
-    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
-    useEffect(() => {
-      if (cached) { setComp(() => cached); return; }
-      let live = true;
-      pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
-      pending.then((c) => { if (live) setComp(() => c); }, () => { if (live) props.onLoadFailed?.(); });
-      return () => { live = false; };
-    }, []);
-    return Comp ? <Comp {...props} /> : props.loading ?? null;
-  };
-}
-
 const Presentation = lazyPanel(() => import("./view/Presentation").then((m) => m.Presentation));
 const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.PrintDialog));
 const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properties));
 const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
+const LabPanels = lazyPanel(() => import("./labs/LabPanels").then((m) => m.LabPanels));
+const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 type ReviewTools = {
   source: "document" | "link";
   ownsDocument: () => boolean;
@@ -740,6 +725,12 @@ export function App() {
   const visibleReviewTools = reviewTools && (reviewTools.Panel || currentReviewTools(reviewTools)) ? reviewTools : undefined;
   const ReviewPanel = visibleReviewTools?.Panel;
   const reviewToolbarContextVisit = commentsContextVisit.current;
+  // The Reader's Labs tools (src/labs/): one panel beside the page at a time, never with Study or a review. Off, nothing runs.
+  const labs = useReaderLabs({
+    session, pages: pagesHandle, block: blockTarget, view: () => ui.current.view(), observe: (n) => observePage(n),
+    tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
+    focusPage: () => scroller.current?.focus({ preventScroll: true }),
+  }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
     const visit = ++reviewVisit.current;
@@ -789,6 +780,7 @@ export function App() {
       } } });
     }
   }
+  const termIndex = labs.terms && typeof labs.terms === "object" ? labs.terms.index : null;
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -1042,6 +1034,7 @@ export function App() {
   };
   const pageFindOn = ready && view === "page" && findOpen;
   const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
+  useEffect(() => { if (query) labs.unlight(); }, [query]);
   const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
   const findOpts = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
   const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
@@ -1415,7 +1408,7 @@ export function App() {
     if (view === "reflow") {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
-        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1423,7 +1416,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} study={presenting ? null : recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on)} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on)} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1507,6 +1500,9 @@ export function App() {
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);
             study.setOpen(true);
           }}><Icon name="bookmark" size={14} />{study.study.excerpts.length ? "Study this PDF" : "Start studying this PDF"}</button>}
+          {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="columns" size={14} />Compare with another version…</button>}
+          {labs.on.facts && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("facts"); }}><Icon name="list" size={14} />Dates, amounts and duties</button>}
+          {labs.on.terms && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("terms"); }}><Icon name="book" size={14} />Terms in this PDF</button>}
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
@@ -1592,6 +1588,9 @@ export function App() {
         <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
+      {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}
+        onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
+      {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && study.on && study.keeps && view === "page" && picked?.generation === s.generation && (
         <ExcerptChip where={() => pagesHandle.current?.selectionEnd?.() ?? null} root={rootRef} stage={scroller} onExcerpt={study.excerpt} />

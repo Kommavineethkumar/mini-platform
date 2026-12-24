@@ -12039,14 +12039,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.5.0",
-    "sha256": "b5f0af53e7076eeb7e0140977d214e994a9a6e44e9d37d7b947a886953bb2c5f",
-    "size": 355314,
+    "version": "1.6.0",
+    "sha256": "b7475a228c4311ee9a3656849cc6c4ebe856c4ca0962b408519d15e6a1c2903c",
+    "size": 443487,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12431,6 +12431,27 @@
           "title": "Approve and deny on the dashboard",
           "description": "Show Approve and Deny on each request in Needs you. Turn off to decide in Requests only. Your organization may decide this for you.",
           "default": true
+        },
+        {
+          "key": "labsWrapup",
+          "type": "boolean",
+          "title": "Labs: Wrap up the day",
+          "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what is first tomorrow, with one line you can write for tomorrow. You can change the hour on the card. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLookcloser",
+          "type": "boolean",
+          "title": "Labs: Look closer",
+          "description": "Adds a Look closer button to widgets that hold more than fits. It opens the widget large over the Dashboard: every row, a bigger chart with its values, when it was updated, Refresh and a way to its app. With the keyboard, press L while a widget's button has the focus; Escape goes back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCalmboard",
+          "type": "boolean",
+          "title": "Labs: Only what changed",
+          "description": "Adds an Only what changed button to the Dashboard's bar. While it is on, tiles that say the same as when you last looked today turn softer, and tiles that say something else keep their full strength with the word Changed. It compares what the tiles show, not how fresh they are, and leaves tiles it can't compare as they are. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "orgSettings": [
@@ -12474,8 +12495,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -17796,14 +17815,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "sha256": "0f6afbfc65cf6989360ab438833f370664beb44779af0164d6379cd36e38a2e6",
     "size": 862179,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18531,20 +18550,41 @@
           "title": "Labs: Study review",
           "description": "Review the excerpts you kept with Study on spaced days, on their own page: the passage is covered where you read it, your own words on it are the cue, and you say how well you recalled it, which sets when it comes back. Margin dots show which passages are held, fading or due. Needs Study. Kept on this device. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsCompare",
+          "type": "boolean",
+          "title": "Labs: What changed between two PDFs",
+          "description": "Compare the PDF you have open with another version of it and read what changed as a list: words added, removed and edited, with their pages. Press one to go to it. Line breaks, page numbers and other layout differences are not counted. The other file is read on this device and closed again. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsKeyFacts",
+          "type": "boolean",
+          "title": "Labs: Dates, amounts and duties",
+          "description": "List the dates and deadlines, amounts of money and percentages, duties and contact details in a PDF, each with its sentence and page. Press one to go to it, copy a list as a table, or save it to Notes. Found on this device by rules, without an assistant. Duties are found in English only. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTerms",
+          "type": "boolean",
+          "title": "Labs: Terms explained",
+          "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19779,6 +19819,27 @@
             "none"
           ],
           "default": "toast"
+        },
+        {
+          "key": "labsPractice",
+          "type": "boolean",
+          "title": "Labs: Practice run",
+          "description": "A Practice button beside Run in a recipe goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would send. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRoutineWeek",
+          "type": "boolean",
+          "title": "Labs: Your week of routines",
+          "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRunDetail",
+          "type": "boolean",
+          "title": "Labs: What this run found",
+          "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -21812,14 +21873,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.4.1",
+    "version": "1.5.0",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.4.1",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22717,6 +22778,27 @@
           "type": "boolean",
           "title": "Labs: Drop files to paste paths",
           "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCommandList",
+          "type": "boolean",
+          "title": "Labs: Commands in this session",
+          "description": "A list of the commands you ran in a terminal session, newest first, with how each one ended and how long it took. Press one to go to it in the output. You can copy it, copy what it printed, put it back at the prompt, or select several to save as a snippet or copy as steps. The list is kept in memory only, and lines that look like secrets are left out. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsStickyCommand",
+          "type": "boolean",
+          "title": "Labs: Keep the command in sight",
+          "description": "When you scroll back through long output, one line at the top of the pane shows the command that printed it and how it ended. Press it to go to the start of that command. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOpenErrors",
+          "type": "boolean",
+          "title": "Labs: Errors you can open",
+          "description": "When a command fails, Terminal reads what it printed for errors that name a file and a line, and lists them so you can open each one in place. It reads them on this computer and sends nothing anywhere. Works with common compilers, linters and test runners. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

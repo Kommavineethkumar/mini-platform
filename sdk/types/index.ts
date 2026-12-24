@@ -28,6 +28,7 @@ export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
+export * from "./launcherSettings"; // what a person changed about it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";

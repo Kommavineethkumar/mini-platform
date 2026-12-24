@@ -165,11 +165,12 @@ export const glanceEnv: GlanceEnv = {
     await pressTopbarAction(appId, a);
   },
   open,
-  ask(to, text, bot) {
+  ask(to, text, bot, files) {
     const who = bot === undefined ? undefined : glanceBots.peek().find((b) => b.id === bot) ?? glanceChat.peek()?.with;
-    asker.ask(to, text, who);
+    asker.ask(to, text, who, files);
   },
   chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
+  steer: (text) => asker.steer(text),
   clearMade: () => asker.clearMade(),
   async resume(key) {
     const row = rowOf(key);

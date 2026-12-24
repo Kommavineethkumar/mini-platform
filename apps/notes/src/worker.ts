@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
@@ -416,6 +416,20 @@ async function forkOriginal(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?:
 }
 
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
+
+/** Before any change to a stored note: one the person marked read-only for agents is changed by the person alone (D91). */
+function mayChange(note: Note, ctx: WorkerCtx): void {
+  if (agentsOnlyRead(note) && !fromPerson(ctx.actor)) throw new Error(AGENTS_ONLY_READ);
+}
+
+/** The `agentAccess` an update asks for, or undefined for none. Only the person may ask; anyone else is told so, not ignored. */
+function askedAccess(raw: unknown, ctx: WorkerCtx): AgentAccess | undefined {
+  if (raw === undefined) return undefined;
+  if (!fromPerson(ctx.actor)) throw new Error("Only the person can say what agents may do with a note.");
+  if (raw !== "read" && raw !== "change") throw new Error('"agentAccess" must be read or change');
+  return raw;
+}
+
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
 
@@ -521,8 +535,10 @@ export default defineWorker<NotesActions>({
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     const id = requireId(input?.id);
     const kind = optionalKind(input?.kind);
+    const access = askedAccess(input?.agentAccess, ctx);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
+    mayChange(cur, ctx);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
     // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
@@ -532,6 +548,13 @@ export default defineWorker<NotesActions>({
     // Reclassifying: only when the kind asked for is not what the note already is, so a stored note is not rewritten for nothing.
     const rekind = kind !== undefined && kind !== kindOf(cur);
     if (rekind) next = withKind(next, kind);
+    // Marking is not an edit: a call that does nothing else keeps the time the note was last changed, and its place in the list.
+    const remark = access !== undefined && (access === "read") !== agentsOnlyRead(cur);
+    if (remark) next = withAgentAccess(next, access);
+    if (remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) {
+      await kv.set(ctx, next, input.expectedWorkspace);
+      return { note: view(next) };
+    }
     if (next.text !== cur.text || next.pinned !== cur.pinned || rekind) {
       // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
       // else writes over is always kept in History, so an edit a pane held and never took is not lost.
@@ -544,7 +567,7 @@ export default defineWorker<NotesActions>({
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
       await publishSidebar(ctx);
       // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
-      const undo = kept && next.pinned === cur.pinned && !rekind ? undoText(kept, cur.text, next) : null;
+      const undo = kept && next.pinned === cur.pinned && !rekind && !remark ? undoText(kept, cur.text, next) : null;
       if (undo) return { note: view(next), undo };
     }
     return { note: view(next) };
@@ -580,6 +603,7 @@ export default defineWorker<NotesActions>({
     const revisionId = requireRevisionId(input?.revisionId);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
+    mayChange(cur, ctx);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
@@ -600,6 +624,7 @@ export default defineWorker<NotesActions>({
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) return { deleted: false };
+    mayChange(cur, ctx);
     // An undo from the bar names the note as the change left it: one edited since is left alone.
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
     if (input.expectedTrashedAt !== undefined) {
@@ -643,6 +668,7 @@ export default defineWorker<NotesActions>({
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}. It may have been deleted permanently.`);
     if (!isTrashed(cur)) return { note: view(cur), restored: false };
+    mayChange(cur, ctx);
     // Everything else comes back as it was: text, pin, history and the time it was last edited.
     const { trashedAt: _trashedAt, ...next } = cur;
     const expected = input.expectedTrashedAt;

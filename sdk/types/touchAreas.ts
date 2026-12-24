@@ -41,6 +41,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "actions.invoke", name: "Other apps' actions", icon: "puzzle" },
     { id: "skills.write", name: "Saved skills", icon: "puzzle" },
     { id: "shell.views", name: "Open other apps", icon: "layers" },
+    { id: "shell.launcher", name: "Launcher", icon: "search" },
     { id: "schedule", name: "Schedule", icon: "clock" },
   ] },
 ];
