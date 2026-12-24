@@ -81,14 +81,14 @@ const key = (k: string, target: EventTarget = document.activeElement ?? document
   act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 /** Open the session `s-kept` with this path kept on this device and these entries in its room. */
-async function openSession(o: { trail?: unknown[]; entries?: { id: string; value: unknown }[]; kv?: Record<string, unknown>; listed?: Record<string, unknown> } = {}) {
+async function openSession(o: { trail?: unknown[]; entries?: { id: string; value: unknown }[]; kv?: Record<string, unknown>; listed?: Record<string, unknown>; times?: { starts: number; ends: number } } = {}) {
   if (o.trail) fx.kv.set(TRAIL_BOOK_KEY, [{ key: SESSION, trail: o.trail }]);
   for (const [k, v] of Object.entries(o.kv ?? {})) fx.kv.set(k, v);
   fx.rooms.set("sessions", fakeRoom(o.listed ? [{ id: SESSION, value: { title: "Spring launch", kind: "review", by, at: 1, ...o.listed } }] : []));
   fx.rooms.set("*", fakeRoom(o.entries ?? []));
   await act(async () => { render(<App />, root); });
   await flush();
-  await act(async () => { await fx.params?.({ session: SESSION, title: "Spring launch", kind: "review" }); });
+  await act(async () => { await fx.params?.({ session: SESSION, title: "Spring launch", kind: "review", ...o.times }); });
   await flush();
 }
 const header = () => root.querySelector("header.bar");
@@ -484,8 +484,8 @@ describe("Every device knows where the app came from", () => {
     expect(chip()).toBeNull();
   });
 
-  it("a listing written again when the session opens keeps its app, beside its keys", async () => {
-    await openSession({ listed: { ...REVIEWED, made: { project: "p9" }, title: "Older title" } });
+  it("a listing written again when Schedule opens the session keeps its app, beside its keys", async () => {
+    await openSession({ listed: { ...REVIEWED, made: { project: "p9" }, title: "Older title" }, times: { starts: 10, ends: 20 } });
     const list = fx.rooms.get("sessions") as ReturnType<typeof fakeRoom>;
     expect(list.update).toHaveBeenCalledWith(SESSION, expect.objectContaining({ title: "Spring launch", review: "abcdefgh12345678", made: { project: "p9" } }));
   });

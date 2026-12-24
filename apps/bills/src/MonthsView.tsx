@@ -1,0 +1,41 @@
+// “By month”: this month and the eleven after it, so the expensive one stands out. A month opens to show its bills.
+import { ErrorNote, ListRow, Skeleton } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { Amount, sayAmount, useMoney } from "./amounts";
+import { BarRow } from "./BarRow";
+import { dateText, monthName } from "./days";
+import { dearest, type MonthOut } from "./outlook";
+import { bills, explain } from "./useBills";
+
+export function MonthsView({ today, version, onOpen }: { today: string; version: number; onOpen: (id: string) => void }) {
+  const m = useMoney();
+  const [months, setMonths] = useState<MonthOut[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    bills.call("bills.year.v1", {}).then((r) => { if (live) { setMonths(r.months); setError(""); } }, (e) => { if (live) setError(explain(e)); });
+    return () => { live = false; };
+  }, [version, today]);
+  if (error) return <ErrorNote error={error} />;
+  if (!months) return <div aria-hidden="true"><Skeleton height={34} /></div>;
+  const of = months.map((x) => x.amount), most = dearest(months);
+  return (
+    <div class="bi-groups">
+      <p class="bi-say">{most ? `${monthName(most.month.month, today)} costs the most, ${sayAmount(m, most.month.amount, most.month.estimated)}${most.because ? `, because of ${most.because}` : ""}.` : "Every month costs about the same."}</p>
+      <ul class="bi-bars">{months.map((x, i) => {
+        const isOpen = open === x.month, full = monthName(x.month, today);
+        // The year is said once, where it begins.
+        const name = i === 0 || x.month.endsWith("-01") ? full : full.replace(/ \d+$/, "");
+        return (
+          <li key={x.month}>
+            <BarRow name={name} note={i === 0 ? "this month in full" : undefined} strong={x.month === most?.month.month} value={x.amount} of={of} estimated={x.estimated} expanded={isOpen} controls={`bi-m-${x.month}`} onClick={() => setOpen(isOpen ? null : x.month)} />
+            {isOpen && (x.bills.length ? <ul id={`bi-m-${x.month}`} class="bi-card bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
+              <li key={b.id}><ListRow title={b.name} sub={b.times > 1 ? `${b.times} payments` : dateText(b.date, today)} trail={<Amount value={b.amount} of={x.bills.map((y) => y.amount)} estimated={b.estimated} />} onClick={() => onOpen(b.id)} /></li>
+            ))}</ul> : <p id={`bi-m-${x.month}`} class="muted bi-inside">Nothing comes out this month.</p>)}
+          </li>
+        );
+      })}</ul>
+    </div>
+  );
+}

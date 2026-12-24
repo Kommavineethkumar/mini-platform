@@ -93,6 +93,13 @@ export interface BoxShape {
    * rectangle with those words, which is also what a build that does not know the field shows. Unknown keys inside it are kept.
    */
   card?: unknown;
+  /**
+   * Where the shape's words came from (shapeSource.ts, docs/design/sources.md): a `SourceRef` from the SDK, for the button that opens
+   * the place again. On a board other people can open only a page's address is ever written here; a PDF's path, a note or a chat stays
+   * on this device. A copy of the shape carries it. Read strictly (`sourceOf`, `parseSource`): one that does not read is no source and
+   * the rest of the shape stands. A build that does not know the field keeps it and shows no button.
+   */
+  source?: unknown;
 }
 
 /** The talk a made frame was talked over in: its key and nothing else. */
@@ -243,7 +250,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -284,8 +291,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `sketched`, `talk` and `review` are not refused here: one that does not read (`readSketched`, `frameTalkKey`, `frameReviewKey`)
-  // is read as none, and the rest of the frame stands.
+  // `source` (shapeSource.ts), `sketched`, `talk` and `review` are not refused here: one that does not read (`sourceOf`, `readSketched`,
+  // `frameTalkKey`, `frameReviewKey`) is read as none, and the rest of the shape stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }

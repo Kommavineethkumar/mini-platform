@@ -19,6 +19,7 @@ import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
 import { placeSeams, seamTabNote, watchSeams } from "./seams";
 import { goToPassage, passageParams, seamPassages } from "./seamPassage";
+import { watchReaderSelection } from "./readerSelection";
 import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startXrayCuts } from "./xrayCuts";
@@ -124,6 +125,7 @@ async function start() {
     render(<Main />, root);
     watchSeams();
     placeSeams();
+    watchReaderSelection(mini);
     watchPointParts();
     startOrgPolicy();
     startSiteLayout();
