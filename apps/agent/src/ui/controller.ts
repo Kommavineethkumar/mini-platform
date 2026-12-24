@@ -81,8 +81,11 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
+import { carryChat } from "../core/team/carry";
+import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
-import { parseGoalCommand } from "../core/templates";
+import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -162,6 +165,7 @@ import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMoved
 import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { askProjectNames, projectNamesOn } from "./projectNames";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -219,6 +223,8 @@ const ADMITTED_SEND = "A run had already started on this message, so it may have
 
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
+/** The answers the person kept (core/kept-answers.ts). */
+const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = 50;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
@@ -621,6 +627,7 @@ export class Controller {
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
+    platform.projectNames = { offered: projectNamesOn, look: askProjectNames };
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -1223,6 +1230,7 @@ export class Controller {
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
+      this.loadKeptAnswers(),
       this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
@@ -3333,6 +3341,8 @@ export class Controller {
     // Stain (labs): the chat's kept washes and vouches go with it, from storage too (lab on or off).
     this.stainKeptStore.update((l) => forgetStainKeptChat(l, id));
     this.set({ stainKept: this.stainKeptStore.list });
+    // Its kept answers go too: their first words must not outlast it.
+    void this.changeKeptAnswers((l) => dropChatAnswers(l, id)).catch((e: unknown) => console.warn("[agent] a deleted chat's kept answers could not be removed", e));
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -3464,6 +3474,9 @@ export class Controller {
   projects(): string[] {
     return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
   }
+
+  /** Set by the full view while it shows a page other than the chat (Tasks, Bots…): brings the chat back. */
+  leavePage: (() => void) | undefined;
 
   startRename(id: string | undefined) {
     this.set({ renaming: id });
@@ -8685,6 +8698,79 @@ export class Controller {
     this.set({ templates });
   }
 
+  /** Keep a message to send again: it leads the "/" list under its first words. Resolves to its name there. */
+  async savePrompt(text: string): Promise<string> {
+    const kept = savedPromptOf(text, this.state.templates);
+    if (kept) return kept.name;
+    const taken = [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...this.state.templates, ...(this.state.skills ?? [])].map((x) => x.name);
+    const prompt = savedPrompt(text, taken);
+    await this.saveTemplate(prompt);
+    return prompt.name;
+  }
+
+  /** Remove a saved prompt, with Undo: it comes back as it was, in its place in the "/" list. */
+  async removePrompt(id: string): Promise<void> {
+    const at = this.state.templates.findIndex((t) => t.id === id);
+    const was = this.state.templates[at];
+    if (!was) return;
+    await this.deleteTemplate(id);
+    this.offerUndo("Removed from saved prompts", async () => {
+      if (this.state.templates.some((t) => t.name === was.name)) throw new Error("Another prompt has that name now, so this one was not put back.");
+      const templates = [...this.state.templates.slice(0, at), was, ...this.state.templates.slice(at)];
+      await this.mini.kv.set(TEMPLATES_KEY, templates.filter((t) => !t.id.startsWith("file:")));
+      this.set({ templates });
+    });
+  }
+
+  // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
+
+  private undoCount = 0;
+  private offerUndo(text: string, undo: () => Promise<void>) {
+    this.set({ undoNote: { id: ++this.undoCount, text, undo } });
+  }
+
+  private async loadKeptAnswers(): Promise<void> {
+    try {
+      this.set({ keptAnswers: readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY)) });
+    } catch { /* The list is read again before it is changed. */ }
+  }
+
+  private keptWork: Promise<unknown> = Promise.resolve();
+  /** One change at a time, each on the list as stored now: another window of the Agent may have changed it. */
+  private changeKeptAnswers(change: (list: KeptAnswer[]) => KeptAnswer[]): Promise<void> {
+    const work = this.keptWork.catch(() => {}).then(async () => {
+      const was = readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY));
+      const next = change(was);
+      if (next.length !== was.length) await this.mini.kv.set(KEPT_ANSWERS_KEY, next);
+      this.set({ keptAnswers: next });
+    });
+    this.keptWork = work;
+    return work;
+  }
+
+  /** Mark an answer of the open chat to find it again under Kept in the chat list. */
+  async keepAnswer(item: string, plain: string): Promise<void> {
+    const chat = this.state.conv?.id;
+    if (!chat) throw new Error("Open the chat first.");
+    await this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text: keptWords(plain), at: Date.now() }));
+  }
+
+  /** Take the mark off, with Undo. The answer stays in its chat. */
+  async unkeepAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    const was = this.state.keptAnswers?.find((x) => x.chat === k.chat && x.item === k.item);
+    if (!was) return;
+    await this.changeKeptAnswers((l) => dropAnswer(l, was));
+    const { chat, item, text, at } = was;
+    this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
+  async openKeptAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    if (!this.state.convs.some((x) => x.id === k.chat)) throw new Error("That chat is no longer here.");
+    if (this.state.conv?.id !== k.chat && !(await this.open(k.chat))) return;
+    this.set({ keptOpen: { chat: k.chat, item: k.item } });
+  }
+
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
@@ -8718,6 +8804,18 @@ export class Controller {
     const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
     if (brought.cut) this.cutAttachments.set(chip, brought.length);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
+  }
+
+  /**
+   * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
+   * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
+   */
+  continueShared(chat: SharedChat, copy: SharedCopy): void {
+    if (this.disposed) return;
+    if (this.openId()) this.newChat();
+    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
+    if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
@@ -9205,13 +9303,17 @@ export class Controller {
   }
 
   toggleInspector(open?: boolean, tab?: InspectorTab) {
+    // The details stand beside a chat: asked for on Tasks, Bots or another page, they bring the chat back with them.
+    const back = this.leavePage;
     // Asking for another tab of an open inspector shows that tab instead of closing it.
-    const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    const next = open ?? (back || tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    if (next) back?.();
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
   }
 
   /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
   openAgents(focus?: AgentFocus) {
+    this.leavePage?.();
     this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
   }
 

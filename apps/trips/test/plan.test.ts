@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Booking, PlanItem } from "../src/core";
 import { groupsOf, missing, progressText, suggest, usualGroup, type Answers } from "../src/packs";
-import { layOut, nextEntries, planText, whenText } from "../src/plan";
+import { bookingEvent, itemEvent, layOut, nextEntries, planText, whenText } from "../src/plan";
 
 const TRIP = { from: "2027-05-14", to: "2027-05-17" };
 const hotel: Booking = { id: "h", type: "stay", title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", to: "2027-05-17", toTime: "11:00", code: "HX7", place: "Via Roma 12", phone: "+39 1", note: "Breakfast" };
@@ -104,5 +104,19 @@ describe("packing", () => {
     expect(usualGroup("passport")).toBe("Papers and money");
     expect(usualGroup("Kite")).toBe("Other");
     expect([progressText({ packed: 12, total: 30 }), progressText({ packed: 30, total: 30 })]).toEqual(["12 of 30 packed", "All 30 packed"]);
+  });
+});
+
+describe("an event for Schedule", () => {
+  const b = (x: object) => bookingEvent({ id: "b", type: "train", title: "Train to Florence", from: "2027-05-14", fromTime: "10:15", code: "HX7K2P", ...x });
+  it("lasts until its own end on that day, else an hour, and never holds the code", () => {
+    expect(b({ toTime: "12:40" })).toEqual({ title: "Train to Florence", date: "2027-05-14", time: "10:15", minutes: 145 });
+    expect(b({})).toMatchObject({ minutes: 60 });
+    expect(b({ toTime: "09:50" })).toMatchObject({ minutes: 60 });
+    expect(b({ type: "stay", title: "Hotel Giotto", to: "2027-05-17", toTime: "11:00" })).toMatchObject({ title: "Hotel Giotto: check in", minutes: 60 });
+    expect(itemEvent({ text: "Uffizi, until 11:00", day: "2027-05-15", time: "09:00" })).toEqual({ title: "Uffizi", date: "2027-05-15", time: "09:00", minutes: 120 });
+  });
+  it("needs a day and a time", () => {
+    expect([b({ fromTime: undefined }), b({ from: undefined }), itemEvent({ text: "Dinner", day: "2027-05-15" }), itemEvent({ text: "Dinner", time: "19:00" })]).toEqual([null, null, null, null]);
   });
 });

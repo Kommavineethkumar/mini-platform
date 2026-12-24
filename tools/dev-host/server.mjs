@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync, renameSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -174,7 +174,7 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
   }
 
   /** The keys a storage.kv write changed, for `storage.changed` (the real host sends one for each successful write). */
-  const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
+  const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : op === "setMany" ? Object.keys(a.entries) : op === "deleteMany" ? a.keys : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
 
   /** An answer written on the page or in dev.json. `{"$error": {code, message}}` is a refusal. */
   const written = (answer) => {
@@ -196,6 +196,12 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
     if (refused(app, capability)) throw new CapError(403, "capability_not_granted", `${app.manifest.name} has not been allowed to use ${capability}.`);
     const { answers } = scenes.get(app.manifest.id);
     if (Object.hasOwn(answers, `${capability}/${op}`)) return written(answers[`${capability}/${op}`]);
+    // The guarded ops (crates/mini-caps/src/kv.rs) are the plain ones, refused when the workspace they name is not the open one.
+    if (capability === "storage.kv" && op.endsWith("Guarded")) {
+      if (a.expectedWorkspace === undefined) throw invalid("storage.kv requires expectedWorkspace");
+      if (a.expectedWorkspace !== DEV_WORKSPACE) throw invalid("storage.kv workspace changed; retry in the original workspace");
+      op = op.slice(0, -"Guarded".length);
+    }
     switch (`${capability}/${op}`) {
       case "storage.kv/get": { const m = kv.get(app.manifest.id); return { value: m.has(a.key) ? m.get(a.key) : null }; }
       case "storage.kv/set": kv.get(app.manifest.id).set(a.key, JSON.parse(JSON.stringify(a.value))); return {};
@@ -218,6 +224,21 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
         return { swapped: true };
       }
       case "storage.kv/compareExchangeMany": return kvCompareExchangeMany(kv.get(app.manifest.id), a);
+      // Every key and value is judged before the first is written, as in kv.rs: all of it or none.
+      case "storage.kv/setMany": {
+        if (!isMap(a.entries)) throw invalid("`entries` must be an object");
+        const puts = Object.entries(a.entries).map(([key, value]) => [batchKey(key), structuredClone(batchValue(value))]);
+        if (puts.length > 500) throw invalid("`entries` may contain at most 500 items");
+        for (const [key, value] of puts) kv.get(app.manifest.id).set(key, value);
+        return { ok: true, count: puts.length };
+      }
+      case "storage.kv/deleteMany": {
+        if (!Array.isArray(a.keys)) throw invalid("`keys` must be an array");
+        if (a.keys.length > 500) throw invalid("`keys` may contain at most 500 items");
+        if (a.keys.some((k) => typeof k !== "string")) throw invalid("each key must be a string");
+        const gone = a.keys.map(batchKey).filter((key) => kv.get(app.manifest.id).delete(key));
+        return { ok: true, deleted: gone.length };
+      }
       case "storage.kv/delete": kv.get(app.manifest.id).delete(a.key); return {};
       case "storage.kv/list": return { keys: [...kv.get(app.manifest.id).keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort() };
       // The two batched reads, with the limits, messages and key order of crates/mini-caps/src/kv.rs.
@@ -267,9 +288,28 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
         const data = bytes.toString(a.encoding === "base64" ? "base64" : "utf8");
         return ranged ? { size: st.size, offset, length: actual, eof: offset + actual >= st.size, content: data, data, encoding: a.encoding === "base64" ? "base64" : "utf8" } : { content: data };
       }
-      case "host.fs/write": { const p = confine(app, a.path, true); if (a.createDirs) mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, a.content, a.encoding === "base64" ? "base64" : "utf8"); return {}; }
+      // As crates/mini-caps/src/fs.rs: `create` never writes over a file, `append` adds to one, and `rename` replaces a file only with `overwrite`.
+      case "host.fs/write": case "host.fs/create": {
+        const p = confine(app, a.path, true);
+        if (a.createDirs) mkdirSync(dirname(p), { recursive: true });
+        if (op === "create" && existsSync(p)) throw new CapError(409, "conflict", "a file with that name already exists");
+        writeFileSync(p, a.content, { encoding: a.encoding === "base64" ? "base64" : "utf8", flag: op === "create" ? "wx" : a.append ? "a" : "w" });
+        return {};
+      }
+      case "host.fs/rename": {
+        const from = confine(app, a.from ?? a.path, true), to = confine(app, a.to, true);
+        if (!existsSync(from)) throw new CapError(404, "not_found", "nothing to rename at that path");
+        if (from !== to && existsSync(to) && (!a.overwrite || statSync(from).isDirectory() || statSync(to).isDirectory())) throw new CapError(409, "conflict", "something already exists at the destination (pass overwrite to replace a file)");
+        renameSync(from, to);
+        return { ok: true };
+      }
       case "host.fs/list": { const p = confine(app, a.path); return { entries: readdirSync(p, { withFileTypes: true }).map((d) => { const st = statSync(join(p, d.name)); return { name: d.name, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }) }; }
-      case "host.fs/stat": { const st = statSync(confine(app, a.path)); return { kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }
+      case "host.fs/stat": {
+        const p = confine(app, a.path);
+        if (!existsSync(p)) return { exists: false };
+        const st = statSync(p);
+        return { exists: true, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs), readonly: !(st.mode & 0o222) };
+      }
       case "host.fs/mkdir": mkdirSync(confine(app, a.path, true), { recursive: true }); return {};
       case "host.fs/remove": rmSync(confine(app, a.path, true), { recursive: !!a.recursive, force: false }); return {};
       case "host.pty/spawn": {

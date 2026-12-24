@@ -1,4 +1,4 @@
-// AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
+// AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), Save as slides (an answer in sections or with a table), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
@@ -8,6 +8,8 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
+import { isKept } from "../core/kept-answers";
+import { savedPromptOf } from "../core/templates";
 import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
@@ -219,6 +221,38 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
+  // A message of yours, kept to send again: "/" in the message box lists it.
+  const kept = open?.kind === "menu" && what === "message" ? savedPromptOf(text, c.state.templates) : undefined;
+  const keepPrompt = async () => {
+    const was = kept;
+    close();
+    try {
+      if (was) {
+        await c.removePrompt(was.id);
+      } else {
+        await c.savePrompt(text);
+        toast(c, "Saved. Type / in an empty message box to use it again");
+      }
+    } catch (e) {
+      toastError(c, e instanceof Error ? e.message : String(e));
+    }
+  };
+  // An answer marked to find again under Kept in the chat list.
+  const chatId = c.state.conv?.id;
+  const marked = open?.kind === "menu" && what === "answer" && !!chatId && isKept(c.state.keptAnswers ?? [], chatId, itemId);
+  const keepThis = async () => {
+    const was = marked;
+    close();
+    try {
+      if (was && chatId) await c.unkeepAnswer({ chat: chatId, item: itemId });
+      else {
+        await c.keepAnswer(itemId, plainTextOf(text));
+        toast(c, "Kept. Find it under Kept in your list of chats");
+      }
+    } catch (e) {
+      toastError(c, e instanceof Error ? e.message : String(e));
+    }
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const toSlides = async () => {
@@ -229,7 +263,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} /></span>
+      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", picked: selectionIn(a.closest("[data-item]")) }); }} /></span>
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
@@ -248,8 +282,21 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 </button>
               )}
               {text.trim() && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); c.set({ prefill: { text: quoteText(text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
+                <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.picked; close(); c.set({ prefill: { text: quoteText(part || text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
                   <span class="l"><Icon name="chat" size={13} />Quote in reply</span>
+                  {open.picked ? <span class="s">Just the part you selected</span> : null}
+                </button>
+              )}
+              {text.trim() && what === "message" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
+                  <span class="l"><Icon name="pin" size={13} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
+                  {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
+                </button>
+              )}
+              {text.trim() && what === "answer" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
+                  <span class="l"><Icon name="bookmark" size={13} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
+                  {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
                 </button>
               )}
               {notes && text.trim() && (

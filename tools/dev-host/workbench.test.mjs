@@ -73,6 +73,16 @@ test("a capability the dev host does not have says so, and takes a written answe
   assert.equal(code(await ask()), "capability_not_granted");
 });
 
+test("several keys are written together, or none of them", async (t) => {
+  const { host, api, scene } = await setup(t, { data: { a: 1 } });
+  const app = host.apps.get("dev.acme.standup").token;
+  const kv = (op, body) => api("POST", `/cap/storage.kv/${op}`, body, app);
+  assert.deepEqual((await kv("setMany", { entries: { b: 2, c: 3 } })).json, { ok: true, count: 2 });
+  assert.equal((await kv("setMany", { entries: { d: 4, "": 5 } })).status, 400);
+  assert.deepEqual((await kv("deleteMany", { keys: ["a", "zz"] })).json, { ok: true, deleted: 1 });
+  assert.deepEqual((await api("GET", scene)).json.kv, { b: 2, c: 3 });
+});
+
 test("a new build is served without a restart, and storage stays", async (t) => {
   const { build, call, api, scene } = await setup(t, { answers: { "schedule.events.list.v1": 1 } });
   await call("standup.save.v1");

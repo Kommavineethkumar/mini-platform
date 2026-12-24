@@ -152,3 +152,45 @@ it("does nothing for another hand-off", async () => {
   await pause(30);
   expect(f.spawned).toEqual([]);
 });
+
+it("puts the command back in the session it ran in, at its empty prompt, and opens no tab", async () => {
+  f.sessions.push({ id: "two", customName: "Second", status: "running", cwd: "/w/web" });
+  await boot();
+  await feed(prompt("/w/app"));
+  await ask({ cwd: "/w/web", command: "npm test", session: "two" }); // its tab was not looked at yet: it connects now
+  await feed(prompt("/w/web"), "two");
+  await vi.waitFor(() => expect(socket("two").typed()).toBe("npm test"));
+  expect(f.spawned).toEqual([]);
+  expect(front()).toBe("Second");
+  expect(socket("two").typed()).toBe("npm test"); // no Enter
+  await feed("npm test", "two");
+  await ask({ cwd: "/w/web", command: "npm test", session: "two" }); // pressed again: it is there already
+  expect(f.spawned).toEqual([]);
+  expect(socket("two").typed()).toBe("npm test");
+});
+
+it.each([
+  ["is busy", `${prompt("/w/app")}sleep 9\r\n${osc("133;C")}`],
+  ["is in another folder now", prompt("/w/else")],
+])("opens a new tab when that session %s", async (_why, screen) => {
+  await boot();
+  await feed(prompt("/w/app"));
+  await feed(screen);
+  await ask({ cwd: "/w/app", command: "npm test", session: "one" });
+  expect(f.spawned).toEqual([{ cwd: "/w/app" }]);
+  expect(socket("one").typed()).toBe("");
+});
+
+it("opens a new tab when something is typed there, or the session is gone", async () => {
+  await boot();
+  await feed(prompt("/w/app"));
+  const box = root.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+  await act(async () => { if (box) { box.value = "git"; box.dispatchEvent(new InputEvent("input", { data: "git", inputType: "insertText", bubbles: true })); } });
+  await feed("git");
+  const before = socket("one").typed();
+  expect(before).toBe("git");
+  await ask({ cwd: "/w/app", command: "npm test", session: "one" });
+  expect(socket("one").typed()).toBe(before);
+  await ask({ cwd: "/w/app", command: "npm test", session: "gone" });
+  expect(f.spawned).toEqual([{ cwd: "/w/app" }, { cwd: "/w/app" }]);
+});

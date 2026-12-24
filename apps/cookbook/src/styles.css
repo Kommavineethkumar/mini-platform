@@ -18,6 +18,8 @@ body { background: var(--ground); color: var(--ink); }
 
 /* One centred column. Parts are laid out by the room it has, not the window: Cookbook also lives in a narrow panel. */
 .column { container-type: inline-size; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-4); }
+/* What stands under the tabs: it settles as one (motion.ts). */
+.panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .waiting { display: grid; gap: var(--sp-3); }
 .first { display: flex; flex-direction: column; justify-content: center; min-height: calc(70 * var(--dvh)); }
 .starters, .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -82,7 +84,7 @@ body { background: var(--ground); color: var(--ink); }
 .form > .mini-disc { margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-2)) 0; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-3); max-width: 360px; }
 .offered { margin-top: var(--sp-2); }
-.read-note { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
+.read-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
 .sticky { position: sticky; bottom: 0; padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
 .understood { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .understood :is(th, td) { padding: var(--sp-1) var(--sp-3) var(--sp-1) 0; text-align: start; vertical-align: top; border-top: var(--bw) solid var(--hair-0); }
@@ -128,9 +130,14 @@ body { background: var(--ground); color: var(--ink); }
 .item-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-25); font-size: var(--fs-title); line-height: var(--lh-tight); }
 .item-name { font-weight: var(--fw-medium); }
 .item-amount { color: var(--ink2); }
-.items > li[data-ticked] .item-text > * { color: var(--muted); text-decoration: line-through; }
+.item-got { color: var(--muted); font-size: var(--fs-sm); }
+.panel > .mini-seg { align-self: flex-start; }
+.mini-seg .to-buy { margin-inline-start: var(--sp-05); }
+.items > li[data-ticked] .item-text > :not(.item-got) { color: var(--muted); text-decoration: line-through; }
 .item-open { color: var(--muted); }
 .item-more { display: grid; gap: var(--sp-2); padding: 0 0 var(--sp-3) calc(var(--sp-4) + var(--sp-2)); color: var(--ink2); }
+/* What a thing is for fades in once the things under it have made room (useListMotion). */
+.item-more { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-fast) backwards; }
 
 @container (min-width: 420px) { .wide { display: inline; } }
 @container (min-width: 560px) {

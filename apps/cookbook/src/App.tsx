@@ -1,7 +1,7 @@
 // The three places of the app and the screens inside them. App holds what is on screen and what was read; every change goes
 // through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
 import { call, type Desk, type ToastExtra, type Undo, words } from "./api";
@@ -11,11 +11,16 @@ import type { DishRow } from "./dish";
 import { DishesPage } from "./DishesPage";
 import { DishForm } from "./DishForm";
 import { DishPage } from "./DishPage";
+import { useSettled } from "./motion";
+import { makeNote, openNote, useNotes } from "./neighbours";
 import { focusSoon } from "./parts";
 import { PlanDialog } from "./PlanDialog";
 import { SAMPLES } from "./samples";
+import { readSent, type Sent } from "./sent";
 import { counted } from "./sentences";
-import { ShoppingPage } from "./ShoppingPage";
+import { sharedTitle, ShoppingTab, type Side } from "./ShoppingTab";
+import { useSharedList } from "./useSharedList";
+import { useTeam } from "./useTeamRoom";
 import { WeekPage } from "./WeekPage";
 import type { ListOut, WeekOut } from "./worker";
 
@@ -24,8 +29,8 @@ type Screen =
   | { at: "tab" }
   | { at: "dish"; id: string; servings?: number }
   | { at: "cook"; id: string; servings?: number }
-  /** `id`: change this dish. `paste`: begin with a whole recipe as text. */
-  | { at: "form"; id?: string; paste?: boolean };
+  /** `id`: change this dish. `paste`: begin with a whole recipe as text. `sent`: handed over by another app; `turn` tells one from the next. */
+  | { at: "form"; id?: string; paste?: boolean; sent?: Sent; turn?: number };
 interface Data { dishes: DishRow[]; tags: { name: string; count: number }[]; week: WeekOut; list: ListOut }
 
 const TABS = [{ value: "dishes", label: "Dishes" }, { value: "week", label: "This week" }, { value: "shopping", label: "Shopping" }] as const;
@@ -61,8 +66,20 @@ export function App() {
   const [stamp, setStamp] = useState(0);
   const [planning, setPlanning] = useState<{ id: string; name: string; serves: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
+  const [place, setPlace] = useState(mini.context?.workspace), [picked, setSide] = useState<Side | null>(null), side: Side = picked ?? "yours";
+  const shared = useSharedList(useTeam(place), today);
   const root = useRef<HTMLDivElement>(null), asked = useRef(0), workspace = useRef(mini.context?.workspace);
   useKeepFocus(root);
+  /** What another part of Mini asked to open while a dish was being written: it waits for an answer. */
+  const [held, setHeld] = useState<{ screen: Screen; tab?: Tab } | null>(null), unsaved = useRef(false);
+  const notes = useNotes(), noting = useRef(false);
+  const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); if (on) setTab(on); go(to); };
+  // A teammate's link to the shared list.
+  useEffect(() => mini.shared?.onOpen((key) => {
+    if (key !== "shopping") return;
+    setSide("shared");
+    if (unsaved.current) setHeld({ screen: { at: "tab" }, tab: "shopping" }); else arrive({ screen: { at: "tab" }, tab: "shopping" });
+  }), []);
 
   const from = addDays(today, weeksAway * WEEK), wanted = useRef(from);
   wanted.current = from;
@@ -87,20 +104,25 @@ export function App() {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own cookbook: nothing of the last one stays on screen.
         workspace.current = c.workspace;
-        setData(null); setToasts([]); setScreen({ at: "tab" }); void refresh();
+        setPlace(c.workspace); setSide(null);
+        setData(null); setToasts([]); setHeld(null); setScreen({ at: "tab" }); void refresh();
       }),
-      // Opened from the launcher or the widget.
-      mini.onViewParams((p) => {
-        const servings = typeof p.servings === "number" ? p.servings : undefined;
-        if (typeof p.dish === "string") setScreen({ at: p.cook === true ? "cook" : "dish", id: p.dish, servings });
-        else if (isTab(p.tab)) { setTab(p.tab); setScreen({ at: "tab" }); }
+      // Opened from the launcher, the widget, Notes' shelf, or with something another app hands over.
+      mini.onViewParams((p, handoff) => {
+        const servings = typeof p.servings === "number" ? p.servings : undefined, sent = readSent(p);
+        const to: Parameters<typeof arrive>[0] | null = sent ? { screen: { at: "form", sent, turn: ++ids } }
+          : typeof p.dish === "string" ? { screen: { at: p.cook === true ? "cook" : "dish", id: p.dish, servings } }
+          : isTab(p.tab) ? { screen: { at: "tab" }, tab: p.tab } : null;
+        // A pane that was drawn again is told what it was opened with once more: a dish that was handed over then is not a new one.
+        if (!to || (sent && handoff?.resume)) return;
+        if (unsaved.current) setHeld(to); else arrive(to);
       }),
     ];
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, []);
 
   const tonight = data?.week.days.find((d) => d.date === today)?.meals[0]?.name, left = data?.list.left ?? 0;
-  const state = !data ? undefined : tab === "shopping" ? toBuyText(left) : tab === "week" ? (tonight ? `Today: ${tonight}` : undefined) : data.dishes.length ? counted(data.dishes.length, "dish", "dishes") : undefined;
+  const state = !data ? undefined : tab === "shopping" ? (shared && side === "shared" ? sharedTitle(shared) : toBuyText(left)) : tab === "week" ? (tonight ? `Today: ${tonight}` : undefined) : data.dishes.length ? counted(data.dishes.length, "dish", "dishes") : undefined;
   useEffect(() => { mini.ui.setTitle("Cookbook", state); }, [state]);
 
   /** The last message, and its Undo, stay behind with the screen it was about. */
@@ -121,7 +143,7 @@ export function App() {
       } }] : []),
     ], "check");
   };
-  const showList: ToastExtra = { label: "Show list", run: () => { setTab("shopping"); go({ at: "tab" }); } };
+  const showList: ToastExtra = { label: "Show list", run: () => { setTab("shopping"); setSide("yours"); go({ at: "tab" }); } };
 
   const desk: Desk = {
     today, tell, fail, refresh,
@@ -139,6 +161,14 @@ export function App() {
         } catch (e) { fail(e); }
       };
       await add(false);
+    },
+    toNote: !notes ? undefined : async (text, done) => {
+      if (noting.current) return;
+      noting.current = true;
+      try {
+        const id = await makeNote(text, () => tell("Mini asks you first whether Cookbook may add a note."));
+        tell(done, undefined, { label: "Open note", run: () => openNote(id) });
+      } catch (e) { fail(e); } finally { noting.current = false; }
     },
     deleteDish: async ({ id }) => {
       try {
@@ -162,22 +192,36 @@ export function App() {
   const saved = (d: DishOut, message: string, undo: Undo | undefined, isNew: boolean): void => { void refresh(); go({ at: "dish", id: d.id }); tell(message, isNew && undo ? async () => { await mini.call(undo.action, undo.input); leave(); } : undo); };
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
 
+  // Another place, dish or step settles under the tabs, and so does the list once the first dish is in it.
+  const panel = useRef<HTMLDivElement>(null);
+  useSettled(panel, screen.at === "tab" ? (tab === "dishes" && data && !data.dishes.length ? "first" : tab) : `${screen.at} ${screen.id ?? ""}`);
+
   return (
     <main class="cookbook mini-root">
       <div class="column" ref={root}>
-        {screen.at === "tab" && <Tabs label="Cookbook" items={[...TABS]} value={tab} onChange={(t) => { setTab(t); setToasts([]); }} />}
+        {screen.at === "tab" && <Tabs label="Cookbook" items={[...TABS]} value={tab} onChange={(t) => {
+          setTab(t); setToasts([]);
+          // Until they pick a list: the shared one when only that has something to buy.
+          if (t === "shopping" && !picked && data && !data.list.left && !data.list.ticked && shared?.shop?.list.left) setSide("shared");
+        }} />}
         {data && <ErrorNote error={error} />}
+        <div class="panel" ref={panel}>
         {!data ? (
           error ? <EmptyPanel kind="error" title="Your cookbook could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} />
-            : <div class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></div>
+            : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>
         ) : screen.at === "dish" ? <DishPage key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} stamp={stamp} desk={desk} onBack={() => leave(screen.id)} />
           : screen.at === "cook" ? <CookView key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} today={today} onBack={() => go({ at: "dish", id: screen.id, servings: screen.servings })} />
-          : screen.at === "form" ? <DishForm key={screen.id ?? "new"} id={screen.id} paste={screen.paste} tags={data.tags} onSaved={saved} onPaste={(paste) => setScreen({ at: "form", paste })} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
+          : screen.at === "form" ? <DishForm key={screen.id ?? `new${screen.turn ?? ""}`} id={screen.id} paste={screen.paste} sent={screen.sent} tags={data.tags} unsaved={unsaved} onSaved={saved} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
           : tab === "dishes" ? <DishesPage dishes={data.dishes} tags={data.tags} desk={desk} onAdd={(paste) => go({ at: "form", paste })} onSamples={() => void addSamples()} />
           : tab === "week" ? <WeekPage week={data.week} dishes={data.dishes} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList} />
-          : <ShoppingPage list={data.list} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={data.week.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
+          : <ShoppingTab list={data.list} shared={shared} side={side} onSide={(s) => { setSide(s); setToasts([]); }} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={data.week.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
+        </div>
       </div>
       {planning && <PlanDialog dish={planning} dishes={data?.dishes ?? []} desk={desk} onClose={() => setPlanning(null)} />}
+      {held && (
+        <Dialog title={held.screen.at === "form" ? "Open the new dish?" : "Leave without saving?"} sub="The dish you are writing is not saved yet." width={380} onClose={() => setHeld(null)}
+          footer={<><Button onClick={() => setHeld(null)}>Keep writing</Button><Button kind="danger" onClick={() => arrive(held)}>{held.screen.at === "form" ? "Discard and open" : "Discard"}</Button></>} />
+      )}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </main>
   );

@@ -28,7 +28,7 @@ export interface TidyNeeds {
   guard: (action: () => void) => void;
 }
 
-const disk: TidyDisk = {
+export const disk: TidyDisk = {
   // Files has no action that makes a folder. This is the same host call its copy action makes: one level, never replacing anything.
   make: async (folder) => (await mini.cap<{ created?: boolean } | undefined>("host.fs", "mkdir", { path: `${WORKSPACE}/${requireSafePath(folder)}`, recursive: false }))?.created === true,
   count: async (folder) => {
