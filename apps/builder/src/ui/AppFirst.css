@@ -109,6 +109,8 @@
 :is(.bd-rail-item, .bd-map-open)[aria-current] > .bd-shot { outline: 2px solid var(--accent); outline-offset: 1px; }
 :is(.bd-rail-item, .bd-map-open):focus-visible { outline: none; }
 :is(.bd-rail-item, .bd-map-open):focus-visible > .bd-shot { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The open screen has a ring already: the keyboard's is told from it by its weight. */
+:is(.bd-rail-item, .bd-map-open)[aria-current]:focus-visible > .bd-shot { outline-width: var(--sp-1); }
 
 /* The map: every screen on one board. */
 .bd-map { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-6) var(--sp-8); box-sizing: border-box; border-radius: var(--r-2xl); background: radial-gradient(circle, var(--line) 1px, transparent 1.5px) 0 0 / 20px 20px; }
