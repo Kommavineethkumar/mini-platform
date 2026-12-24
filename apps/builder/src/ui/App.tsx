@@ -11,6 +11,7 @@ import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
+import type { StarterPictureName } from "../core/examples";
 import { uniqueId, type InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
 import type { WorkshopStore } from "../core/workshopStore";
@@ -260,7 +261,7 @@ export interface Host extends TeamHost {
   probeFs?: () => Promise<FsState>;
   /** Called when Builder's view is shown again after being hidden. Returns a way to stop listening. */
   onShown?: (f: () => void) => () => void;
-  /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or Settings › Models ("Choose a model"). */
+  /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or the ways to a model ("Connect a model"). */
   openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
   /** Labs, Live cards for websites (`labs.sitecards`): whether the shell says it is on, now and later. */
   onLiveCards?: (f: (on: boolean) => void) => () => void;
@@ -1756,6 +1757,24 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try { await host.store.save(back); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
+  // Start › a ready-made app (core/readyMade.ts), for a Mini with no model: a new app of the person's own, live beside its chat.
+  const making = useRef(false);
+  const makeReady = async (which: StarterPictureName) => {
+    if (making.current) return;
+    making.current = true;
+    setAppsNotice(undefined);
+    try {
+      const { readyMadeDraft } = await import("../core/readyMade");
+      const made = await readyMadeDraft(which, await host.store.create(""));
+      await host.store.save(made);
+      if (made.projectId) await openApp(made.projectId);
+    } catch (e) {
+      setAppsNotice(e instanceof Error ? e.message : "The app could not be made.");
+    } finally { making.current = false; }
+  };
+  /** Mini's own "Connect a model" sheet over Builder; an older Mini opens Settings › Models. */
+  const openCore = host.openView;
+  const connectModel = openCore && (() => openCore({ app: "core", view: "settings", params: { section: "models", row: "add-provider", connect: "found" } }));
   // Start › Start from a template: the studio's "What are you making?" sheet, over Compose.
   const openTemplates = () => {
     setAtStart(false);
@@ -1941,11 +1960,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={async (ask) => {
-            // With no model nothing can be made: the words stay in the box and the notice's button is next, not an empty app.
+            // With no model nothing can be made: the words stay in the box and connecting one is next, not an empty app.
             if (modelStatus?.access === "none" && host.model) {
               const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
               setModelStatus(now);
-              if (now.access === "none") { document.querySelector<HTMLElement>(".bd-start .mini-banner button")?.focus(); return; }
+              if (now.access === "none") { connectModel?.(); return; }
             }
             startTyped.current.set(startKey, "");
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
@@ -1957,7 +1976,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             const into = arrival?.project; setArrival(null); void startApp(ask, undefined, into);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
-          onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
+          onReady={(which) => { void makeReady(which); }} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
@@ -2023,8 +2042,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {whereIs.sheet}
         {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
         {storageNote ? storageNote : access === "none" ? (
-          <Banner tone="info" role="status" title="Builder needs a model to write apps."
-            action={view && <Button size="sm" onClick={() => view({ app: "core", view: "settings", params: { section: "models" } })}>Choose a model</Button>} />
+          <Banner tone="info" role="status" title={draft.app ? "Connect a model to change this app in words." : "Builder needs a model to write apps."}
+            action={connectModel && <Button size="sm" onClick={connectModel}>Connect a model</Button>} />
         ) : access === "denied" ? (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
             action={openLibrary && <Button size="sm" onClick={openLibrary}>Open permissions</Button>}>
