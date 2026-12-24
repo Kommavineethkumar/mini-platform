@@ -67,7 +67,7 @@ export function toOffer(covered: Covered[], o: { done: ReadonlySet<string>; now:
   return covered.filter(({ block, by }) => {
     if (block.value.start <= o.now || (block.taskId !== null && o.done.has(block.taskId))) return false;
     const mine = o.writtenAt(block.id, block.private);
-    return mine === undefined || by.some((e) => (o.writtenAt(e.eventId, e.private) ?? Infinity) > mine);
+    return mine === undefined || by.some((e) => (o.writtenAt(e.eventId, e.private) ?? Infinity) >= mine);
   });
 }
 
@@ -104,17 +104,22 @@ export function restOfToday(blocks: OwnBlock[], passed: TaskBlock[], done: Reado
   return blocks.filter((b) => dayKey(b.value.start) === today && (b.value.end > now ? !(b.taskId !== null && done.has(b.taskId)) : open.has(b.id)));
 }
 
+/** What a delay counts from: the block that has started, or now when the last one is over already, or the first one ahead. */
+function lateFrom(rest: OwnBlock[], now: number): number {
+  const going = rest.find((b) => b.value.start <= now && b.value.end > now);
+  return going ? going.value.start : Math.max(rest[0]?.value.start ?? now, now);
+}
 /** Where the first block would start with a delay. */
-const firstStart = (b: OwnBlock, by: Delay, now: number): number => Math.max(quarterFrom(now), by === "now" ? 0 : quarterFrom(b.value.start + Number(by) * MINUTE));
+const firstStart = (rest: OwnBlock[], by: Delay, now: number): number => Math.max(quarterFrom(now), by === "now" ? 0 : quarterFrom(lateFrom(rest, now) + Number(by) * MINUTE));
 
-/** The delays that mean something for this first block: none twice, and "Start from now" only once its time has come. */
-export function delaysFor(first: OwnBlock, now: number): Delay[] {
-  const seen = new Set<number>();
+/** The delays that make a difference, none twice: a meeting right ahead can make them all the same. "Start from now" only once a time has come. */
+export function delaysFor(rest: OwnBlock[], around: Around): Delay[] {
+  const { now } = around, seen = new Set<string>(), [first] = rest;
   return DELAYS.filter((by) => {
-    if (by === "now" && first.value.start > now) return false;
-    const at = firstStart(first, by, now);
-    if (seen.has(at)) return false;
-    seen.add(at);
+    if (!first || (by === "now" && first.value.start > now)) return false;
+    const l = runLate(rest, by, around), what = [...l.moves, ...l.over].map((m) => `${m.block.id}@${m.to?.start}`).join();
+    if (seen.has(what)) return false;
+    seen.add(what);
     return true;
   });
 }
@@ -138,7 +143,7 @@ export function runLate(rest: OwnBlock[], by: Delay, around: Around): Late {
     const { start, end: was } = block.value, length = was - start;
     // Blocks that stood back to back still do; else there is the usual moment between two.
     const gap = before === null ? 0 : Math.min(GAP * MINUTE, Math.max(0, start - before));
-    const from = i === 0 ? firstStart(block, by, now) : Math.max(free + gap, start);
+    const from = i === 0 ? firstStart(rest, by, now) : Math.max(free + gap, start);
     before = was;
     // Not pushed: it stays as it is, even one the person put after hours or on an event (that is `coveredBlocks`' to say).
     if (from <= start) { free = was; continue; }

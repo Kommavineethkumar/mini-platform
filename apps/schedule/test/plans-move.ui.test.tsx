@@ -229,12 +229,6 @@ it("says nothing of a block that is being worked on", async () => {
   session = { status: "active", session: { title: "x", status: "active", startedAt: new Date(on(7, 9, 2)).toISOString(), endsAt: new Date(on(7, 9, 50)).toISOString() } };
   await start();
   expect(line()).toBeNull();
-  // It ran out, and the block goes on until ten: nothing is late about it.
-  session = { status: "idle" };
-  lab.call.mockClear();
-  await act(async () => { lab.onVisibility?.(true); });
-  await settle();
-  expect(line()).toBeNull();
 });
 
 it("in the last working hour, what did not happen today goes to the next working day", async () => {

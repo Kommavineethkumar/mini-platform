@@ -1,7 +1,7 @@
 // The line typed in the Up next widget (schedule.event.type.v1): what becomes an event, what is refused and with which words, where it
 // is written, and the notice with its Undo. Plain functions with a fake room: no screen, no Mini.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addTyped, bindCreator, createAsked, takeBackTyped, type AskDeps, type AskRoom } from "../src/askedEvent";
+import { addTyped, bindCreator, createAsked, takeBackTyped, undoOnScreen, type AskDeps, type AskRoom } from "../src/askedEvent";
 import type { Person, ScheduleEvent } from "../src/model";
 import { TypedLine, addedWords, eventFromLine } from "../src/typedAsk";
 import { EXAMPLE } from "../src/typedLine";
@@ -75,6 +75,14 @@ describe("the widget's box", () => {
     expect(kept.size).toBe(0);
     await takeBackTyped(say);
     expect(said.map(([t]) => t).slice(1)).toEqual(["Taken off your schedule"]);
+  });
+
+  it("is not taken off by the Undo of something else that was said after it", async () => {
+    await add(EXAMPLE);
+    undoOnScreen();
+    await takeBackTyped(say);
+    expect(kept.size).toBe(1);
+    expect(said).toHaveLength(1);
   });
 
   it("leaves an event that was changed since where it is", async () => {

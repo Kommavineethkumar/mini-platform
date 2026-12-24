@@ -75,7 +75,7 @@ import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { TakeNotes } from "./TakeNotes";
 import { meetingFacts, meetingId } from "./meetingNotes";
-import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
+import { bindCreator, bindUndoer, createAsked, undoAsked, undoIsTyped, undoOnScreen, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -804,7 +804,7 @@ export function App() {
     let off: (() => void) | undefined;
     try {
       off = mini.on("command", ({ name, args }) => {
-        if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) undoLast.current?.();
+        if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !undoIsTyped()) undoLast.current?.();
       });
     } catch { /* not hosted yet */ }
     return () => { off?.(); window.clearTimeout(restTimer.current); };
@@ -983,6 +983,7 @@ export function App() {
   /** Says what a change did, with Undo, in the shell's own message; `spokenOnly` is for a host without them. */
   const offerUndo = (it: Undoable<Room>, text: string, spokenOnly: string, rest = 0) => {
     const kept = undos.current.add(it, Date.now());
+    undoOnScreen();
     window.clearTimeout(restTimer.current);
     if (typeof mini.ui.toast !== "function") setSpoken(spokenOnly);
     else if (rest) restTimer.current = window.setTimeout(() => mini.ui.toast(text, UNDO), rest);

@@ -4,7 +4,7 @@ import { FOCUS_NOTE, FOCUS_TITLE } from "../src/holdFocus";
 import { MINUTE, expandEvents, addDays, startOfDay, type ScheduleEvent, type Span, type Stored } from "../src/model";
 import {
   aroundOf, coveredBlocks, coveredKey, coveredMark, coveredSaid, dayIsEnding, delaysFor, laterDay, missedPress, missedSaid, missedToday, movesFor, ownBlocks, parseLeft, restOfToday, runLate, runLateSaid,
-  toOffer, whereSaid, withLeft, type Covered, type OwnBlock,
+  toOffer, whereSaid, withLeft, type Covered,
 } from "../src/planShift";
 import { overlaps } from "../src/freeTime";
 import { blocksOf, type BoardTask } from "../src/taskBlocks";
@@ -121,10 +121,17 @@ describe("running late", () => {
     expect(moved(s.late("30"))).toEqual(["a 5 12:45", "b 5 14:30"]);
   });
   it("offers each delay once, and starting now only when the time has come", () => {
-    const first = (now: number) => delaysFor(see(day, now).rest[0] as OwnBlock, now);
-    expect(first(at(5, 9))).toEqual(["15", "30", "60"]);
-    expect(first(at(5, 10, 5))).toEqual(["now", "30", "60"]);
-    expect(first(at(5, 10, 40))).toEqual(["now", "60"]);
+    const open = [block("a", at(5, 10)), block("b", at(5, 11))];
+    const offered = (stored: Stored[], now: number, tasks: BoardTask[] = []) => { const s = see(stored, now, tasks); return delaysFor(s.rest, aroundOf(s.rest, s.blocks, s.all, now)); };
+    expect(offered(open, at(5, 9))).toEqual(["15", "30", "60"]);
+    expect(offered(open, at(5, 10, 5))).toEqual(["now", "30", "60"]);
+    expect(offered(open, at(5, 10, 40))).toEqual(["now", "60"]);
+    // One that is over counts from now, and when another has started, from that one.
+    expect(offered(open, at(5, 11, 10), [task("a"), task("b")])).toEqual(["now", "30", "60"]);
+    expect(moved(see(open, at(5, 11, 10), [task("a"), task("b")]).late("60"))).toEqual(["a 5 12:00", "b 5 13:00"]);
+    expect(offered(open, at(5, 12, 10), [task("a"), task("b")])).toEqual(["now", "15", "30", "60"]);
+    // In a meeting until two, it is all the same.
+    expect(offered([...open, meeting("M", at(5, 10), at(5, 14))], at(5, 10, 40))).toEqual(["now"]);
   });
   it("gives what no longer fits today the next day, in order", () => {
     const s = see([block("a", at(5, 15), 120), block("b", at(5, 17)), meeting("T", at(6, 8), at(6, 9)), block("x", at(6, 9))], at(5, 15, 50));

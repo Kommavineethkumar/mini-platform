@@ -146,11 +146,14 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
 
   // Running late: worked out again as the clock goes on, with what the person moved by hand where they put it.
   const first = rest[0];
-  const delays = first ? delaysFor(first, now) : [];
+  const around = aroundOf(rest, blocks, taken, now);
+  // Worked out only once it is asked for.
+  const delaysNow = () => (first ? delaysFor(rest, around) : []);
+  const delays = by === null ? [] : delaysNow();
   const chosen = by === null ? null : delays.includes(by) ? by : delays[0] ?? null;
   const plan = ((): Late | null => {
     if (chosen === null || !first) return null;
-    const p = runLate(rest, chosen, aroundOf(rest, blocks, taken, now));
+    const p = runLate(rest, chosen, around);
     const put = (m: { block: OwnBlock; to: Span }) => { const at = hand.get(m.block.id); return at === undefined ? m : { ...m, to: { start: at, end: at + (m.to.end - m.to.start) } }; };
     return { moves: p.moves.filter((m) => !stay.has(m.block.id)).map(put), over: p.over.filter((m) => !stay.has(m.block.id)).map((m) => (m.to ? put({ block: m.block, to: m.to }) : m)) };
   })();
@@ -185,7 +188,7 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
     has: { draft: plan !== null, covered: covered.length > 0 && a.shown, late: late !== null && a.shown, missed: missed.length > 0 && a.shown },
     covered, late, missed, tasks, canRunLate: first !== undefined && a.today,
     draft: plan && chosen ? { by: chosen, delays, late: plan, off } : null,
-    runLate: () => { cancel(); setNote(null); setBy(delays[0] ?? null); },
+    runLate: () => { cancel(); setNote(null); setBy(delaysNow()[0] ?? null); },
     delay: (next) => { setHand(new Map()); setStay(new Set()); setBy(next); },
     takeOff: (id, on) => setOff((was) => { const next = new Set(was); if (on) next.add(id); else next.delete(id); return next; }),
     cancel, move, leave, writing, note, ghosts, hidden,
