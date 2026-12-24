@@ -11,6 +11,7 @@ import { EntryDialog } from "./EntryDialog";
 import { capital } from "./glances";
 import { STARTERS, type Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
+import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { chores, explain, useChores, useWide } from "./useChores";
 import type { Entry, Undo } from "./worker";
 
@@ -20,7 +21,7 @@ const TOAST_MS = 8000;
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 11;
 
-type Open = { kind: "add"; idea?: Idea } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "ideas" } | { kind: "deleted" };
+type Open = { kind: "add"; idea?: Idea } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" };
 
 const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
@@ -31,6 +32,7 @@ const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id
 export function App() {
   const { list, version, error, reload } = useChores();
   const wide = useWide();
+  const [reminder, setReminder] = useReminder();
   const [openId, setOpenId] = useState<string | null>(() => choreOf(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
@@ -144,6 +146,7 @@ export function App() {
     : dialog.kind === "done-on" ? <EntryDialog name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
+    : dialog.kind === "remind" ? <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await chores.call("chores.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );
 
@@ -165,7 +168,7 @@ export function App() {
             <header class="ch-head">
               <p class="ch-sum">{list.due ? list.summary : "Nothing due"}</p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 210, y: r.bottom + 4 }); }} />
+              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </header>
             {!list.due && next && <p class="ch-next">{next}</p>}
             {filters && <div class="ch-filters">
@@ -186,8 +189,9 @@ export function App() {
       )}
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={close}>{page}</Sheet>}
       {menu && <ChoreMenu at={menu} today={today} onAsk={ask} onClose={() => setMenu(null)} />}
-      {more && <Popover x={more.x} y={more.y} width={210} label="More" onClose={() => setMore(null)}>
+      {more && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="list" onClick={() => { setMore(null); setDialog({ kind: "ideas" }); }}>Ideas</MenuItem>
+        <MenuItem icon="bell" check={reminder.on} onClick={() => { setMore(null); setDialog({ kind: "remind" }); }}>Remind me in the morning</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted chores</MenuItem>}
       </Popover>}
       {dialogs}
