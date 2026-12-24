@@ -169,7 +169,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy> },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String> },
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
@@ -215,6 +215,15 @@ pub enum Op {
     PickFiles { multiple: bool, accept: Vec<String>, view_instance: String },
 }
 
+/// `create`'s `startGround` (CONTRACT § 3.1): one opaque colour as `#rrggbb`, which goes into a style sheet as it is.
+fn parse_start_ground(args: &Value) -> MiniResult<Option<String>> {
+    match opt_str(args, "startGround")? {
+        None => Ok(None),
+        Some(c) if c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) => Ok(Some(c.to_ascii_lowercase())),
+        Some(_) => Err(MiniError::invalid("startGround must be a colour like #18181b.")),
+    }
+}
+
 impl Op {
     /// Parse `op` + `args` as sent by `POST /api/v1/cap/host.webview/{op}`.
     pub fn parse(op: &str, args: &Value) -> MiniResult<Op> {
@@ -251,7 +260,11 @@ impl Op {
                 validate_label("viewInstance", &view_instance)?;
                 let visible = opt_bool(args, "visible")?.unwrap_or(true);
                 let third_party = crate::automation::parse_create_policy(args)?;
-                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
+                let start_ground = parse_start_ground(args)?;
+                if start_ground.is_some() && (private || agent) {
+                    return Err(MiniError::invalid("Only the person's own page can open on a ground."));
+                }
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground })
             }
             "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
                 store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
@@ -708,7 +721,8 @@ mod tests {
                 store: Store::Personal,
                 view_instance: "vi_1".into(),
                 visible: true,
-                third_party: None
+                third_party: None,
+                start_ground: None
             }
         );
     }
@@ -908,6 +922,26 @@ mod tests {
         );
         assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap().target_id(), Some("wv_2"));
         assert_eq!(code(Op::parse("capture", &json!({}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn create_takes_a_start_ground_that_is_one_plain_colour() {
+        let with = |extra: Value| {
+            let mut a = json!({"url": "https://a.test", "bounds": {"x": 0, "y": 0, "w": 10, "h": 10}, "viewInstance": "v"});
+            for (k, v) in extra.as_object().unwrap() {
+                a[k] = v.clone();
+            }
+            Op::parse("create", &a)
+        };
+        assert!(matches!(with(json!({})).unwrap(), Op::Create { start_ground: None, .. }));
+        assert!(matches!(with(json!({"startGround": "#18181B"})).unwrap(), Op::Create { start_ground: Some(c), .. } if c == "#18181b"));
+        for bad in [json!("red"), json!("#fff"), json!("#18181b;}*{x:y"), json!("#18181g"), json!(4), json!("")] {
+            assert_eq!(with(json!({"startGround": bad})).unwrap_err().code, ErrorCode::InvalidInput);
+        }
+        // What an agent sees is the site, and a private tab carries nothing of the person's.
+        for whose in ["agent", "private"] {
+            assert!(with(json!({"startGround": "#18181b", whose: true})).is_err());
+        }
     }
 
     #[test]

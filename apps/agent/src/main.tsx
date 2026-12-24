@@ -19,6 +19,7 @@ import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
+import { offerSelectionWords } from "./ui/selectionWords";
 import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPageDrops } from "./ui/pageDrop";
@@ -129,7 +130,7 @@ async function boot() {
   if (view === "nightcrew") {
     const { nightCrewOn } = await import("./core/nightcrew");
     if (!nightCrewOn(init.settings)) {
-      render(<Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
+      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
       return;
     }
     const { NightCrew } = await import("./ui/NightCrew");
@@ -177,6 +178,8 @@ async function boot() {
   placeChatSeams(c);
   // Words selected in an answer that read something can be asked where they come from, on the shell's card beside them.
   offerWhereFrom(mini);
+  // And "Send to…" there sends them as the answer keeps them, with the way back to it.
+  offerSelectionWords(mini);
   // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
   watchPageDrops(c, mini.pages);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.

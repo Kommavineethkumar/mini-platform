@@ -1,5 +1,7 @@
 import type { Bridge } from "./bridge";
+import type { IntentBack } from "@mini/types";
 import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
+import { parseIntentBack } from "./intents";
 
 /** What the person has selected in an app frame (CONTRACT § 5, "Selection report"). Empty `text` means cleared. */
 export interface SelectionReport {
@@ -19,6 +21,24 @@ export interface SelectionReport {
 
 /** The command an app that reported `whereFrom` gets when the person asks where the selected words come from. It carries nothing: the app has the selection. */
 export const SELECTION_WHERE = "selection.where";
+
+/**
+ * The command a view gets when the person presses "Send to…" beside words selected in it. It carries nothing: the app has the
+ * selection. The report holds plain words; the app may answer with the same words as it keeps them (a checklist with its boxes, a
+ * passage with its page), a name for them and the way back to them. An app that does not handle it sends the plain words.
+ */
+export const SELECTION_WORDS = "selection.words";
+export interface SelectionWords { text: string; title?: string; back?: IntentBack }
+const WORDS_MAX = 200_000, WORDS_TITLE_MAX = 300;
+
+/** An answer to `selection.words` as a plain copy: text cut to 200,000 characters, a one-line title, a way back that is one. Null when it holds no words. */
+export function parseSelectionWords(raw: unknown): SelectionWords | null {
+  const v = raw as { text?: unknown; title?: unknown; back?: unknown } | null | undefined;
+  if (typeof v !== "object" || !v || typeof v.text !== "string" || !v.text.trim()) return null;
+  const title = typeof v.title === "string" ? v.title.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, WORDS_TITLE_MAX) : "";
+  const back = parseIntentBack(v.back);
+  return { text: v.text.slice(0, WORDS_MAX), ...(title ? { title } : {}), ...(back ? { back } : {}) };
+}
 
 export interface SelectionUi {
   /**
@@ -199,6 +219,16 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   };
   const onFocusIn = () => { picked = null; };
   const onMouseUp = () => { picked = doc.activeElement; now(); };
+  // The person opened one of the app's own menus over the same words (a right-click, or a button that opens one): that menu is what
+  // they are on now, so the shell's card goes and is not offered again for this selection, as after Escape.
+  const dismiss = () => {
+    try {
+      if (!selected()) return;
+      const sel = readDomSelection(doc);
+      if (sel.text) { dismissed = sel.text; hadSelection = false; report(null); }
+    } catch { /* nothing selected to dismiss */ }
+  };
+  const onClick = (e: Event) => { if ((e.target as Element | null)?.closest?.('[aria-haspopup]:not([aria-haspopup="false"])')) dismiss(); };
   const now = () => {
     try {
       if (!selected()) {
@@ -232,12 +262,7 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   const onKeyDown = (e: Event) => {
     const k = e as KeyboardEvent;
     if (/^(Arrow|Home$|End$|Page)/.test(k?.key ?? "") ? k.shiftKey : (k?.ctrlKey || k?.metaKey) && k.key?.toLowerCase() === "a") picked = doc.activeElement;
-    if (k?.key !== "Escape") return;
-    try {
-      if (!selected()) return;
-      const sel = readDomSelection(doc);
-      if (sel.text) { dismissed = sel.text; hadSelection = false; report(null); }
-    } catch { /* nothing selected to dismiss */ }
+    if (k?.key === "Escape") dismiss();
   };
   // A double or triple click always makes a selection afresh, even when the browser reports the collapse and the new
   // selection as one change.
@@ -246,6 +271,8 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   doc.addEventListener("mousedown", onMouseDown);
   doc.addEventListener("keydown", onKeyDown);
   doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("contextmenu", dismiss, true);
+  doc.addEventListener("click", onClick, true);
   doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("keyup", now);
   // Scrolling and resizing move the box, so the rect is read again only when a selection exists.
@@ -257,6 +284,8 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("keydown", onKeyDown);
     doc.removeEventListener("mouseup", onMouseUp);
+    doc.removeEventListener("contextmenu", dismiss, true);
+    doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("keyup", now);
     doc.removeEventListener("scroll", laterIfActive, true);

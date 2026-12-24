@@ -109,6 +109,8 @@ describe("toolbarMenu, Lasso a region (BRW-22)", () => {
     expect(toolbarMenu(base).some((m) => m.id === "menu:markPage")).toBe(false);
     expect(toolbarMenu({ ...base, makeGuide: true }).find((m) => m.id === "menu:makeGuide")).toMatchObject({ label: "Make a how-to guide…" });
     expect(toolbarMenu(base).some((m) => m.id === "menu:makeGuide")).toBe(false);
+    expect(toolbarMenu({ ...base, collect: true }).find((m) => m.id === "menu:collect")).toMatchObject({ label: "Save what’s on this page…" });
+    expect(toolbarMenu(base).some((m) => m.id === "menu:collect")).toBe(false);
     expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
   });
 });
@@ -153,7 +155,7 @@ describe("toolbarItems", () => {
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
     expect(byId(base).zoom?.live).toBe(false);
-    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "125%" });
+    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "Zoom 125%" });
     expect(byId(base).readerSettings?.live).toBe(false);
     expect(byId({ ...base, reader: "ready" }).readerSettings?.live).toBe(true);
     expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);
@@ -241,6 +243,14 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
+    const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
+    expect(row({})).toBeUndefined();
+    expect(row({ darkPage: true, web: false })).toBeUndefined();
+    expect(row({ darkPage: true })).toEqual({ id: "menu:darkPage", label: "Dark page", icon: "moon", check: true });
+    expect(row({ darkPage: false })).not.toHaveProperty("check");
+  });
+
   it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
     expect(ids(base)).not.toContain("menu:translate");
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
@@ -267,7 +277,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });

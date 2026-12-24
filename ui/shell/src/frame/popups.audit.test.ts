@@ -54,7 +54,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/molt.css": { holder: "frame/Molt.tsx", matches: /occlude\("molt"\)/ }, // Molt (labs.molt): the whole-window veil holds it; a pane's veil and note sit over that app's own iframes only
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
-  "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
+  "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the meeting plan beside its group in the sidebar (labs.cuesheet)
   "frame/welcomeTour.css": { holder: "frame/WelcomeTour.tsx", matches: /useOverlayHold\("welcome-tour"\)/ }, // the Replay tour's card and ring (flow ONB-15) while a tour runs
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
   "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
@@ -63,7 +63,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/unfold.css": { why: "Unfold (labs.unfold): the launch opening, played once as Mini starts and before any app page exists; a click or key skips it, and it is gone in about a second" },
   "frame/fledge.css": { why: "Fledge's lift-and-drop (labs.fledge): the app's icon flying from its pane to the Dock for under a second; it takes no pointer, and over a native page it may sit under it" },
   "frame/frameOpensOverlay.css": { why: "the ?perf=1 app-open table, a corner diagnostic: holding occlusion would swap the native pages being timed for pictures and skew the numbers, so over a native page it may sit under it" },
-  "frame/approvalCard.css": { why: "the layer that \"See what Stain kept\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
+  "frame/approvalCard.css": { why: "the layer that \"See what Mini kept from web pages\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
   "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
   "frame/remoteHand.css": { why: "the remote hand's second cursor (labs.remotehand): a pointer that takes no pointer events; over a native page it may sit under it, and the hand never presses inside a page in a pane" },

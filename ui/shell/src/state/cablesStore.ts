@@ -93,13 +93,13 @@ const seenBlock = new Map<string, string>();
 
 /** Plug `from` into `to`. Called only from the person's press or drop on a port. Returns the refusal in words, or null. */
 export function plugCable(from: unknown, to: unknown): string | null {
-  if (!labCables.peek()) return "Patch cables is off.";
+  if (!labCables.peek()) return "“Connect two panes” is off.";
   const v = canPlug(cables.peek(), from, to, lockedPanes.peek());
   cablePick.value = null;
   if (!v.ok) { announce(PLUG_WORDS[v.reason]); return PLUG_WORDS[v.reason]; }
   const c: Cable = { id: newId("cable"), from: v.from, to: v.to, at: deps.now() };
   cables.value = [...cables.peek(), c];
-  announce(`Plugged in: ${cableLine(c, deps.nameOf)}.`);
+  announce(`Connected: ${cableLine(c, deps.nameOf)}.`);
   if (c.from.port === "next-event") void pollSchedule([c]);
   return null;
 }
@@ -119,7 +119,7 @@ export function unplugCable(id: string): void {
     cableBeads.value = rest;
   });
   forget(id);
-  announce(`Unplugged: ${cableLine(c, deps.nameOf)}.`);
+  announce(`Disconnected: ${cableLine(c, deps.nameOf)}.`);
 }
 
 /** Hold a cable (nothing crosses) or let it go on. Letting a cable Mini held go on starts its count afresh. */
@@ -273,7 +273,7 @@ export async function pollBlocks(list: readonly Cable[] = liveCables.peek().filt
       const o = reply.output;
       if (isRec(o) && o.ok === false && o.gone === true) {
         unplugCable(c.id);
-        announce("The paragraph that cable followed is gone, so it is unplugged. What it carried stays where it landed.");
+        announce("The paragraph this connection followed is gone, so it was disconnected. What it carried stays where it landed.");
         continue;
       }
       if (!isRec(o) || o.ok !== true || typeof o.text !== "string") continue;

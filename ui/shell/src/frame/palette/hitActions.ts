@@ -6,7 +6,9 @@
 // seven rows, since Open and "Ask the agent instead" share the menu. The keys are the ones the apps' own launcher screens use
 // for the same thing (⌘⇧C copies, ⌘⇧D is done, ⌘⇧B bookmarks, ⌘⇧P pins, ⌘⇧R runs).
 import type { ActionInfo } from "@mini/types";
-import { EDITOR_APP, FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { EDITOR_APP, FILES_APP, hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { fileVerbs, folderVerbs } from "./fileActions";
+import type { MakePick } from "./make";
 
 type Input = Record<string, unknown>;
 /** Words picked from an answer: what is copied, and what is said when it is not all of it. */
@@ -23,14 +25,18 @@ export type HitDo =
     first?: { action: string; input: Input; add: (out: unknown) => Input };
     /** The way back when the app's own answer names none: the same action again, with what was there before. */
     back?: { input: Input; said: string };
+    /** The way back that only the answer names (what it was put away as). */
+    backFrom?: (out: unknown) => { action: string; input: Input; said: string } | null;
   }
   /** Close the tab through the Browser's own rows, which keep it in recently closed tabs. */
   | { do: "close" }
   | { do: "open"; appId: string; params: Input }
+  /** Make a file or folder, as "New…" does (makeRun.ts). */
+  | { do: "make"; pick: MakePick }
   /** One more list to choose from. */
   | { do: "pick"; title: string; find: string; from: HitVerb[] }
-  /** One line of text first. */
-  | { do: "form"; label: string; submit: string; next: (text: string) => HitDo }
+  /** One line of text first, beginning with `value`. A sentence back says why that text cannot be used. */
+  | { do: "form"; label: string; submit: string; value?: string; next: (text: string) => HitDo | string }
   /** The hit's own Run, as its detail beside the list runs it. */
   | { do: "trigger"; action: string; said: (out: unknown) => string };
 
@@ -157,8 +163,14 @@ const saveAsNote: Rows = (h, c) => (isWeb(h.url) && !h.facts?.private && c.has(N
 
 const file: Rows = (h, c) => [
   { id: "copy", title: "Copy its path", icon: "copy", key: COPY, does: { do: "copy", text: h.ref, said: "Copied the path." } },
-  // Without the Editor, Return shows a found file in Files already.
-  ...(c.installed(FILES_APP) && (h.kind === "recent" || c.installed(EDITOR_APP)) ? [{ id: "files", title: "Show in Files", icon: "folder", does: { do: "open" as const, appId: FILES_APP, params: { path: h.ref } } }] : []),
+  // Return shows a found file in Files already without the Editor, and one the Editor has nothing to show of.
+  ...(c.installed(FILES_APP) && (h.kind === "recent" || hitTarget(h, c.installed)?.appId === EDITOR_APP) ? [{ id: "files", title: "Show in Files", icon: "folder", does: { do: "open" as const, appId: FILES_APP, params: { path: h.ref } } }] : []),
+  ...fileVerbs(h.ref, c),
+];
+
+const folder: Rows = (h, c) => [
+  { id: "copy", title: "Copy its path", icon: "copy", key: COPY, does: { do: "copy", text: h.ref, said: "Copied the path." } },
+  ...folderVerbs(h.ref, c),
 ];
 
 const chat: Rows = (h, c) => (c.has(CHAT_READ) ? [{ id: "copy", title: "Copy the last answer", icon: "copy", key: COPY, does: { do: "copyFrom", action: CHAT_READ, input: { id: h.ref, turns: true }, pick: lastAnswer, said: "Copied the last answer.", none: "There is no answer to copy in that chat yet." } }] : []);
@@ -183,7 +195,7 @@ const event: Rows = (h, c) => {
 };
 
 const BY_KIND: Partial<Record<CrossKind, Rows>> = {
-  task, note, tab, event, recent: file, file, chat, recipe, bot,
+  task, note, tab, event, recent: file, file, folder, chat, recipe, bot,
   bookmark: (h, c) => [...copyAddress(h), ...saveAsNote(h, c)],
   history: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
 };
@@ -207,8 +219,11 @@ export function verbById(verbs: readonly HitVerb[], id: string): HitVerb | undef
   return undefined;
 }
 
-/** What Return does with a file, by name, since the menu may offer its other place beside it. Null: the launcher's own word says it. */
-export function openTitle(h: Pick<CrossHit, "kind">, installed: (appId: string) => boolean): string | null {
+/** What Return does with a file, by name, since the menu may offer its other place beside it, and with a session that is on. Null:
+ *  the launcher's own word says it. */
+export function openTitle(h: Pick<CrossHit, "kind" | "ref" | "facts">, installed: (appId: string) => boolean, now = Date.now()): string | null {
+  if (h.kind === "live") return h.facts?.on && now < h.facts.on.until ? "Join the session" : null;
+  if (h.kind === "folder") return "Open in Files";
   if (h.kind === "recent") return "Open in the Editor";
-  return h.kind === "file" ? (installed(EDITOR_APP) ? "Open in the Editor" : "Show in Files") : null;
+  return h.kind === "file" ? (hitTarget({ ...h, id: "", title: "", appId: FILES_APP }, installed)?.appId === EDITOR_APP ? "Open in the Editor" : "Show in Files") : null;
 }

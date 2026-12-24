@@ -70,6 +70,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.takeBack(idea.key);
     await until("Ben's version to be gone", () => asha.suggested(second.key).length === 0);
 
+    // Asha has a rule for the team's apps. Ben takes it out, as anyone who may write there can; Vic reads it only.
+    await asha.addRule("Write dates like 24 Dec 2026");
+    const rule = await until("the rule at Ben's", () => ben.rules()[0]);
+    expect(rule).toMatchObject({ text: "Write dates like 24 Dec 2026", by: "Asha", mine: false });
+    await until("the rule at Vic's", () => vic.rules()[0]);
+    await expect(vic.dropRule(rule.id)).rejects.toThrow();
+    await expect(vic.addRule("Mine")).rejects.toThrow();
+    await ben.dropRule(rule.id);
+    await until("the rule to be gone", () => asha.rules().length === 0 && vic.rules().length === 0);
+
     // Ben asks for an app, Asha makes it, and it leads to what she shows. Vic reads it and can't add to it.
     await ben.ask("Who has which key");
     const wish = await until("Ben's ask at Asha's", () => asha.asks()[0]);
