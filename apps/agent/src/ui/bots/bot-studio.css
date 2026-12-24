@@ -26,7 +26,7 @@ ol.bsx-list { counter-reset: none; }
 /* The line stands under the name here, so it has the whole row, not the 55% it gets beside one. */
 :is(.bsx-fleet-row, .bsx-archetype, .bsx-case) .bd-s { max-width: 100%; }
 /* What a ready-made bot does and may do is why someone adds it: it wraps instead of being cut short. */
-.bsx-archetype .bd-s { white-space: normal; line-height: 1.4; }
+.bsx-archetype :is(.bd-t, .bd-s) { white-space: normal; line-height: 1.4; }
 .bsx-pack-export > .bs-row:first-child { gap: var(--sp-1) var(--sp-4); }
 /* On a phone the name has the row, and its state and next run stand under it: beside them it was cut to four letters. */
 @container bs-studio (max-width: 520px) {

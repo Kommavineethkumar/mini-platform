@@ -2056,7 +2056,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rules td > .inp { flex: 1 1 11.5rem; min-width: 0; }
 .ag-rules tr + tr > * { border-top: 1px solid var(--hair); }
 @media (max-width: 560px) {
-  .ag-mail { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
+  .ag-mail, .bots-home { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
   .ag-mail-list { grid-template-columns: minmax(0, 1fr) auto; }
   .ag-mail-list li { row-gap: var(--sp-1); padding-block: var(--sp-25); }
   .ag-mail-acts { padding-top: var(--sp-1); }
