@@ -36,6 +36,7 @@ import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
 import { toTaskRows } from "./toTask";
 import { focusFell } from "./focus";
+import { useOnBoards } from "./onBoards";
 import { tablesRow } from "./openInTables";
 import { useDraftKeep } from "./draftKeep";
 import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
@@ -1885,6 +1886,7 @@ export function App() {
       ];
     },
   });
+  const onBoards = useOnBoards(selection, itemWorkspace);
   const copies = useCopies({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard }); // Clear out copies (Labs: copies/)
   const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, send: runOnHost.send, list: () => listRef.current });
   openTidy.current = tidy.openFor;
@@ -2162,7 +2164,7 @@ export function App() {
     // All of it while it fits; else the rarer ones wait behind "More…", the other way to copy too when "Send to…" is there.
     const project = foreign ? [] : toProject([{ path: file, kind: "file" }]);
     const all = groups([copyName], [duplicate, copyTo, ...project]);
-    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost)];
+    const run = [...(foreign ? [] : [...onBoards.rows(file, unsaved()), ...contactsRow(file, unsaved)]), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost)];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return sendable ? { groups: groups([], []), extra: [...project, ...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...project, ...past, copyName, duplicate, ...run] };
   };

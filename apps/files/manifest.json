@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -115,9 +115,10 @@
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together and that it has offered to tidy every week, on this device" },
     {
       "id": "actions.invoke",
-      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
+      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question. Ask Canvas which of your boards the CSV or TSV file you have open is on, while Boards as notes, tables and files is on in its Labs. Canvas gets the file's name and folder, never what is in it.",
       "actions": [
-        "agent.ask.v1"
+        "agent.ask.v1",
+        "canvas.copies.where.v1"
       ]
     },
     { "id": "shell.sidebar", "create": "Open another folder", "reason": "List the folders and files you have open in Mini's sidebar", "privacy": "private" }

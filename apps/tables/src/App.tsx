@@ -11,6 +11,7 @@ import type { OpenFile } from "./desk";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
 import { readGiven } from "./made";
+import { boardPath, useOnBoards } from "./onBoards";
 import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
@@ -66,6 +67,7 @@ export function App() {
 
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
+  const onBoards = useOnBoards(boardPath(file), workspace);
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
   useEffect(() => { setHeading(null); setRowMenu(null); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
@@ -252,7 +254,7 @@ export function App() {
     <div ref={root} class="tables" {...drop}>
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
-      {file && <Bar desk={desk} file={file} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
+      {file && <Bar desk={desk} file={file} onBoards={onBoards} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
         onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
