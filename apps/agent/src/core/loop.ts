@@ -1599,6 +1599,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let endedAt: StopPoint | undefined, spendOver = "";
   /** The person was asked and did not say go: what is left of this turn does not run, because it was planned before their answer. */
   let turnHeld = "";
+  /** Writes down what the task has cost up to now, for its board. */
+  let noteSpend: () => void = () => {};
   await board?.readKit();
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -1887,6 +1889,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (board?.on) {
       // The board's last picture: the flow as it ended, drawn before the run is saved as finished.
       syncBoard();
+      noteSpend();
       await board.finish(status).catch(() => undefined);
     }
     if (checkpointId) {
@@ -3814,7 +3817,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const usd = (n: number) => `$${n.toFixed(2)}`;
   // The same for the amount: a run that goes on keeps what it was let go up to, unless the person has set another since.
   if (tunes && conv.tune?.spendAt !== run.tune?.spendSet) setSpend(conv.tune?.spendAt);
-  const priced = () => priceKnown(activeModel, prices(opts.modelPrices));
+  const priced = () => priceKnown(activeModel ?? opts.liveBoard?.model, prices(opts.modelPrices));
+  noteSpend = () => { if (!canGate()) return; if (priced()) tune().spend = { usd: Math.round(paid() * 100) / 100, ...(run.cost?.unpriced ? { about: true as const } : {}) }; else delete tune().spend; };
   /** False: the person's limit is reached, and they do not want it to go on. Asked before each call to a model, a sub-agent's too. */
   withinSpend = opts.withinSpend ?? (!tunes ? undefined : () => {
     const limit = run.tune?.spendNext;
@@ -3913,7 +3917,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (canGate()) {
       tune().gates ??= [];
       followGates(run);
-      if (priced()) tune().spend = { usd: Math.round(paid() * 100) / 100, ...(run.cost?.unpriced ? { about: true as const } : {}) }; else delete tune().spend;
+      noteSpend();
     } else if (run.tune?.gates) {
       // Another agent took over in the middle of the run.
       if (shutGates(run).length) say(NOT_HELD);

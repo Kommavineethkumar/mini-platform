@@ -102,7 +102,7 @@ import {
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
-import { asModels, parseModelKey, windowFor } from "./platform/common";
+import { asModels, modelFor, parseModelKey } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
@@ -681,7 +681,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   // Customs (labs): where this run is kept. Only from the run that handed it on or the Agent's own record, never an input.
   const keptIn = o.room ?? (await companionEntryRoom(platform.store, bot, o.payload, !o.trust));
   // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
-  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   // A headless run can be paused, resumed, steered and stopped from outside: it looks for requests at each step (see HeadlessControl).
   const ac = new AbortController();
   let watched = "";
@@ -742,7 +742,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, used?.id),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -988,7 +988,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
     : bot ? roleFromBot(bot) : undefined;
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botModel || roleSpec?.model || cfg.model || undefined;
   const { provider, model: modelId } = parseModelKey(model);
-  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   // The bot's own mode caps the caller's (a bot without one reads only, as its own turns do); a role can only make it stricter.
   const mode = stricterMode(effectiveMode(cfg.mode, input.mode, bot), roleSpec?.mode);
   const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
@@ -1014,7 +1014,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, used?.id),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
@@ -1666,9 +1666,9 @@ function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunO
 }
 
 /** Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. */
-function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0]): Pick<RunOptions, "liveBoard"> {
+function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0], model?: string): Pick<RunOptions, "liveBoard"> {
   const liveBoard = liveBoardOptions(cfg);
-  return liveBoard ? { liveBoard } : {};
+  return liveBoard ? { liveBoard: { ...liveBoard, ...(model ? { model } : {}) } } : {};
 }
 
 /** Start rechecks the current gate. The row stays until the bot claim has saved a run or the firing is refused. */
@@ -1751,7 +1751,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
   const cfg = readSettings(ctx.settings);
   const model = bot.botTriageModel ?? bot.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
-  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   const stepCap = bot.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
   const fallbackModel = trimmed(bot.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
   const r = await runTurn(platform, {
@@ -1770,7 +1770,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, used?.id),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
@@ -2504,7 +2504,7 @@ export default {
     const cfg = readSettings(ctx.settings);
     const model = trimmed(input.model, BOT_LIMITS.model) ?? conv.botTriageModel ?? conv.botModel ?? cfg.model ?? undefined;
     const { provider, model: modelId } = parseModelKey(model);
-    const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+    const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
     const fallbackModel = trimmed(conv.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
     const baseOpts: Partial<RunOptions> = {
@@ -2515,7 +2515,7 @@ export default {
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, used?.id),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,

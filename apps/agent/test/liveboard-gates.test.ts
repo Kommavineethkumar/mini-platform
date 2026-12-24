@@ -195,7 +195,7 @@ describe("a spending limit", () => {
     const h = reads(6, { 0: (x) => x.leave({ id: "s1", spendAt: 0.5 }) }), { run } = await go(h);
     expect(run.reason).toBe("spend_limit");
     const free = reads(3); await go(free);
-    expect(free.nows.at(-1)?.spend).toEqual({ usd: 0.9, about: true });
+    expect(free.nows.at(-1)?.spend).toEqual({ usd: 1.2, about: true });
   });
   it("counts each task from nothing", async () => {
     const h = reads(2), asked = answers(h), { conversation } = await go(h);
@@ -203,7 +203,7 @@ describe("a spending limit", () => {
     h.n = 0;
     await go(h, {}, { conversationId: conversation.id, text: "And now?" });
     expect(asked).toEqual([]);
-    expect(h.nows.at(-1)?.spend).toEqual({ usd: 0.6, at: 0.8, about: true });
+    expect(h.nows.at(-1)?.spend).toEqual({ usd: 0.9, at: 0.8, about: true });
   });
   it("holds for a sub-agent too", async () => {
     const h = new Host(async (i, x) => { if (i === 0) { await x.leave({ id: "s1", spendAt: 0.5 }); return use("r", "notes__list__v1"); } return i === 1 ? use("d", "delegate", { task: "Look at the reader", mode: "read" }) : i < 8 ? use(`c${i}`, "notes__list__v1", { q: `${i}` }) : end(); }, 100_000);
@@ -308,6 +308,12 @@ describe("what a fresh pair of eyes found", () => {
     expect(asked).toEqual([]);
     expect(h.nows.every((n) => n.spend === undefined)).toBe(true);
     expect(run.segments.filter((s) => s.type === "notice" && s.text.includes("spending limit doesn't hold"))).toHaveLength(1);
+  });
+  it("the host's own choice of model is priced by its name", async () => {
+    const h = new Host((i) => (i < 2 ? use(`r${i}`, "notes__list__v1", { q: `${i}` }) : end()), 100_000);
+    const { run } = await go(h, { model: undefined, liveBoard: { mode: "always", model: "claude-haiku" } });
+    expect(h.nows.at(-1)?.spend).toEqual({ usd: 0.3, about: true });
+    expect(run.cost?.usd).toBeCloseTo(0.3);
   });
   it("a stop while the spending question is open says nothing about it", async () => {
     const stop = new AbortController(), h = new Host(async (i, x) => { if (i === 0) await x.leave({ id: "s", spendAt: 0.05 }); return i < 4 ? use(`r${i}`, "notes__list__v1", { q: `${i}` }) : end(); }, 100_000);
