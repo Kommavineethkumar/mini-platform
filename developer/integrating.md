@@ -273,6 +273,7 @@ Items and the clickable parts:
 | `avatar?` | `WidgetAvatar` | Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked `private` loses it when the widget is redacted. |
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |
+| `more?` | `WidgetAction[]` | Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. |
 | `private?` | `boolean` | `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). |
 <!-- sdk:end -->
 
