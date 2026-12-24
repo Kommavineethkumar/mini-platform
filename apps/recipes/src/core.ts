@@ -9,6 +9,7 @@ import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
+import { DOWNLOAD_EVENT, type RunWhy, type When, whenWords } from "./when";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -43,7 +44,8 @@ export interface RecipeStep {
 export type OnFail = "retry" | "carry";
 
 export interface ScheduleForm {
-  kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron";
+  /** `event`: no clock time; the routine starts from its `when` (when.ts), so it has no next run. */
+  kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron" | "event";
   every?: number;
   at?: string;
   days?: number[];
@@ -136,6 +138,8 @@ export interface Routine {
   label: string;
   inputs: Record<string, string>;
   schedule: ScheduleForm;
+  /** What it waits for, in place of a time (when.ts). Its `schedule` is then `{ kind: "event" }`. */
+  when?: When;
   catchUp?: boolean;
   triggerOnEvent?: string;
   cooldownSec?: number;
@@ -183,7 +187,9 @@ export interface RunRecord {
   routineId?: string;
   at: number;
   durationMs: number;
-  via: "schedule" | "manual" | "agent";
+  via: "schedule" | "manual" | "agent" | "event";
+  /** Why it started, in words. Absent on runs kept before Recipes said so, and on a recipe run by itself. */
+  why?: RunWhy;
   status: "ok" | "partial" | "error" | "handoff" | "skipped";
   summary: string;
   steps: StepResult[];
@@ -215,7 +221,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -731,6 +737,7 @@ export function parseSchedulePreset(hint?: string): ScheduleForm | undefined {
 }
 
 export function defaultCatchUp(f: ScheduleForm): boolean {
+  if (f.kind === "event") return false; // what happened while Mini was closed is not made up
   return f.kind === "minutes" ? Number(f.every) >= 60 : true;
 }
 
@@ -741,6 +748,7 @@ export function scheduleDays(f: ScheduleForm): number[] {
 }
 
 export function validateSchedule(f: ScheduleForm): string | null {
+  if (f.kind === "event") return null; // no time to check; `cleanWhen` checks what it waits for
   if (f.kind === "minutes" || f.kind === "hours") {
     const n = Number(f.every);
     const max = f.kind === "minutes" ? 10080 : 168;
@@ -913,6 +921,7 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
     case "minutes": return { every: Number(f.every) };
     case "hours": return { every: `${Number(f.every)}h` };
     case "cron": return { cron: (f.cron ?? "").trim() };
+    case "event": throw new Error("This routine starts when something happens, so it has no time to schedule.");
     case "daily": return { daily: f.at };
     default: return { daily: f.at, days: scheduleDays(f) };
   }
@@ -925,6 +934,7 @@ export function describeSchedule(f: ScheduleForm): string {
     case "daily": return `Daily ${f.at}`;
     case "weekdays": return `Weekdays ${f.at}`;
     case "cron": return `Cron ${f.cron}`;
+    case "event": return "When something happens";
     default: {
       const d = scheduleDays(f);
       if (d.length === 1) return `${DAYS[d[0]!]}s ${f.at}`;
@@ -933,12 +943,15 @@ export function describeSchedule(f: ScheduleForm): string {
   }
 }
 
+/** When a routine runs, in words: its times, or what it waits for ("When a PDF arrives in Invoices"). */
+export const describeRoutine = (r: Pick<Routine, "schedule" | "when">): string => (r.when ? whenWords(r.when, eventLabel) : describeSchedule(r.schedule));
+
 /** Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it runs at). */
 export const runsFrom = (r: Pick<Routine, "skipUntil">, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1);
 
 /** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
-  if (validateSchedule(f) || f.kind === "cron") return [];
+  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event") return [];
   const out: number[] = [];
   if (zonedKind(f)) {
     const zone = effectiveZone(f)!;
@@ -1049,10 +1062,10 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
       const failed = last && (last.status === "error" || last.status === "partial");
       return {
         id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId,
-        subtitle: [describeSchedule(r.schedule), failed ? "last run failed" : last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
-        ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone), time: next } : { badge: "Custom" }),
+        subtitle: [describeRoutine(r), failed ? "last run failed" : last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
+        ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone), time: next } : r.when ? {} : { badge: "Custom" }),
         ...(failed ? { tint: "danger" as const } : {}),
-        icon: r.note ? "note" : "clock",
+        icon: r.note ? "note" : r.when ? "zap" : "clock",
         open: r.note ? { app: "dev.mini.notes", view: "main", params: { noteId: r.note.noteId } } : open({ routineId: r.id }),
       };
     }),
@@ -1095,7 +1108,11 @@ export type RecipesActions = {
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
   "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean }; output: RunRecord };
+  /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
+  "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
+  /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
+  "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
@@ -1330,16 +1347,21 @@ export function runFailure(rec?: RunRecord | null): RunFailure | null {
   return null;
 }
 
-/** The events a routine can wait for, as apps send them to `recipes.trigger.event.v1`. Any other name can still be typed in. */
-export const KNOWN_EVENTS = ["teamboard.task.assigned", "teamboard.task.moved", "notes.updated", "portal.bot.published"];
+/**
+ * The events a routine can wait for: only the ones an app really sends to `recipes.trigger.event.v1`, so a routine never waits
+ * for something nobody says. Any other name can still be typed in.
+ */
+export const KNOWN_EVENTS = ["teamboard.task.assigned", DOWNLOAD_EVENT];
 
 /** What each known event means, in words. An event not here is shown by its name. */
 export const EVENT_LABELS: Record<string, string> = {
-  "teamboard.task.assigned": "A task is assigned",
-  "teamboard.task.moved": "A task moves to another column",
-  "notes.updated": "A note changes",
-  "portal.bot.published": "A Bot is published",
+  "teamboard.task.assigned": "A task is given to a bot",
+  [DOWNLOAD_EVENT]: "A download finishes",
 };
+export const eventLabel = (event: string): string => EVENT_LABELS[event] ?? event;
+/** The same, said afterwards: "Because a task was given to a bot". */
+const EVENT_PAST: Record<string, string> = { "teamboard.task.assigned": "A task was given to a bot", [DOWNLOAD_EVENT]: "A download finished" };
+export const eventPast = (event: string): string => EVENT_PAST[event] ?? event;
 
 const EVENT_APP_NAMES: Record<string, string> = { teamboard: "Team board", portal: "Portal", notes: "Notes", recipes: "Recipes", agent: "Agent", files: "Files", browser: "Browser" };
 
@@ -1354,7 +1376,7 @@ export interface EventChoice { event: string; label: string; app: string; appId:
 
 export function eventChoice(event: string): EventChoice {
   const { appId, name } = eventApp(event);
-  return { event, label: EVENT_LABELS[event] ?? event, app: name, appId };
+  return { event, label: eventLabel(event), app: name, appId };
 }
 
 /** An event name as an app would send it: two or more dot-separated words. */

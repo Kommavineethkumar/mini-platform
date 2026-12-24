@@ -2,7 +2,7 @@
 import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type Recipe, appInfo, askSteps, deviceTzOffset, formatWhen } from "../core";
+import { type Recipe, appInfo, askSteps, describeRoutine, deviceTzOffset, formatWhen } from "../core";
 import { type RoutineRow, api, explain, handOff } from "./api";
 import { useData } from "./parts";
 import { nextRunOf } from "../skip";
@@ -67,9 +67,9 @@ export function Sidebar() {
         {d.routineError && <div class="rc-err" role="alert">{d.routineError}</div>}
         {routineRows === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : routineRows.map((r) => (
           <div class="item" key={r.id}>
-            <Icon name="clock" size={12} color="var(--muted)" />
+            <Icon name={r.when ? "zap" : "clock"} size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ tab: "routines", routineId: r.id })}>{r.label}</button>
-            <span class="w" title={r.history[0] ? `Last run: ${r.history[0].note ?? r.history[0].summary}` : undefined}>{r.enabled ? nextWhen(r, tz) : "Paused"}</span>
+            <span class={r.when && r.enabled ? "w wh-side" : "w"} title={r.when && r.enabled ? describeRoutine(r) : r.history[0] ? `Last run: ${r.history[0].note ?? r.history[0].summary}` : undefined}>{!r.enabled ? "Paused" : r.when ? describeRoutine(r) : nextWhen(r, tz)}</span>
           </div>
         ))}
         {routineRows && more(routineCount - routineRows.length, () => setShowAllRoutines(true))}

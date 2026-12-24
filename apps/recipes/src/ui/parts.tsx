@@ -96,8 +96,8 @@ export { KNOWN_EVENTS };
  * known app events grouped by app, with a search; "Another event…" (or "Use" on a searched name that is not listed) keeps any
  * other event name typed in by hand.
  */
-export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value: string; onChange: (v: string) => void; events?: readonly string[] }) {
-  const [open, setOpen] = useState(false);
+export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, needed }: { value: string; onChange: (v: string) => void; events?: readonly string[]; /** The routine starts from nothing else (When.tsx): one is always chosen, so "No event" is not offered. */ needed?: boolean }) {
+  const [open, setOpen] = useState(!!needed && !value);
   const [q, setQ] = useState("");
   const [other, setOther] = useState(value !== "" && !events.includes(value));
   const groups = useMemo(() => eventGroups(events, q), [events, q]);
@@ -114,9 +114,9 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value
   const pick = (v: string) => { onChange(v); setOther(false); setOpen(false); setQ(""); };
   return (
     <fieldset ref={box} class="rc-evt">
-      <legend class="lbl">Event trigger (optional)</legend>
+      <legend class="lbl">{needed ? "What happens" : "Event trigger (optional)"}</legend>
       <div class="rc-evt-now">
-        <span class="rc-evt-what">{now ? <>{now.app} · {now.label}</> : "No event"}{now && now.label !== now.event ? <code class="rc-mono"> {now.event}</code> : null}</span>
+        <span class="rc-evt-what">{now ? <>{now.app} · {now.label}</> : needed ? "Nothing chosen yet" : "No event"}{now && now.label !== now.event ? <code class="rc-mono"> {now.event}</code> : null}</span>
         <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
       </div>
       {open && (
@@ -135,7 +135,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value
           {groups.length === 0 && <div class="rc-sub">No listed event matches “{typed}”.</div>}
           {typed && looksLikeEvent(typed) && !events.includes(typed) && <Button size="sm" onClick={() => { onChange(typed); setOther(true); setOpen(false); setQ(""); }}>Use “{typed}”</Button>}
           <div class="rc-evt-foot">
-            {value && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
+            {value && !needed && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
             <Button size="sm" kind="ghost" onClick={() => { if (events.includes(value)) onChange(""); setOther(true); setOpen(false); setQ(""); }}>Another event…</Button>
           </div>
         </div>

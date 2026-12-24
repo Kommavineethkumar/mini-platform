@@ -16,6 +16,8 @@ A recipe can start because something happened, not only at a time:
 
 It reads as one sentence everywhere: "When a PDF arrives in Invoices". Every run keeps **why** it started, in words.
 
+"Run now" on a routine that uses what happened has nothing to run on: it says so, and is not a failure.
+
 ## The routine
 
 `Routine.when` (`apps/recipes/src/when.ts`) says what it waits for. Its `schedule` is then `{ kind: "event" }`: no clock time, so
@@ -31,6 +33,18 @@ stays as it was.
   `event_context` block (`core.ts` `eventContextBlock`), marked as data.
 * An agent part started by an event never runs looser than Ask. Steps keep the recipe's mode, the routine's list of allowed
   actions, and "asks you first" (skipped, and said so), exactly as a scheduled run.
+
+## An event on Schedule
+
+`apps/recipes/src/whenHost.ts`. The routine's own host entry holds the exact minutes of the coming events (`cron` with
+`calendarSlots`), and one entry per workspace, there only while such a routine is on, reads Schedule again every 10 minutes
+(`recipes.routine.arm.v1` with no id). When a minute comes, Recipes reads Schedule once more and starts only for what is due
+then: a moved or cancelled event starts nothing, each event and start time starts a routine once, and one made late starts at
+the next minute if it has not begun. One made less than 10 minutes before its turn can be missed; the screen says so. An event
+Schedule says is not the person's is left out. If Schedule stays away for three looks, the routine is paused and says why.
+
+After the view has kept a routine with a `when`, it calls `recipes.routine.arm.v1 {id}`: the worker registers what is stored,
+and doing it again changes nothing. If that fails, the view puts back what was there before.
 
 ## Host: `schedule/set` with `when`
 
@@ -52,7 +66,9 @@ stays as it was.
 
 ## Guards in Recipes
 
-* `cooldownSec` (default 30) between starts for events told by apps, as before.
+* `cooldownSec` (default 30) between starts for events told by apps, as before. Not for downloads: three saved at once are three
+  files to look after, so only the limit below holds for them.
+* Five failed runs in a row pause it. The host counts the ones it starts for files; Recipes counts the rest.
 * The same limit of 12 starts in 10 minutes for events told by apps, with the same words.
 * `recipes.events.wanted.v1` answers which event names some routine that is on waits for. The Browser asks it first, so nothing
   about a download leaves the Browser unless the person made something that waits for one.
