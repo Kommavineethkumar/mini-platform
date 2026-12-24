@@ -2,7 +2,8 @@
 // (schedule.about.list.v1), the words an event says it with, and what another app may open Schedule with. Pure.
 //
 // Such an event is an Only me event. The answer goes only to the app whose task it is, or to the person themselves, and it
-// names nothing that app did not hand over itself: its own task ids, the event's id and its times. The Dashboard's wrap-up of
+// names nothing that app did not hand over itself: its own task ids, the event's id and its times. Board, whose "Plan today" holds
+// to-dos from Notes beside its tasks, may name those too, by their note and words. The Dashboard's wrap-up of
 // the day gets less still (schedule.about.today.v1): which Board tasks had a time today that is over, and that time.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
@@ -28,12 +29,27 @@ export const mayAskAbout = (actor: Asker | undefined, app: unknown, task?: strin
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
+/** The to-dos in Notes that Board asks about, by the name they go by here, each with the ids Board knows it by (which come back as `task`). */
+function todosAsked(o: Record<string, unknown>): Map<string, string[]> {
+  const by = new Map<string, string[]>();
+  for (const x of o.app === BOARD_APP && Array.isArray(o.todos) ? o.todos.slice(0, MAX_TASKS) : []) {
+    if (!isRecord(x) || !isTaskId(x.id) || typeof x.noteId !== "string" || typeof x.text !== "string") continue;
+    const key = todoKey(x.noteId, x.text);
+    by.set(key, [...(by.get(key) ?? []), x.id]);
+  }
+  return by;
+}
+
 /** The events set aside for these tasks that are on now or still to come, soonest first. */
 export function plannedFor(events: Stored[], input: unknown, now: number, incomplete = false): PlannedEvents {
   const o = isRecord(input) ? input : {};
   const wanted = new Set((Array.isArray(o.tasks) ? o.tasks : []).filter((x): x is string => typeof x === "string").slice(0, MAX_TASKS));
   // Only from where nobody else writes: an event of a shared schedule never says what this person planned.
-  const askedOf = ({ about }: ScheduleEvent): string[] => (about && about.app === o.app ? [...new Set(refsOf(about).map((r) => r.task))].filter((t) => wanted.has(t)) : []);
+  const todos = todosAsked(o);
+  const askedOf = (e: ScheduleEvent): string[] => [...new Set([
+    ...(e.about && e.about.app === o.app ? refsOf(e.about).map((r) => r.task).filter((t) => wanted.has(t)) : []),
+    ...(todos.size ? todosOf(e).flatMap((t) => todos.get(t.key) ?? []) : []),
+  ])];
   const mine = events.filter((e) => e.private && askedOf(e.value).length > 0);
   const count = new Map<string, number>();
   return {

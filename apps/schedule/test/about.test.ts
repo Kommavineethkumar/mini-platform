@@ -65,6 +65,15 @@ describe("plannedFor", () => {
     expect(plannedFor(events, { app: BOARD, tasks: ["t9"] }, at(5, 9, 30))).toEqual({ events: [] });
     expect(plannedFor(events, { app: BOARD, tasks: "t1" }, at(5, 9, 30))).toEqual({ events: [] });
   });
+  it("answers Board for the to-dos in Notes it names, by the ids Board gave them, and nobody else", () => {
+    const NOTES = "dev.mini.notes", todo = (id: string, title: string, also?: { task: string; title: string }[]) => ({ id, value: { ...block, about: { app: NOTES, task: "n1", title, ...(also ? { also } : {}) } }, private: true, readOnly: false });
+    const list = [todo("one", "Call the bank"), todo("quick", "Book a table", [{ task: "n2", title: "Send the form" }]), { ...todo("theirs", "Call the bank"), private: false }];
+    const todos = [{ id: "notes:n1:a", noteId: "n1", text: "Call the bank" }, { id: "notes:n2:b", noteId: "n2", text: " Send  the form" }, { id: "notes:n3:c", noteId: "n3", text: "Call the bank" }];
+    const ask = (app: string, more: unknown) => plannedFor(list, { app, tasks: ["n1"], todos: more }, at(5, 9)).events.map((e) => [e.task, e.eventId]);
+    expect(ask(BOARD, todos)).toEqual([["notes:n1:a", "one"], ["notes:n2:b", "quick"]]);
+    expect(ask("dev.mini.canvas", todos)).toEqual([]);
+    for (const bad of ["x", [null, 4, { id: "a b", noteId: "n1", text: "Call the bank" }, { id: "a", noteId: "n1" }]]) expect(ask(BOARD, bad)).toEqual([]);
+  });
   it("gives a few times of a repeating event, not a year of them", () => {
     const daily = [{ id: "d", value: { ...block, repeat: "daily" as const }, private: true, readOnly: false }];
     expect(plannedFor(daily, { app: BOARD, tasks: ["t1"] }, at(5, 9)).events).toHaveLength(10);
