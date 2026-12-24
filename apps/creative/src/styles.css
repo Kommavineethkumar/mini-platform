@@ -20,11 +20,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- bar */
 /* The screens' own headers only: the kit's tabs (Your profile) draw their underline with a .bar too. */
-.creative-app header.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.creative-app header.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); }
 /* The headers' own: a sketch of an app has parts called headings too. */
 .creative-app :where(header.bar) > .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app.home .heading h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
+/* The home bar is one line, as tall as Canvas's and Schedule's: whose sessions these are stands beside the name, and goes under it
+   only where there is no room. */
+.creative-app.home > .bar > .heading { flex: 1 1 160px; flex-flow: row wrap; align-items: baseline; column-gap: var(--sp-2); }
+.creative-app.home > .bar > .heading > * { min-width: 0; overflow-wrap: anywhere; }
+.creative-app.home > .bar > .grow { display: none; }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
 /* A long title gives way to the buttons beside it, at any width, instead of taking a row of its own and sending More to a third one. */
 .creative-app.session > .bar > .heading { flex: 1 1 160px; }
