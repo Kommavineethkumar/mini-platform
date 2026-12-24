@@ -172,7 +172,8 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", detectPlatform());
   const words = s.text.split(/\s+/).filter(Boolean);
   const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / (7.6 * textScale())));
-  const start = tailStart(words, barMax);
+  // What is being said slides along with its newest words in sight. What went wrong is read from its first word.
+  const start = f === "error" ? 0 : tailStart(words, barMax);
   const act = s.action;
   const runAction = () => (act?.id === "settings" ? openSettings() : call("retry"));
   // The one button beside Done, the same in the bar and on the stage.

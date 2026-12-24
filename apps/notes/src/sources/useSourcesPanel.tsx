@@ -5,13 +5,13 @@
 // and, from Articles, which of its pages have a copy.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { SourceRef } from "@mini/sdk";
+import { isCodeSource, type SourceRef } from "@mini/sdk";
 import { START_TABLE } from "@mini/sdk/readingTable";
 import { formatReferences } from "@mini/sdk/cite";
 import { Button, ListRow, Portal, Segmented, Sheet, useMakesRoom } from "@mini/kit";
 import { MAX_TEXT, titleOf } from "../core";
 import type { Edit } from "../insert/rules";
-import { applyEdit } from "../insert/textEdit";
+import { applyEditInPlace } from "../insert/textEdit";
 import { lineStart, showSpot } from "../placeView";
 import { focusMore } from "../ui/EditorMenus";
 import type { Ref, Sel } from "../ui/types";
@@ -74,11 +74,7 @@ export function useSourcesPanel({ sel, draft, text, taRef, previewRef, compositi
     const after = before.slice(0, edit.from) + edit.insert + before.slice(edit.to);
     if (after.length > MAX_TEXT) return null;
     if (!ta) { onInput(after); return { before, after }; }
-    const at = [ta.selectionStart, ta.selectionEnd] as const, top = ta.scrollTop, back = document.activeElement as HTMLElement | null;
-    applyEdit(ta, edit);
-    ta.setSelectionRange(Math.min(at[0], ta.value.length), Math.min(at[1], ta.value.length));
-    ta.scrollTop = top;
-    if (back?.isConnected && back !== ta) back.focus({ preventScroll: true });
+    applyEditInPlace(ta, edit);
     return { before, after: ta.value };
   };
   const goTo = (q: Quote) => {
@@ -175,7 +171,7 @@ function SourcesSheet({ text, shared, now, write, goTo, onOpen, onAsk, onTable, 
   };
   const row = (s: ListedSource) => (
     <li key={s.key}>
-      <ListRow wrap icon={s.open.kind === "page" ? "globe" : "doc"} title={s.title} sub={detailOf(s)} trail={s.open.kind === "page" ? "Open" : "Open in Reader"} onClick={() => onOpen(s.open)} />
+      <ListRow wrap icon={s.open.kind === "page" ? "globe" : isCodeSource(s.open) ? "code" : "doc"} title={s.title} sub={detailOf(s)} trail={s.open.kind === "page" ? "Open" : isCodeSource(s.open) ? "Open in Editor" : "Open in Reader"} onClick={() => onOpen(s.open)} />
       <CopyLine s={s} copies={copies} onOpen={onOpen} say={setDid} />
       {quotesOf(s.key, s.title, s.quotes.map((q) => q.quote), s)}
     </li>

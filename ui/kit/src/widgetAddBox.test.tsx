@@ -204,3 +204,43 @@ it("keeps the keyboard and the words when the first row makes the card another o
   expect(input()).not.toBe(was);
   expect([input().value, document.activeElement]).toEqual(["Next", input()]);
 });
+
+describe("a card drawn another way while the first row is on its way", () => {
+  const card = (act_: WgActions, d: WgData) => act(() => render(<WidgetCard size="m" title="Tasks" data={d} act={act_} />, root));
+  const later = async (typed?: WgActions["typed"]) => {
+    let end = (_: boolean) => {};
+    const a: WgActions = { run: vi.fn(() => new Promise<boolean>((ok) => { end = ok; })), ...(typed ? { typed } : {}) };
+    await card(a, { kind: "empty", empty: { text: "Nothing open." }, add: ADD });
+    input().focus();
+    await type("Call Ana");
+    await enter();
+    await card(a, list(ADD, [{ id: "a", title: "Call Ana" }]));
+    return { a, finish: (ok: boolean) => act(async () => { end(ok); await new Promise((r) => setTimeout(r)); }) };
+  };
+  it("does not keep the words that were sent, so a second Enter adds nothing", async () => {
+    const { a, finish } = await later();
+    expect([input().value, document.activeElement]).toEqual(["", input()]);
+    await finish(true);
+    await enter();
+    expect(input().value).toBe("");
+    expect(a.run).toHaveBeenCalledTimes(1);
+  });
+  it("brings the words back when they did not go, or keeps them beside what was typed since", async () => {
+    const first = await later();
+    await first.finish(false);
+    expect(input().value).toBe("Call Ana");
+    render(null, root);
+    const second = await later();
+    await type("Buy milk");
+    await second.finish(false);
+    expect(input().value).toBe("Buy milk");
+    await press(button("Bring back"));
+    expect(input().value).toBe("Call Ana");
+  });
+  it("does not keep them in the place words wait in either", async () => {
+    let kept = "";
+    const { finish } = await later({ read: () => kept, write: (t: string) => { kept = t; } });
+    await finish(true);
+    expect([input().value, kept]).toEqual(["", ""]);
+  });
+});

@@ -2,6 +2,8 @@
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { CAPTION_H, CAPTION_SIZE, drawPicture, PICTURE_KIND, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
+import { codeOf, drawCode } from "./codemap/look";
+import { hintOf, saidOf } from "./codemap/looked";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
@@ -40,6 +42,8 @@ export interface Palette {
   ink: string; muted: string; accent: string; sel: string; font: string;
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
+  /** The face code is set in (codemap/look.ts). */
+  mono?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
   hair?: string;
   /** The soft shade (`--scrim-picker`) under a sticky and under a shape in hand; without it the board is drawn flat. */
@@ -572,6 +576,14 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     under(g);
     const drawn = card ? drawCard(g, card, s, pal, zoom) : !!paint;
     if (paint) paint(g);
+    g.restore();
+    if (drawn) return;
+  }
+  const code = editing ? undefined : codeOf(s);
+  if (code && Math.max(s.w, s.h) * zoom >= 16) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const drawn = drawCode(g, s, code, pal, zoom, hintOf(s.code) || saidOf(s.text));
     g.restore();
     if (drawn) return;
   }

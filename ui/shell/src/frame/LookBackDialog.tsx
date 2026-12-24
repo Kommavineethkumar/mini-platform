@@ -12,14 +12,17 @@ import type { Actor } from "../state/itemDiscussionsLogic";
 import { closeChoices, closesWords } from "../state/itemQuestionLogic";
 import { canMakeTask, openTask } from "../state/itemTask";
 import { LONG, changeNote, closeLook, closeLooks, draftLines, draftOf, dropLook, dropNote, hasDraft, keepDraft, looksHere, looksSheet, makeNext, mayWrite, nextMoved, STANDS, pressToo, readNext, reopenLook, sawLooks, shareNotes, sinceLast, standsOf, startLook, waitsForWords, type LookAt, type Looks } from "../state/lookBackStore";
+import { writesWords } from "../state/pollWaits";
 import { placeName, placeWord } from "../state/starters";
 import { randomWord } from "../state/starterValues";
 import { eventTaps, toast } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
+import { LookBackFacts } from "./LookBackFacts";
 import { PlaceTask } from "./PlaceTask";
 import { lookText } from "./lookBackText";
 import { cameWords, some, starterWords, wroteWords } from "./lookBackWords";
+import { useWhoCanAnswer } from "./useWhoCanAnswer";
 import "./teamSheet.css";
 import "./lookBack.css";
 
@@ -173,6 +176,7 @@ function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Par
         <StepsBar done={step} current={step} total={PARTS.length} label={`Question ${step + 1} of ${PARTS.length}`} />
         <TextArea key={part} ariaLabel={w.ask} rows={6} value={draft.text[part]} disabled={busy} placeholder={w.hint} hint="One thing on each line. Leave it empty if nothing comes to mind." onInput={change} />
         <p class="look-line" role="status">{ended ? "This look back closed before you shared this, so only you have it. Copy it to keep it." : long ? LONG : over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
+        {!ended && <LookBackFacts scope={scope} asked={l.look.asked} />}
         <ErrorNote error={error} />
       </div>
     </Dialog>
@@ -227,6 +231,7 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
   const copies = !held && l.notes.length > 0, heads = Object.fromEntries(PARTS.map((p) => [p, PART_WORDS[p].head])) as Record<Part, string>;
   const copy = () => copyText(lookText(l, place, heads, (n) => { const s = standsOf(n, scope); return { title: s.title, stands: STANDS[s.is] }; }), "The look back is copied.");
   const old30 = t - l.look.asked >= LOOK_OPEN_MS;
+  const asked = useWhoCanAnswer(scope, own && l.open), wait = own && writesWords(l, asked, me);
   return (
     <Dialog class="look" title={l.look.about} sub={`${starterWords(l, scope)} asked how it went ${agoInline(l.look.asked)}. ${l.open ? (l.look.until ? closesWords(l.look.until, t) : "") : `Closed ${agoInline(l.ended ?? l.look.at)}.`}`} width={820} onClose={shut} footer={<>
       {more && <Button class="look-aside" kind="ghost" disabled={busy} onClick={() => show({ at: "list" })}>All look backs</Button>}
@@ -265,6 +270,7 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
             {may && board && <Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => show({ at: "task", id, note: null })}>Add a next step</Button>}
           </section>
         )}
+        {wait && <p class="look-line" data-look-waits="">{wait}</p>}
         {(own || copies) && (
           <div class="look-acts">
             {copies && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy</Button>}

@@ -424,7 +424,7 @@ describe("dates, amounts and duties", () => {
     expect(h.copied).toEqual([`Amount\tSentence\tPages\n$500\t${PAY}\t1`]);
     expect(h.toasts).toEqual(["Copied 1 row. Paste into a spreadsheet."]);
     await press(byText("Save to Notes"));
-    expect(h.sent).toEqual([{ intent: "share.text", data: { text: `## Amounts\n\n- **$500**: ${PAY} (page 1)`, title: "Deal: amounts", sourceTitle: "Deal", app: "Reader", path: "deal.pdf", page: 1 } }]);
+    expect(h.sent).toEqual([{ intent: "share.text", to: "dev.mini.notes", data: { text: `## Amounts\n\n- **$500**: ${PAY} (page 1)`, title: "Deal: amounts", sourceTitle: "Deal", app: "Reader", path: "deal.pdf", page: 1 } }]);
     h.answer = { ok: false, status: "none" };
     await press(byText("Save to Notes"));
     expect(host.querySelector(".notice")?.textContent).toContain("No Notes app is installed to save this to.");

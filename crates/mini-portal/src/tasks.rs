@@ -3289,7 +3289,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
-        assigned(tx, user, None, &t, a)?;
+        assigned(tx, user, via.as_deref(), &t, a)?;
     }
     // Nobody is asked to do what somebody else has now, or what is done.
     let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());
@@ -4032,11 +4032,11 @@ fn column_name(board: &Board, id: &str) -> String {
 
 /// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
 /// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
-/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
+/// to the task's scope. Both say `via`, the agent or the team's rule that did it for them. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
 fn assigned(tx: &mut Tx<'_>, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
     let owner = a.owner();
     if owner != user.id {
-        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
+        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a, via }, &owner, &user.id, &t.title)?;
     }
     let detail = json!({
         "title": t.title, "assignee": a, "assigneeLabel": event_label(tx, t)?, "owner": owner,

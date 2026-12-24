@@ -9,7 +9,7 @@
 // what this window saw them do (`happened`). A day that passes is nobody's doing: teamRulesLate.ts.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { TEAMBOARD_APP, bare } from "./inboxLogic";
-import { RULE_VIA, fits, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { RULE_VIA, fits, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Day, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -87,7 +87,7 @@ export async function rulesFor(scope: CollabScope | null | undefined): Promise<R
   return offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
-interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** Its day passed: nobody did anything. */ late?: true }
+interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, or due soon: nobody did anything. */ day?: Day }
 /** Do what one rule says, if nobody has yet, and say whether it was done now. `what` names what started it, the same in each Mini that hears of it. */
 export async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<boolean> {
   const steps = rule.does.filter((s) => !needless(s, about.now)), { now } = about;
@@ -147,7 +147,7 @@ export function happened(item: DoneItem, moment: Moment | null): void {
 }
 async function lookAbout(it: NonNullable<Owed["item"]>, at: number): Promise<void> {
   const { moment } = it, scope = teamOfRow({ account: it.account, org: it.org, note: { workspaceId: it.workspace, projectId: it.project || null } as never });
-  const may = (await rulesFor(scope)).filter((r) => fitsMoment(r.when, moment) && r.at <= at);
+  const may = (await rulesFor(scope)).filter((r) => fitsMoment(r.when, moment, it.app) && r.at <= at);
   if (!scope || !may.length) return;
   if (moment.m === "kept") { await loadShelf(scope); if (!keptEntry({ scope, appId: it.app, key: it.key })) return; }
   const task = it.app === TEAMBOARD_APP ? await readTask(scope.account ?? "", it.key) : null;
@@ -187,7 +187,7 @@ export function resumeRules(): void {
 
 let lately: number[] = [], warned = 0;
 /** Begin a run, if nobody has. Null when it was begun already, was done a moment ago (unless it may run `again`), or too much is going on. */
-async function once(scope: CollabScope, rule: Rule, what: string, { item, late }: About, again: boolean): Promise<Run | null> {
+async function once(scope: CollabScope, rule: Rule, what: string, { item, day }: About, again: boolean): Promise<Run | null> {
   const now = Date.now(), me = scope.self;
   lately = lately.filter((t) => now - t < 60_000);
   if (!me) return null;
@@ -201,7 +201,7 @@ async function once(scope: CollabScope, rule: Rule, what: string, { item, late }
   try {
     const entries = (await readCoreRoom(scope, "ruleruns"))?.entries ?? [];
     if (!again && runsOf(entries).some((r) => r.rule === rule.id && r.item.app === item.app && r.item.key === item.key && now - r.at < APART_MS)) return null;
-    const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now, ...(late ? { late } : {}) };
+    const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now, ...(day ? { day } : {}) };
     const r = await writeCoreRoom(scope, "ruleruns", rulesSession, [{ op: "set", id, value: runValue(run), ifSeq: 0 }, ...oldRuns(entries, now).map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))]);
     const mine = r?.applied.find((a) => a.i === 0);
     if (!mine) return null;

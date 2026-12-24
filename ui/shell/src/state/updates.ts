@@ -70,7 +70,10 @@ export function endUpdateBatch(): void {
 }
 /** Ask the host what is on offer: one question at a time, and one more after it for everybody who asked meanwhile. */
 export function refreshUpdates(): Promise<void> {
-  if (refreshInFlight) return refreshNext ??= refreshInFlight.then(() => { refreshNext = null; return refreshUpdates(); });
+  if (refreshInFlight) {
+    refreshNext ??= refreshInFlight.then(() => { refreshNext = null; return refreshUpdates(); });
+    return refreshNext;
+  }
   const began = Date.now();
   lastFocusRefresh = began;
   const p = (async () => {

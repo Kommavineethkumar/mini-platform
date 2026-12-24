@@ -16,9 +16,8 @@
 .wd-trail .out { stroke: var(--raised); stroke-dasharray: 3 5; stroke-linecap: butt; }
 .wd-trail .at { stroke-width: 4; }
 .wd-trail path.goal { stroke: var(--ctl-line); stroke-width: 1; stroke-dasharray: 3 4; }
-/* The price now: a point as wide as its stroke, with a ring of the ground around it. */
-.wd-trail .ring { stroke: var(--raised); stroke-width: 12; }
-.wd-trail .dot { stroke-width: 8; }
+/* The price now: a point at the end of the line, with a ring of the ground around it. */
+.wd-trail .now { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); } /* style-ok: half the point, to stand on the end of the line */
 .wd-trail span.goal { position: absolute; left: 0; transform: translateY(-100%); font-size: var(--fs-meta); color: var(--muted); pointer-events: none; }
 .wd-trail span.goal[data-under] { transform: none; }
-@media (forced-colors: active) { .wd-trail path { stroke: CanvasText; } .wd-trail .out, .wd-trail .ring { stroke: Canvas; } }
+@media (forced-colors: active) { .wd-trail path { stroke: CanvasText; } .wd-trail .out { stroke: Canvas; } .wd-trail .now { background: CanvasText; forced-color-adjust: none; } }
