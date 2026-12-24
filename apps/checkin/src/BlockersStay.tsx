@@ -6,10 +6,10 @@ import type { Context, Update } from "./core";
 import { isCapped } from "./checkinBody";
 import { asText, howLong, quietSince, standingBlockers } from "./standing";
 
-/** `brief`: another card is on the page too, so only the one that has stood longest shows until asked. */
-export function BlockersStay({ feed, shared, brief, onOpen, onNotice }: { feed: Update[]; shared: boolean; brief: boolean; onOpen(id: string): void; onNotice(text: string): void }) {
+/** `brief`: another card is on the page too, so only the one that has stood longest shows until asked. `cleared`: what its writer took off the shared list since (openBlockers.ts). */
+export function BlockersStay({ feed, cleared, shared, brief, onOpen, onNotice }: { feed: Update[]; cleared: ReadonlySet<string>; shared: boolean; brief: boolean; onOpen(id: string): void; onNotice(text: string): void }) {
   const [all, setAll] = useState(false);
-  const list = useMemo(() => standingBlockers(feed, shared), [feed, shared]);
+  const list = useMemo(() => standingBlockers(feed, shared).filter(s => !cleared.has(s.key)), [feed, shared, cleared]);
   if (!list.length) return null;
   const now = Date.now(), fold = brief ? 1 : 3, rest = list.length - fold;
   const copy = async () => {

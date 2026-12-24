@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
 import {
   GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_APPS_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
-  atWork, buildGlance, glanceAllows, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
+  atWork, buildGlance, glanceAllows, glanceButton, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
 } from "./glanceModel";
 import type { ApprovalCard } from "./trustModel";
 
@@ -424,5 +424,46 @@ describe("the menu bar's ask, see, start parts", () => {
     for (const bad of [{ kind: "ask", to: "shell", text: "x" }, { kind: "ask", to: "agent", text: " " }, { kind: "ask", to: "agent", text: "x".repeat(9000) }, { kind: "switch", name: "lock", on: true },
       { kind: "switch", name: "dnd", on: "yes" }, { kind: "chat", op: "send" }, { kind: "made", op: "open" }, { kind: "stop" }]) expect(parseGlanceAct(bad), JSON.stringify(bad)).toBeNull();
     expect(parseGlanceAct({ kind: "switch", name: "dnd", on: true, extra: 1 })).toEqual({ kind: "switch", name: "dnd", on: true });
+  });
+});
+
+describe("a widget row's button", () => {
+  const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left", button: { id: "focus.pause.v1", label: "Pause" } };
+  const press = { kind: "widget", appId: "dev.mini.focus", widget: "active", id: "focus.pause.v1", label: "Pause" } as const;
+
+  it("carries the label and the action's id, and nothing else of the button", () => {
+    const m = buildGlance(input({ widgets: [{ ...row, button: { ...row.button, input: { note: "private words" }, done: "Paused" } as never }] }));
+    expect(m.widgets).toEqual([row]);
+    expect(JSON.stringify(m)).not.toContain("private words");
+  });
+
+  it("makes the label safe and cuts it as the widget's other words are", () => {
+    expect(glanceButton({ id: "a.v1", label: "  Lock\u0007 now " })).toEqual({ id: "a.v1", label: "Lock now" });
+    expect(glanceButton({ id: "a.v1", label: "x".repeat(60) })?.label).toBe(`${"x".repeat(23)}…`);
+    for (const bad of [undefined, null, "Pause", { label: "Pause" }, { id: "", label: "Pause" }, { id: "a.v1" }, { id: "a.v1", label: "  " }, { id: "a.v1", label: 5 }]) expect(glanceButton(bad), JSON.stringify(bad)).toBeUndefined();
+  });
+
+  it("is offered to the person alone: not while presenting or locked, and not on a widget that stopped", () => {
+    expect(buildGlance(input({ audience: "dnd", widgets: [row] })).widgets[0]?.button).toEqual(row.button);
+    expect(buildGlance(input({ audience: "presenting", widgets: [row] })).widgets).toEqual([{ appId: row.appId, widget: row.widget, title: row.title, text: row.text }]);
+    expect(buildGlance(input({ audience: "locked", widgets: [row] })).widgets).toEqual([]);
+    expect(buildGlance(input({ widgets: [{ ...row, library: true }] })).widgets[0]).not.toHaveProperty("button");
+  });
+
+  it("takes only the press its row shows", () => {
+    const m = buildGlance(input({ widgets: [row] }));
+    expect(glanceAllows(m, press)).toBe(true);
+    // The widget has changed since: what was Pause is Resume now, or the same words run something else.
+    expect(glanceAllows(m, { ...press, label: "Resume" })).toBe(false);
+    expect(glanceAllows(m, { ...press, id: "focus.cancel.v1" })).toBe(false);
+    expect(glanceAllows(m, { ...press, appId: "dev.mini.notes" })).toBe(false);
+    expect(glanceAllows(m, { ...press, widget: "other" })).toBe(false);
+    for (const audience of ["presenting", "locked"] as const) expect(glanceAllows({ ...m, audience }, press)).toBe(false);
+    expect(glanceAllows(buildGlance(input({ widgets: [{ ...row, button: undefined }] })), press)).toBe(false);
+  });
+
+  it("reads a press strictly, and drops an input a presenter adds to it", () => {
+    expect(parseGlanceAct({ ...press, input: { all: true } })).toEqual(press);
+    for (const k of ["appId", "widget", "id", "label"]) expect(parseGlanceAct({ ...press, [k]: k === "id" ? 1 : "" }), k).toBeNull();
   });
 });

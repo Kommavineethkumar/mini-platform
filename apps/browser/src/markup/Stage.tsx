@@ -5,7 +5,7 @@ import { forwardRef } from "preact/compat";
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { Shot } from "./live";
-import { addMarks, arrowShape, BADGE, badgePlaces, clamp, clampPoint, covers, fitScale, HALO, handlesOf, isNoted, LINE, markFrom, meet, MIN_DRAG, moveMark, numbered, pullHandle, rectOf, replaceMark, type Doc, type Handle, type Mark, type Point, type Rect, type Tool } from "./model";
+import { addMarks, arrowShape, BADGE, BADGE_TEXT, badgePlaces, clamp, clampPoint, covers, fitScale, HALO, handlesOf, isNoted, LINE, markFrom, meet, MIN_DRAG, moveMark, numbered, pullHandle, rectOf, replaceMark, type Doc, type Handle, type Mark, type Point, type Rect, type Tool } from "./model";
 
 export interface StageHandle {
   /** What of the picture is in sight, and one screen pixel in page pixels. */
@@ -142,7 +142,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
               {grip(m)}
               {isNoted(m) && (() => {
                 const p = places.get(m.id), n = list.find((l) => l.mark.id === m.id)?.n;
-                return p && <g class="mkp-badge" transform={`translate(${x(p.x)} ${y(p.y)})`}><circle class="ring" r={BADGE + HALO} /><circle r={BADGE} /><text dy=".36em">{n}</text></g>;
+                return p && <g class="mkp-badge" transform={`translate(${x(p.x)} ${y(p.y)})`}><circle class="ring" r={BADGE + HALO} /><circle r={BADGE} /><text dy=".36em" font-size={BADGE_TEXT}>{n}</text></g>;
               })()}
             </g>
           ))}

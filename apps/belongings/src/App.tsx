@@ -1,27 +1,34 @@
 import { mini } from "@mini/sdk";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Select, Sheet, Skeleton, ToastStack, type StackToast } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
-import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog } from "./dialogs";
+import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
 import { type Picture, readPicture } from "./image";
 import { coming, search, type Filter, type ThingRow } from "./rows";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
 import { ThingForm } from "./ThingForm";
 import { ThingList } from "./ThingList";
 import { ThingPage } from "./ThingPage";
+import type { Morning } from "./reminder";
+import { clockText, useMorning } from "./useMorning";
 import { useThings, useWide } from "./useThings";
 import type { Undo } from "./worker";
 
 const TITLE = "Belongings";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
+/** Room for “Remind me in the morning” with its time. */
+const MORE_WIDTH = 290;
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 8;
 const STARTERS = ["Washing machine", "Laptop", "Bicycle", "Drill"];
 const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty", "Under warranty"], ["lent", "Lent out"], ["returnable", "Can still be returned"]];
 
-type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" };
+const NONE: readonly string[] = [];
+
+type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" };
 
 const thingOf = (params: unknown): string | null => {
   const id = (params as { thing?: unknown } | null | undefined)?.thing;
@@ -29,9 +36,17 @@ const thingOf = (params: unknown): string | null => {
 };
 const focusRow = (id: string | undefined) => requestAnimationFrame(() => (id && document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`) || document.querySelector<HTMLElement>("[data-page-scroll] .btn.primary"))?.focus());
 
+/** What the second column holds. The column itself comes and goes beside the list; another thing in it settles into its place. */
+function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
+  const card = useRef<HTMLDivElement>(null);
+  useSettle(card, id, SETTLE_SM);
+  return <div ref={card} class="bl-beside-card">{children}</div>;
+}
+
 export function App() {
   const { list, version, error, reload } = useThings();
   const wide = useWide();
+  const { morning, setMorning } = useMorning();
   const [openId, setOpenId] = useState<string | null>(() => thingOf(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
@@ -49,6 +64,10 @@ export function App() {
   const shown = useMemo(() => search(rows, { query, place, filter }), [rows, query, place, filter]);
   const narrowed = query.trim() || place || filter ? `${query}\n${place}\n${filter ?? ""}` : "";
   const open = rows.find((r) => r.id === openId);
+  // The list moves aside for the thing opened beside it, and back; the first thing takes the place of the empty page.
+  const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", ready: !!list });
+  useListMotion(first, NONE, { view: rows.length ? "" : "none", ready: !!list });
 
   useEffect(() => mini.on("params", (p) => { const id = thingOf(p); if (id) setOpenId(id); }), []);
   useEffect(() => {
@@ -142,6 +161,12 @@ export function App() {
     say(`Prices are now in ${currencyOf(code).name}`, undo);
   }
 
+  async function remind(m: Morning) {
+    await setMorning(m);
+    close();
+    say(m.on ? `Reminder on, at ${clockText(m.at)}` : "Reminder off");
+  }
+
   const closePage = () => { const id = openId; setOpenId(null); if (id) focusRow(id); };
   const page = open && <ThingPage key={open.id} row={open} today={today} version={version} currency={currency} adding={adding}
     onEdit={(row) => setDialog({ kind: "edit", row })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
@@ -153,6 +178,7 @@ export function App() {
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
     : dialog.kind === "insurance" ? <InsuranceDialog today={today} onClose={close} />
     : dialog.kind === "currency" ? <CurrencyDialog currency={currency} onSave={setCurrency} onClose={close} />
+    : dialog.kind === "morning" ? <MorningDialog morning={morning} onSave={remind} onClose={close} />
     : <DeletedDialog onRestore={async (id) => { await belongings.call("belongings.restore.v1", { id }); setToasts([]); await reload(); }} onClear={async () => { await belongings.call("belongings.deleted.clear.v1", {}); setToasts([]); await reload(); }} onClose={close} />
   );
   const addButton = { label: "Add thing", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" as const };
@@ -160,10 +186,10 @@ export function App() {
   const searching = rows.length >= SEARCH_FROM || !!query;
 
   return (
-    <main class="mini-root belongings" data-beside={wide && open ? "" : undefined} data-page-scroll>
+    <main ref={all} class="mini-root belongings" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <ErrorNote error={error} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div class="bl-main">
+        : <div ref={first} class="bl-main">
           {error && <ErrorNote error={error} />}
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it." action={addButton}>
@@ -174,7 +200,7 @@ export function App() {
             <header class="bl-head">
               <p class="bl-sum">{list.summary}</p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={addButton.onClick}>Add thing</Button>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 210, y: r.bottom + 4 }); }} />
+              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
             {(searching || list.places.length > 1 || chips.length > 0) && <div class="bl-filters">
               {searching && <Field ariaLabel="Search your things" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
@@ -189,13 +215,14 @@ export function App() {
       {wide && open && (
         // Escape puts the thing away, as it does the sheet a narrow pane shows it in.
         <aside ref={beside} tabIndex={-1} class="bl-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) closePage(); }}>
-          <div class="bl-beside-card"><header class="bl-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={closePage} /></header>{page}</div>
+          <BesideCard id={open.id}><header class="bl-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={closePage} /></header>{page}</BesideCard>
         </aside>
       )}
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={closePage}>{page}</Sheet>}
-      {more && <Popover x={more.x} y={more.y} width={210} label="More" onClose={() => setMore(null)}>
+      {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="shield" onClick={() => { setMore(null); setDialog({ kind: "insurance" }); }}>For insurance</MenuItem>
         <MenuItem icon="gear" sub={currency} onClick={() => { setMore(null); setDialog({ kind: "currency" }); }}>Currency</MenuItem>
+        <MenuItem icon="bell" sub={morning.on ? clockText(morning.at) : undefined} onClick={() => { setMore(null); setDialog({ kind: "morning" }); }}>Remind me in the morning</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted things</MenuItem>}
       </Popover>}
       {dialogs}

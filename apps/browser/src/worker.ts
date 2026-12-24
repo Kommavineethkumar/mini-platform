@@ -15,13 +15,16 @@ import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/ta
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
+import { tellRoutines } from "@mini/sdk/routineEvents";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
+  invoke?(action: string, input?: unknown): Promise<unknown>;
   log?(...a: unknown[]): void;
   /** Who is calling, as the host verified it (CONTRACT "Run context in handlers"). */
   actor?: { kind?: string; appId?: string };
@@ -336,9 +339,10 @@ export default {
     return { woken: due.length };
   },
 
-  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), shaped by `tabsWidget`. */
+  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */
   async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
-    return tabsWidget(await get<TabsState>(ctx, KV.tabs));
+    const [tabs, closed] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<unknown>(ctx, KV.closed)]);
+    return tabsWidget(tabs, Date.now(), readClosed(closed).length > 0);
   },
 
   /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */
@@ -442,6 +446,8 @@ export default {
       b = addBookmark(b, { id: bid, url, title: String(input.title ?? "").slice(0, 300), folder: fname ? folder : undefined, at: Date.now() });
       if (!await write(KV.bookmarks, stored, b)) continue;
       const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
+      // a page newly bookmarked can start a routine (docs/design/cross-app-flow.md); one already here is not news
+      if (!existing) await tellRoutines(ctx, "dev.mini.browser", "browser.bookmarked", { url: final.url, title: final.title });
       return { id: final.id, created: b.items.length > before };
     }
     throw new Error("Bookmarks kept changing while saving.");

@@ -13,12 +13,12 @@ export type HarnessKind = "builtin" | "claude" | "codex" | "pi" | "acp" | "exter
 
 /** What each kind of harness is, in one line (docs/AGENT_HARNESSES.md). */
 export const HARNESS_LINES: Record<HarnessKind, string> = {
-  builtin: "Mini's built-in loop, using your providers. Its plan card and every approval are Mini's own.",
-  claude: "Claude Code runs the turn. It asks before each of its tool calls, and Mini shows the request.",
-  codex: "Codex runs the turn. It asks only when it wants to go beyond its read-only sandbox.",
-  pi: "Pi runs without tools: it answers and plans in words but cannot act, so there is nothing to approve.",
-  acp: "An agent that speaks ACP. Its plan and permission requests appear in Mini's own cards.",
-  external: "An agent on this computer that Mini starts and drives. Its steps and requests show in the chat.",
+  builtin: "Uses the providers you added. Its plan card and every approval are Mini's own.",
+  claude: "Claude Code runs the chat. It asks before each step it takes, and Mini shows the request.",
+  codex: "Codex runs the chat. It asks only when it wants to do more than read your files.",
+  pi: "Pi answers and plans in words but cannot act, so there is nothing to approve.",
+  acp: "An assistant on this computer. Its plan and permission requests show in Mini's own cards.",
+  external: "An assistant on this computer. Its steps and requests show in the chat.",
 };
 
 /** The runtimes Mini knows how to start (the presets of the Add an assistant dialog). */
