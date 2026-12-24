@@ -5,14 +5,14 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
+import { ONLY_ME_ROOM, READ_CAP, awayRoom, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, keptRoom, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
 import { isOnlyMeKey } from "./projectEvents";
 import { eventWhen, type EventWhen } from "./eventWhen";
 import { ORIGINS_KEY, readOrigins } from "./origin";
 import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
-import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
+import { type AwayNamed, byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
 import { listBlocks, mayReadBlocks, mayReadFit, mayReadTodos, type BlockList } from "./blocksList";
@@ -21,6 +21,8 @@ import type { Occurrence, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { isTurnsId, readTurns, turnsId, type Turns } from "./turns";
+import { KEPT_ID, readKept, type KeptTime } from "./kept";
+import { awayWithin, readAway, type AwayEntry } from "./away";
 import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
 import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
@@ -60,7 +62,7 @@ export type ScheduleActions = {
   "schedule.day.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: DayList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
-  "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
+  "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number; after?: string; before?: string; weekends?: boolean }; output: OpenTimes };
   "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursList };
   "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
   "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
@@ -326,6 +328,35 @@ async function readOthersBusy(ctx: WorkerCtx, keys: string[], events: Stored[], 
   const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
   return readBusy(entries.filter((e) => !mine.has(e.by)), { own: null, me: null, names, now });
 }
+/**
+ * Who says that they are away, from this device's copy of the room beside the shared schedule, under the same rules as who is
+ * busy: people are called what the events call them, and whoever no event names has no name. Before the first shared event nobody
+ * could have one, so until then it is the name they gave with their days. The words people added stay in the app.
+ */
+async function readWhoIsAway(ctx: WorkerCtx, keys: string[], events: Stored[], me: readonly string[]): Promise<AwayNamed[]> {
+  const prefix = awayRoom(keys, ctx.context);
+  const wanted = prefix ? keys.filter((k) => k.startsWith(`${prefix}/e/`)).slice(0, READ_CAP) : [];
+  if (!prefix || wanted.length === 0) return [];
+  const read = await readMany(ctx, wanted);
+  const entries = wanted.flatMap((k): AwayEntry[] => {
+    const r = read.get(k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined;
+    return r && r.tomb !== true && typeof r.by === "string" ? [{ id: k.slice(prefix.length + 3), value: r.value, by: r.by, ...(typeof r.seq === "number" ? { seq: r.seq } : {}) }] : [];
+  });
+  const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
+  const all = readAway(entries, { me: null, names }), nonePlanned = !events.some((s) => !s.private);
+  return all.map((a) => ({
+    person: names.get(a.person.id) ?? (nonePlanned ? a.value.name : ""), from: a.from, to: a.to, yours: me.includes(a.person.id),
+    // Somebody who is away then too covers for nobody.
+    cover: a.cover && !awayWithin(all, a.cover, a) ? names.get(a.cover.id) ?? "" : "",
+  }));
+}
+/** The times the team keeps free of meetings, from this device's copy of the room beside the shared schedule. */
+async function readKeptTimes(ctx: WorkerCtx, keys: string[]): Promise<KeptTime[]> {
+  const prefix = keptRoom(keys, ctx.context), key = `${prefix}/e/${KEPT_ID}`;
+  if (!prefix || !keys.includes(key)) return [];
+  const r = (await readMany(ctx, [key])).get(key) as { value?: unknown; tomb?: unknown } | null | undefined;
+  return r && r.tomb !== true ? readKept(r.value) : [];
+}
 /** Why a read of the schedule failed. A locked Mini refuses it (`sealed_locked`): say so, so the person unlocks instead of retrying. */
 const readProblem = (e: unknown): string =>
   (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked" ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again.";
@@ -363,12 +394,14 @@ export default defineWorker<ScheduleActions>({
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
       const ids = [...new Set(list.events.flatMap((e) => (e.id && shared.has(e.id) ? [e.id] : [])))];
-      const [replies, busy, turns] = await Promise.all([
+      const [replies, busy, turns, away, kept] = await Promise.all([
         readAnswers(ctx, keys, events, ids).catch(() => undefined),
         readOthersBusy(ctx, keys, events, now).catch(() => []),
         capped ? undefined : readLeads(ctx, keys, events, now).catch(() => undefined),
+        readWhoIsAway(ctx, keys, events, me).catch(() => []),
+        readKeptTimes(ctx, keys).catch(() => []),
       ]);
-      return { ...withText(replies || turns || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy, turns }) : list), ...onlyMe };
+      return { ...withText(replies || turns || busy.length > 0 || away.length > 0 || kept.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy, turns, away, kept }) : list), ...onlyMe };
     } catch (e) {
       // Nothing is shown from before the lock.
       return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: readProblem(e) });
@@ -379,8 +412,9 @@ export default defineWorker<ScheduleActions>({
   async "schedule.day.v1"(input, ctx) {
     if (!mayReadDay(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Focus, Capital, Check-ins and the Dashboard can read this. Use schedule.events.list.v1."), { code: "forbidden" });
     try {
-      const [{ events, capped }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
-      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me });
+      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
+      const kept = await readKeptTimes(ctx, keys).catch(() => []);
+      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me, kept });
     } catch (e) {
       return { ...dayFor([], undefined, Date.now(), { titles: false, incomplete: false }), problem: readProblem(e) };
     }

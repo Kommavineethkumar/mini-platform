@@ -6,7 +6,7 @@ import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
-import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, onNow, onWords, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
 import { keptOf, NONE_KEPT, type Span } from "./teamFree";
 
 /** The events, and the time the team keeps free of meetings. */
@@ -74,9 +74,11 @@ export function useClash(start: number | undefined, end: number, but?: { title: 
   return clashOf(read.answer, !personalPlace(read.place), start, end, but);
 }
 
-/** Before a block, and after one: `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */
+/** Before a block, and after one: what is on now, else the next event. `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */
 export function NextEventLine(props: { events: DayEvent[]; minutes: number; soon: boolean; disabled: boolean; /** Left out, the line stands alone. */ onUntil?: (minutes: number) => void }) {
   const now = useMinute(props.events.length > 0);
+  const on = onNow(props.events, now);
+  if (on) return <div class="event-line"><p>{onWords(on, timeInLine)}</p></div>;
   const e = nextOf(props.events, now, AHEAD_MS);
   if (!e) return null;
   const { onUntil } = props;

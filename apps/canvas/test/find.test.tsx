@@ -10,6 +10,7 @@ import {
   matchWords, sameIds, selectWords, snippet, startIndex, stepIndex, viewFor,
 } from "../src/find";
 import { FindBar } from "../src/FindBar";
+import manifest from "../manifest.json";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 
@@ -21,10 +22,10 @@ const ids = (l: Layout, q: string) => findMatches(l, q).map((m) => m.id);
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
 describe("Find: rules", () => {
-  it("is on only for an explicit true", () => {
-    expect(findLab({ labsFind: true })).toBe(true);
-    expect(findLab({ labsFind: "yes" })).toBe(false);
-    expect(findLab(undefined)).toBe(false);
+  it("is on for everyone but whoever turned it off", () => {
+    expect([findLab({ labsFind: true }), findLab({}), findLab(undefined)]).toEqual([true, true, true]);
+    expect(findLab({ labsFind: false })).toBe(false);
+    expect(manifest.settings.find((s) => s.key === "labsFind")?.default).toBe(true);
   });
 
   it("ignores case, accents and runs of spaces", () => {
@@ -150,8 +151,14 @@ describe("Find: the bar", () => {
     expect(p.onStep.mock.calls.map((c) => c[0])).toEqual([1, -1, 1, -1]);
     key(field, "Enter", { altKey: true });
     expect(p.onSelectAll).toHaveBeenCalledTimes(1);
+    key(field, "Enter", { metaKey: true });
+    expect(p.onClose.mock.calls).toEqual([["select"]]);
     key(field, "Escape");
-    expect(p.onClose).toHaveBeenCalledWith("select");
+    expect(p.onClose).toHaveBeenLastCalledWith("back");
+    // From a button of the bar too, and never from the word an input method is making.
+    key(must(host.querySelector(".find-step")), "Escape");
+    key(field, "Escape", { isComposing: true });
+    expect(p.onClose).toHaveBeenCalledTimes(3);
   });
 
   it("offers Previous, Next and Select all only when they do something, and closes without selecting from the button", () => {
