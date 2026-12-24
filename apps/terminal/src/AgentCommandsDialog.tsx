@@ -97,6 +97,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
               setComposingText(false);
               updatePattern(e.currentTarget.value);
             }} />
+          {error && <span class="aerr" role="alert">{error}</span>}
         </label>
         <Disclosure title="Matching rules" open={rulesOpen} onToggle={setRulesOpen}>
           <p class="muted">Use * for any text and ? for any one character; the pattern then has to match the whole command.</p>
@@ -110,7 +111,6 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
             {KNOWN_AGENT_IDS.map((id) => <option key={id} value={id}>{AGENTS[id].label}</option>)}
           </select>
         </label>
-        <ErrorNote error={error} />
         <div><Button type="submit" disabled={busy || composingText || !pattern.trim()}>Add</Button></div>
       </form>
     </Dialog>

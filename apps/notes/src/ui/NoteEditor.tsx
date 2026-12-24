@@ -4,10 +4,11 @@
 // which note it last showed, so another note settles into place).
 import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
+import { scrollToTopLine, topLine, type TopLine } from "../placeView";
 import type { StainMark } from "../stainMarks";
 import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut, useSettle, SETTLE_SM } from "@mini/kit";
 import type { NotesRoom } from "../collab";
@@ -91,6 +92,8 @@ export function NoteEditor({
   const { historyOpen, previewing, toggleHistory } = history;
   const editing = sel.kind !== "none";
   const writable = sel.kind === "note" || sel.kind === "new";
+  /** A new note with nothing in it yet: there is nothing to have saved, so the status bar does not say so. */
+  const blank = sel.kind === "new" && !draft && (save === "idle" || save === "saved");
   const showWrite = mode !== "preview";
   const showPreview = mode !== "write";
   const runKind = current ? runKindOf(kindOf(current)) : null;
@@ -105,6 +108,18 @@ export function NoteEditor({
     shown.current = { key, visit: shown.current.visit + (moved ? 1 : 0) };
   }
   useSettle(editor, shown.current.visit, SETTLE_SM);
+  // The panes are kept between notes, and with them how far down they were: another note is read from its start.
+  const visit = shown.current.visit;
+  useLayoutEffect(() => {
+    if (taRef.current) taRef.current.scrollTop = 0;
+    if (previewRef.current) previewRef.current.scrollTop = 0;
+  }, [visit]);
+  // Write, Split and Preview show the same text: changing between them keeps the line at the top. It is read here, while
+  // the pane being left is still drawn, and put back once the new ones are.
+  const drawn = useRef<{ mode: Mode; visit: number; top: TopLine }>({ mode, visit, top: 0 });
+  if (drawn.current.mode !== mode) drawn.current = { mode, visit, top: drawn.current.visit === visit ? topLine(taRef.current, previewRef.current) : 0 };
+  else drawn.current.visit = visit;
+  useLayoutEffect(() => { if (drawn.current.top) scrollToTopLine(drawn.current.top, taRef.current, previewRef.current); }, [mode]);
   const quickInsert = useLabSwitch("labsQuickInsert");
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   return (
@@ -118,7 +133,7 @@ export function NoteEditor({
             <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
           </div>
           {trashed ? (
-            <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly /></div>
+            <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly /></div>
           ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
           <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${agoLow(trashed.trashedAt)}` : ""} · read only</div>
         </>
@@ -161,7 +176,7 @@ export function NoteEditor({
           <BatonStripSlot baton={baton} />
           {actionItems.length > 0 && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
-              <span>{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button>
+              <span>{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>{actionItems.length === 1 ? "Hand off item" : "Hand off items"}</Button>
             </div>
           )}
           {taskTitleCopy}
@@ -171,7 +186,8 @@ export function NoteEditor({
             <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />
           )}
           {previewing ? (
-            <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
+            // In Preview an earlier version is drawn like the note it is compared with, not as its Markdown.
+            <div class={`body rev-preview${mode === "preview" ? " drawn" : ""}`} role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{mode === "preview" ? <Markdown note text={previewing.text} readOnly /> : previewing.text}</div>
           ) : (
             <>
             <BatonReviewSlot baton={baton} draft={draft} />
@@ -221,8 +237,9 @@ export function NoteEditor({
             </div>
           )}
           <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
-            {save === "saving" && <><Spinner /> Saving…</>}
-            {save === "saved" && !previewing && <><Icon name="check" size={11} /> Saved</>}
+            {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
+            {blank && <>Saves as you type</>}
+            {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>
               : <span class="err">{checkSavedNote ? saveErr : `Not saved: ${saveErr}`} <button type="button" class="btn sm" onClick={checkSavedNote ?? (() => void flush())}>{checkSavedNote ? "Check saved note" : "Retry"}</button></span>)}
             {previewing && <><Icon name="history" size={11} /> Previewing a version from {agoLow(previewing.at)} · read only</>}

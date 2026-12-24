@@ -4,7 +4,7 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Button, Chip, Empty, Field, Icon, IconButton, Skeleton, ago, useDelayed } from "@mini/kit";
 import type { KeptItem } from "@mini/sdk/kept";
-import { badgeFilters, groupByScope, keptIn, reasonWords, sameKey, type RailEntry } from "./model";
+import { badgeFilters, countWords, groupByScope, keptIn, reasonWords, sameKey, type RailEntry } from "./model";
 import { PRIVATE_WORDS, walkRows } from "./ShelfRail";
 import type { Shelf } from "./useShelf";
 
@@ -26,7 +26,7 @@ export function ShelfListHead({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
       <div class="shelf-title">
         <span class="t">{entry.label}</span>
         {entry.private && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={12} /></span>}
-        {entry.count !== undefined && <span class="n">{entry.count}</span>}
+        {entry.count !== undefined && <span class="n">{countWords(entry.count)}</span>}
         <span class="grow" />
         <IconButton icon="refresh" label={`Refresh ${entry.label} from ${app}`} onClick={shelf.refresh} />
       </div>
@@ -39,13 +39,13 @@ export function ShelfListHead({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
   );
 }
 
-function KeptRow({ item, selected, showBadge, onPick }: { item: KeptItem; selected: boolean; showBadge: boolean; onPick: (id: string) => void }) {
-  // Grouped (a private source), the badge is on the row and the scope is the group's heading: neither is repeated.
-  const meta = showBadge ? [item.badge, item.scope].filter(Boolean).join(" · ") : "";
+function KeptRow({ item, selected, grouped, onPick }: { item: KeptItem; selected: boolean; grouped: boolean; onPick: (id: string) => void }) {
+  // Grouped (a private source), the scope is the group's heading and is not repeated. The badge goes under the title, never
+  // before it: badges differ in width, and the titles would start at a different place on every row.
+  const meta = (grouped ? [item.badge] : [item.badge, item.scope]).filter(Boolean).join(" · ");
   return (
     <button type="button" class="item kept-row" aria-current={selected} data-id={item.id} onClick={() => onPick(item.id)}>
       <div class="top">
-        {!showBadge && item.badge && <span class="kept-badge">{item.badge}</span>}
         <span class="title">{item.title}</span>
         {item.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
         {item.updatedAt !== undefined && <span class="when">{ago(item.updatedAt)}</span>}
@@ -57,7 +57,7 @@ function KeptRow({ item, selected, showBadge, onPick }: { item: KeptItem; select
 }
 
 /** Under the kind filter while the app has more rows than are loaded: the filter and its counts cover the loaded ones only. */
-export const loadedWords = (n: number): string => `Kinds count the ${n} loaded so far. Show more to count the rest.`;
+export const loadedWords = (n: number): string => `Kinds count the ${countWords(n)} loaded so far. Show more to count the rest.`;
 
 /** Inside the scrolling region: the rows, by group for a private source, or what stands in for them. */
 export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
@@ -76,7 +76,7 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
 
   if (waiting) {
     return slow
-      ? <div class="skel" aria-busy="true" role="status" aria-label={`Asking ${app}`}>{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+      ? <div class="skel shelf-skel" aria-busy="true" role="status" aria-label={`Asking ${app}`}>{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
       : null;
   }
   if (rows.reason) {
@@ -88,7 +88,7 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
       ? <Empty icon="search" title="No matches" sub={`Nothing in ${entry.label.toLowerCase()} has “${rows.query}”.`} />
       : <Empty icon={entry.icon} title={`Nothing in ${entry.label.toLowerCase()} yet`} sub={entry.private ? `What ${app} keeps shows here as it keeps it.` : `What you keep in ${app} shows here.`} />;
   }
-  const row = (i: KeptItem) => <KeptRow key={i.id} item={i} selected={shelf.selected === i.id} showBadge={!grouped} onPick={pick} />;
+  const row = (i: KeptItem) => <KeptRow key={i.id} item={i} selected={shelf.selected === i.id} grouped={grouped} onPick={pick} />;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
     <div ref={ref} class={grouped ? "shelf-rows grouped" : "shelf-rows"} onKeyDown={(e) => walkRows(e, ref.current, "button.kept-row")}>
@@ -115,7 +115,7 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
           <Button size="sm" kind="ghost" busy={rows.loading} disabled={rows.loading} onClick={shelf.more}>{rows.loading ? "Loading…" : "Show more"}</Button>
         </div>
       )}
-      {rows.total !== undefined && rows.total > items.length && !rows.next && <p class="shelf-count">{`Showing ${items.length} of ${rows.total}`}</p>}
+      {rows.total !== undefined && rows.total > items.length && !rows.next && <p class="shelf-count">{`Showing ${countWords(items.length)} of ${countWords(rows.total)}`}</p>}
     </div>
   );
 }

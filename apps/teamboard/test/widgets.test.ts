@@ -48,6 +48,16 @@ describe("Board widgets", () => {
     expect(checkWidgetData(myOpenWidget(board([]), undefined, NOW))).toBeNull();
   });
 
+  it("My open tasks: the glance counts what is open and overdue, with no title, and there is none when nothing is open", () => {
+    const tasks = [task("a", "todo", null), task("b", "doing", "2026-11-06"), task("c", "done", "2026-11-01"), task("d", "todo", "2026-11-07")];
+    expect(myOpenWidget(board(tasks), { limit: 1 }, NOW).glance).toEqual({ text: "3 open, 1 overdue", icon: "kanban" });
+    expect(myOpenWidget(board([task("a", "todo", null)]), undefined, NOW).glance?.text).toBe("1 open");
+    expect(myOpenWidget(board([]), undefined, NOW).glance).toBeUndefined();
+    const mine = manifest.widgets.find((w) => w.id === "my-open");
+    expect(mine).toMatchObject({ placements: ["menubar", "dashboard"], preview: { glance: { text: "3 open, 1 overdue" } } });
+    expect(checkWidgetData(mine?.preview)).toBeNull();
+  });
+
   it("the worker actions read the context's board through portal.api (mine with assignee=me)", async () => {
     const p = fakePortal();
     await worker["teamboard.task.create.v1"]({ title: "Ship it", due: "2026-11-08", assignee: "me" }, p.ctxFor());

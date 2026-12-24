@@ -23,7 +23,7 @@
 @media (prefers-reduced-motion: reduce) { .cs-panel { animation: none; } }
 .cs-head { display: flex; align-items: center; gap: var(--sp-2); }
 .cs-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); cursor: default; }
+.cs-x { flex: none; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); cursor: default; }
 .cs-x:hover { background: var(--hover); color: var(--ink); }
 
 .cs-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }

@@ -244,7 +244,12 @@ export default defineWorker<Actions>({
    }
    return { presets: i.presets };
  },
- async "focus.widget.active.v1"(_i,c) { const s=await status(c,false); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})}; },
+ async "focus.widget.active.v1"(_i,c) {
+   const s=await status(c,false), min=Math.ceil(s.remainingSeconds/60), base={title:"Focus",private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})};
+   // `markdown` beside `empty`: Recipes and the Dashboard's briefing read these words.
+   if (s.status === "idle") return {...base,kind:"empty",markdown:"Focus · Idle",empty:{text:"No focus block is running."},glance:{text:"Idle",icon:"clock"}};
+   return {...base,kind:"markdown",markdown:`Focus · ${min}m left`,glance:{text:s.status === "paused" ? `Paused, ${min} min left` : `${min} min left`,icon:"clock"}};
+ },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
 });

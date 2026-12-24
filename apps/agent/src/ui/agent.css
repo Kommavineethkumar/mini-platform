@@ -1871,7 +1871,6 @@ button.todo-strip:hover { background: var(--hover); }
 .bd-dot.done { background: var(--ok); }
 .bd-note { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
 .bd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.bd-toggle { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 /* The live preview (Porthole.tsx): where the agent is working, in the chat with the run. One line, and a picture of the page under it
    when there is one. */
