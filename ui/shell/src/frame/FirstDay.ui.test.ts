@@ -6,6 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { helloId, helloValue } from "../state/firstDay";
 import { helpSheet, helpedElsewhere, openHelp, resetFirstDayForTests } from "../state/firstDayStore";
+import { LIST_ID, doneId, doneValue, listValue } from "../state/firstSteps";
+import { lookSteps, resetStepsForTests, stepsSheet } from "../state/firstStepsStore";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
@@ -72,7 +74,7 @@ const writes = () => portal.calls.map((c) => `${c.method} ${c.path}`);
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  localStorage.clear(); resetFirstDayForTests(); resetNewHereForTests(); resetShelfForTests();
+  localStorage.clear(); resetFirstDayForTests(); resetNewHereForTests(); resetStepsForTests(); resetShelfForTests();
   Object.assign(portal, { calls: [], rooms: {}, seq: 0, refuse: "" });
   portal.answers = {
     "workspaces/ws": { workspace: { id: "ws", createdBy: "u_x", description: "", leadUserId: null } },
@@ -95,6 +97,20 @@ describe("when Home says it", () => {
     await click(button("Not now", card()));
     await again();
     expect(card()).toBeNull();
+  });
+  it("offers to write first steps where there are none yet, and the dialog says how far somebody is where there are", async () => {
+    await joinedNow();
+    await act(async () => { await lookSteps(true); });
+    await click(button("Write first steps…", card()));
+    expect(stepsSheet.value?.label.workspace).toBe("Design");
+    portal.rooms.starters = {
+      [LIST_ID]: { value: listValue([{ id: "a", text: "Read" }, { id: "b", text: "Ask" }], "Asha"), seq: 1, by: "u_me", at: 1 },
+      [doneId("u_ben")]: { value: doneValue(["a"], "Ben"), seq: 2, by: "u_ben", at: Date.now() },
+    };
+    await act(async () => { await lookSteps(true); });
+    expect(button("Write first steps…", card())).toBeUndefined();
+    await click(button("Get Ben started…", card()));
+    expect(must(dialog()).querySelector(".first-day-said")?.textContent).toMatch(/^First steps: 1 of 2 done, the last one /);
   });
   it("is not for a viewer, nor while titles are held back, nor once a teammate has helped", async () => {
     contexts.value = tree("viewer");

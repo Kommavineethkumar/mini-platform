@@ -13,10 +13,10 @@ export async function copyText(text: string): Promise<boolean> {
   finally { area.remove(); if (before instanceof HTMLElement) before.focus({ preventScroll: true }); }
 }
 
-/** Hands the person a file to save, as Mini's apps do: a link to the text, pressed for them. False when this frame cannot. */
-export function saveFile(name: string, text: string, type: string): boolean {
+/** Hands the person a file to save, as Mini's apps do: a link to it, pressed for them. False when this frame cannot. */
+export function saveFile(name: string, parts: BlobPart[], type: string): boolean {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type }));
+    const url = URL.createObjectURL(new Blob(parts, { type }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name;

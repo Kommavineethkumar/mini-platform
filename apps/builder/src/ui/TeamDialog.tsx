@@ -1,8 +1,9 @@
 // The maker's side of showing an app to the team (docs/design/builder-team-apps.md): what the team gets and a question for them
-// before the first time; after it what they said, a newer version for them, and the way to stop.
+// before the first time; after it what they said. A newer version, another question and stopping are each a step of their own from there.
 import { ago, Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
+import { tablesOf } from "../core/app/records";
 import { names } from "../core/teamAsks";
 import { otherVersions, pickLines, type TeamPick } from "../core/teamPicks";
 import { askedSince, openComments } from "../core/teamTodo";
@@ -44,6 +45,8 @@ export interface TeamDialogProps {
   /** Goes to the version that this turn made. */
   onGoTo?: (turn: number) => void;
   onTry: (a: TeamApp) => void;
+  /** Shows the app as the team has it, with the comments marked on it; `together`: to try it with them, on the same records. */
+  onSee?: (together?: boolean) => void;
   /** Hands the app to one teammate, in Mini. Absent where Mini has no way to. */
   onTell?: () => void;
   onStop: () => Promise<void>;
@@ -54,7 +57,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -73,9 +76,18 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
   const others = forApp ? [] : otherVersions(app), had = shown?.other && !behind ? others.find((v) => v.version === shown.other?.version) : undefined;
   const [pair, setPair] = useState<string>();
   const beside = others.find((v) => v.version === (pair ?? had?.version ?? ""));
-  const show = () => run(() => onShow(question, forApp, changed, ticked, beside?.index), () => { setNews(undefined); setTicks({}); setPair(undefined); });
+  const show = () => run(() => onShow(question, forApp, changed, ticked, beside?.index), () => { setNews(undefined); setTicks({}); setPair(undefined); setView("read"); });
   const [busy, setBusy] = useState(false);
-  const [stopping, setStopping] = useState(false);
+  // What is on screen once the app is shown: what they said, or one thing to do about it.
+  const [view, setView] = useState<"read" | "version" | "question" | "stop">("read");
+  const at = useRef<HTMLDivElement>(null), seen = useRef(view);
+  useEffect(() => {
+    if (seen.current === view) return;
+    seen.current = view; setError(undefined);
+    // The button that was pressed is gone: the keyboard goes to what there is to write, or to the window itself, which says its name.
+    const to = view === "version" || view === "question" ? at.current?.querySelector<HTMLElement>("textarea, input") : null;
+    (to ?? at.current?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]'))?.focus({ preventScroll: true });
+  }, [view]);
   const [error, setError] = useState<string>();
   const run = async (work: () => Promise<void>, then?: () => void): Promise<boolean> => {
     let went = false;
@@ -118,15 +130,39 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       </Dialog>
     );
   }
-  if (stopping) {
+  if (view === "stop") {
     return (
-      <Dialog title={`Stop showing ${name}?`} alert width={420} onClose={() => setStopping(false)} sub={`${comments.length ? "The app and everything the team said about it go from here." : "The team can't open it any more."} Your own app stays as it is.${suggested.length ? " Versions that teammates suggested stay in the team's list." : ""}`}
-        footer={<><Button onClick={() => setStopping(false)}>Keep showing it</Button><Button kind="danger" disabled={busy} onClick={() => void run(onStop, onClose)}>Stop showing it</Button></>}>
-        {problem}
+      <Dialog title={`Stop showing ${name}?`} alert width={420} onClose={() => setView("read")} sub={`${comments.length ? "The app and everything the team said about it go from here." : "The team can't open it any more."} Your own app stays as it is.${suggested.length ? " Versions that teammates suggested stay in the team's list." : ""}`}
+        footer={<><Button onClick={() => setView("read")}>Keep showing it</Button><Button kind="danger" disabled={busy} onClick={() => void run(onStop, onClose)}>Stop showing it</Button></>}>
+        <div class="bd-team-dialog" ref={at}>{problem}</div>
       </Dialog>
     );
   }
-  const reworded = question.trim() !== shown.question, repaired = !forApp && !behind && beside?.version !== had?.version;
+  const asks = forApp ? "note" : "question", has = shown.question || shown.other;
+  if (view === "version" || view === "question") {
+    const newVersion = view === "version", reworded = question.trim() !== shown.question || (!forApp && beside?.version !== had?.version);
+    return (
+      <Dialog title={newVersion ? (forApp ? `Suggest version ${number} to ${maker}` : `Show version ${number} to ${team}`) : has ? `Change the ${asks}` : `Add a ${asks}`} width={460} onClose={() => setView("read")}
+        sub={newVersion ? (forApp ? `${maker} has version ${shown.number} now.` : `Whoever has version ${shown.number} open is told, and goes on when they are ready.`) : `It goes with version ${shown.number}, which ${forApp ? maker : team} has now.`}
+        footer={<><Button onClick={() => setView("read")}>Back</Button><Button kind="primary" disabled={busy || making || (newVersion ? !behind : !reworded)} onClick={() => void show()}>{newVersion ? `${forApp ? "Suggest" : "Show"} version ${number}` : `Save the ${asks}`}</Button></>}>
+        <div class="bd-team-dialog" ref={at}>
+          {problem}
+          {telling && <TextArea label={`What is ${number < shown.number ? "different" : "new"} in version ${number}? (optional)`} value={changed} rows={2} maxLength={MAX_CHANGED} onInput={setNews} placeholder="For example: the list can be sorted" />}
+          {telling && open.length > 0 && (
+            <fieldset class="bd-team-how">
+              <legend class="lbl">Which comments does version {number} answer?</legend>
+              {open.map((c) => <Checkbox key={c.id} checked={ticks[c.id] ?? asked.has(c.id)} onChange={(v) => setTicks((t) => ({ ...t, [c.id]: v }))} label={c.text} sub={c.part ? `${c.by}, on ${c.part.label}` : c.by} />)}
+            </fieldset>
+          )}
+          {ask}
+          {which}
+        </div>
+      </Dialog>
+    );
+  }
+  // Records are what people can share while they try it; an app without any is the same for each of them anyway.
+  const together = Boolean(onSee && app && tablesOf(app.html).length);
+  const placed = open.some((c) => c.part && c.version === shown.version);
   // Most of them prefer the version that is not the one here.
   const best = pickLines(picks)[0], back = best && best.version === shown.other?.version ? had : undefined;
   return (
@@ -134,34 +170,42 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       sub={`${forApp ? `${maker} has your version ${shown.number}, suggested` : `The team has version ${shown.number}, shown`} ${ago(shown.at).toLowerCase()}.${behind ? ` You are on version ${number}.` : ""}`}
       footer={(
         <>
-          {canWrite && <Button kind="ghost" onClick={() => setStopping(true)}>Stop showing it</Button>}
-          {canWrite && (behind || reworded || repaired)
-            ? <Button kind="primary" disabled={busy || making} onClick={() => void show()}>{behind ? `${forApp ? "Suggest" : "Show"} version ${number}` : forApp ? "Save the note" : repaired ? (beside ? "Ask which they prefer" : `Show only version ${number}`) : "Save the question"}</Button>
+          {canWrite && <Button kind="ghost" onClick={() => setView("stop")}>Stop showing it…</Button>}
+          {canWrite && behind
+            ? <Button kind="primary" disabled={busy || making} onClick={() => setView("version")}>{forApp ? "Suggest" : "Show"} version {number}…</Button>
             : <Button onClick={onClose}>Close</Button>}
         </>
       )}>
-      <div class="bd-team-dialog">
+      <div class="bd-team-dialog" ref={at}>
         {problem}
         {newer}
         {shown.used && <p>{maker} used it as version {shown.used.number} of {origin?.app.name ?? "their app"}.</p>}
+        {(has || (canWrite && !behind)) && (
+          <div class="bd-team-newer">
+            <p class={has ? "" : "muted small"}>
+              {shown.question && <><b>{forApp ? "You wrote" : "You asked"}</b> {shown.question}</>}
+              {shown.other && <span class="bd-team-which"><b>You asked</b> Which do you prefer, version {shown.number} or version {shown.other.number}?</span>}
+              {!has && (forApp ? `Tell ${maker} what you changed.` : "Ask something, so that they know what to look at.")}
+            </p>
+            {canWrite && !behind && <Button size="sm" onClick={() => setView("question")}>{has ? "Change" : "Add"} {has ? "the" : "a"} {asks}</Button>}
+          </div>
+        )}
         {onTell && !behind && <div class="bd-team-newer"><p class="muted small">Teammates see it when they open Builder. To have someone look now, ask them.</p><Button size="sm" onClick={onTell}>Ask a teammate to try it</Button></div>}
+        {together && <div class="bd-team-newer"><p class="muted small">See what each of you adds to it, as if the app was finished and shared.</p><Button size="sm" onClick={() => onSee?.(true)}>Try it together</Button></div>}
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamPicked picks={picks} />
         {back && onGoTo && <div class="bd-team-newer"><p class="muted small">Your app is at version {number}.</p><Button size="sm" disabled={making} onClick={() => onGoTo(back.index)}>Go to version {back.number}</Button></div>}
         <TeamAnswers answers={answers} version={shown.version} />
-        {canWrite && open.length > 1 && <div class="bd-team-newer"><p class="muted small">{open.length} comments are open.</p><Button size="sm" title="Puts them in the box as one change, for you to read first" onClick={() => onChange(open)}>Change all {open.length}</Button></div>}
+        {((onSee && placed) || (canWrite && open.length > 1)) && (
+          <div class="bd-team-newer">
+            <p class="muted small">{open.length === 1 ? "1 comment is open." : `${open.length} comments are open.`}</p>
+            {onSee && placed && <Button size="sm" onClick={() => onSee()}>See {open.length === 1 ? "it" : "them"} on the app</Button>}
+            {canWrite && open.length > 1 && <Button size="sm" title="Puts them in the box as one change, for you to read first" onClick={() => onChange(open)}>Change all {open.length}</Button>}
+          </div>
+        )}
         {comments.length
           ? <TeamComments comments={comments} number={shown.number} onChange={(c) => onChange([c])} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
           : <p class="muted">{answers.length ? "No comments." : "No comments yet."} {forApp ? `The team finds it beside ${origin?.app.name ?? "the app you copied"}.` : `The team finds the app on Builder's first screen, under “Shown in ${team}”.`}</p>}
-        {canWrite && telling && <TextArea label={`What is new in version ${number}? (optional)`} value={changed} rows={2} maxLength={MAX_CHANGED} onInput={setNews} placeholder="For example: the list can be sorted" />}
-        {canWrite && telling && open.length > 0 && (
-          <fieldset class="bd-team-how">
-            <legend class="lbl">Which comments does version {number} answer?</legend>
-            {open.map((c) => <Checkbox key={c.id} checked={ticks[c.id] ?? asked.has(c.id)} onChange={(v) => setTicks((t) => ({ ...t, [c.id]: v }))} label={c.text} sub={c.part ? `${c.by}, on ${c.part.label}` : c.by} />)}
-          </fieldset>
-        )}
-        {canWrite && ask}
-        {which}
       </div>
     </Dialog>
   );
