@@ -144,6 +144,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
   // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
+  const needs = `It needs ${inWords(getApps.map((a) => appInfo(a).name))}, which ${getApps.length === 1 ? "is" : "are"} not ready here.`;
   // The agent's prompt and the background choice stay folded until the person opens them; a background run keeps them open.
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -295,14 +296,16 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
       {!list.on && sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
-          {catalogue === "checked" && <div class="rc-sub">It needs {inWords(getApps.map((a) => appInfo(a).name))}, which {getApps.length === 1 ? "is" : "are"} not ready here.</div>}
+          {catalogue === "checked" && getApps.length > 1 && <div class="rc-sub">{needs}</div>}
           {getApps.map((a) => {
             const info = appInfo(a);
             return (
               <div class="rc-app" key={a}>
                 <span class="rc-tile"><Icon name={info.icon} size={13} /></span>
-                <span class="grow">{info.name}</span>
-                <Button size="sm" icon="download" onClick={() => openLibrary(info.name)}>Get {info.name}</Button>
+                {/* One app: the row says it all, so its name is not on three lines. */}
+                {catalogue === "checked" && getApps.length === 1 ? <span class="say">{needs}</span> : <span class="grow">{info.name}</span>}
+                {/* While Run is off for want of it, this is the next step. */}
+                <Button size="sm" kind={a === missing[0] ? "primary" : ""} icon="download" onClick={() => openLibrary(info.name)}>Get {info.name}</Button>
               </div>
             );
           })}
@@ -324,7 +327,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
 
       {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
         {last.row}
-        <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />
+        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />}
       </>}
       <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />
 
