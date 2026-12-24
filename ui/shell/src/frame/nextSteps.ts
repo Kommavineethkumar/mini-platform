@@ -2,6 +2,7 @@
 // their first real thing there (`first.done`, @mini/types/firstDone); here Mini looks whether the one step that follows would be new
 // to them, and hands it to the tips (state/moments.ts), which decide alone whether and when it shows. A press does it with what the
 // apps already have, says where it is, and offers Undo. What was finished is kept in memory only.
+import * as MINI from "@mini/types/appIds";
 import { FIRST_THINGS, type FirstDoneMessage } from "@mini/types/firstDone";
 import { api } from "../api/client";
 import { bundledApps, loadBundledApps } from "../state/bundledApps";
@@ -14,7 +15,7 @@ import { DASHBOARD_APP, addAllToSidebar, addToDashboard, dashboardTakesSets, onD
 import { sameContext } from "../state/contextSwitch";
 import { tapFrameMessages } from "./bridge";
 
-const SCHEDULE = "dev.mini.schedule";
+const SCHEDULE = MINI.schedule;
 /** Schedule's own switch for "Dates from your apps", and whether one app is among the picked ones. */
 const DATES_SETTING = "labsAppDates";
 const DATES_FROM = "schedule.dates.from.v1";

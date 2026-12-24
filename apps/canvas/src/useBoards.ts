@@ -77,11 +77,17 @@ export interface BoardsApi {
   asking: { ask: NewBoardAsk; busy: boolean; make(title: string, team: boolean): void; close(): void } | null;
   /** The team board on screen was taken off the list: what to say, and the way back for those who may. */
   removed: { text: string; putBack?: () => void } | null;
+  /** One with this name, opened: a new one, or the one `id` names while it is there. Null when there is no room for another, which was said. */
+  make(title: string, id?: string): Promise<string | null>;
   rename(title: string): void;
   /** A copy made for another pane (duplicate.ts) has a name. */
   note(board: string, title: string): void;
   /** A copy was deleted again (duplicate.ts emptied it): off the list. */
   drop(board: string): void;
+  /** Delete one of the person's own boards, as its row in the sidebar does, with Undo. */
+  remove(board: string): Promise<void>;
+  /** Say what was done, with Undo for a moment. */
+  offerUndo(words: string, back: () => Promise<unknown>): void;
 }
 
 export function useBoards(host: BoardsHost): BoardsApi {
@@ -156,6 +162,12 @@ export function useBoards(host: BoardsHost): BoardsApi {
   const title = !copyBoard ? null : isTeamBoard(copyBoard) ? theirs?.title ?? null : boards.boards.find((b) => b.id === copyBoard)?.title ?? null;
   useEffect(() => { if (title && room) try { mini.ui.setTitle("Canvas", title); } catch { /* a host without titles */ } }, [title, room]);
 
+  const make = async (title: string, id = newBoardName()): Promise<string | null> => {
+    await change((b) => withBoard(b, { id, title: cleanTitle(title) || nextTitle(b), at: Date.now() }));
+    if (!listRef.current.boards.some((b) => b.id === id)) { h.current.setToast("You have as many boards as Canvas keeps. Delete one first."); return null; }
+    h.current.openBoard(id);
+    return id;
+  };
   const FULL = "You have as many boards as Canvas keeps. Delete one first.";
   const lay = async (title: string, ops: CanvasOp[], before: (board: string) => Promise<unknown>): Promise<string> => {
     const id = newBoardName();
@@ -287,7 +299,9 @@ export function useBoards(host: BoardsHost): BoardsApi {
     asking: asking && { ask: asking, busy, make: (name, forTeam) => void made(asking, name, forTeam), close: () => setAsking(null) },
     removed: theirs?.gone ? { text: goneWords(theirs.gone, team.me), ...(team.canWrite ? { putBack: () => quietly(putBack(theirs.id)) } : {}) } : null,
     create: () => createHere().catch((e) => h.current.setToast(h.current.explain(e))),
+    make,
     rename: (t) => { if (isTeamBoard(copyBoard)) quietly(team.rename(copyBoard, t)); else if (copyBoard) quietly(change((b) => renamed(b, copyBoard, t))); },
+    remove: removeBoard, offerUndo: (words, back) => offerUndo(words, back),
     drop: (board) => quietly(change((b) => forgotten(deleted(b, board, Date.now()), [board]))),
     note: (board, t) => quietly(change((b) => withBoard(b, { id: board, title: t, at: Date.now() }))),
   };

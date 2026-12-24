@@ -32,7 +32,7 @@ describe("a chore from one line", () => {
     expect(read("mow the lawn")).toEqual({ name: "Mow the lawn", rhythm: "every 2 weeks", place: "Garden", months: [4, 5, 6, 7, 8, 9, 10] });
     for (const i of IDEAS.flatMap((g) => g.ideas)) expect(read(`${i.name} ${i.rhythm}`)?.place).toBe(i.place);
   });
-  it.each([["today", TODAY], ["thursday", "2026-12-17"], ["last week", "2026-12-17"], ["a month ago", "2026-11-24"], ["May 12", "2026-05-12"], ["30 Dec", "2025-12-30"], ["2026-12-01", "2026-12-01"], ["30 Feb", undefined], ["2027-01-01", undefined], ["soon", undefined]])("reads the day of %s", (said, day) => { expect(readPast(said, TODAY)).toBe(day); });
+  it.each([["today", TODAY], ["thursday", "2026-12-17"], ["last week", "2026-12-17"], ["a month ago", "2026-11-24"], ["May 12", "2026-05-12"], ["30 Dec", "2025-12-30"], ["2026-12-01", "2026-12-01"], ["30 Feb", undefined], ["29 Feb", "2024-02-29"], ["feb 29th", "2024-02-29"], ["29 Feb 2025", undefined], ["2027-01-01", undefined], ["soon", undefined]])("reads the day of %s", (said, day) => { expect(readPast(said, TODAY)).toBe(day); });
   it("says what the list will say, and offers days that fit how often", () => {
     expect(saysOf(read("Water the plants every 3 days, last done Monday") ?? { name: "", rhythm: "" }, TODAY)).toBe("Every 3 days · last done 21 Dec · due today");
     expect(saysOf(read("Water the plants every 3 days") ?? { name: "", rhythm: "" }, TODAY)).toBe("Every 3 days");
