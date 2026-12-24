@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
@@ -11,6 +11,7 @@ import { canOpenSection } from "../perms";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
+import { useWaiting } from "../waiting";
 import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
@@ -24,7 +25,12 @@ export function MyRequests() {
 function ScopedMyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">("all");
+  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav?.params?.tab === "handoffs" ? "handoffs" : "all");
+  useEffect(() => { if (s.nav?.params?.tab === "handoffs") setTab("handoffs"); }, [s.nav?.params]);
+  // In a narrow pane the tabs scroll: one opened by a link is brought into sight.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
+  const offered = useWaiting().offers.waiting.length;
   const [filter, setFilter] = useState<SubmissionFilter>("all");
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
@@ -54,7 +60,7 @@ function ScopedMyRequests() {
   return (
     <Page>
       <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
-      <div class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} /></div>
+      <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
       <Panel shows={tab}>
       {tab === "all" ? (

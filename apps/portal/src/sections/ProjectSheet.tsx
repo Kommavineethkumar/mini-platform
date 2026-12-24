@@ -20,6 +20,7 @@ import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
+import { SendTo, maySend } from "./SendTo";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 import { Panel, Rows } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
@@ -49,6 +50,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = isProject && row.projectId ? { kind: "project" as const, id: row.projectId, title: row.name, workspaceId: row.workspaceId, projectId: row.projectId } : undefined;
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
   useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
@@ -57,6 +60,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
+          ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
           ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
           ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
         ]} />
@@ -83,6 +87,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         : <Milestones row={row} today={today} fromRoadmap={initialMilestone} onChanged={onChanged} />}
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
+      {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );

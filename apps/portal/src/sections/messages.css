@@ -45,6 +45,10 @@
 .msg-more { display: flex; justify-content: center; padding: var(--sp-15) 0 var(--sp-05); }
 .msg-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .msg-item { padding: var(--sp-15) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); border-left: 2px solid transparent; }
+/* What a message sent to a teammate points at: Open, and who has it. */
+.msg-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.msg-sent[data-mine] { justify-content: flex-end; }
+.msg-sent-has { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink); overflow-wrap: anywhere; }
 .msg-item:focus-visible, .msg-notice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-item[data-highlight] { background: var(--progress-wash); border-left-color: var(--progress); }
 .msg-item[data-pending] .msg-body { color: var(--muted); }
