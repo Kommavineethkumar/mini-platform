@@ -1113,6 +1113,21 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
     body
 }
 
+/// What someone wrote with the turn's tail after it.
+pub(super) fn with_tail(said: &str, tail: &str) -> String {
+    if said.is_empty() { tail.to_owned() } else { format!("{said}\n\n{tail}") }
+}
+
+/// The tail for providers whose tool results are messages of their own: added to the person's last message when the
+/// conversation ends on one, so the request stays the final message and smaller models do not answer the notes instead.
+fn push_tail(messages: &mut Vec<Value>, tail: Option<&str>) {
+    let Some(tail) = tail else { return };
+    match messages.last_mut().filter(|m| m["role"] == "user") {
+        Some(last) if last["content"].is_string() => last["content"] = json!(with_tail(last["content"].as_str().unwrap_or_default(), tail)),
+        _ => messages.push(json!({ "role": "user", "content": tail })),
+    }
+}
+
 fn join_text_blocks(blocks: &[Block]) -> String {
     blocks
         .iter()
@@ -1189,9 +1204,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
             }
         }
     }
-    if let Some(t) = &req.tail {
-        messages.push(json!({ "role": "user", "content": t }));
-    }
+    push_tail(&mut messages, req.tail.as_deref());
     let mut body = json!({
         "model": model,
         "messages": messages,
@@ -1302,9 +1315,7 @@ pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
             }
         }
     }
-    if let Some(t) = &req.tail {
-        messages.push(json!({ "role": "user", "content": t }));
-    }
+    push_tail(&mut messages, req.tail.as_deref());
     let mut body = json!({ "model": model, "messages": messages, "stream": true });
     // `think` makes models that can reason send it separately as `message.thinking`. An explicit "off" sends
     // `think: false`, because some models reason unless told not to. Left out, `think` is not sent at all, so

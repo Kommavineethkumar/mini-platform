@@ -1555,7 +1555,19 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "tasks_given", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS tasks_org_giver_created ON tasks(org_id, assigned_by, created_at DESC, id) WHERE assigned_by IS NOT NULL;" },
     // Marks on a message (docs/design/collaboration-framework.md § Answering with one press).
     Migration { name: "message_reactions", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_reactions(message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(message_id, emoji, user_id)) WITHOUT ROWID;" },
+    // When its author corrected a message, or took it back (docs/design/collaboration-framework.md § Correcting a message).
+    Migration { name: "message_changes", hooks: &[message_change_columns], sql: "SELECT 1;" },
 ];
+
+fn message_change_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("messages", "edited_at", "ALTER TABLE messages ADD COLUMN edited_at INTEGER NULL"),
+            ("messages", "removed_at", "ALTER TABLE messages ADD COLUMN removed_at INTEGER NULL"),
+        ],
+    )
+}
 
 fn listing_people_column(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("listings", "people_json", "ALTER TABLE listings ADD COLUMN people_json TEXT NULL")])
@@ -3219,9 +3231,9 @@ const CONVERSATION_COLS: &str =
 const CONVERSATION_COLS_C: &str =
     "c.id, c.org_id, c.kind, c.title, c.scope_kind, c.scope_id, c.workspace_id, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open";
 const MESSAGE_COLS: &str =
-    "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at";
+    "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at, edited_at, removed_at";
 const MESSAGE_COLS_M: &str =
-    "m.id, m.conversation_id, m.seq, m.from_address, m.sender_id, m.via, m.client_id, m.subject, m.body, m.mentions_json, m.reply_to, m.hops, m.at";
+    "m.id, m.conversation_id, m.seq, m.from_address, m.sender_id, m.via, m.client_id, m.subject, m.body, m.mentions_json, m.reply_to, m.hops, m.at, m.edited_at, m.removed_at";
 
 /// A stored address: also the portal's own `system:` author of the notices it wrote.
 fn address_of(s: &str) -> MiniResult<Address> {
@@ -3283,6 +3295,8 @@ fn message_row(r: &Row) -> rusqlite::Result<MessageRow> {
         reply_to: r.get(10)?,
         hops: r.get(11)?,
         at: r.get(12)?,
+        edited_at: r.get(13)?,
+        removed_at: r.get(14)?,
     })
 }
 
@@ -5632,6 +5646,16 @@ impl SqliteTx<'_> {
     pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
             &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[HANDED[0], HANDED[1], ASKED_BACK])),
+            params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` wrote on the task: what teammates wrote to them there is read. What gives them the task or asks for work on it
+    /// waits for its own answer.
+    pub fn notifications_answered(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        let waits = note_to_reader(&[&HANDED[..], &WANTED, &TO_REVIEW].concat());
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits}"),
             params![task, user, mini_contract::now_ms()],
         )?;
         Ok(())
@@ -8112,13 +8136,13 @@ impl SqliteTx<'_> {
     pub fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
-            format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)")
+            format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)")
         });
         self.exec(
             sql,
             params![
                 m.id, m.conversation_id, m.seq, m.from.to_string(), m.sender_id, m.via, m.client_id, m.subject, m.body,
-                js(&m.mentions), m.reply_to, m.hops, m.at
+                js(&m.mentions), m.reply_to, m.hops, m.at, m.edited_at, m.removed_at
             ],
         )?;
         let moved = self.exec(
@@ -8134,6 +8158,28 @@ impl SqliteTx<'_> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"));
         self.one(sql, params![id], message_row)
+    }
+    /// What its author changed: the words, who is named in them, and when. Its place in the conversation stays.
+    pub fn message_change(&mut self, m: &MessageRow) -> MiniResult<()> {
+        self.exec(
+            "UPDATE messages SET subject = ?2, body = ?3, mentions_json = ?4, edited_at = ?5, removed_at = ?6 WHERE id = ?1",
+            params![m.id, m.subject, m.body, js(&m.mentions), m.edited_at, m.removed_at],
+        )?;
+        Ok(())
+    }
+    pub fn message_marks_clear(&mut self, message: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM message_reactions WHERE message_id = ?1", params![message])?;
+        Ok(())
+    }
+    /// What the inbox says of a message, as it reads now.
+    pub fn notifications_reword(&mut self, message: &str, body: &str) -> MiniResult<()> {
+        self.exec("UPDATE org_notifications SET body = ?2 WHERE message_id = ?1", params![message, body])?;
+        Ok(())
+    }
+    /// Takes a message out of the inbox: one person's, or everyone's.
+    pub fn notifications_drop_message(&mut self, message: &str, recipient: Option<&str>) -> MiniResult<()> {
+        self.exec("DELETE FROM org_notifications WHERE message_id = ?1 AND (?2 IS NULL OR recipient_id = ?2)", params![message, recipient])?;
+        Ok(())
     }
     /// `(message, seq, emoji, user)` of the marks on the messages after `after` up to `to`, by message, each kind in the
     /// order it first appeared and its people in the order they marked.

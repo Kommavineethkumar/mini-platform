@@ -115,6 +115,27 @@ with three things, all optional: a first task, a time to say hello, and a few wo
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
 
+## Someone is coming
+
+The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task and a few words
+for somebody who has not joined the workspace or project yet (`frame/ComingDialog.tsx`). When they open Mini here for the first time,
+both are on their Home.
+
+* **Who it is for** is found by the address they will join with, so they need not have been invited yet. The address is not kept where
+  the team can read it: what is written is a hash of it that is of no use in another organisation. The name is only for the team, until
+  the person brings their own. For somebody who is here already the dialog turns to "Get Ben started…" instead.
+* **The task stays free on the board** until they take it, because the Portal gives a task only to somebody who is in the place. The
+  dialogs say for whom it is kept, and nobody is kept from taking it. On their Home it says "Kept for you by Asha", and "Take the first
+  task" makes it theirs. If somebody was faster, only the words are left.
+* **Nothing is sent**, to them or to the team. What waits is listed in the dialog, where whoever wrote it can change it or take it out.
+* **On Home**, whoever invited somebody here is offered to get ready for them, until something is ready, they are here, or "Not now".
+  The Portal tells only an owner or admin of the organisation who was invited, so nobody else is offered it there.
+* **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
+* **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
+
+The rules are in `state/coming.ts` (pure), what is read and written in `state/comingStore.ts`. `state/coming.e2e.test.ts` gets a day
+ready as one person and takes it up as another, on a Portal of its own.
+
 ## First steps
 
 The things everybody new has to do in a place, written once by the team: "Read the brief", "Say hello to Asha", "Ask for access to the
@@ -181,6 +202,26 @@ answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command ba
 
 The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
 `state/handWorkStore.ts`.
+
+## While you are away
+
+Handing work over gives it away. Somebody who is out for a week wants it looked after and to have it when they are back. "Going away…"
+(`frame/AwayDialog.tsx`, in the command bar and in "Here now") asks for the day they are back, who covers, and what that person should know.
+
+* **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
+  Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.
+* **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing
+  changes hands; "Hand over your work instead…" is there for whoever wants that.
+* **What the one who covers finds.** A notice, once for each absence, and a card on Home (`frame/CoverCard.tsx`) for as long as it lasts: until
+  when, the note, and the tasks that cannot wait, each one press away in its own project. Nothing waits behind this card, because it is up
+  for days. There they keep a note for when the other is back, and add to it as things come up.
+* **Back again.** "I am back" on Home ends it early, for everybody. What was noted for them stays on Home until "Got it".
+* **What is kept.** Who covers is part of the entry in the workspace's `status` room (`cover: { id, name, note? }`), so it counts only when the
+  person who is away wrote it, and it is not told to their other workspaces, whose work it is not about. Changing the words of a status
+  keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
+  Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
+
+The rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
 
 ## The story so far
 
