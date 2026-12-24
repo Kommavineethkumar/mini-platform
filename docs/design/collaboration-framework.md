@@ -248,7 +248,7 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **What was said around it** is above the box while a reply is written: up to three lines before the words answered and two after, or a task's last three comments. It is what was read to say who hears the answer, so nothing more is asked of the Portal. Lines from the Portal itself are left out.
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
 - **Give back** and **I still have this** show when a teammate wants a task back. Giving back assigns the task to them and leaves "Giving this back." on it, so Team Board says the same; the Portal refuses when the task went to somebody else in the meantime. "I still have this" is the same answer as on the board, and settles the row.
-- **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment or a message without writing: it leaves a thumbs up on it (see Answering with one press) and notifies nobody. It is not offered for a question, where the row asks for something else (a look, the task back), or where the writer would not see the mark yet: an item's discussion and a Canvas room's chat.
+- **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment or a message without writing: it leaves a thumbs up on it (see Answering with one press) and notifies nobody. It is not offered for a question, where the row asks for something else (a look, the task back), or where the writer would not see the mark yet: an item's discussion, a Canvas room's chat, and a message about a place in an item.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
@@ -261,6 +261,12 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### A message about a place in an item
+
+An app that tells somebody about a place in its item (a comment in a note, a request to read it) posts a message with a true mention whose **last line is a link to that place and nothing else** (`itemLink`, and `apps/notes/src/notices/notice.ts` for one that does). The inbox then opens the place, not the message (`leadsTo` in `state/inboxLogic.ts`, "Open in Notes"), and leaves the link out of the words. The conversation is under More on the row, and is what opens when the reader is not in that workspace or does not have the app.
+
+A channel titled **"a request to …"**, like "a request to read the note “Launch plan”", with such a message reads "Ana asks you to read" with the rest as its title, and is under "Waiting on you" until it is opened or marked read. A mute still keeps it back.
 
 ### What the bell counts
 
@@ -327,10 +333,12 @@ Added 2026-12-24 with Terminal 1.23 (`apps/terminal/src/suggest.ts`, `Suggestion
 Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone whose routine runs a shared recipe can say so, so that three people do not send the team the same weekly summary. The rules hold for any line in which a person says what they keep doing for the team.
 
 - **The entry.** `runs~<shared recipe>~<person>` in the room `recipe-library`: `{ v: 1, kind: "runs", by, when }`. It counts only when the Portal's `by` is the person its id ends with. `when` is the sentence the person saw before it went ("Every Monday at 9:00 AM (India Standard Time)"), with all their routines for that recipe in one. The routine's name, inputs, runs and ids do not go, nor the name of a recipe it runs after. An older Recipes leaves the entry out as something it does not know.
-- **Where it shows.** On the shared recipe, "Who runs this", with the newest result that person shared from it (a `result~` entry whose `from` is the recipe's key). Beside the times of a new routine for it, where it stops nobody.
+- **Where it shows.** On the shared recipe, "Who runs this", above the results shared from it (below). Beside the times of a new routine for it, where it stops nobody.
 - **It does not follow the routine.** A routine runs on one computer and can change with no window open, and nothing goes to the team without a press. So the dialog says that the line stays as it is, and Recipes compares it with the routines whenever it shows them: a line that no longer fits is offered under Routines and on the shared recipe ("Tell the team the new time…", "Tell the team you stopped") until it is pressed. This also covers a routine that was paused after failures, by an agent or with its recipe.
 - **Another computer of the same person** has no such routine, and that is not a change. Which lines were told from here is kept on the device (`team-runs:`), and only those are offered under Routines.
 - **Stopping deletes the entry.** Nothing says that somebody used to run it. A line whose recipe is no longer shared is shown nowhere, and its writer's app clears it with that person's next suggestion, answer or line.
+- **Its newest result is offered, never sent.** Since Recipes 1.21.0 (`teamReady.ts`, `ui/Ready.tsx`), when a routine told to the team from this computer has finished, the Shared tab and the shared recipe say so to the person who runs it: "The result from this morning is ready to share." "Share result…" opens the dialog that shows what goes; "Not this one" puts it away. Only the newest one of each recipe, and none of a run that failed. Runs stay in the routine's own history. One mark for each shared recipe is kept on the device (`team-dealt:`): the time of the run last shared or put away.
+- **Results are a series.** A `result~` entry's `from` is the shared recipe's key, so the recipe lists what was shared from it, newest first, whoever shared it: three in sight, the rest behind one press. An open result has "Earlier" and "Later".
 
 ### Something said to the team
 
@@ -396,7 +404,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills and Terminal's suggested commands call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills, Recipes and Terminal's suggested commands call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 
