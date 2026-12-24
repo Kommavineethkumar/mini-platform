@@ -25,7 +25,7 @@ export const BULK_CSS = [
   ".sheet .none{padding:var(--sp-6);text-align:center}",
   ".line{display:grid;height:var(--row);background:var(--card,Canvas)}",
   ".rows .line{position:absolute;left:0;right:0;border-top:1px solid var(--border,currentColor);cursor:default;user-select:none;-webkit-user-select:none}",
-  ".rows .line:first-child{border-top-color:transparent}",
+  '.rows [data-n="0"]{border-top-color:transparent}',
   ".rows .line:hover{background:var(--page,Canvas)}",
   '.line[aria-selected="true"],.rows .line[aria-selected="true"]:hover{background:linear-gradient(var(--accent-soft,transparent),var(--accent-soft,transparent)),var(--card,Canvas)}',
   ".sheet:focus-visible .at{outline:2px solid var(--accent,currentColor);outline-offset:-2px}",
@@ -95,6 +95,12 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     }, 40);
   });
 
+  /** While something is saved, only the line that says so is alive: nothing else can start from what is on its way. */
+  const work = (on: boolean, screen: HTMLElement, but?: HTMLElement) => {
+    busy = on;
+    for (const e of screen.closest("dialog")?.querySelectorAll<HTMLElement>(".body>*,footer") ?? []) if (e !== but) e.inert = on;
+  };
+
   // ---- the table
 
   const ticked = new Set<string>();
@@ -134,21 +140,29 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
 
     // ---- drawing: only the rows that are in sight
 
+    const line = (r: AppRecord, n: number) => {
+      const on = ticked.has(r.id);
+      return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
+        el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
+        ...fields.map((f) => {
+          const text = bulk.show(f, r[f.name]).slice(0, 200);
+          return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", text.length > 14 ? { title: text } : {}, text));
+        }));
+    };
     let from = -1;
+    /** `again`: what is in the rows changed. A scroll keeps the rows that stay in sight, and draws only the ones that come into it. */
     const draw = (again = false) => {
       const first = Math.max(0, Math.floor(sheet.scrollTop / high) - 8);
       if (!again && Math.abs(first - from) < 4 && from !== -1) return;
       from = first;
-      rows.replaceChildren(...shown.slice(first, first + Math.ceil((sheet.clientHeight || 480) / high) + 16).map((r, i) => {
-        const n = first + i;
-        const on = ticked.has(r.id);
-        return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
-          el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
-          ...fields.map((f) => {
-            const text = bulk.show(f, r[f.name]).slice(0, 200);
-            return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", text.length > 14 ? { title: text } : {}, text));
-          }));
-      }));
+      const last = Math.min(shown.length, first + Math.ceil((sheet.clientHeight || 480) / high) + 16);
+      if (again) rows.replaceChildren();
+      for (const e of Array.from(rows.children)) if (Number((e as HTMLElement).dataset.n) < first || Number((e as HTMLElement).dataset.n) >= last) e.remove();
+      let next = rows.firstElementChild as HTMLElement | null;
+      for (let n = first; n < last; n++) {
+        if (next && Number(next.dataset.n) === n) next = next.nextElementSibling as HTMLElement | null;
+        else rows.insertBefore(line(shown[n] as AppRecord, n), next);
+      }
       if (at >= 0) sheet.setAttribute("aria-activedescendant", `r${at}`);
       else sheet.removeAttribute("aria-activedescendant");
     };
@@ -226,11 +240,11 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       ticks();
     };
     rows.addEventListener("click", (e) => {
-      const line = (e.target as HTMLElement).closest<HTMLElement>("[data-n]");
-      if (!line || busy) return;
+      const hit = (e.target as HTMLElement).closest<HTMLElement>("[data-n]");
+      if (!hit || busy) return;
       // Its box is only a picture of the tick: the row is what is pressed.
       e.preventDefault();
-      tick(Number(line.dataset.n), e.shiftKey);
+      tick(Number(hit.dataset.n), e.shiftKey);
       sheet.focus({ preventScroll: true });
     });
     const go = (n: number, run: boolean) => {
@@ -260,10 +274,10 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     // ---- acts
 
     /** Saves with the table still up: the bar says it is at work. */
-    const run = async (work: string, words: string, moves: Move[]) => {
-      busy = true;
+    const run = async (doing: string, words: string, moves: Move[]) => {
+      work(true, sheet, bar);
       act.hidden = true;
-      bar.replaceChildren(el("p", { role: "status" }, work));
+      bar.replaceChildren(el("p", { role: "status" }, doing));
       await ui.breathe();
       let problem = "";
       try {
@@ -271,7 +285,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       } catch (err) {
         problem = ui.said(err);
       }
-      busy = false;
+      work(false, sheet, bar);
       form = "";
       bulk.changed();
       if (problem || !io.any(t.name)) return table(problem, true);
@@ -458,7 +472,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     const all = g.ids.length;
     const others = () => group.filter((r) => r !== kept);
     const added = (r: AppRecord) => (r.createdAt > 0 ? `Added ${new Date(r.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : "");
-    const fate = el("p", { class: "sub" });
+    const fate = el("p", { class: "sub", role: "status" });
     const go = button("", () => join(), "go", { disabled: !!io.sharing()?.problem });
     const draw = () => {
       const plan = bulk.join(t, kept.id, group.map((r) => r.id));
@@ -487,8 +501,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       if (busy) return;
       const rows = new Map(io.rows(t.name).map((r) => [r.id, r]));
       if (group.some((r) => rows.get(r.id) !== r)) return twice(`One of these was changed just now. Look again before you go on.`, true, kept.id);
-      busy = true;
-      go.disabled = true;
+      work(true, body, fate);
+      fate.textContent = "One moment.";
       let problem = "";
       try {
         const plan = bulk.join(t, kept.id, group.map((r) => r.id));
@@ -498,7 +512,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       } catch (err) {
         problem = ui.said(err);
       }
-      busy = false;
+      work(false, body, fate);
       bulk.changed();
       twice(problem, true);
     };

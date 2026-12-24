@@ -41,9 +41,14 @@ Every act is one Undo in the note at the top, until the app is closed or another
 
 ## Size and speed
 
-SIZE
+The window is still one file beside the page (`ui/records.js`), loaded 3 seconds after the app is up: 74 KB instead of 51, 29 instead
+of 20 packed. The app's own page grows by under 1 KB.
 
-Measured with 20,000 records of eight fields in WebKit, on a debug host: MEASURED
+Measured with 20,000 records of eight fields in WebKit, with the computer busy with other work
+(load 25 to 30 on 4 cores): open the table 0.2 s, a letter in the search 30 to 70 ms (the first up to 0.3 s, when nothing is prepared
+yet), sort 0.2 to 0.4 s, the groups of the same one twice 0.1 to 0.3 s, a scroll's new rows 40 ms. Without a page, on the same
+computer when calmer: 3 ms a search, 22 ms a sort, 50 ms the groups. To change all 20,000 takes a debug host about 15 s, and the window
+says so meanwhile.
 
 Only the rows in sight are drawn. The searched text is prepared in the background after the table opens and kept per record, so a
 change prepares one again, not all.
