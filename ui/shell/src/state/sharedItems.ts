@@ -9,6 +9,7 @@ import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type Shar
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
+import { STARTER_APPS } from "./starterApps";
 import { appById, contexts, layout, openView } from "./store";
 
 interface Said extends ShownItem { appId: string; viewId: string; bound: Context | undefined }
@@ -98,3 +99,5 @@ export function openShared(appId: string, key: string, viewId?: string, context?
   const view = app.manifest.views.find((v) => v.id === viewId && v.unlisted !== true)?.id;
   return openView({ appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: clean }, ...(context ? { context } : {}) });
 }
+/** Bring up a task on its board. The Board app's key for one is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`), not the id alone. */
+export const openTaskItem = (id: string, context?: Context): string | null => openShared(STARTER_APPS.task.id, `task:${id}`, undefined, context);

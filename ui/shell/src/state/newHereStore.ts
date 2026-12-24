@@ -13,7 +13,7 @@ import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { begin, faces, greeted, heard, helloKey, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
 import { goToPerson, peopleHere } from "./peopleHere";
-import { openShared } from "./sharedItems";
+import { openShared, openTaskItem } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
 import { placePath, readStarted, type Started } from "./starters";
 import { appById, connection, contexts, toast } from "./store";
@@ -133,7 +133,7 @@ export const newHere = computed<NewHere | null>(() => {
 export function openThing(t: Thing): boolean {
   const scope = activeTeamScope.peek();
   if (!scope) return false;
-  const ok = t.kind === "task" ? openShared(STARTER_APPS.task.id, t.taskId) !== null : t.kind === "hello" ? openShared(STARTER_APPS.event.id, t.eventId) !== null : rowsOf(scope).find((r) => r.id === t.entryId)?.open() === true;
+  const ok = t.kind === "task" ? openTaskItem(t.taskId) !== null : t.kind === "hello" ? openShared(STARTER_APPS.event.id, t.eventId) !== null : rowsOf(scope).find((r) => r.id === t.entryId)?.open() === true;
   // Looking at when a hello is leaves the card: it is not something to be done with.
   if (ok && t.kind !== "hello") { opened.value = new Set([...opened.peek(), t.key]); if (!newHere.peek()?.first) gotIt(); }
   return ok;

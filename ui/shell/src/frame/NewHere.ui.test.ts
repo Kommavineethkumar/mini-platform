@@ -158,7 +158,8 @@ describe("how it goes", () => {
     portal.shelf = kept;
     await show();
     await press("Open the first task");
-    expect(layout.value.items.map((p) => p.appId)).toContain(BOARD);
+    // The Board app knows a task by this key and by no other (taskOfKey).
+    expect(layout.value.items.find((p) => p.appId === BOARD)?.params).toEqual({ sharedItem: "task:t1" });
     expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Introduce yourself", "Got it"]);
     await press("Atlas brief");
     expect(card()).toBeNull();
