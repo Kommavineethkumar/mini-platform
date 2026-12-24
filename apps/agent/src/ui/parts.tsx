@@ -1361,6 +1361,14 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
+      {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
+      {(reply || (acts.latest && run.status === "done")) && (
+        <div class="msg-actions">
+          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
+          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
+          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
+        </div>
+      )}
       {run.status === "error" && (
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
@@ -1373,13 +1381,6 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       )}
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
-      {(reply || (acts.latest && run.status === "done")) && (
-        <div class="msg-actions">
-          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
-          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
-          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
-        </div>
-      )}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && <Sources sources={run.sources} />}
       {!compact && !live && <Noticed run={run} c={c} />}

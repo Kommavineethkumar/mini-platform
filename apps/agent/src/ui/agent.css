@@ -173,7 +173,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-pre-tools { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) 0 var(--sp-1); }
 .md-copy.mk-swap-ib { min-width: 28px; height: 28px; color: var(--term-ink); opacity: .75; }
 .md-copy.mk-swap-ib:hover:not(:disabled), .md-copy.mk-swap-ib:focus-visible, .md-copy[data-state="active"] { opacity: 1; background: transparent; color: var(--term-ink); }
-.msg-actions { display: flex; gap: var(--sp-05); margin-top: -8px; }
+/* The buttons are wider than their marks: moved out by the difference, the first mark stands under the reply's first letter. */
+.msg-actions { display: flex; gap: var(--sp-05); margin: -8px 0 0 -7px; }
 .msg-actions .mk-swap-ib { min-width: 28px; height: 28px; }
 .caret-wrap { display: block; margin-top: -4px; }
 
@@ -1490,7 +1491,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
-.ag-art-thread .msg-actions { align-self: flex-start; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
+.ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
 .ag-art-thread .composer:not(.hero) { background: var(--ns-glass); -webkit-backdrop-filter: var(--ns-glass-filter); backdrop-filter: var(--ns-glass-filter); box-shadow: 0 0 0 1px var(--ns-glass-border), var(--pill-shadow); }
 .ag-art-thread .composer:not(.hero):focus-within { box-shadow: 0 0 0 2px var(--progress), var(--pill-shadow); }
