@@ -37,8 +37,8 @@ export interface DuplicateDeps {
   create(text: string, forkOf: string): Promise<{ id: string }>;
   /** A note's text now, or null when it is not among the notes (deleted, or in Trash). */
   read(id: string): Promise<string | null>;
-  /** Move a note to Trash. */
-  trash(id: string): Promise<void>;
+  /** Move a note to Trash, true only when Notes confirmed this change. */
+  trash(id: string): Promise<boolean>;
 }
 
 /** At most this many copies are remembered for a later delete; older ones can still be deleted by hand. */
@@ -74,7 +74,8 @@ export function makeNotesDuplicate(depsNow: () => DuplicateDeps) {
       if (now !== text) return { deleted: false, reason: "It was changed after it was made, so it stays." };
       const no = deps.refusal();
       if (no) return { deleted: false, reason: no };
-      await deps.trash(id);
+      const deleted = await deps.trash(id).catch(() => false);
+      if (deleted !== true) return { deleted: false, reason: "Notes couldn't confirm the move to Trash. Check the copy in Notes." };
       made.delete(id);
       return { deleted: true };
     },

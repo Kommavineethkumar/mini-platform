@@ -54,6 +54,24 @@ describe("Notes makes a real Copy for Passing paper", () => {
     expect(apiMocks.remove).not.toHaveBeenCalled();
   });
 
+  it("keeps the row and does not claim Trash when discard returns false, then accepts a confirmed discard", async () => {
+    await call("view.duplicate", { params: { noteId: "n_1" } });
+    const copy = { ...PLAN, id: "n_copy", text: "Copy of Plan\nfirst line", title: "Copy of Plan" };
+    apiMocks.list.mockResolvedValue([PLAN, copy]);
+    apiMocks.remove.mockResolvedValueOnce(false);
+    const reload = apiMocks.trash.mock.calls.length;
+    const params = { params: { noteId: "n_copy" } };
+    const row = () => host.querySelector('button[data-note-id="n_copy"]');
+    expect(row()).not.toBeNull();
+    expect(await call("view.duplicate.discard", params)).toMatchObject({ deleted: false, reason: expect.stringMatching(/couldn't confirm/) });
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_copy", "local:ws_1");
+    expect(apiMocks.trash.mock.calls.length).toBe(reload);
+    expect(row()).not.toBeNull();
+    expect(host.querySelector<HTMLTextAreaElement>("textarea.body")?.value).toBe(PLAN.text);
+    expect(await call("view.duplicate.discard", params)).toEqual({ deleted: true });
+    expect(row()).toBeNull();
+  });
+
   it("moves the copy to Trash on discard while it is unchanged, and never the original", async () => {
     await call("view.duplicate", { params: { noteId: "n_1" } });
     expect(await call("view.duplicate.discard", { params: { noteId: "n_1" } })).toMatchObject({ deleted: false });
