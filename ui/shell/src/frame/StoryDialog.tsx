@@ -1,7 +1,7 @@
 // The story so far of a workspace or project, for someone who joins halfway (docs/design/project-starters.md): where it stands, what is next,
 // and what happened week by week. Everything in it opens where it lives. It only reads. What it says is state/storySoFar.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, Icon, ListRow, Pill, Skeleton, type IconName } from "@mini/kit";
+import { Button, Dialog, Empty, ListRow, Pill, Skeleton, type IconName } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { STARTER_APPS } from "../state/starterApps";
 import { closeStory, placeName, placeWord, storySheet } from "../state/starters";
