@@ -71,6 +71,7 @@ import { boardStatus } from "../core/liveboard/view";
 import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
 import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
+import { fillSkillInputs, skillInputs } from "../core/skillSteps";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
@@ -230,7 +231,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string> };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -1414,6 +1415,11 @@ export class Controller {
   cancelSkillOffer(): void {
     const phase = this.state.skillOffer?.phase;
     if (phase === "offer" || phase === "drafting" || phase === "preview") this.clearSkillOffer();
+  }
+
+  /** Cancel on the card that asks for a skill's values: the message stays in the box, not sent. */
+  cancelSkillAsk(): void {
+    if (this.state.skillAsk) this.set({ skillAsk: undefined });
   }
 
   /** Yes: draft the skill (one capped model call, or the template) and show it for review. Nothing is saved yet. */
@@ -4061,7 +4067,15 @@ export class Controller {
               throw new Error("The team skill’s chat or project changed. Review the draft before sending again.");
             }
           }
-          attachments = [...attachments.filter((a) => !(a.kind === "skill" && a.label === body.name)), skillAttachment(body)];
+          // A skill that asks for values (`{{client}}`) gets them before it starts. Typed after its name, the only one is that text.
+          const inputs = skillInputs(body.body);
+          const values = opts.skillValues ?? (inputs[0] && inputs.length === 1 && slash.rest ? { [inputs[0].name]: slash.rest } : undefined);
+          if (inputs.length && !values && opts.fromDraft && this.openId() === convId) {
+            this.set({ skillAsk: { convId, name: body.name, inputs, ...(opts.how ? { how: opts.how } : {}) }, error: undefined });
+            return;
+          }
+          const filled = values ? { ...body, body: fillSkillInputs(body.body, values) } : body;
+          attachments = [...attachments.filter((a) => !(a.kind === "skill" && a.label === body.name)), skillAttachment(filled)];
         } catch (e) {
           this.set({ error: `Could not read the skill /${slash.skill.name}: ${errMessage(e)}` });
           return;
@@ -4174,6 +4188,7 @@ export class Controller {
     // Only the person's next message in the offer's chat takes the card away: a send elsewhere, or one nobody typed (a goal's
     // next step, a prefill), leaves a card that is drafting or being read alone.
     if (opts.fromDraft && !opts.literal && to === this.state.skillOffer?.convId) this.clearSkillOffer();
+    if (opts.fromDraft && this.state.skillAsk?.convId === convId) this.set({ skillAsk: undefined });
     return true;
   }
 
