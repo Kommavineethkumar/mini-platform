@@ -17,8 +17,9 @@ import { wayOfCreate } from "./capture/keptWay";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { readsEchoes } from "./about/echoes";
+import { linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor } from "@mini/sdk/page-links";
-import { notePageLinks, teamCopyOf } from "./about/pageLinks";
+import { notePageLinks, teamCopyOf, teamNote } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
@@ -27,7 +28,9 @@ import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNot
 import { lineLike, oneNoteChoices, oneNoteWidget } from "./onenote/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
+import { meetingOf } from "./meeting/model";
 import { MEETING_KEY } from "./meeting/record";
+import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
@@ -689,6 +692,14 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     return { todos: all.slice(0, DATED_MOST), more: all.length > DATED_MOST };
   },
   "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
+  // Whether this is a team's place, and which note its members share for a meeting: from the copy this device keeps of their room.
+  async "notes.meeting.team.v1"(input, ctx) {
+    const { key } = meetingOf(input, 0), team = key.startsWith("me:") ? null : teamCopyOf(ctx.context);
+    if (!team) return { team: false };
+    const id = teamMeetingId(key), at = `${team.entries}${id}`, got = await manyReader(ctx)([team.removed, at]);
+    if (got.get(team.removed) === true) return { team: false };
+    return { team: true, ...(teamNote(got.get(at)) ? { noteId: id } : {}) };
+  },
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.add.v1": (input, ctx) => addToMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.undo.v1": (input, ctx) => undoAdd(input, ctx, meetingStore(ctx)),
@@ -1185,6 +1196,27 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
         each(window.map((key) => got.get(key)));
       }
     }, readsEchoes(ctx.actor, ctx.task));
+  },
+
+  // What a note is called, for links between items of different apps (developer/linked-items.md): this device's notes, and in a team's
+  // place the copy it keeps of the team's. A title and no more: what a note says is read with notes.get.v1.
+  async "notes.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), found: (LinkedItem & { at: number })[] = [], team = teamCopyOf(ctx.context);
+    const teams = team && (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: team.removed }))?.value !== true ? team : null;
+    const add = (n: unknown, key: (id: string) => string, detail?: string) => {
+      if (isNote(n) && !isTrashed(n) && typeof n.text === "string") found.push({ key: key(n.id), title: titleOf(n.text), kind: "Note", at: n.updatedAt, ...(detail ? { detail } : {}) });
+    };
+    const entry = (row: unknown) => { const e = row as { value?: unknown; tomb?: unknown } | null | undefined; return e?.tomb === true ? null : e?.value; };
+    if ("keys" in ask) {
+      const at = new Map(ask.keys.flatMap((k): [string, string][] => { const id = mineId(k); return id ? [[KEY_PREFIX + id, k]] : teams ? [[teams.entries + k, k]] : []; }));
+      for (const [key, value] of await readMany(ctx, [...at.keys()])) if (key.startsWith(KEY_PREFIX)) add(value, mineKey); else add(entry(value), (id) => id, teams?.name);
+    } else {
+      await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { for (const r of rows) add(r.value, mineKey); });
+      if (teams) await eachWindow(manyReader(ctx), await opening(ctx, teams.entries), (rows) => { for (const r of rows) add(entry(r.value), (id) => id, teams.name); });
+      found.sort((a, b) => b.at - a.at);
+    }
+    return linkedItems(input, found);
   },
 
   // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above. In a

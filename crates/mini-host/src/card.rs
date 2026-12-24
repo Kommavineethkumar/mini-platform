@@ -191,17 +191,26 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
-/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked. "" for any other words.
+/// When a question closes by itself, on this computer's clock. "" for anything that is not a moment.
+fn closes_at(input: &Value) -> String {
+    match input["closes"].as_str().and_then(|t| t.trim().parse::<jiff::Timestamp>().ok()) {
+        Some(t) => format!("\nCloses {}", t.to_zoned(jiff::tz::TimeZone::system()).strftime("%a, %b %-d, %Y at %H:%M")),
+        None => String::new(),
+    }
+}
+
+/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked, and when it closes. "" for any
+/// other words.
 fn answers_of(input: &Value) -> String {
     let list = |k: &str| input[k].as_array().map(|l| l.iter().filter_map(text_of).collect::<Vec<_>>());
     if let Some(all) = list("answers") {
         let rows: String = all.iter().enumerate().map(|(i, a)| format!("\n{}. {a}", i + 1)).collect();
-        return if input["several"] == true { format!("{rows}\nEach person can pick several.") } else { rows };
+        return format!("{rows}{}{}", if input["several"] == true { "\nEach person can pick several." } else { "" }, closes_at(input));
     }
     match list("pick") {
         Some(p) if p.is_empty() => "\nTakes your answer back".into(),
         Some(p) => format!("\nYour answer: {}", p.join(", ")),
-        None => String::new(),
+        None => closes_at(input),
     }
 }
 
@@ -486,6 +495,13 @@ fn day_words(s: &str) -> String {
     s.to_string()
 }
 
+/// A thing of a list by its name, with its time of day when it starts at one: "Write the report at 09:30".
+fn named_with_time(item: &Value) -> Option<String> {
+    let name = item_names::name_in(item)?;
+    let clock = item["start"].as_str().filter(|t| t.len() == 5 && t.bytes().enumerate().all(|(i, b)| if i == 2 { b == b':' } else { b.is_ascii_digit() }));
+    Some(clock.map(|t| format!("{name} at {t}")).unwrap_or(name))
+}
+
 /// One value on one line, or `None` when there is nothing to say (empty, off, not given).
 fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
     const LONGEST: usize = 120;
@@ -501,7 +517,7 @@ fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
         }
         Value::Array(list) if list.is_empty() => None,
         Value::Array(list) => {
-            let words: Vec<String> = list.iter().take(8).filter_map(|x| if x.is_object() { item_names::name_in(x) } else { value_words(x, names) }).collect();
+            let words: Vec<String> = list.iter().take(8).filter_map(|x| if x.is_object() { named_with_time(x) } else { value_words(x, names) }).collect();
             if words.len() < list.len().min(8) {
                 return Some(format!("{} {}", list.len(), if list.len() == 1 { "item" } else { "items" }));
             }
@@ -1681,6 +1697,11 @@ mod tests {
         assert!(["Amount: 450", "Paid with: cash", "Date: 29 Dec 2026", "Tags: food, work"].iter().all(|l| p.lines().any(|x| x == *l)), "{p}");
         assert_eq!(p.lines().count(), 4, "ids, plumbing, an answer of no and what the title says are left out: {p}");
 
+        // A list of things is shown by their names, with the time each starts at.
+        let plan = def("schedule.day.save.v1", SideEffect::Local, json!({}), json!(null));
+        let c = named_card(&app("Schedule", vec![plan.clone()]), &plan, json!({ "date": "2026-12-29", "blocks": [{ "title": "Write the report", "start": "09:30", "minutes": 60, "task": "board:t1" }, { "title": "Call the bank", "start": "soon" }] }), &[], None);
+        assert_eq!(preview_of(&c), Some("Blocks: Write the report at 09:30, Call the bank\nDate: 29 Dec 2026"));
+
         // A short text is in the title; a long one is under it, whole up to the cut, and a secret in it is hidden.
         let mut remember = def("memos.remember.v1", SideEffect::Local, json!({}), json!(null));
         remember.title = "Remember this".into();
@@ -1890,6 +1911,12 @@ mod tests {
         let words = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).preview.map(|p| p.text);
         assert_eq!(words(json!({ "text": "Blue or green?", "answers": ["Blue", "Green"] })).as_deref(), Some("Blue or green?\n1. Blue\n2. Green"));
         assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));
+        // When it closes by itself stands on this computer's clock, whatever zone it was given in.
+        let here = "2026-12-29T09:00:00+01:00".parse::<jiff::Timestamp>().unwrap().to_zoned(jiff::tz::TimeZone::system()).strftime("%a, %b %-d, %Y at %H:%M").to_string();
+        let by = json!({ "text": "Which?", "answers": ["A", "B"], "closes": "2026-12-29T09:00:00+01:00" });
+        assert_eq!(words(by), Some(format!("Which?\n1. A\n2. B\nCloses {here}")));
+        assert_eq!(words(json!({ "text": "Which?", "closes": "2026-12-29T08:00:00Z" })), Some(format!("Which?\nCloses {here}")));
+        assert_eq!(words(json!({ "text": "Which?", "closes": "soon" })).as_deref(), Some("Which?"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": ["Green"] })).as_deref(), Some("Blue or green?\nYour answer: Green"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));

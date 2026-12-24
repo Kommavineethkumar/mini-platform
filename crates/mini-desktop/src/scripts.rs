@@ -445,6 +445,11 @@ pub fn clipboard_history_script(entries: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.clipboardHistory && window.__MINI_SHELL__.clipboardHistory({})", js_json(entries))
 }
 
+/// Some pictures of installed OS applications, by path: `window.__MINI_SHELL__.systemAppIcons(icons)`.
+pub fn system_app_icons_script(icons: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppIcons && window.__MINI_SHELL__.systemAppIcons({})", js_json(icons))
+}
+
 /// Push installed OS applications list to the floating palette / shell: `window.__MINI_SHELL__.systemApps(list)`.
 pub fn system_apps_script(apps: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemApps && window.__MINI_SHELL__.systemApps({})", js_json(apps))

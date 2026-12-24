@@ -579,10 +579,10 @@ fn make(tx: &mut Tx<'_>, caller: &User, s: &Scope, change: &Change) -> MiniResul
     };
     match change {
         Change::SetProjectRole { user_id, role } => {
-            orgs::add_scope_member(tx, caller, scope, id, MemberIn { user_id: user_id.clone(), role: role.clone() })?;
+            orgs::add_scope_member(tx, caller, scope, id, MemberIn { user_id: user_id.clone(), role: role.clone(), from: None })?;
         }
         _ => {
-            orgs::remove_scope_member(tx, caller, scope, id, change.user_id())?;
+            orgs::remove_scope_member(tx, caller, scope, id, change.user_id(), None)?;
         }
     }
     Ok(())

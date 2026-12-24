@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { MONDAY_TO_FRIDAY, workDaysOf } from "../src/focusGoal";
-import { awayOf, awayOn, daysToAsk, keptWords, takenOf, timesThatFit, type Taken } from "../src/planTimes";
+import { awayFrom, awayOf, awayOn, daysToAsk, daysToLook, keptWords, takenOf, timesThatFit, type Taken } from "../src/planTimes";
 
 // 3 June 2026 is a Wednesday.
 const at = (day: number, h: number, m = 0) => new Date(2026, 5, day, h, m).getTime();
@@ -83,4 +83,20 @@ it("says who is away on a day, by the names Schedule gives, once each", () => {
   expect(awayOn(away, at(4, 0))).toEqual({ me: true, names: ["Rico"] });
   expect(awayOn(away, at(5, 15))).toEqual({ me: false, names: ["Rico"] });
   for (const bad of [null, {}, { away: "x" }]) expect(awayOf(bad)).toEqual([]);
+});
+
+it("of the people in a plan, says who is away and whether that is half of them", () => {
+  const away = { me: true, names: ["Rico", "Zoe"] };
+  expect(awayFrom({ me: true, names: ["Rico", "Dov"] }, away)).toEqual({ me: true, names: ["Rico"], most: true });
+  expect(awayFrom({ me: false, names: ["Rico", "Dov", "Eve"] }, away)).toEqual({ me: false, names: ["Rico"], most: false });
+  // Which of the two it is, nobody can say.
+  expect(awayFrom({ me: false, names: ["Rico", "Rico"] }, away)).toBeNull();
+  expect(awayFrom({ me: true, names: ["Dov"] }, { me: false, names: ["Zoe"] })).toBeNull();
+  expect(awayFrom({ me: true, names: ["Dov"] }, null)).toBeNull();
+});
+
+it("looks from today to the last plan, and a month ahead at most", () => {
+  expect(daysToLook(at(3, 14), at(9, 9))).toEqual({ from: "2026-06-03", to: "2026-06-09", limit: 1 });
+  expect(daysToLook(at(3, 14), at(3, 9))).toEqual({ from: "2026-06-03", to: "2026-06-03", limit: 1 });
+  expect(daysToLook(at(1, 14), at(1, 9) + 90 * 86_400_000)).toEqual({ from: "2026-06-01", to: "2026-07-01", limit: 1 });
 });
