@@ -18,6 +18,7 @@ import type { TemplateMenu } from "../templates/useTemplates";
 import { MOVE_KEY } from "../movewords/key";
 import { RUN_STARTERS } from "../runs/starters";
 import { GATHER_KEYS } from "../gather/useGatherPanel";
+import { SUPPORT_KEY, SUPPORT_LABEL } from "../support/key";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";
@@ -35,7 +36,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onGather, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -70,6 +71,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSession?: (() => void) | undefined;
   /** "Your sources" beside the note (gather/): add a quote from what the person kept. Absent where the text cannot be changed. */
   onGather?: () => void;
+  /** "Find support for this" (support/): a row only while words are chosen or the caret is in a sentence. */
+  support?: { offered: () => boolean; start: () => void };
   /** Move and split the note's parts (labs, parts/): offered once it has two headings. */
   onArrange?: () => void;
   /** Say the day this note comes back on (labs, bringback/). Absent: not offered. */
@@ -99,6 +102,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const [all, setAll] = useState(false);
   // What was selected when the menu opened.
   const [selection, setSelection] = useState("");
+  const [onSentence, setOnSentence] = useState(false);
   const revealed = useRef<HTMLDivElement>(null);
   // The picker a row opened in place of this menu; focus comes back to More when it closes.
   const [follow, setFollow] = useState<"kind" | "also" | null>(null);
@@ -124,7 +128,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     count(true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
-    count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
+    count(onSentence, onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
   const front = count(canKind, going, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
   let wait = 0;
@@ -143,6 +147,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
     setSelection(open ? "" : selected());
+    setOnSentence(!open && !!support?.offered());
     setOpen(!open);
   };
   const closeKind = () => { setFollow(null); focusMore(); };
@@ -180,6 +185,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {onRunRecipe && <MenuItem icon="wand" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
     {onSteps && <MenuItem icon="term" onClick={() => { close(); onSteps(); }}>Work through it in Terminal</MenuItem>}
   </>;
+  const supportRow = onSentence && support && <MenuItem icon="search" shortcut={formatShortcut(SUPPORT_KEY)} onClick={() => { close(); setTimeout(support.start, 0); }}>{SUPPORT_LABEL}</MenuItem>;
   const moveRow = onMoveWords && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} onClick={() => { close(); setTimeout(onMoveWords, 0); }}>Move to another note…</MenuItem>;
   const bringBackRow = onBringBack && <MenuItem icon="clock" onClick={() => { close(); setTimeout(onBringBack, 0); }}>Bring back…</MenuItem>;
   const arrangeRow = onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>;
@@ -197,6 +203,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
+          {wait < 4 && supportRow}
           {wait < 4 && arrangeRow}
           {wait < 4 && moveRow}
           {wait < 4 && bringBackRow}
@@ -221,7 +228,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 2 && boardRow}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{supportRow}{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

@@ -1,6 +1,6 @@
 // Where a link into Articles leads. The forms are in core/open.ts; the Browser also says {page: id} and {add: address}.
 export type Tab = "new" | "saved" | "sites";
-/** `find`: the words it was found by; it opens where they stand, with them marked. */
+/** `find`: the words it was found by, or a `quote` from it (Notes); it opens where they stand, with them marked. */
 export type Reading = ({ kind: "post"; siteId: string; id: string } | { kind: "page"; id: string }) & { find?: string };
 export interface Place { tab?: Tab; /** Under Sites, the posts of this one. */ site?: string; reading?: Reading; add?: { url: string; page: boolean }; /** Opens "Bring sites from another reader". */ bring?: true; /** Opens "Highlights" under Saved. */ marks?: true; /** Opens "Your words". */ words?: true; /** One highlight, wherever its article is kept. */ mark?: { article: string; id: string } }
 
@@ -16,7 +16,7 @@ export function placeOf(params: unknown): Place | null {
   if (p.highlights === true) return { tab: "saved", marks: true };
   if (p.bring === true) return { tab: "sites", bring: true };
   if (p.words === true) return { tab: "new", words: true };
-  const post = rec(p.post), to = str(p.add), siteId = str(p.site) ?? str(post?.siteId), id = str(p.post) ?? str(post?.id), page = str(p.saved) ?? str(p.page), words = str(p.find)?.slice(0, 200), find = words ? { find: words } : {};
+  const post = rec(p.post), to = str(p.add), siteId = str(p.site) ?? str(post?.siteId), id = str(p.post) ?? str(post?.id), page = str(p.saved) ?? str(p.page), words = (str(p.find) ?? str(p.quote))?.slice(0, 200), find = words ? { find: words } : {};
   if (siteId && id) return { tab: "new", reading: { kind: "post", siteId, id, ...find } };
   if (page) return { tab: "saved", reading: { kind: "page", id: page, ...find } };
   if (siteId && p.tab === "sites") return { tab: "sites", site: siteId };

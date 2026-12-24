@@ -7,7 +7,8 @@ import { cleanPrefs, cleanRotation, DEFAULT_PREFS, docKey, MAX_RECENT, PREFS_KEY
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
-import { findScreen } from "./findall/launcherFind";
+import { findScreen, type FindDeps } from "./findall/launcherFind";
+import { passagesForNotes, type PassagesInput, type PdfPassages } from "./findall/forNotes";
 import type { LauncherAnswer } from "@mini/types";
 import { dateItems, datesKey, DONE_ACTION, isDateId, keepsDates, patched, readDates, todayDay, writeDates } from "./dates/model";
 import { detailsAt } from "./cite/kept";
@@ -35,6 +36,7 @@ export type ReaderActions = {
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
   "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
+  "reader.passages.find.v1": { input: PassagesInput; output: PdfPassages };
   "reader.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "reader.dates.list.v1": { input: DatesInput; output: DatesList };
   "reader.dates.done.v1": { input: { id: string; done?: boolean }; output: { done: boolean; undo: { action: string; input: { id: string; done: boolean } } } };
@@ -153,6 +155,13 @@ const studyStore = (ctx: WorkerCtx) => ({
   list: async (prefix?: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] } | null>("storage.kv", "list", { prefix }))?.keys ?? [],
 });
 
+/** The kept text of the workspace's PDFs (findall/saved.ts), or none of it for a caller that may not see it. */
+const keptText = (ctx: WorkerCtx, allowed: boolean): FindDeps => ({
+  workspace: ctx.context.workspace,
+  kv: allowed ? studyStore(ctx) : { get: async () => undefined },
+  stat: (path) => ctx.cap<{ size: number; mtime: number; exists?: boolean } | null>("host.fs", "stat", { path: hostPath(path) }).then((s) => (s && s.exists !== false ? s : null), () => null),
+});
+
 /** What the person excerpted from one PDF of the workspace. */
 async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | undefined> {
   const { workspace } = ctx.context, key = studyKey(workspace, path), at = pathOfKey(key, workspace);
@@ -220,12 +229,7 @@ export default defineWorker<ReaderActions>({
 
   /** "Find words in your PDFs" in the launcher: from the text kept when the person searched on the start screen, for the same callers. */
   async "reader.launcher.find.v1"(input, ctx) {
-    const allowed = listsLibrary(ctx.actor as never, ctx.task), store = studyStore(ctx);
-    return findScreen(input, {
-      workspace: ctx.context.workspace,
-      kv: allowed ? store : { get: async () => undefined },
-      stat: (path) => ctx.cap<{ size: number; mtime: number; exists?: boolean } | null>("host.fs", "stat", { path: hostPath(path) }).then((s) => (s && s.exists !== false ? s : null), () => null),
-    });
+    return findScreen(input, keptText(ctx, listsLibrary(ctx.actor as never, ctx.task)));
   },
 
   /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
@@ -258,6 +262,11 @@ export default defineWorker<ReaderActions>({
       if (details) documents.push({ path, details });
     }
     return { documents };
+  },
+
+  /** Passages that share words with a sentence of a note (findall/forNotes.ts), for the Notes app acting for the person and nobody else. */
+  async "reader.passages.find.v1"(input, ctx) {
+    return passagesForNotes(input, keptText(ctx, readsLibrary(ctx.actor as never, ctx.task)));
   },
 
   /** `page.links` v1 (pageLinks.ts): the PDFs that came from a web page, for the Browser acting for the person and nobody else. */
