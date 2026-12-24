@@ -89,6 +89,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./cite": {
+      "types": "./src/cite.ts",
+      "default": "./src/cite.ts"
+    },
     "./dates": {
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"

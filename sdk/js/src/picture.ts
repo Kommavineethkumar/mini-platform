@@ -108,6 +108,9 @@ export interface PictureAbout {
 }
 export interface SendPictureData { name: string; mime: string; base64: string; title: string; url?: string; back?: SendBack }
 
+/** A picture's name for a caption: without a picture file's ending. */
+export const pictureName = (title: string): string => title.replace(/\s+/g, " ").trim().replace(/\.(?:png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i, "");
+
 /** The request for a picture, for `sendTo`. The person picks who takes it. */
 export function pictureRequest(p: SmallPicture, about: PictureAbout): (IntentRequest<"share.file"> & { data: SendPictureData }) | null {
   const read = SRC.exec(p.src), mime = read?.[1], base64 = read?.[2];

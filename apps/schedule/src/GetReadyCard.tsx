@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, IconButton, ListRow } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { thingIcon, thingWhere, type Brought } from "./bring";
-import { bringHost } from "./BringList";
+import { changedSaid, useChanged } from "./bringChanged";
+import { bringClient, bringHost } from "./BringList";
 import { openAll, openThing } from "./bringOpen";
 import type { GetReady as Gathered, Line, Part } from "./getReady";
 
@@ -26,6 +27,8 @@ export interface GetReadyProps {
   ready: Gathered;
   /** The whole list of what to have ready, in its order. */
   all: readonly Brought[];
+  /** When the time before this one ended, for a repeating event. */
+  last: number | null;
   /** Reads that list; called once, and again when the schedule is back in view. */
   load: (again?: boolean) => void;
   onOpenEvent: () => void;
@@ -34,15 +37,16 @@ export interface GetReadyProps {
   current: () => boolean;
 }
 
-export function GetReady({ title, ready, all, load, onOpenEvent, onHide, current }: GetReadyProps) {
+export function GetReady({ title, ready, all, last: before, load, onOpenEvent, onHide, current }: GetReadyProps) {
   const id = useId(), live = useRef(true), here = useRef(current);
   here.current = current;
+  const [seen, setSeen] = useState(0), changed = useChanged(bringClient, ready.things.items, seen);
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     live.current = true;
     load();
     let off = () => {};
-    try { off = mini.on("visibility", (v) => { if (v) load(true); }); } catch { /* not hosted: read once */ }
+    try { off = mini.on("visibility", (v) => { if (v) { load(true); setSeen((n) => n + 1); } }); } catch { /* not hosted: read once */ }
     return () => { live.current = false; off(); };
   }, []);
   const { who, talk, last, things } = ready;
@@ -77,7 +81,7 @@ export function GetReady({ title, ready, all, load, onOpenEvent, onHide, current
             <ul class="bring-list">
               {things.items.map((b) => (
                 <li key={b.id} class="bring-row">
-                  <ListRow size="sm" title={<bdi>{b.title}</bdi>} tip={b.title} meta={thingWhere(b.what)} lead={<span class="bring-mark"><Icon name={thingIcon(b.what)} size={14} /></span>}
+                  <ListRow size="sm" title={<bdi>{b.title}</bdi>} tip={b.title} meta={changedSaid(b, changed.get(b.id), before, Date.now()) ?? thingWhere(b.what)} lead={<span class="bring-mark"><Icon name={thingIcon(b.what)} size={14} /></span>}
                     aria-label={`Open “${b.title}”`} onClick={() => void open(b)} />
                 </li>
               ))}

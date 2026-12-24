@@ -1,31 +1,32 @@
-/* "Add to-dos to Board": the note's to-dos as tasks to check, then the ones Board has already. */
-.tb-say, .tb-hint, .tb-said { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-.tb-say { font-size: var(--fs-body); }
-.tb-hint, .tb-said { font-size: var(--fs-sm); color: var(--muted); }
-.tb-said { flex: 1; min-width: 0; }
-.tb-said:focus { outline: none; }
-.tb-why { color: var(--danger-ink); }
-.tb-body { display: flex; flex-direction: column; gap: var(--sp-35); }
-.tb-stop { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
-.tb-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-.tb-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
-.tb-row > .mini-check { flex: none; padding-top: var(--sp-15); }
-.tb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.tb-t + .tb-hint { margin-top: calc(-1 * var(--sp-1)); }
-.tb-main > .inp { width: 100%; box-sizing: border-box; }
-.tb-row[data-off] .inp { color: var(--muted); }
-.tb-parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
-.tb-parts > .btn.ghost:first-child { margin-left: calc(-1 * var(--sp-2)); }
-.tb-t { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+/* "Add to Board" from a note: its to-dos and decisions as tasks to check, then the ones Board has already. The names begin with
+   nb-, because tb- is the tables' (@mini/tables), which are drawn in Notes too. */
+.nb-say, .nb-hint, .nb-said { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.nb-say { font-size: var(--fs-body); }
+.nb-hint, .nb-said { font-size: var(--fs-sm); color: var(--muted); }
+.nb-said { flex: 1; min-width: 0; }
+.nb-said:focus { outline: none; }
+.nb-why { color: var(--danger-ink); }
+.nb-body { display: flex; flex-direction: column; gap: var(--sp-35); }
+.nb-stop { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.nb-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.nb-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.nb-row > .mini-check { flex: none; padding-top: var(--sp-15); }
+.nb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.nb-t + .nb-hint { margin-top: calc(-1 * var(--sp-1)); }
+.nb-main > .inp { width: 100%; box-sizing: border-box; }
+.nb-row[data-off] .inp { color: var(--muted); }
+.nb-parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.nb-parts > .btn.ghost:first-child { margin-left: calc(-1 * var(--sp-2)); }
+.nb-t { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
 /* As wide as a tick box with its own gap, so titles line up in both lists. */
-.tb-mark { flex: none; width: calc(16px + var(--sp-2)); box-sizing: border-box; padding-left: 1px; padding-top: var(--sp-05); color: var(--muted); }
-.tb-mark[data-done], .tb-is-added .tb-mark { color: var(--ok-ink); }
-.tb-link { padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
-.tb-there { display: flex; flex-direction: column; gap: var(--sp-3); }
-.tb-rows + .tb-there { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
-.tb-head, .tb-ticked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
-.tb-head { min-height: var(--hit); }
-.tb-head h3 { margin: 0 auto 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.tb-ticked { font-size: var(--fs-sm); color: var(--muted); }
-.tb-needs { min-inline-size: 0; margin: 0; padding: var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-2); }
-.tb-row > .btn { flex: none; margin-top: calc(-1 * var(--sp-05)); }
+.nb-mark { flex: none; width: calc(16px + var(--sp-2)); box-sizing: border-box; padding-left: 1px; padding-top: var(--sp-05); color: var(--muted); }
+.nb-mark[data-done], .nb-is-added .nb-mark { color: var(--ok-ink); }
+.nb-link { padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.nb-there { display: flex; flex-direction: column; gap: var(--sp-3); }
+.nb-rows + .nb-there, .nb-there + .nb-there, .nb-hint + .nb-there { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.nb-head, .nb-ticked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.nb-head { min-height: var(--hit); }
+.nb-there h3 { margin: 0 auto 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.nb-ticked { font-size: var(--fs-sm); color: var(--muted); }
+.nb-needs { min-inline-size: 0; margin: 0; padding: var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-2); }
+.nb-row > .btn { flex: none; margin-top: calc(-1 * var(--sp-05)); }

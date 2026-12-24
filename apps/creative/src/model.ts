@@ -5,8 +5,9 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
-import { cardFromId, cardFromProblem, CARD_FROM_PREFIX, type CardFrom } from "./cardFromItems";
+import { sourceMarkdown, type CardSource } from "./cardSource";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { planId, plannedProblem, PLAN_PREFIX, type PlanItem } from "./planItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
@@ -106,6 +107,12 @@ export const LANES: Record<Kind, readonly Lane[]> = {
   ],
 };
 
+/** Each lane's own mark, before its name on the board and in the menus that move cards. Lane ids are not shared between kinds. */
+export const LANE_ICON: Readonly<Record<string, string>> = {
+  agenda: "list", notes: "doc", actions: "flag", ideas: "zap", shortlist: "star", decided: "check",
+  todo: "list", doing: "code", done: "check", good: "check", question: "info", change: "edit",
+};
+
 /**
  * A few first cards for a new, empty session, keyed by the lane they go into. They are offered only while the board
  * has no cards at all; pressing one adds it as a real card that anyone can edit, vote on or delete.
@@ -169,6 +176,8 @@ export interface Card {
   about?: CardAbout;
   /** Carry on from last time (lastTime.ts): brought in from an earlier session, and the day it was agreed there. */
   last?: { at: number };
+  /** Where it was made from, in another app (cardSource.ts, which reads it: one that cannot be read is no source, and the card stands). */
+  source?: CardSource;
   /** An action of an earlier session: the session it was brought into; null once that was taken back. */
   taken?: { session: string } | null;
   /** Pictures, links and files on the board (Labs; media.ts): a small copy of a picture, a link, or what a file is. */
@@ -300,7 +309,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = CardFrom | Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -371,8 +380,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
   // The task a card became (cardTasks.ts).
   if (x.t === "task") return cardTaskProblem(x);
-  // The page a card's picture came from (cardFrom.tsx).
-  if (x.t === "from") return cardFromProblem(x);
+  // An event on the Schedule that the session or a card led to (plans.ts).
+  if (x.t === "planned") return plannedProblem(x);
   // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
   if (x.t === "link") {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
@@ -554,8 +563,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A card's task lives at the one place that card has for it, and that place holds nothing else.
   if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
   if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
-  // Where a card came from lives at the one place that card has for it, and that place holds nothing else.
-  if (((value as { t?: unknown }).t === "from") !== id.startsWith(CARD_FROM_PREFIX) || ((value as { t?: unknown }).t === "from" && id !== cardFromId((value as CardFrom).card))) return "Where a card came from has its own place in a session.";
+  // So does an event it led to, at the place of that event.
+  const planned = (value as { t?: unknown }).t === "planned";
+  if (planned !== id.startsWith(PLAN_PREFIX)) return planned ? "A planned event has its own place in a session." : "This place holds a planned event.";
+  if (planned && id !== planId((value as PlanItem).event)) return "A planned event has its own place in a session.";
   // Kudos live under ids of their own ("kd:…"), and those ids hold nothing else.
   if (((value as { t?: unknown }).t === "kudos") !== id.startsWith("kd:")) return id.startsWith("kd:") ? "This place holds kudos." : "Kudos have their own place in a session.";
   // Build-alongs: each kind has its own place, and those places hold nothing else.
@@ -727,17 +738,22 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its answers, its place in a stack, its stack's name and its drawings, by entry id. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
+const goesWith = (v: Item): string | undefined =>
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" ? v.card : undefined;
+
+/** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker") {
-      let list = idx.get(e.value.card);
+    const card = goesWith(e.value);
+    if (card !== undefined) {
+      let list = idx.get(card);
       if (!list) {
         list = [];
-        idx.set(e.value.card, list);
+        idx.set(card, list);
       }
       list.push(e.id);
     }
@@ -842,7 +858,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -982,11 +998,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the link to its task, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the link to its task, its planned event, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if (goesWith(e.value) === card) ops.push({ op: "del", id: e.id });
   for (const e of entries) if (e.value.t === "link" && (e.value.from === card || e.value.to === card)) ops.push({ op: "del", id: e.id });
   return ops;
 }
@@ -1072,10 +1088,11 @@ export function recapDay(at: number, locale?: string): string {
 
 /**
  * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
- * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first.
+ * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first. `next`: when the
+ * session's follow-up is (plans.ts), said once in the head.
  */
-export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS): string {
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
+export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS, next = ""): string {
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", next].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
   // A lane with nothing in it is left out: a heading over nothing says little in a note.
   for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers, tasks));
@@ -1096,7 +1113,7 @@ export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...ca
  *  says what the Action label would. `mark`: its task on the Board, which gives it a box in any lane. */
 export function cardLine(c: CardView, task = false, mark?: TaskMark): string {
   const box = task || !!mark, label = isLabel(c.card.label) && !(box && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return `- ${box ? taskBox(mark) : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}${heldBy(mark)}`;
+  return `- ${box ? taskBox(mark) : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${sourceMarkdown(c.card)}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}${heldBy(mark)}`;
 }
 /** The box of an action, ticked once its task is done, and who has the task until then: " (Ben, Doing)". */
 export const taskBox = (mark?: TaskMark): string => (mark?.done ? "[x] " : "[ ] ");
@@ -1136,6 +1153,16 @@ export function endsView(starts: number, ends: number, now: number): EndsView {
   const share = Math.min(1, Math.max(0, ms / (ends - starts)));
   if (ms < ALMOST_OUT_MS) return { text: `Almost out of time · ${timeLeft(ends, now)}`, share, tone: "low" };
   return { text: timeLeft(ends, now), share, tone: "ok" };
+}
+
+/** The last stretch of the host's timer, which the live bar then marks; a timer no longer than this has none. */
+export const TIMER_LAST_MS = 60_000;
+export const TIMER_LAST_SAID = "1 minute left";
+/** Whether a timer is in its last minute, and how long until that changes (null: not any more). */
+export function timerLast(timer: { startedAt: number; endsAt: number } | null, now: number): { last: boolean; next: number | null } {
+  if (!timer || timer.endsAt - timer.startedAt <= TIMER_LAST_MS || now >= timer.endsAt) return { last: false, next: null };
+  const left = timer.endsAt - now;
+  return left <= TIMER_LAST_MS ? { last: true, next: left } : { last: false, next: left - TIMER_LAST_MS };
 }
 
 /** How long until the words of endsView change: the next whole minute before the end, so the line ticks on time. */

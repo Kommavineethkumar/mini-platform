@@ -4,7 +4,7 @@
 // itself stays where it is, and the shape's `source` (shapeSource.ts) opens it again: the file in Files, the page, the PDF's page.
 //
 // Read strictly (`pictureOf`): a malformed copy is no picture, and the shape is drawn as the rectangle it is.
-import { isSmallPicture, PICTURE_KEPT, type SmallPicture } from "@mini/sdk/picture";
+import { isSmallPicture, PICTURE_KEPT, pictureName, type SmallPicture } from "@mini/sdk/picture";
 import type { SourceRef } from "@mini/sdk";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
@@ -46,7 +46,7 @@ export function pictureSize(p: Pick<SmallPicture, "w" | "h">, caption: boolean):
 
 /** A caption: one line, and never a file's ending. */
 export const captionOf = (title: string): string => {
-  const t = title.replace(/\s+/g, " ").trim().replace(/\.(?:png|jpe?g|webp|gif|bmp|avif|heic)$/i, "");
+  const t = pictureName(title);
   return t.length > CAPTION_MAX ? `${t.slice(0, CAPTION_MAX - 1).trimEnd()}…` : t;
 };
 

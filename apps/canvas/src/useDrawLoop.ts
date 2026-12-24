@@ -77,6 +77,8 @@ export interface DrawLoopHost {
   planPinsRef?: { current: HTMLDivElement | null };
   /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
   sourcePinsRef?: { current: HTMLDivElement | null };
+  /** The marks of meetings above their frames (MeetingBoard.tsx): placed on the top-left corner, clear of the frame's name. */
+  meetingPinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -225,7 +227,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one, and task marks below any shape's bottom-right one.
-    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"], [host.planPinsRef?.current ?? null, "br"]] as const) {
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"], [host.planPinsRef?.current ?? null, "br"], [host.meetingPinsRef?.current ?? null, "above"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
@@ -238,7 +240,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // always placed.
         if (was && off(was.x, was.y) && off(x, y) && !(focused && el.contains(focused))) continue;
         at.set(el, { x, y });
-        el.style.transform = corner === "bl" ? `translate(${x}px, ${y}px)` : corner === "br" ? `translate(${x}px, ${y}px) translate(-100%, 0)` : `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        el.style.transform = corner === "bl" ? `translate(${x}px, ${y}px)` : corner === "br" ? `translate(${x}px, ${y}px) translate(-100%, 0)` : corner === "above" ? `translate(${x}px, ${y}px) translate(0, -100%)` : `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       }
     }
   };

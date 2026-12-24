@@ -46,17 +46,73 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
 * **Your sources** (`apps/notes/src/gather/`), "Add from your sources…" in More, "Quote from a source" in the `/` menu, or
   Ctrl- or Cmd-Shift-9, lists beside the text what the person kept: the rows of every `kept.items` app, a page's highlights one
   by one, and the quotes already in other notes. A press writes the quote and its source line at the caret, as a block of its
-  own; Shift+Enter opens the place instead. What goes with the note comes first: the pages and PDFs it cites, then rows that
-  share unusual words with it. Notes asks the apps only while the list is open and stores nothing of what they answer but the
-  row that was pressed. Words an app cut short are asked for in full with `<ns>.kept.item.v1`; without it the quote ends in "…".
+  own; Shift+Enter opens the place instead, in the app that keeps it (a saved article opens in Articles, at the highlight). What
+  goes with the note comes first: the pages and PDFs it cites, then rows that share unusual words with it. Then the rest, newest
+  first. What came from one page or PDF stands together under its name (`gather/groups.ts`), a PDF by its pages, and a bookmark or
+  saved copy of a page is not drawn again beside its highlights. The boxes there tick several, or all of one page, and "Add to note"
+  writes them in one edit over the one source line (a PDF has one line for each page). The kinds to choose between show only when
+  there is more than one. Notes asks the apps only while the list is open and stores nothing of what they answer but the rows
+  that were added. Words an app cut short are asked for in full with `<ns>.kept.item.v1`, which the Browser, the Reader,
+  Articles and the Agent answer; without it, or past its 4000 characters, the quote ends in "…".
+  **A search looks inside** what is kept: whole highlights and excerpts, the person's own notes on them, and the saved copies of
+  Read later and Articles. The apps look, and answer the line where the words stand (`match`); the row shows that line with the
+  words marked, and "Your note:" before the person's own. The Browser reads saved copies for about a second for each search, the
+  newest first, so with hundreds of long ones an old one can be missed.
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
 
+## Where you used it
+
+"Where you used this page" (the page's menus in the Browser) and "Where you used this PDF" (More in the Reader) open Notes' panel
+beside it. The panel lists, each with a name, a short excerpt and a press that opens it exactly there:
+
+* the notes that quote or cite it, Notes' own and the team's;
+* the boards with a shape or link card from it, opening at those shapes with them selected (`apps/canvas/src/usedIn.ts`);
+* the chats with an answer that rests on it, opening at that answer (`apps/agent/src/core/usedIn.ts`, view param `answer`). Resting on
+  it means what the answer shows under Sources as read or attached, not a page that was only found or linked.
+
+When more than notes used it the panel is called "Used in 6 places"; otherwise it keeps the name "Kept about this". What is only kept
+beside the page (bookmarks, highlights, memory, notes from the same site) follows and is not counted.
+
+* **One contract.** Canvas and the Agent answer `kept.items`, asked with the place as a `sourceKey` (`source`, `developer/kept-items.md`
+  part 4). They answer only Notes' own call for the person, never an agent's run or another app.
+* **Only here.** The board of this workspace or project, the person's own boards, their chats' boards, and this workspace's chats. A
+  team's board is read from this device's copy of it, and not at all once the person was taken off it. A PDF on a shared board is
+  known only by what this device kept beside the board.
+* **Quick first.** Everything is answered from storage, five rows an app, with limits on how much is read. Rows show as each app
+  answers. An app that is slow, off, or held by a rule, or that looked at the newest things only, is named in one line under the list.
+* **Never for a private tab.** The Browser refuses before it reads the tab, and nothing is asked until the person opens the panel.
+
+## Citations
+
+`sdk/js/src/cite.ts` (`@mini/sdk`, or `@mini/sdk/cite` for a worker) turns a source and what is known of the work (title, authors,
+year, publisher or site, DOI, arXiv id, address, page, day seen) into APA (7), MLA (9), Chicago (author and date) or BibTeX. It is
+pure, and `parseCiteDetails` is its boundary.
+
+* **Nothing is made up.** With no author the title comes first; with no year APA and Chicago say "n.d." and MLA leaves it out. A
+  name that may be an organisation's is written whole. BibTeX entries are `@misc`, because the kind of work is not known. Titles
+  keep the capitals they have.
+* **Reader finds the details in the PDF** (`apps/reader/src/cite/find.ts`), with no look-up: authors from the metadata only (never
+  the file name, the text or a computer's user name), the DOI from the metadata or the one DOI the first page is about, the arXiv
+  stamp, and a year that is printed. The year the file was made counts only when the page has it too; otherwise the form names it
+  as a hint. *Properties* shows the citation, the style and "Edit details"; *Copy citation* there and in More uses the same. What a
+  person wrote stands for the whole until "Use what the PDF says".
+* **Kept** by workspace and path in the Reader's storage (`mini.reader.cite.v1:`): what was found, and the person's own beside it.
+  A renamed PDF takes the person's own along, and its old path leads to the new one.
+* **References** in Notes, the other side of "Sources in this note" (`apps/notes/src/sources/references.ts`), writes "References" at
+  the end of the note: one line for each work, in order of author. It asks the Reader for the note's PDFs
+  (`reader.cite.details.v1`) while it is open and makes do with the source line when there is no answer. An update writes only
+  lines Notes wrote (known by a mark kept on this device, or because Notes would write the same line now). A line the person
+  corrected stays and stands for its source, and so does anything else in the section. BibTeX is copied, not written in a note.
+
 ## Where each app keeps one
 
+* **Articles** (`apps/articles/src/core/keptHighlights.ts`): the address of the article a highlight is in, kept as long as the
+  highlight. Its view opens at one with `{ article, highlight }`, the ids Articles gave them: in the saved copy, else in the post
+  while its site keeps it, else the page in the Browser, and it says so.
 * **Reader** (`apps/reader/src/home/`): the page of the web a PDF was downloaded from, as `open.file` names it, by workspace and
   path (`mini.reader.home.v1:<workspace>`, at most 400 PDFs). With it, a fingerprint of the file and the paths it had before: a
   source that names the old path of a renamed PDF opens it where it is now, and says so. Notes and Canvas keep the path they have.
@@ -64,5 +120,10 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
   (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
   offered. A shape whose source does not read stands without one.
+* **Creative** (`apps/creative/src/cardSource.ts`): the optional field `source` on a card, `{ app, title?, ref?, back? }`: the sending
+  app, a `SourceRef` when the place is one, else the view params that open it there (`parseIntentBack`). In a session other people can
+  open only two are written on the card: a `page`, and a task of the team's Board, exactly
+  `{ app: "dev.mini.teamboard", back: { view: "main", params: { task } } }`. Every other is kept on this device, by workspace, person and
+  card (`mini.creative.sources.v1`, the newest 500). Reading follows the same rule. A card whose source does not read stands without one.
 * **Stickies** put on a board from the Browser, the Reader, Notes and the Agent each carry the place they came from
   (cross-app-flow.md, "Put on a board from research apps").

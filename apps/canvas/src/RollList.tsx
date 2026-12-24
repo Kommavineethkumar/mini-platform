@@ -4,7 +4,7 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, peerHue, peerInitials, peerShape } from "@mini/kit";
-import { lineOf, type RollRow } from "./rollcall";
+import { lineOf, peopleOf, type RollRow } from "./rollcall";
 
 // Distinguish reachable names using the place already printed on the row. People in the same place
 // keep the list's order for their spoken ordinal; rows with no actions do not take an ordinal.
@@ -59,14 +59,14 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
     return () => { document.removeEventListener("pointerdown", away, true); el?.removeEventListener("keydown", key); };
   }, [open]);
   if (!p.rows.length) return null;
-  const n = p.rows.length;
+  const who = peopleOf(p.rows), n = who.length;
   const names = open ? actionNames(p.rows) : undefined;
   const act = (fn: (row: RollRow) => void, row: RollRow) => () => { setOpen(false); fn(row); };
   return (
     <div class="rollcall" ref={wrap}>
       <button ref={button} type="button" class="rollcall-open" aria-expanded={open} aria-haspopup="true"
         aria-label={`${n === 1 ? "1 person" : `${n} people`} here, show who and where`} onClick={() => setOpen((o) => !o)}>
-        {p.rows.slice(0, 3).map((r) => (
+        {who.slice(0, 3).map((r) => (
           <span key={r.key} class="peer-chip" data-peer-hue={peerHue(r.hue)} aria-hidden="true">
             <span class="peer-glyph">{peerShape(r.hue)}</span>{peerInitials(r.name)}
           </span>
