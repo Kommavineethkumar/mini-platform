@@ -1,5 +1,6 @@
 // Putting right when a finished block really ended: somebody went on after the time was up, or it ran on while they were elsewhere. Only
-// the end of the record moves (`focus.digests`), and the minutes with it, so what a pause took off stays off. Pure.
+// the end of the record moves (`focus.digests`), and the minutes with it, so what a pause took off stays off. One that should not count
+// at all (a try, or Finish pressed by mistake) is taken out, with a way back. Pure.
 import { KEPT_BLOCKS } from "./spentTime";
 
 export const LOG_KEY = "focus.digests";
@@ -48,10 +49,30 @@ type Bag = Record<string, unknown>;
 const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null;
 const idOf = (v: unknown) => (isBag(v) ? v.id : undefined);
 
-/** The stored log with one record's end moved. Throws when the record is gone or is not the one that was shown. */
-export function withEnd(stored: unknown, d: Ended, end: number): unknown[] {
+/** Where the record that was shown stands in the log. Throws when it is gone or is not as it was shown. */
+function find(stored: unknown, d: Ended): { log: unknown[]; at: number; was: Bag } {
   const log = Array.isArray(stored) ? stored : [], at = log.findIndex((x) => idOf(x) === d.id), was = log[at];
   if (!isBag(was) || was.completedAt !== d.completedAt || was.focusedMin !== d.focusedMin) throw new Error("This block changed since. Look at it again.");
+  return { log, at, was };
+}
+
+/** The log without one record, and that record as it was stored, for the way back. */
+export function withoutBlock(stored: unknown, d: Ended): { log: unknown[]; gone: unknown } {
+  const { log, at, was } = find(stored, d);
+  return { log: log.filter((_, i) => i !== at), gone: was };
+}
+
+/** A record that was taken out, back where it stood: the log is in the order the blocks began. */
+export function withBlock(stored: unknown, gone: unknown): unknown[] {
+  const log = Array.isArray(stored) ? stored : [], id = idOf(gone);
+  if (typeof id !== "string" || log.some((x) => idOf(x) === id)) return log;
+  const next = log.findIndex((x) => Date.parse(String(idOf(x))) > Date.parse(id)), at = next < 0 ? log.length : next;
+  return [...log.slice(0, at), gone, ...log.slice(at)].slice(-KEPT_BLOCKS);
+}
+
+/** The stored log with one record's end moved. Throws when the record is gone or is not the one that was shown. */
+export function withEnd(stored: unknown, d: Ended, end: number): unknown[] {
+  const { log, at, was } = find(stored, d);
   const focusedMin = minutesWith(d, end);
   const summary = `Focused ${focusedMin} min on "${d.title || "Focus block"}"${d.category ? ` (${d.category})` : ""}`;
   return log.map((x, i) => (i === at ? { ...was, completedAt: new Date(end).toISOString(), focusedMin, summary } : x)).slice(-KEPT_BLOCKS);
