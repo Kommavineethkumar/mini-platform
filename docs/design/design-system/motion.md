@@ -126,6 +126,10 @@ and nothing inside it animates. Reduced motion keeps the fade and drops travel a
 out-of-flow elements (`position: fixed` or `absolute`) can opt in: a copy of an in-flow element would push its
 neighbours about. `Dialog`, `Sheet`, `Scrim` and `Popover` already call `useExit`.
 
+`useExit` leaves the copy when the component goes. For a part its component only sometimes draws
+(`{open && <div …>}`), put `useLeaving()` on the element as its ref instead; it fills a ref of your own too, as
+`useLeaving(box)`. `ui/shell/src/exits.test.ts` fails when `motion.css` asks for an exit no component leaves.
+
 **Settling** (the owner's rule: content should arrive as if it was always meant to sit there, never fly in fast from a
 side). A surface whose content was replaced by the person's own navigation, or that took a new size, grows the last
 few percent around its own centre while it fades in, over `--dur-settle` on `--ease-settle`. Three forms, one look:

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.85.0",
+    "version": "1.85.1",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.85.0",
+      "version": "1.85.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19118,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.82.0",
-    "sha256": "c86189707050f537317e192c72a964a013bdd1e81796b2ca74faa651efb9db1a",
-    "size": 1691278,
+    "version": "1.83.0",
+    "sha256": "d397383eda0e2633baad6fea2017dbbf90549ab52d2b9ad54c5991b663602996",
+    "size": 1691393,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.82.0",
+      "version": "1.83.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81895,14 +81895,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.79.0",
-    "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
-    "size": 582976,
+    "version": "0.80.0",
+    "sha256": "42c938bedb26660f94440ec2a706759485e37a8ba1052af71969603d78c78ddf",
+    "size": 583254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.79.0",
+      "version": "0.80.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -101019,14 +101019,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.26.0",
-    "sha256": "c80bbf47be81e171e06f6e00cf8fe922a85145fa1bb7ae1e34d582e033bf29a7",
-    "size": 351431,
+    "version": "0.27.0",
+    "sha256": "54b719c391feb221810ebe86d05655e3777989b6a39351ba3e5cdc33694e065b",
+    "size": 351685,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.26.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
