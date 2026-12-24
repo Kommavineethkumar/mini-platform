@@ -11,6 +11,7 @@ import type { PaletteItem } from "../../state/rank";
 import type { ClipboardEntry } from "../../state/desktopBridge";
 import { selectionUrl, type BarSelection } from "./barRows";
 import { shortAddress } from "./plainWords";
+import { textToSend } from "./textToolRows";
 
 /** What "Send to…" sends for a row: something an app holds, or words the person typed, copied or selected. */
 export type SendSource =
@@ -40,6 +41,8 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
     const text = (it.data as ClipboardEntry | undefined)?.text ?? "";
     return text.trim() ? { kind: "words", text, label: "Send to…", from: "your clipboard" } : null;
   }
+  const made = textToSend(it);
+  if (made) return { kind: "words", label: "Send the result to…", ...made };
   const sel = words.selection;
   if (it.id.startsWith("sel:")) return sel?.text.trim() ? { kind: "words", text: sel.text, label: "Send the selected text to…", from: sel.from, ...(sel.appId ? { appId: sel.appId } : {}) } : null;
   const typed = words.typed.trim();

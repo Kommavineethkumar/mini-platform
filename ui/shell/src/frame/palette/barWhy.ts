@@ -13,6 +13,7 @@ import { PASTED_GROUP_KEY } from "./pasteCall";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
 import { QUICK_GROUP_KEY } from "./quickAdd";
+import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -121,7 +122,11 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case PICK_UP_GROUP_KEY:
       add("You opened it from here lately.", "The list is kept on this device only.");
       return out;
+    case TEXT_GROUP_KEY:
+      add("What you typed names it or is something it works on.", "It is worked out on this device, and nothing is sent.");
+      return out;
     case SELECTION_GROUP_KEY:
+      if (textRowOf(item)) { add("The text you selected looks like something it can help with.", "It is worked out on this device, and nothing is sent."); return out; }
       add(`It works on the text you selected${app ? ` in ${app}` : ""}.`, "It shows only while that text rides along, and runs only when you press it.");
       return out;
     case ANSWERS_GROUP_KEY:

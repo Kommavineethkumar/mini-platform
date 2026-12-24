@@ -196,6 +196,16 @@ The chooser keeps which app took each kind of thing last on this device only (`u
 `mini.intents.last.v1`): the kind (`share.text`, `open.url:web`) and the handler's id, never what was sent
 (`state/intents.choose.test.ts`). "Copy instead" puts the text or the address on the clipboard and sends nothing; the sender hears `cancelled`.
 
+## Text tools in the launcher
+
+The launcher's text tools (`ui/shell/src/state/textTools.ts`, rows in `ui/shell/src/frame/palette/textToolRows.ts`) work on the
+words typed after a tool's name, else the text selected when the launcher opened, else the last copy in the clipboard history.
+Everything is worked out in the launcher; nothing is sent while a person types or moves the selection. The result leaves only on
+their press: back into the pane it was selected in (`text.insert`, CONTRACT § 5), onto the clipboard, or by "Send the result
+to…" through the chooser above, as the app the text was selected in. A password it makes is never offered to send, is named in
+no toast or row, and is left out of the clipboard history by its shape (`ui/shell/src/state/clipKeep.ts` `MADE_PASSWORD`). None
+of the tools show while Mini is locked.
+
 ## Schedule and Notes: the notes of a meeting
 
 "Take notes" on an open event makes a note for that one occurrence in Notes, once, and opens it; "Open notes" opens the same one
