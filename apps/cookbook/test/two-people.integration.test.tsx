@@ -119,6 +119,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await ben.says("Asha brings salad"); await vic.says("Asha brings salad"); await asha.says("You bring salad");
     await until("the dialog to close", () => !document.querySelector("[role=dialog]"));
 
+    // Ben says what is left, and Asha has some of it.
+    await ben.press("More for Dal");
+    (await until("the way to say what is left", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Say what is left over")))).click();
+    (await until("the way to save it", () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save"))).click();
+    await vic.says("Dal from today: 1 portion left over"); await asha.says("1 portion left over");
+    await asha.press("I’ll have some Dal"); await asha.says("you have what was left"); await until("Vic's page without it", () => !vic.root.textContent?.includes("left over"));
+
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
     (await until("what people do not eat", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("What people do not eat")))).click();

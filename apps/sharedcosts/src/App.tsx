@@ -5,7 +5,7 @@ import { EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFoc
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { guessCurrency } from "./currencies";
-import { DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
+import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import { GroupPage, type Ask } from "./GroupPage";
 import { GroupsPage } from "./GroupsPage";
 import { ImportCosts } from "./ImportCosts";
@@ -14,7 +14,7 @@ import { EntryDialog, ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { AskDialog } from "./Questions";
 import { PaymentForm } from "./PaymentForm";
 import { groupOfTrip } from "./group";
-import { costs, type Desk, type EntryOut, type GroupFull, type GroupRow, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
+import { budgetIn, costs, type Desk, type EntryOut, type GroupFull, type GroupRow, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
 import { ShareDialog, StopDialog } from "./ShareDialog";
 import { SpendingDialog } from "./SpendingDialog";
 import { type CostStart, type ForTrip, tripAsked } from "./trip";
@@ -22,7 +22,7 @@ import { fromText, type Sent, sentText } from "./fromText";
 import { useCosts } from "./useCosts";
 import { useSpending } from "./useSpending";
 import { moneyIn } from "./viewMoney";
-import { countWord, paymentWords, settleWords } from "./words";
+import { countWord, NO_BUDGET, paymentWords, settleWords } from "./words";
 
 const TITLE = "Shared costs";
 /** How long the entry just added stays marked. */
@@ -38,7 +38,7 @@ function firstCurrency(): string {
 const FOLLOW_MS = 600;
 
 interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: Undo }
-type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
+type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "budget" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
 
 export function App() {
   const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
@@ -226,8 +226,9 @@ export function App() {
     : dialog.kind === "people" ? <PeopleDialog desk={desk} group={group} onClose={close} onNotMe={() => { close(); iAm(group, null); }} />
     : dialog.kind === "share" ? <ShareDialog group={group} place={sharing?.place ?? ""} onClose={close} onShare={async () => { await team?.share(group.id); close(); tell(`Shared ${group.name} with ${team?.place}.`); await refresh(); }} />
     : dialog.kind === "stop" ? <StopDialog group={group} onClose={close} onStop={async () => { await team?.stop(group.id); close(); tell(`${group.name} is yours alone again.`); await refresh(); }} />
-    : dialog.kind === "edit" ? <EditGroupDialog group={group} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, ...v }); close(); tell("Group saved.", r.undo); await refresh(); }} />
+    : dialog.kind === "edit" ? <EditGroupDialog group={group} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, ...v }); close(); tell("Group saved.", r.undo, group.budget && !r.group.budget ? NO_BUDGET : undefined); await refresh(); }} />
     : dialog.kind === "day" ? <DayDialog desk={desk} group={group} onClose={close} onSave={async (day) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, settleBy: day }); close(); tell(day ? `${settleWords(day, today)}.` : "No day to settle up by any more.", r.undo); await refresh(); }} />
+    : dialog.kind === "budget" ? <BudgetDialog desk={desk} group={group} onClose={close} onSave={async (budget) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, budget }); close(); tell(r.group.budget ? `${budgetIn(r.group, desk.say)}.` : "No budget any more.", r.undo); await refresh(); }} />
     : dialog.kind === "spending" ? <SpendingDialog desk={desk} group={group} onClose={close} onSave={async (on) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, intoSpending: on }); close(); tell(on ? "Your shares go into Spending from today." : "Your shares no longer go into Spending. What is there stays.", r.undo); await refresh(); }} />
     : <SummaryDialog desk={desk} group={group} myName={lists?.myName ?? null} onClose={close} />
   ));

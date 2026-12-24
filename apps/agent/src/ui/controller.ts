@@ -2438,8 +2438,8 @@ export class Controller {
       void this.send(l.prefill, { literal: true });
       return;
     }
-    // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
-    const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
+    // Asked to be sent, and there is no model yet, or none that is known of yet: the box holds it, and it goes once there is one.
+    const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
   }
 

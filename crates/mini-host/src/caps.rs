@@ -178,6 +178,9 @@ async fn call_as(
         // Other vault ops (`use`) are refused by the provider for apps; keep the grant check.
         dispatch::grant_constraints(state, &app, cap)?;
     }
+    if crate::service::asks_workspace(cap, op, &args) {
+        crate::service::check_workspace_grant(state, &app)?;
+    }
     if per_use_vault {
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
@@ -222,8 +225,9 @@ async fn call_as(
     }
 
     // Said before the rules below, so nobody is asked about a request that is certain to be refused.
-    if cap == "net.fetch" {
-        if let Err(e) = crate::net_ask::refuse_agents(&actor, &args) {
+    if matches!(cap, "net.fetch" | mini_caps::listen::CAPABILITY) {
+        let refused = if cap == "net.fetch" { crate::net_ask::refuse_agents(&actor, &args) } else { refuse_listen(&actor, &app.id, relay_session.is_some(), view.is_some()) };
+        if let Err(e) = refused {
             state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -337,6 +341,23 @@ async fn call_as(
         }
     }
     result
+}
+
+/// `net.listen` opens a port on this computer, so only a view the person has open may ask: not an agent (whichever app it acts
+/// through), not a worker, a routine or anything else that runs with nobody there, and not a view opened over Relay, whose
+/// person sits at another computer than the one that would listen. The server ends with that view's stream.
+fn refuse_listen(actor: &Actor, app_id: &str, remote: bool, view: bool) -> MiniResult<()> {
+    let no = |message: &str, reason: &str| Err(MiniError::forbidden(message).with_detail(json!({ "reason": reason })));
+    if !matches!(actor, Actor::App { app_id: a } if a == app_id) {
+        return no("Only the person can do this, in the app's own window.", "agent");
+    }
+    if remote {
+        return no("This works only on the computer itself, not from another device.", "remote");
+    }
+    if !view {
+        return no("This works only while the app is open, from its own window.", "background");
+    }
+    Ok(())
 }
 
 /// The package id of the Vault app that comes with Mini.
@@ -1202,6 +1223,19 @@ mod tests {
     use super::*;
     use crate::HostBuilder;
     use std::time::Duration;
+
+    #[test]
+    fn only_an_open_view_on_this_computer_may_open_a_port() {
+        let app = |id: &str| Actor::App { app_id: id.into() };
+        let why = |actor: Actor, remote, view| refuse_listen(&actor, "a.b.c", remote, view).err().map(|e| e.detail.unwrap()["reason"].as_str().unwrap().to_string());
+        assert_eq!(why(app("a.b.c"), false, true), None);
+        // A worker, a routine or anything else with no view behind it.
+        assert_eq!(why(app("a.b.c"), false, false).as_deref(), Some("background"));
+        assert_eq!(why(app("a.b.c"), true, true).as_deref(), Some("remote"));
+        for actor in [Actor::Agent { run_id: "r".into(), app_id: "a.b.c".into() }, Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() }, Actor::External { agent_id: "x".into(), name: "X".into() }, Actor::User, Actor::System, app("d.e.f")] {
+            assert_eq!(why(actor.clone(), false, true).as_deref(), Some("agent"), "{actor:?}");
+        }
+    }
 
     fn host() -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();

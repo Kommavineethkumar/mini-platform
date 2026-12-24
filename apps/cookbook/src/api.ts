@@ -1,7 +1,7 @@
 // What the parts of the view share: the calls to the worker, and what App does for them.
 import { mini } from "@mini/sdk";
 import type { DishOut } from "./answers";
-import type { Planned, PlannedWeek } from "./dinners";
+import type { LeftOver, Planned, PlannedWeek } from "./dinners";
 import type { GroupId } from "./food";
 import type { Actions, ListOut, NeededMeal, Undo } from "./worker";
 
@@ -45,8 +45,12 @@ export interface WeekPlan {
   readyAt?: (m: Planned, at: string) => Promise<Done>;
   /** "I'm in" or not for a shared dinner; null takes one's word back. Only on the shared week. */
   eat?: (m: Planned, yes: boolean | null) => Promise<Done>;
+  /** On the shared week: how many people from outside the workspace this person brings. With any, this person is in too. */
+  guests?: (m: Planned, n: number) => Promise<Done>;
   /** On the shared week: what this person brings along. Nothing when `what` is empty. */
   bring?: (m: Planned, what: string) => Promise<Done>;
+  /** On the shared week: what is left over of the last dinners. */
+  left?: { all: readonly LeftOver[]; /** How many portions; 0 when nothing is left any more. */ say: (m: Pick<LeftOver, "id" | "name" | "date">, portions: number) => Promise<Done>; have: (m: Pick<LeftOver, "id">, on: boolean) => Promise<Done> };
   /** What of these days could go on the shopping list. */
   needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[] }>;
   shop: (meals: string[]) => Promise<Done>;
