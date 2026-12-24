@@ -262,7 +262,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `condense` | — | text, translate (§ 3.0.3): shorten or translate text for display through the person's model; no other use of the model | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply). A declaration may carry `actions`: 1 to 24 patterns (an exact action id, or `*.` and a tail of at least two segments ending in a version, such as `*.kept.list.v1`); a call to another app's action must then match a pattern of both the manifest and the grant, otherwise `forbidden` with `detail.reason: "action_not_declared"`. A `*.` pattern reaches only actions with side effect `none`. | install review |
 | `notify` | — | island, toast, badge, status, activity (§ 3.11), sessions (below) | automatically |
-| `portal.api` | — | request (proxied to a connected portal as the user), peopleHere | first-party Portal app only, or by admin rule |
+| `portal.api` | — | request (proxied to a connected portal as the user), peopleHere, openItems | first-party Portal app only, or by admin rule |
 | `shell.views` | — | open, move, close (own views or any if granted) | automatically for own views |
 | `activity.read` | — | list | install review |
 | `shell.sidebar` | — (entries per app × workspace, at most 500) | set, upsert, remove, list (§ 3.4) | automatically once declared |
@@ -1992,7 +1992,7 @@ export default {
 
 ### Worker globals
 
-A worker runs in QuickJS with no DOM and no network of its own. The host provides: `console`, `setTimeout`/`clearTimeout`/`queueMicrotask` (bounded by the call's deadline), `AbortController`, `TextEncoder`/`TextDecoder`, `structuredClone` (from this version; it copies, and transfers nothing), `crypto.randomUUID` and `crypto.getRandomValues`, and `Intl`. The `Intl` object is a small shim (`crates/mini-runtime/src/intl.js`), not ICU:
+A worker runs in QuickJS with no DOM and no network of its own. The host provides: `console`, `setTimeout`/`clearTimeout`/`queueMicrotask` (bounded by the call's deadline), `AbortController`, `TextEncoder`/`TextDecoder`, `structuredClone` (from this version; it copies, and transfers nothing), `URL` and `URLSearchParams` (from this version; they read and change an address as a page does), `crypto.randomUUID`, `crypto.getRandomValues` and `crypto.subtle.digest` (from this version; SHA-256 only), and `Intl`. What a page or Node has beyond that is missing, and an app's unit tests, which run in Node, do not show it: `node tools/worker-globals.mjs` lists every such name a worker in this repository uses, and a test fails on one. The `Intl` object is a small shim (`crates/mini-runtime/src/intl.js`), not ICU:
 
 - `Intl.DateTimeFormat`, `Intl.NumberFormat` and `Intl.Collator` work in English only (`en-US`, `en-GB`; any other locale tag resolves to `en-US`). `Date.prototype.toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, `Number.prototype.toLocaleString` and `String.prototype.localeCompare` go through them and honour `timeZone`.
 - Time zones are answered from the IANA database bundled in the program (the `jiff` crate), never from the machine's own zone files, so a zone gives the same answer on every platform. A name that is not an IANA zone throws `RangeError`, as in Node. The default zone is the host's.
@@ -2027,7 +2027,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `trust.changed` | `{line}`, `{line, leash: true}`, `{ended: [line ids]}` or `{task}` | a trust line changed (a grant, a rule, a request allowed for a while, a guest line); `line` is its id, such as `grant:<id>`, `rule:<id>` or `req:<id>` |
 | `dataProtection.changed` | `{state: ready}`, `{state: locked, reason: user_locked}`, `{autoLock: true}` or `{touchId}` | data protection was unlocked or locked, or one of its settings changed |
 | `dataProtection.progress` | the migration's own progress object; at the end `{done: true, report}` | while stored data moves to the protected form |
-| `data.restored` | `{report}` | a backup was restored |
+| `data.restored` | `{report}`, `{report, undone: true}` | a backup was restored · the last restore was undone |
 | `app.update.available` · `app.update.stage` · `app.update.failed` | `{version, url, prerelease}` · `{version, state, error}` · `{appId, version, message}` | an update of Mini was found · its download or staging moved on · an app's update failed |
 | `models.usage` | `{provider}` | a provider's usage figures changed |
 | `relay.sessions.changed` | `{}` | the list of relay sessions or paired devices changed |
@@ -2038,6 +2038,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `view.closed` · `memoryPressure` | `{viewInstance}` · `{level}` | desktop only, sent by the desktop shell: a view instance closed · the system is short of memory |
 | `status` | `{appId, item}` | from `notify/status` (§ 5, status items); app-scoped; the shell redraws the top band |
 | `vault.status` | `{locked}` | the shell keeps `vaultLocked` and bumps `vaultTick` |
+| `inbox.read` | `{account}` | a conversation was read, and with it its inbox rows |
 | `catalog.changed` | `{workspace, installed, suggested}` | |
 | `portal.status` | `{account, portalUrl?, status: online\|offline\|signed_out\|removed}` | |
 | `request.created` · `request.decided` · `request.updated` | `{request}` | `request.updated`: a pending request changed in place (a vouch count on a stained call). |
