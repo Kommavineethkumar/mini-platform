@@ -181,7 +181,7 @@ function ReleaseSection() {
     <SettingGroup id="release" title="Who can receive private content" sub="Titles, counts and ids are always available. Content waits for your approval by default.">
       {RELEASE.map((r) => (
         <Setting id={`release-${r.key}`} title={r.title} sub={r.sub}
-          control={<Segmented<Release> label={r.title} value={val(r.key)} onChange={(v) => void set(r.key, v)} items={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Never" }]} />} />
+          control={<Segmented<Release> kind="choice" label={r.title} value={val(r.key)} onChange={(v) => void set(r.key, v)} items={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Never" }]} />} />
       ))}
       <ErrorNote error={act.error} />
     </SettingGroup>
@@ -249,11 +249,11 @@ export function ClearHistory() {
   return (
     <>
       <Setting id="delete-history-who" title="Whose visits" sub={who === "agent" ? "Every page the agent opened, from any time." : "Your visits and the agent's."}
-        control={<Segmented<ClearWho> label="Whose visits" items={CLEAR_WHO} value={who} onChange={setWho} />} />
+        control={<Segmented<ClearWho> kind="choice" label="Whose visits" items={CLEAR_WHO} value={who} onChange={setWho} />} />
       {/* The range comes first: it is chosen before the button that acts on it. The agent-only clear has no range. */}
       {who === "everyone" && (
         <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
-          control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
+          control={<Segmented kind="choice" label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
       )}
       <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={recall && who === "everyone" ? `${CLEAR_NOT_COVERED} ${BROWSED_CLEAR_NOTE}` : CLEAR_NOT_COVERED} />
       {offerStorage && (
