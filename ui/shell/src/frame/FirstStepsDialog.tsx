@@ -39,7 +39,13 @@ function Write({ scope }: { scope: CollabScope }) {
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     setFailed(false);
-    readSteps(scope).then((r) => { if (live.current) { setRead(r); setSteps(r.list?.steps ?? [blank(), blank(), blank()]); } }, () => { if (live.current) setFailed(true); });
+    readSteps(scope).then((r) => {
+      if (!live.current) return;
+      const list = r.list?.steps.length ? r.list.steps : [blank(), blank(), blank()];
+      setRead(r); setSteps(list);
+      // The Close or Try again that had the keyboard is gone once the list is here: it goes to the first step, as in Who to ask.
+      if (may) setFocus(list[0].id);
+    }, () => { if (live.current) setFailed(true); });
     void loadShelf(scope);
   }, [turn]);
   useEffect(() => { if (focus) { rows.current?.querySelector<HTMLElement>(`[data-step="${focus}"] input`)?.focus(); setFocus(null); } }, [focus]);
