@@ -36,7 +36,7 @@ export function useTeamReading(): TeamReading | undefined {
     if (!room) throw new Error("Mini cannot reach your team just now.");
     if (ops.length) try { await room.batch(ops); } catch (e) { throw new Error(roomWords(e)); }
   };
-  const valueAt = (key: string): ReadingValue | undefined => room?.get(key)?.value;
+  const at = (key: string) => room?.get(key);
   return {
     place: placeName(team), articles, unreachable: unopened,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
@@ -47,19 +47,20 @@ export function useTeamReading(): TeamReading | undefined {
       if (!made) throw new Error("This has no web address to share.");
       const all = room?.entries() ?? [], key = articleKey(made.id);
       // Somebody was first: their line and everyone's marks stay.
-      if (valueAt(key)) throw new Error("It is on the list already.");
+      if (at(key)) throw new Error("It is on the list already.");
       if (all.filter((e) => e.id.startsWith("a:")).length >= READING_MAX) throw new Error(`The list can hold ${READING_MAX} articles. Take some off first.`);
-      await send([...lostMarks(all), { op: "set", id: key, value: made.value }]);
+      await send([...lostMarks(all), { op: "set", id: key, value: made.value, ifSeq: 0 }]);
+      const mine = at(key)?.seq;
       mini.shared?.did?.("shared an article to read", { key, title: made.value.title });
-      return async () => { await send([{ op: "del", id: key }]); };
+      return async () => { if (at(key)) await send([{ op: "del", id: key, ...(mine === undefined ? {} : { ifSeq: mine }) }]); };
     },
     markRead: ({ id }, read) => send([read ? { op: "set", id: readKey(id, self.id), value: { name: self.name.trim() || "Someone" } } : { op: "del", id: readKey(id, self.id) }]),
     async takeOff({ id }) {
-      const key = articleKey(id), value = valueAt(key);
-      if (!value) throw new Error("It is not on the list any more.");
-      await send([{ op: "del", id: key }]);
+      const key = articleKey(id), was = at(key);
+      if (!was) throw new Error("It is not on the list any more.");
+      await send([{ op: "del", id: key, ifSeq: was.seq }]);
       mini.shared?.did?.("took an article off", LIST);
-      return async () => { if (valueAt(key)) throw new Error("Somebody shared it again since."); await send([{ op: "set", id: key, value }]); };
+      return async () => { if (at(key)) throw new Error("Somebody shared it again since."); await send([{ op: "set", id: key, value: was.value, ifSeq: 0 }]); };
     },
   };
 }

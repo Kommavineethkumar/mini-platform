@@ -1091,6 +1091,20 @@ describe("a runbook", () => {
     await until(() => expect(field("Command to try")?.value).toBe("make all"));
   });
 
+  it("leaves no command in the team's What changed list once it is not shared any more", async () => {
+    await boot();
+    await feed(ran("npm test", "x\r\n"));
+    await shareLast();
+    await press("button", "Share with Design");
+    await until(() => expect(dids()).toEqual([["shared a command", "npm test"]]));
+    await openTeam();
+    await press("[data-prow]", "npm test");
+    await press("button", "Stop sharing");
+    await until(() => expect(dids().at(-1)).toEqual(["stopped sharing it", "Something from Terminal"]));
+    const keys = shell.posted.filter(([t]) => t === "shared.did").map(([, p]) => (p.item as { key?: string } | undefined)?.key);
+    expect(new Set(keys).size).toBe(1);
+  });
+
   it("tells the team what was done to one, once the workspace has it, and nothing of what waits", async () => {
     await kim.shareRunbook(QUEUE);
     await boot();
