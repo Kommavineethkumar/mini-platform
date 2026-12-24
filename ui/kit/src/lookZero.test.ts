@@ -193,6 +193,8 @@ const ADDED_RULES: readonly string[] = [
   // The chosen model keeps its fill under the pointer, and the small words are read (tactile.css).
   '.mk-effort-model[aria-checked="true"]:hover:not(:disabled){background: var(--raised);}',
   ".mk-effort-model .s, .mk-effort-group-h{color: var(--muted);}",
+  // The agent's offer keeps a readable width in a narrow pane (failureCard.css).
+  ".mini-fail-offer > .mini-fail-offer-text{flex-basis: calc(var(--sp-10) * 4);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
