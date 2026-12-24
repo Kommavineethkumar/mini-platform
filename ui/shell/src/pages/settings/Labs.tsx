@@ -187,6 +187,8 @@ export function Labs(props: PageProps) {
     const needs = labNeeds(lab, installed);
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
     const base = labWaitsOn(lab, load.data);
+    // The app that base lab lives in may itself not be here: then there is nothing to turn on, and the row says what is missing.
+    const baseNeeds = base ? labNeeds(base, installed) : null;
     const unread = !needs && !!load.data && value === undefined;
     const appId = lab.switch.kind === "app" ? lab.switch.app : undefined;
     const listedButUnavailable = !!needs && apps.value.some((a) => a.id === appId && a.enabled === false);
@@ -202,8 +204,8 @@ export function Labs(props: PageProps) {
     const updating = !!owner && updatingApps.value.has(owner);
     const sub = (
       <>
-        {state && `${state} `}Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
-        {base && on && <span class="lab-update"><Button size="sm" onClick={() => void flip(base, true)}>Turn on {base.name} too</Button></span>}
+        {state && `${state} `}Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
+        {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={() => void flip(base, true)}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
         {owner && (

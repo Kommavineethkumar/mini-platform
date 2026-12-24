@@ -31,7 +31,7 @@ export interface Lab {
   place?: LabPlace;
   /** On until the person turns it off. */
   defaultOn?: boolean;
-  /** Another core lab this one builds on: it does nothing until that one is on too, and Labs says so. */
+  /** Another lab this one builds on, in Mini or in another app: it does nothing until that one is on too, and Labs says so and offers to turn it on. */
   alsoNeeds?: LabId;
   /** When only part of this lab builds on `alsoNeeds`, that part ("arrows and scribbles"): Labs says only it waits, and the rest works. */
   alsoNeedsFor?: string;
@@ -754,6 +754,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Review your Study excerpts on spaced days, on their own page: each passage is covered where you read it, your own words are the cue, and you say how well you recalled it. Margin dots show what is held, fading or due. Needs Study; kept on this device.",
     where: "Reader, Review in the Study panel",
     switch: { kind: "app", app: READER_APP, key: "labsRecall" },
+    alsoNeeds: "study",
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -955,6 +956,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In a Creative build session, one person's Builder builds one app for everyone. One person at a time steers, sending the most-voted card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone watches the planned steps, the part being changed and the app's screen grow, and Finish shows who made it together. Builder's own Build together from Creative switch has to be on too.",
     where: "Creative build sessions, above the lanes (More › Build an app together)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsTogether" },
+    alsoNeeds: "togetherbuilder",
   },
   // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
   // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
@@ -2087,6 +2089,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In a Creative build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side, and the cards move to Building. Builder's own Fan out switch has to be on for the apps to be made.",
     where: "Creative build sessions, the More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" },
+    alsoNeeds: "fanout",
   },
   // Creative: Live sessions from the Schedule (liveAhead.ts in the Creative app), from the "Apps made together" prototype's
   // build-alongs: a host, a time, who's going and an I'm in button. Schedule hands Creative its coming live events.
