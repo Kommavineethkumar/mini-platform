@@ -41,6 +41,8 @@
 .cmp-row .cmp-sign { text-align: center; color: var(--ink); }
 .cmp-t { min-width: 0; padding-right: var(--sp-3); overflow-wrap: anywhere; white-space: pre-wrap; }
 .cmp-row:not(.differs) .cmp-t { color: var(--ink2); }
+.cmp-text.alone .cmp-row { grid-template-columns: 4.5ch 3ch minmax(0, 1fr); }
+.cmp-text.alone .cmp-none { display: none; }
 .differs .left { background: var(--danger-wash); }
 .differs .right { background: var(--ok-wash); }
 .cmp-none { grid-column: span 3; background: var(--fill); }
@@ -57,7 +59,11 @@
 
 .cmp-table { min-width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .cmp-table th, .cmp-table td { max-width: 20rem; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); overflow-wrap: break-word; text-align: left; vertical-align: top; }
-.cmp-table thead th { position: sticky; top: 0; background: var(--sheet); font-weight: var(--fw-semibold); white-space: nowrap; }
+.cmp-table thead th { position: sticky; top: 0; background: linear-gradient(var(--fill), var(--fill)), var(--ground-solid); font-weight: var(--fw-semibold); white-space: nowrap; }
+/* A border, not the ring drawn inside: the heading row that stays in sight covered the ring's top. */
+.cmp-body:has(> .cmp-table) { border: 1px solid var(--hair); box-shadow: none; }
+/* What happened to a row takes the room of its words, and the columns of the file have the rest. */
+.cmp-table :is(thead, tbody) th:first-child { width: 1%; }
 .cmp-table td.brief { white-space: nowrap; }
 .cmp-table tbody th { color: var(--muted); font-weight: var(--fw-medium); white-space: nowrap; }
 .cmp-table tr:not(.same) > th { color: var(--ink); }
@@ -79,6 +85,7 @@
 @container (max-width: 640px) {
   .cmp-cards { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
   .cmp-card { padding: var(--sp-15) var(--sp-25); }
+  .cmp-facts { white-space: normal; }
   .cmp-row { grid-template-columns: 4.5ch 3ch minmax(0, 1fr); }
   .cmp-twin, .cmp-none { display: none; }
   .cmp-tools { flex: 1 1 auto; justify-content: space-between; }
