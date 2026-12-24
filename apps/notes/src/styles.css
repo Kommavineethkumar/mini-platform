@@ -278,6 +278,13 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-wiki, .notes .md-tag { border: 0; background: transparent; padding: 0; font: inherit; min-height: 0; min-width: 0; color: var(--link); }
 .notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
 /* A button, as a tag is, so the kit's hover for a link never reached it. */
+.notes .md-foot-mark { line-height: 0; }
+.notes .md-foot-mark button { border: 0; background: transparent; padding: 0 2px; font: inherit; min-height: 0; min-width: 0; color: var(--link); font-variant-numeric: tabular-nums; }
+.notes .md-foot-mark button:hover { text-decoration: underline; }
+.notes .md-foot-mark button:focus-visible, .notes .md-foot li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
+.notes .md-foot { margin-top: var(--sp-5); padding-top: var(--sp-3); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
+.notes .md-foot ol { list-style: none; margin: 0; padding: 0; }
+.notes .md-foot li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }
 .notes .md-wiki.missing:hover { color: var(--ink); }

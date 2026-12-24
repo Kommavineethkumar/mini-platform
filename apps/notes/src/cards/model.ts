@@ -41,6 +41,7 @@ export function pieces(raw: string): Piece[] {
       put(url.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""), "link");
       put(m[10].slice(url.length));
     } else if (m[12] !== undefined) { put(m[11] ?? ""); put(`#${m[12]}`, "tag"); }
+    // A footnote's mark says nothing without the line it belongs to, which a card has no room for.
   }
   put(line.slice(at));
   return out;

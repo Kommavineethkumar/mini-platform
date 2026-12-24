@@ -16,11 +16,11 @@ export interface ListAgain {
 
 /** The last change made here, so the toast's Undo can take it back. Any other change with an Undo of its own calls `forget`. */
 export function useListAgain({ untouched, write }: ListAgain) {
-  const last = useRef<{ noteId: string | null; before: string; after: string } | null>(null);
+  const last = useRef<{ noteId: string | null; before: string; after: string; back: string } | null>(null);
   return {
-    change: (noteId: string | null, before: string, after: string, said: string) => {
+    change: (noteId: string | null, before: string, after: string, said: string, back = "The list is back as it was") => {
       if (after === before || !untouched(noteId, before)) return;
-      last.current = { noteId, before, after };
+      last.current = { noteId, before, after, back };
       write(after);
       void mini.ui.toast(said, UNDO);
     },
@@ -30,7 +30,7 @@ export function useListAgain({ untouched, write }: ListAgain) {
       const it = last.current;
       if (!it) return false;
       last.current = null;
-      if (untouched(it.noteId, it.after)) { write(it.before); void mini.ui.toast("The list is back as it was"); }
+      if (untouched(it.noteId, it.after)) { write(it.before); void mini.ui.toast(it.back); }
       else void mini.ui.toast("The note is closed or has changed since, so it was left as it is.");
       return true;
     },

@@ -78,6 +78,7 @@ import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
 import { KindMenu } from "./KindMenu";
 import { CameFrom } from "./CameFrom";
+import { FactsButton } from "../facts/FactsButton";
 import { layOutRow, OnBoardsChip, useOnBoards } from "./OnBoards";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
@@ -179,6 +180,9 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
   }, [note, save, err]);
   return words;
 }
+
+/** The app a footnote names, opened as it stands. */
+const openApp = (app: string) => { try { mini.ui.openView({ app, view: "main" }); } catch { void mini.ui.toastError("That app could not be opened. Try again."); } };
 
 export function NoteEditor({
   refs,
@@ -425,7 +429,7 @@ export function NoteEditor({
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} />
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} />
                   </LiveWindowsContext.Provider>
                 </div>
               )}
@@ -474,6 +478,7 @@ export function NoteEditor({
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
             {!previewing && !room && !team && sel.kind === "note" && <CameFrom noteId={sel.id} />}
+            {!previewing && !room && !team && writable && sel.kind === "note" && <FactsButton noteId={sel.id} text={draft} fixed={locked || readOnly || !!conflict} onChange={changeTicked} />}
             {!previewing && <OnBoardsChip on={onBoards} />}
             {!previewing && <WentTo went={wentTo.went} />}
             {!previewing && noteTasks.foot}

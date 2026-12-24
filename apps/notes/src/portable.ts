@@ -3,6 +3,7 @@
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
+import { appOfLink, footnotesOf, type Footnotes } from "./facts/footnotes";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
@@ -75,6 +76,7 @@ const INLINE_RE = new RegExp([
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
+  "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 13: a footnote's mark
 ].join("|"), "g");
 
 /**
@@ -116,6 +118,9 @@ const withPictures = (html: string, pictures?: ReadonlyMap<string, string>): str
 /** One line of a note's Markdown as HTML text, for a page that holds no pictures: they are named in words. */
 export const inlineHtml = (text: string): string => withPictures(inline(text));
 
+/** The footnotes of the note being written out, for its marks. Set and cleared by `markdownHtml`, which runs to its end at once. */
+let foot: Footnotes | null = null;
+
 function inline(text: string): string {
   let out = "";
   let at = 0;
@@ -129,6 +134,8 @@ function inline(text: string): string {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }
       if (image) out += "!";
+      // The app a fact is from can't be opened from a file.
+      if (appOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.
@@ -143,6 +150,9 @@ function inline(text: string): string {
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(/[/-]+$/, "");
       out += `${escapeHtml(m[11] ?? "")}<span class="tag">#${escapeHtml(tag)}</span>${escapeHtml(m[12].slice(tag.length))}`;
+    } else if (m[13] !== undefined) {
+      const note = foot?.of.get(m[13]);
+      out += note ? `<sup><a href="#fn-${note.no}">${note.no}</a></sup>` : escapeHtml(m[0]);
     }
   }
   return out + escapeHtml(text.slice(at));
@@ -237,7 +247,15 @@ function blocks(lines: string[]): string[] {
 }
 
 /** A note's Markdown as HTML text, block by block as the preview draws it. Whatever the note says is escaped. */
-export const markdownHtml = (text: string, pictures?: ReadonlyMap<string, string>): string => withPictures(blocks(text.split(/\r\n|\r|\n/)).join("\n"), pictures);
+export function markdownHtml(text: string, pictures?: ReadonlyMap<string, string>): string {
+  const lines = text.split(/\r\n|\r|\n/), notes = text.includes("[^") ? footnotesOf(lines) : null;
+  foot = notes;
+  try {
+    const out = blocks(notes ? lines.filter((_, i) => !notes.lines.has(i)) : lines);
+    if (notes) out.push(`<hr>\n<ol class="notes">${notes.list.map((f) => `<li id="fn-${f.no}">${inline(f.text)}</li>`).join("")}</ol>`);
+    return withPictures(out.join("\n"), pictures);
+  } finally { foot = null; }
+}
 
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
 const PAGE_STYLE = [

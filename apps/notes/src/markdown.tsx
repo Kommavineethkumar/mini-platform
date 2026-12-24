@@ -4,6 +4,7 @@ import { Component, isValidElement, type ComponentChildren, type VNode } from "p
 import { Checkbox } from "@mini/kit";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
+import { appOfLink, footnotesOf, type Footnote, type Footnotes } from "./facts/footnotes";
 import { FoldMark, foldId } from "./parts/FoldMark";
 import type { FoldView } from "./parts/folds";
 import type { NotePicture } from "./pictures/model";
@@ -42,6 +43,8 @@ export interface MarkdownProps {
   pictures?: PictureDraw;
   /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
   onSource?: OpenSource;
+  /** The name of an app was pressed where a footnote says which one a fact is from. Without it, its name alone is drawn. */
+  onApp?: (app: string) => void;
   /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
   folds?: FoldView;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
@@ -79,7 +82,7 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -142,6 +145,11 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     } else if (m[5] !== undefined) {
       const picture = c.pictures && m[0].startsWith("!") ? c.pictures.inline(m[5], m[6] ?? "") : null;
       if (picture) { out.push(picture); continue; }
+      const app = appOfLink(m[6]);
+      if (app && m[5]) {
+        out.push(c.onApp ? <button type="button" class="md-wiki" title={`Open ${m[5]}`} onClick={() => c.onApp?.(app)}>{m[5]}</button> : <span>{m[5]}</span>);
+        continue;
+      }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
@@ -163,6 +171,10 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
     } else if (m[13] !== undefined) out.push(<strong>{inline(m[13], c)}</strong>);
     else if (m[14] !== undefined) out.push(<em>{inline(m[14], c)}</em>);
+    else if (m[15] !== undefined) {
+      const note = c.foot?.of.get(m[15]);
+      out.push(note ? <FootMark note={note} still={c.inLink === true} /> : m[0]);
+    }
   }
   if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
@@ -198,6 +210,36 @@ const alignOf = (rule: string): "left" | "center" | "right" | undefined => {
 };
 const isTableStart = (lines: Line[], i: number) => lines[i]!.text.includes("|") && lines[i + 1] !== undefined && lines[i + 1]!.text.includes("-") && TABLE_RULE.test(lines[i + 1]!.text) && cells(lines[i + 1]!.text).length === cells(lines[i]!.text).length;
 const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+
+/** A press goes to the words at the end and back again; resting on it shows them. `still`: inside a link, whose press is the link's. */
+function FootMark({ note, still }: { note: Footnote; still: boolean }) {
+  const words = withoutMarks(note.text);
+  if (still) return <sup class="md-foot-mark" title={words}>{note.no}</sup>;
+  return (
+    <sup class="md-foot-mark">
+      <button type="button" title={words} aria-label={`Where this comes from: ${words}`} data-foot={note.name} onClick={(e) => { e.preventDefault(); goFoot(e.currentTarget, `[data-foot-line="${note.name}"]`); }}>{note.no}</button>
+    </sup>
+  );
+}
+const withoutMarks = (text: string) => text.replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, "$1");
+/** The other end of a footnote in the same preview gets the keyboard, and with it comes into sight. */
+function goFoot(from: HTMLElement, to: string) { from.closest(".md")?.querySelector<HTMLElement>(to)?.focus(); }
+
+/** What the footnotes say, at the end of the note and in the order the text comes to them. */
+function FootNotes({ foot, c }: { foot: Footnotes; c: Ctx }) {
+  return (
+    <section class="md-foot" aria-label="Where this comes from">
+      <ol>
+        {foot.list.map((f) => (
+          <li key={f.name} data-block-line={f.line} data-foot-line={f.name} tabIndex={-1}>
+            <span class="md-marker" aria-hidden="true">{f.no}</span>
+            <span>{inline(f.text, { ...c, foot: null })} <button type="button" class="md-wiki" title="Back to the text" aria-label={`Back to ${f.no} in the text`} onClick={(e) => goFoot(e.currentTarget, `[data-foot="${f.name}"]`)}>Back</button></span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
@@ -355,6 +397,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.lineEnd !== p.lineEnd ||
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
+      next.onApp !== p.onApp ||
       next.stain !== p.stain ||
       next.table !== p.table ||
       next.pictures !== p.pictures ||
@@ -366,7 +409,10 @@ export class Markdown extends Component<MarkdownProps> {
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-    const out = blocks(lines, c.onSource ? { ...c, sources: sourceMarks(citesOf(text)) } : c);
+    const foot = text.includes("[^") ? footnotesOf(lines.map((l) => l.text)) : null;
+    const ctx: Ctx = { ...c, ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
+    const out = blocks(foot ? lines.filter((l) => !foot.lines.has(l.n)) : lines, ctx);
+    if (foot) out.push(<FootNotes foot={foot} c={ctx} />);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
   }
 }
