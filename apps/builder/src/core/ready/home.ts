@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // The ready-made apps for home (spec.ts says what each part is).
 import { js, on, type ReadySpec, STYLES } from "./spec";
 

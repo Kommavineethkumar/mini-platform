@@ -247,7 +247,7 @@ ${look.trim()}
 <main class="page">
   <header class="toolbar">
     <div class="grow"><h1>${text(spec.name)}</h1><p class="sub" id="headline"></p></div>
-    <button class="button primary" type="button" id="add">New ${text(spec.tables[spec.main]!.one)}</button>
+    <button class="button primary" type="button" id="add">New ${text((spec.tables[spec.main] as { one: string }).one)}</button>
   </header>
   <div data-mini-team></div>
 ${many ? `  <nav class="view-tabs" role="tablist" aria-label="Views">\n${views.map(([name, v], i) => `    <button type="button" role="tab" data-view="${name}" aria-selected="${i === 0}">${text(v.label)}</button>\n`).join("")}  </nav>\n` : ""}  <p class="examples" id="examples" hidden>These are examples, so you can look around. They go when you add something of your own.</p>

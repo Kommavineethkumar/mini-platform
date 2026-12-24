@@ -21,10 +21,11 @@ async function run(html: string, seed: Record<string, string>): Promise<SmokePas
   win.document.write(doc.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/g, ""));
   const w = win as unknown as Record<string, unknown>;
   // happy-dom has no Option constructor; every browser does.
+  // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
   const Option = function (words: string, value: string) { const el = win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; };
   // A page's own names (document, Option, scrollTo) are the window's; its code runs as the page runs it.
   for (const code of scripts(doc)) {
-    // biome-ignore lint/security/noGlobalEval: the page's own script, run in the test's window
+    // The page's own script, run in the test's window
     new Function("window", "document", "localStorage", "navigator", "Option", "scrollTo", "getComputedStyle", "__mb", `${code}`)(win, win.document, undefined, win.navigator, Option, () => {}, win.getComputedStyle.bind(win), w.__mb);
     await Promise.resolve();
   }

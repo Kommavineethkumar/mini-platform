@@ -18,9 +18,9 @@ afterEach(() => { render(null, root); root.remove(); });
 
 const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
 const click = async (name: string) => { const b = button(name); if (!b) throw new Error(`No "${name}" button`); await act(async () => { b.click(); }); };
-const card = (i: number) => root.querySelectorAll<HTMLButtonElement>(".bd-start-card")[i]!;
+const card = (i: number) => root.querySelectorAll<HTMLButtonElement>(".bd-start-card")[i] as HTMLButtonElement;
 const press = (el: HTMLElement) => act(async () => { el.click(); });
-const box = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]')!;
+const box = () => root.querySelector('textarea[aria-label="Describe your app"]') as HTMLTextAreaElement;
 const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 async function until(check: () => boolean, what: string) { for (let i = 0; i < 100; i++) { if (check()) return; await wait(20); } throw new Error(`Timed out waiting for ${what}`); }
 
@@ -36,11 +36,11 @@ describe("a starter on Start", () => {
     await act(async () => { props = start(); });
     expect(card(2).getAttribute("aria-expanded")).toBe("false");
     await press(card(2));
-    const choice = root.querySelector(".bd-ready")!;
+    const choice = root.querySelector(".bd-ready") as HTMLElement;
     expect(choice.querySelector("h3")?.textContent).toBe("Team leave");
     expect(card(2).getAttribute("aria-expanded")).toBe("true");
     expect(card(2).getAttribute("aria-controls")).toBe(choice.id);
-    expect([...choice.querySelectorAll("li")].map((l) => l.textContent)).toEqual([...READY.find((r) => r.id === "leave")!.has]);
+    expect([...choice.querySelectorAll("li")].map((l) => l.textContent)).toEqual([...(READY.find((r) => r.id === "leave")?.has ?? [])]);
     expect(choice.querySelectorAll(".btn.pri, .btn.primary")).toHaveLength(1);
     expect(document.activeElement).toBe(button("Use this app"));
     expect(box().value).toBe("");
@@ -98,7 +98,7 @@ describe("a starter on Start", () => {
 });
 
 describe("Use this app", () => {
-  const noModel = (): HostModel => ({ complete: vi.fn(async function* () { throw new Error("no model"); }) as unknown as HostModel["complete"], catalog: async () => ({ access: "none" as const }) });
+  const noModel = (): HostModel => ({ complete: vi.fn(() => { throw new Error("no model"); }) as unknown as HostModel["complete"], catalog: async () => ({ access: "none" as const }) });
   const host = (over: Partial<Host> = {}): Host => ({
     store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
     smoke: async () => ({ run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} }), ...over,
@@ -115,7 +115,7 @@ describe("Use this app", () => {
     expect(srcdoc()).toContain("<h1>Project tracker</h1>");
     expect(model.complete).not.toHaveBeenCalled();
     expect(root.querySelector(".bd-work-name")?.textContent).toBe("Project tracker");
-    const kept = (await store.projects()).find((p) => p.name === "Project tracker")!;
+    const kept = (await store.projects()).find((p) => p.name === "Project tracker") as { id: string };
     const draft = await store.project(kept.id);
     expect(draft.app?.turns).toHaveLength(1);
     expect(draft.app?.turns[0]).toMatchObject({ ask: readyAsk("Project tracker"), status: "done" });
@@ -131,10 +131,10 @@ describe("Use this app", () => {
     const openView = vi.fn();
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model, openView }) }), root); });
     await open(5);
-    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]')!;
+    const area = root.querySelector('textarea[aria-label="Ask for a change"]') as HTMLTextAreaElement;
     await act(async () => { area.value = "Add who disagreed"; area.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Send");
-    await until(() => root.textContent!.includes("Asking for a change needs an AI model"), "the reason");
+    await until(() => (root.textContent ?? "").includes("Asking for a change needs an AI model"), "the reason");
     expect(root.textContent).toContain("Add who disagreed");
     expect(model.complete).not.toHaveBeenCalled();
     await click("Choose a model");
