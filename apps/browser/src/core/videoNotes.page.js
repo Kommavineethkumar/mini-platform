@@ -19,8 +19,12 @@
     const f = frames[i], r = box(f);
     let inner = null;
     try { inner = f.contentDocument; } catch { /* another site's */ }
+    const src = String(f.src || f.getAttribute("data-src") || "").slice(0, 600);
+    // One of another site that didn't load leaves an empty page of this one in its place.
+    let other = !inner;
+    try { other = other || (/^https?:/.test(src) && new URL(src).origin !== location.origin); } catch { /* no address */ }
     if (inner) take(inner, r.x, r.y);
-    else if (r.w >= 300 && r.h >= 150 && (!away || r.w * r.h > away.size)) away = { size: r.w * r.h, src: String(f.src || f.getAttribute("data-src") || "").slice(0, 600) };
+    if (other && r.w >= 300 && r.h >= 150 && (!away || r.w * r.h > away.size)) away = { size: r.w * r.h, src };
   }
 
   // A live stream has no end; the page's players also say so where their stream looks like it had one.
