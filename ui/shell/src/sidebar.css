@@ -157,6 +157,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .app-btn.sb-pin[aria-pressed="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .app-btn .dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); }
 .sb-apps { display: flex; gap: var(--sp-05); padding: var(--sp-1) var(--sp-25) 0; flex: none; flex-wrap: wrap; }
+/* Eight to the row give up to 4 px each in a narrower sidebar, so "All apps" does not drop to a line of its own. */
+.sb-apps > :is(.app-wrap, .app-btn) { flex: 1 1 calc(var(--hit, 28px) - 4px); max-width: var(--hit, 28px); }
+.sb-apps > .app-wrap > .app-btn { width: 100%; }
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); contain: layout style; }
