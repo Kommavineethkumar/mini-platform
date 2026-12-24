@@ -1,11 +1,12 @@
 // Shared chats: the questions the team is asked, as rows over the chats, and the one that is open, with the form that answers it.
 // docs/design/agent-shared-chats.md
-import { ago, Avatar, Banner, Button, Checkbox, Dialog, IconButton, Radio, TextArea } from "@mini/kit";
+import { ago, Avatar, Banner, Button, Checkbox, Dialog, IconButton, Radio, TextArea, useListMotion } from "@mini/kit";
 import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ANSWER_CHARS, replyWords, type TeamAsk } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
 import type { Controller } from "../controller";
+import { useRoom } from "../motion";
 import { type AskDesk, answers, askTitle } from "./askDesk";
 import type { Door } from "./door";
 
@@ -35,6 +36,10 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
   useEffect(() => c.mini.shared?.onInfo?.(setTalk), [c]);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+  // The answer this person sent joins the others. One that a teammate sends is simply there.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, ask.replies.map((r) => r.id));
+  const room = useRoom(ask.replies.length ? "answers" : "");
   const act = async (work: () => Promise<void>, done: string) => {
     if (busy) return;
     setError("");
@@ -71,12 +76,12 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
       <div class="tc-send"><Button type="submit" kind="primary" disabled={busy || !live || same || (!text.trim() && !picks.length)}>{busy ? "Sending…" : said ? "Change answer" : "Send answer"}</Button>
         <p class="tc-says">{ask.by.name} decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
     </form>}
-    {ask.replies.length > 0 ? <section class="tc-stood" aria-label="Answers"><h3>{ask.replies.length === 1 ? "Answer" : "Answers"}</h3>
-      <ul class="tc-tips">{ask.replies.map((r) => <li key={r.id} class="tc-tip">
+    <div ref={room} class="ag-room">{ask.replies.length > 0 ? <section class="tc-stood" aria-label="Answers"><h3>{ask.replies.length === 1 ? "Answer" : "Answers"}</h3>
+      <ul ref={list} class="tc-tips">{ask.replies.map((r) => <li key={r.id} data-flip-key={r.id} class="tc-tip">
         <Avatar name={r.by.name} size={24} />
         <div><p class="tc-who"><strong>{r.by.id === desk.me?.id ? "You" : r.by.name}</strong><small>{when(r.at)}</small></p><p class="tc-plain">{replyWords(ask, r)}</p></div>
       </li>)}</ul></section>
-      : mine && open && <p class="tc-says">No one has answered yet. Answers show here and on the question in your chat.</p>}
+      : mine && open && <p class="tc-says">No one has answered yet. Answers show here and on the question in your chat.</p>}</div>
     {removing && <Dialog title="Remove this question?" width={440} onClose={() => setRemoving(false)}
       footer={<><Button onClick={() => setRemoving(false)}>Cancel</Button><Button kind="danger" disabled={busy || !live} onClick={() => { setRemoving(false); void act(async () => { await desk.remove(ask); door.noted(); }, "Removed the question"); }}>Remove</Button></>}>
       <p class="tc-says">It goes for everyone in {door.team}, with {ask.replies.length ? "every answer to it" : "nothing kept of it"}.</p>

@@ -18,6 +18,7 @@ import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress } from "./Pages";
 import { signedWatches } from "../signedWatch";
 import { openSigned } from "../signedWatchRun";
 import { SignedRows, foundIn } from "./SignedWatch";
+import { VisitedChanges } from "./VisitedChanges";
 import { WatchLog } from "./WatchLog";
 import "./ReadLater.css";
 import "./Watch.css";
@@ -158,6 +159,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           );
         })}
         <SignedRows words={words} onOpen={(w) => void openSigned(w).catch((e) => mini.ui.toastError((e as Error).message))} />
+        {!words.length && <VisitedChanges />}
       </div>
     </div></div>
   );

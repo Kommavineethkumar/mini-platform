@@ -11,6 +11,8 @@ vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (te
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
 import { loadWatched, startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { DEFAULT_SETTINGS } from "../core/types";
+import { settings } from "../state";
 import { watchOffer } from "../watchOfferNow";
 import { LOG_KV } from "../watch/log/log";
 import { WatchedPages } from "./WatchedPages";
@@ -46,6 +48,40 @@ describe("starting one", () => {
   });
 });
 
+describe("pages you visit", () => {
+  const title = "Show what changed since your last visit";
+  const sw = () => page().querySelector<HTMLButtonElement>(`[role=switch][aria-label="${title}"]`)!;
+  const updateSettings = vi.fn(async (_patch: Record<string, unknown>) => ({}));
+  beforeEach(() => { updateSettings.mockReset(); updateSettings.mockResolvedValue({}); settings.value = { ...DEFAULT_SETTINGS }; Object.assign(host.now.mini, { updateSettings, ui: { ...(host.now.mini as { ui?: object }).ui, toastError: (t: string) => { toasts.push({ text: t }); } } }); });
+  afterEach(() => { settings.value = { ...DEFAULT_SETTINGS }; });
+  it("is off on a new Mini and says what turning it on keeps; a press saves the Browser's setting", async () => {
+    await show();
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(page().textContent).toContain("it keeps the text of pages you visit, on this device, for 30 days");
+    await press(title);
+    expect(updateSettings).toHaveBeenCalledWith({ labsLookAgain: true });
+    expect(settings.value.labsLookAgain).toBe(true);
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    expect(page().textContent).toContain("Turning this off deletes it");
+    await press(title);
+    expect(updateSettings).toHaveBeenLastCalledWith({ labsLookAgain: false });
+    expect(settings.value.labsLookAgain).toBe(false);
+  });
+  it("reads on for somebody who had it on in Labs", async () => {
+    settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
+    await show();
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+  });
+  it("goes back and says so when it couldn't be saved", async () => {
+    updateSettings.mockRejectedValue(new Error("no"));
+    await show();
+    await press(title);
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(settings.value.labsLookAgain).toBe(false);
+    expect(toasts.at(-1)?.text).toBe("That couldn’t be saved. Try again.");
+  });
+});
+
 describe("the list", () => {
   it("is empty with one way to begin", async () => {
     await show();
@@ -58,7 +94,7 @@ describe("the list", () => {
     await act(async () => { await add("Tickets", { ask: "when it says “Book now”", every: "day", at: "08:00" }); });
     await settle();
     expect(rows()[0]?.textContent).toContain("It says “Book now” · every day at 08:00");
-    expect(page().querySelector("h2")).toBeNull();
+    expect(page().querySelector(".wp-groups > section:not(.wp-visited) h2")).toBeNull();
     expect(page().querySelector("[role=searchbox]")).toBeNull();
   });
   it("puts a page that did its job under Finished with what it found, and watches it again in one press", async () => {
@@ -109,7 +145,7 @@ describe("one row", () => {
   beforeEach(async () => { for (const n of ["A", "B", "C"]) await add(n); await show(); });
   it("pauses and goes on, and the keyboard goes along to the row's new place", async () => {
     await press("Pause: B");
-    expect([...page().querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Watching", "Paused"]);
+    expect([...page().querySelectorAll("section:not(.wp-visited) > h2")].map((x) => x.textContent)).toEqual(["Watching", "Paused"]);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Resume: B");
     await press("Resume: B");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause: B");

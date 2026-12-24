@@ -543,6 +543,7 @@ In Labs, off until you turn it on:
 - **Save what's on a page:** See every document, picture and recording on a page, tick the ones you want, and save them to one folder in Files.
 - **Ask the Agent to watch a page:** Say "let me know when tickets open", check the card, and later ask what your watched pages found.
 - **Watch a page:** Tell Mini in your own words what to look for on a page, such as a lower price, an item back in stock or a change in one part, and hear about it when it happens. See, pause or stop them all in Watched pages, or watch a page with your team.
+- **Watch a page you're signed in to:** Say yes for a site, and Mini tells you when your order, booking or application changes. It reads only the tab you have open, does nothing there, and keeps none of the page's words.
 - **Let Mini do it:** Type a job in the address bar and choose Let Mini do it, then keep browsing while Mini works in its own tab. You get a short answer with the pages it came from, and it stays on the Answers page.
 - **Read later, alone or with your team:** Save a page for later, or put it on your team's reading list with why it matters and the day it is needed by. You can also point out a passage, send a page to one teammate, share what you took from it or ask the team for a page.
 - **Collections:** Keep pages, pictures and quotes that belong together, like a trip or a kitchen, as cards on one board with your own notes.

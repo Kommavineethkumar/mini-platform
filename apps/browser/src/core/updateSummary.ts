@@ -98,6 +98,14 @@ export const summaryClock = (p: UpdatePrefs): string | null => (p.summaryAt && p
 
 export const nothingTold = (now: number): Told => ({ v: 1, pages: {}, alertAt: 0, slot: now });
 
+/** Marks are kept for every page the person has not looked at, so a long one is kept as a number for its words. The same words are the same mark. */
+export function markOf(words: string): string {
+  if (words.length <= 60) return words;
+  let a = 0x811c9dc5, b = 0x01000193;
+  for (let i = 0; i < words.length; i++) { const c = words.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b) + i; }
+  return `#${words.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A time that can be true: a clock that ran ahead and was put right must not keep Mini silent until then. */
 const past = (v: unknown, now: number): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(v, now) : 0);
@@ -108,7 +116,7 @@ export function readTold(raw: unknown, now: number): Told {
   const pages: Told["pages"] = {};
   for (const [watch, list] of Object.entries(isObj(raw.pages) ? raw.pages : {})) {
     if (!Array.isArray(list)) continue;
-    const marks = list.flatMap((m) => (isObj(m) && typeof m.now === "string" ? [{ now: m.now, at: past(m.at, now) }] : []));
+    const marks = list.flatMap((m) => (isObj(m) && typeof m.now === "string" ? [{ now: markOf(m.now), at: past(m.at, now) }] : []));
     if (marks.length) pages[watch] = marks.slice(-MARKS);
   }
   const late = isObj(raw.late) && typeof raw.late.slot === "number" ? { slot: past(raw.late.slot, now), found: past(raw.late.found, now) } : undefined;

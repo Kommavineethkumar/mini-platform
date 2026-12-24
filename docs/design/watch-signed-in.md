@@ -31,7 +31,7 @@ So Mini cannot tell of a change while the page is not open. The form and the row
 
 **The refresh.** At most once an hour, so a site that signs people out after a quarter of an hour without use still does. Only for 24
 hours after the person last had the page in front of them, so Mini never keeps anybody signed in for longer than that. Only a tab behind others, that plays
-nothing, with nothing typed in it, and with background work not paused and the battery not being saved. It asks for the address anew (a
+nothing, with nothing typed in it (the page is asked right before; if something is typed, Mini tries again a minute later), and with background work not paused and the battery not being saved. It asks for the address anew (a
 GET), so a form that was sent is never sent again. Not for an address that may do something when it is opened (cancel, confirm, sign out),
 nor for one with a `#` in it, which engines do not load again. A page can still do on a refresh what it does on any visit; the form says
 that the page opens again as the person.
@@ -79,9 +79,18 @@ Most of a page suddenly gone is looked at a second time before it counts.
 
 ## Telling
 
-Right away, or when quiet hours or Do Not Disturb end ([page-updates.md](page-updates.md)). With the page in front of the person nothing is
-sent: they are looking at it. "Anything new" is told once, and again only after they looked. The new tab page lists it too. Nothing is told
-while no Browser view is open, since no tab is either.
+Right away, or when quiet hours or Do Not Disturb end ([page-updates.md](page-updates.md)). What the page
+said when the person came to the tab, or loaded it, is taken as seen. What comes after that is told even with the tab in front, since they may
+have left the computer. "Anything new" is told once, and again only after they looked. More than two pages at once are one notice. **Open**
+goes to the tab that has the page, in the profile it was watched in. The new tab page lists it too. Nothing is told while no Browser view
+is open, since no tab is either.
+
+## Tried
+
+`tools/e2e/watch-signed-in.e2e.mjs` signs in at a made-up shop in the real host with Chromium and goes through all of it: the yes, that a
+reading makes no request, the notice, one GET an hour later, and what happens when the site signs the person out. The yes, the notice and
+the way back to the tab were also tried by hand in Mini's own window on Linux (WebKitGTK). Not tried: the hourly refresh in the built-in
+engine, macOS and Windows, real sites, and two Browser views at once.
 
 ## Not done
 

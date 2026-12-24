@@ -35,12 +35,13 @@ export function pageHost(bridge: PageBridge): CollabHost {
   let scope = read(start.collab) ?? personalCollabScope(context.workspace);
   const scopeSubs = new Set<(s: CollabScope) => void>(), visSubs = new Set<(v: boolean) => void>();
   const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
-  const eventSubs = new Map<string, Set<(e: MiniEvent) => void>>();
+  const eventSubs = new Map<string, Set<(e: MiniEvent) => void>>(), leaving = new Set<() => void>();
   const tell = <T>(subs: Iterable<(v: T) => void>, v: T) => { for (const cb of [...subs]) { try { cb(v); } catch (e) { console.error("[mini] shared records listener failed", e); } } };
   bridge.on("context", (m) => { if (isRecord(m.context) && typeof m.context.workspace === "string") context = m.context as unknown as Context; });
   bridge.on("collab.scope", (m) => { const next = read(m.scope); if (next) { scope = next; tell(scopeSubs, next); } });
   bridge.on("collab.local", (m) => { if (typeof m.room === "string" && typeof m.scopeKey === "string") tell(localSubs, { room: m.room, scopeKey: m.scopeKey, payload: m.payload }); });
   bridge.on("visibility", (m) => { if (typeof m.visible === "boolean") tell(visSubs, m.visible); });
+  bridge.on("lifecycle", (m) => { if (m.state === "discarding") for (const cb of leaving) cb(); });
   bridge.on("host.event", (m) => { const e = m.event; if (isRecord(e) && typeof e.type === "string") tell(eventSubs.get(e.type) ?? [], e as unknown as MiniEvent); });
   // Mini's own connection came back: anything said meanwhile was missed.
   bridge.on("events.status", (m) => { if (m.connected === true) tell(eventSubs.get("hello") ?? [], { type: "hello", at: Date.now() } as MiniEvent); });
@@ -74,6 +75,7 @@ export function pageHost(bridge: PageBridge): CollabHost {
       if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-frame-hidden")) queueMicrotask(() => { if (visSubs.has(cb)) cb(false); });
       return () => { visSubs.delete(cb); };
     },
+    onLeaving(cb) { leaving.add(cb); return () => { leaving.delete(cb); }; },
   };
 }
 

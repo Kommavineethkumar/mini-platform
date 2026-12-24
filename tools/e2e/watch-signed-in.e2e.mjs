@@ -133,6 +133,16 @@ try {
     await until("the refresh", async () => shop.asked.length > at, 75_000); await page.waitForTimeout(3000);
     assert.deepEqual(shop.asked.slice(at).map((a) => [a.method, a.path, a.inside]), [["GET", "/orders/4711", true]]);
   });
+  await step("after they looked it can be told again, and Open goes back to that tab", async () => {
+    const heard = said.length, loads = orders(), bar = () => page.getByRole("button", { name: /^Address|Search or type an address/ }).first();
+    const front = () => until("its tab is in front", async () => (await bar().textContent()).includes("Your order"), 8000);
+    await frame.getByRole("region", { name: "With your sign-in" }).getByRole("button", { name: /Your order/ }).first().click(); await front(); await page.waitForTimeout(6000);
+    await page.keyboard.press("Control+t").catch(() => {}); await go("/news"); shop.status = "Left at the door";
+    await until("the second notice", async () => said.length > heard, 75_000);
+    await page.getByRole("button", { name: "Open", exact: true }).last().click({ timeout: 5000 }); await front();
+    await page.waitForTimeout(1000); assert.equal(orders(), loads, "neither press loaded it again");
+    await page.keyboard.press("Control+t").catch(() => {}); await go("mini://watched");
+  });
   await step("signed out by the site: said on the row, no notice, no other try, and nothing typed into the form", async () => {
     const heard = said.length, at = shop.asked.length; shop.session = null; await later(1.1);
     await until("the refresh is led to the sign-in", async () => shop.asked.slice(at).some((a) => a.path === "/login"), 75_000);

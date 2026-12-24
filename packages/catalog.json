@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.94.0",
+    "version": "1.95.0",
     "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
     "size": 3144686,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.94.0",
+      "version": "1.95.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6220,6 +6220,13 @@
           "default": false
         },
         {
+          "key": "afterRestart",
+          "type": "boolean",
+          "title": "Go on after Mini was closed",
+          "description": "A job that was cut off goes on by itself when the Agent opens again. A step that may already have happened is never repeated without asking you.",
+          "default": true
+        },
+        {
           "key": "maxConcurrentRuns",
           "type": "number",
           "title": "Runs at once",
@@ -6691,14 +6698,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.8.0",
-    "sha256": "213e83e9d6882e715a547b6eb4c4686ecb1fd2ebf8cd1d94e34c3fcd8253f85c",
-    "size": 409003,
+    "version": "0.8.1",
+    "sha256": "0f385d98ef6809a38065073aaea6613471ae11be55b26142763ea54b059db8e5",
+    "size": 430248,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9029,14 +9036,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.22.0",
-    "sha256": "e4001373b1881eaef69b20c9fd10db6ff297c4593deb2494cc14748219550831",
-    "size": 360324,
+    "version": "0.23.0",
+    "sha256": "45fd7876b7a9e124bd303712aaa7afe6289f11bc97713abea0b8faa8aea701b6",
+    "size": 364893,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12483,14 +12490,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.28.0",
-    "sha256": "3e4102d8606491f151e2fd6dc4772169f99866ea200b93f00f2b1da7c23baf55",
-    "size": 377902,
+    "version": "0.29.0",
+    "sha256": "cbdd8527943aa77f6fc4f357e4b7b1569d0b549a3ce33e375235bf729ec24e79",
+    "size": 384511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19729,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.88.0",
-    "sha256": "ef6272c8d286a9755d5b118350024ff5c3e6055a457cac6391e6288dac08ff35",
-    "size": 1727451,
+    "version": "1.89.3",
+    "sha256": "4c72f9eb4f8621e40b2e5758375c69444f7c557972b46325558af6212aa22533",
+    "size": 1952452,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.88.0",
+      "version": "1.89.3",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32016,14 +32023,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.25.0",
-    "sha256": "5ef9728e3d80c639660b88a34ae4b8662c5e92893d0a7c12ee1e472a5619867c",
-    "size": 334993,
+    "version": "0.26.0",
+    "sha256": "d4e5ef7e01e8271ad865a5d82733e4e0b86faa49f8f3fe6010258f748253269d",
+    "size": 341770,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47447,14 +47454,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.22.1",
-    "sha256": "39acc6243319ac22de0c53d8cc32f3c882306303db9d920c18a20154dba2493d",
-    "size": 355894,
+    "version": "0.23.0",
+    "sha256": "0ad7adad3fcaea50e0922c6d6b7c078a4d45c895d816df39ea24c6a1bc21af8a",
+    "size": 360983,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.22.1",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51406,6 +51413,15 @@
                 2,
                 6
               ],
+              "values": [
+                "12 reviews",
+                "8 reviews",
+                "3 reviews",
+                "5 reviews",
+                "14 reviews",
+                "2 reviews",
+                "6 reviews"
+              ],
               "today": 0
             },
             "items": [
@@ -53349,14 +53365,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.17.0",
-    "sha256": "0005d4f04f9169b4c66cd1161cfb94f91eb4c5ae71b2015c33589d7f1d7f7671",
-    "size": 320413,
+    "version": "0.18.0",
+    "sha256": "f6d07be324be147cb7deba95079ef57eabd5b62fdadbaf49bc3ba5af5d4db355",
+    "size": 325872,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55460,6 +55476,10 @@
                 "description": "How many more were done; below 0 takes some away",
                 "minimum": -9999,
                 "maximum": 9999
+              },
+              "skip": {
+                "type": "boolean",
+                "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day."
               }
             }
           },
@@ -61449,14 +61469,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.10.0",
-    "sha256": "191286db88e971c517d20d9c8a75ea5ec6e19b2b4bdb5e7638c209b4fc846b45",
-    "size": 309232,
+    "version": "0.11.0",
+    "sha256": "29b366be4d5980602deb743d8f175670810a9cbd360d4d8a067c98b067eae21e",
+    "size": 315009,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65772,14 +65792,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.71.0",
-    "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
-    "size": 1125877,
+    "version": "1.71.1",
+    "sha256": "6d1039e3d2381801c0d9de1e11b2d75fd13c418cb5591b2337b2edbe6a2a8106",
+    "size": 1211693,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.71.0",
+      "version": "1.71.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82453,14 +82473,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.25.0",
-    "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
-    "size": 1226585,
+    "version": "1.25.1",
+    "sha256": "724846cedd403011ec3b9aef2eeebb2171951b5cf0fc20c838edd42c6964aa66",
+    "size": 1500086,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.25.0",
+      "version": "1.25.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -91461,14 +91481,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.21.0",
-    "sha256": "856334edf8ec395b84ebd52cf617f0152f4d0d1020c7ed6eb0a9337030010f0c",
-    "size": 395383,
+    "version": "0.22.0",
+    "sha256": "19abb160dafd14225cf999d1e0aadd9757031673484c431b4210d1c7ce6fd7a3",
+    "size": 401990,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -98747,14 +98767,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.7.0",
-    "sha256": "0f1796d85f181fce3d070a26eb88191e2949c7a7b87122e6f662a9a70330b8b9",
-    "size": 312078,
+    "version": "0.8.0",
+    "sha256": "251baf2767a4bf271d479439492bf7665d3b844093f409888426b738492e5a7b",
+    "size": 326557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -100526,15 +100546,15 @@
         },
         {
           "id": "spending.import.preview.v1",
-          "title": "Check a CSV file before importing",
-          "description": "Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.",
+          "title": "Check a file before importing",
+          "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Changes nothing.",
           "input": {
             "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "maxLength": 1000000,
-                "description": "The content of the CSV file."
+                "maxLength": 3000000,
+                "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
               },
               "dayFirst": {
                 "type": "boolean",
@@ -100543,11 +100563,53 @@
               "spentHasMinus": {
                 "type": "boolean",
                 "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The file's name, to show the person."
+              },
+              "theirCategories": {
+                "type": "boolean",
+                "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 3000000,
+                      "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                    },
+                    "dayFirst": {
+                      "type": "boolean",
+                      "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean",
+                      "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The file's name, to show the person."
+                    },
+                    "theirCategories": {
+                      "type": "boolean",
+                      "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
-            },
-            "required": [
-              "text"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -100582,6 +100644,9 @@
                       "type": "string"
                     },
                     "text": {
+                      "type": "string"
+                    },
+                    "file": {
                       "type": "string"
                     }
                   },
@@ -100668,6 +100733,64 @@
               },
               "signsMixed": {
                 "type": "boolean"
+              },
+              "noRoom": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hasTheirCategories": {
+                "type": "boolean"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "The app it came from, like YNAB, when that is known."
+                    },
+                    "rows": {
+                      "type": "integer"
+                    },
+                    "dayFirst": {
+                      "type": "boolean"
+                    },
+                    "dayExample": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean"
+                    },
+                    "signsMixed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "rows",
+                    "dayFirst",
+                    "dayExample",
+                    "spentHasMinus",
+                    "signsMixed"
+                  ]
+                }
               }
             },
             "required": [
@@ -100682,7 +100805,10 @@
               "dayFirst",
               "dayExample",
               "spentHasMinus",
-              "signsMixed"
+              "signsMixed",
+              "noRoom",
+              "hasTheirCategories",
+              "files"
             ]
           },
           "sideEffect": "none",
@@ -100690,15 +100816,15 @@
         },
         {
           "id": "spending.import.v1",
-          "title": "Import a CSV file",
-          "description": "Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+          "title": "Import a file",
+          "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
           "input": {
             "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "maxLength": 1000000,
-                "description": "The content of the CSV file."
+                "maxLength": 3000000,
+                "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
               },
               "dayFirst": {
                 "type": "boolean",
@@ -100712,11 +100838,48 @@
                 "type": "string",
                 "maxLength": 200,
                 "description": "The file's name, to show the person."
+              },
+              "theirCategories": {
+                "type": "boolean",
+                "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 3000000,
+                      "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                    },
+                    "dayFirst": {
+                      "type": "boolean",
+                      "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean",
+                      "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The file's name, to show the person."
+                    },
+                    "theirCategories": {
+                      "type": "boolean",
+                      "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
-            },
-            "required": [
-              "text"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -100999,6 +101162,39 @@
                 0,
                 0,
                 0
+              ],
+              "values": [
+                "$380",
+                "$12",
+                "$0",
+                "$64",
+                "$28",
+                "$0",
+                "$9",
+                "$41",
+                "$0",
+                "$72",
+                "$35",
+                "$18",
+                "$0",
+                "$22",
+                "$96",
+                "$0",
+                "$54",
+                "$31",
+                "$8",
+                "$0",
+                "$120",
+                "$45",
+                "$62",
+                "$143",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
               ],
               "today": 23
             },
@@ -102396,14 +102592,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.48.0",
-    "sha256": "beeb71286a65c92e30f8201b8e64cd1ae80a201c25045fd95137fe38b9d16cdb",
-    "size": 890138,
+    "version": "1.49.0",
+    "sha256": "25824d210342736a1f6fcb71b1856cac84e42880b6c7780d832d52f9ea143a89",
+    "size": 928498,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -104864,6 +105060,13 @@
           "default": false
         },
         {
+          "key": "labsTaskLine",
+          "type": "boolean",
+          "title": "Labs: One line as a task",
+          "description": "Type a new task the way you would say it, such as “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha”. What the end of the line plainly says shows as chips under the box: who has it, when it is due, and a time for it. Take a chip off and its words stay in the title. Enter adds the task with the rest, and puts the time on your Schedule, where only you see it. A time that is taken is said before you press Enter, with the next open one, and one Undo takes both back. Dates that could be two days and names nobody here has stay in the title. English words are read, on this device and with no AI model. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsComesRound",
           "type": "boolean",
           "title": "Labs: Tasks that come round",
@@ -104975,7 +105178,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, say when a task you finish still has time there and free it when you press for it, list your next meetings and put a task on the list of the one you pick, in your notes or, when you choose it, the one everyone in the meeting sees, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task, and ask Schedule when a meeting linked to a task is"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, say when a task you finish still has time there and free it when you press for it, list your next meetings and put a task on the list of the one you pick, in your notes or, when you choose it, the one everyone in the meeting sees, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today or whether a time you type for a new task is taken, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task, and ask Schedule when a meeting linked to a task is"
         },
         {
           "id": "portal.api",

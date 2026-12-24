@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AppIcon, Avatar, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, spokenKeys, useExit, useFocusScope, longTip, enterWord, isApplePlatform } from "@mini/kit";
 import { useSettledText } from "../pages/common/said";
 import { LeadTile } from "./LeadTile";
-import type { ActionInfo } from "@mini/types";
+import type { ActionInfo, MiniEvent } from "@mini/types";
 import type { TextInsertKeep } from "@mini/types/textInsert";
 import { needsComputer } from "@mini/types/needsComputer";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
@@ -90,7 +90,7 @@ import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, getFromForm, getQuestion, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, wantForm, wantRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
-import { readSetting, paletteScoped, peerWindows } from "../state/store";
+import { eventTaps, readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
 import { MORE_ICON, MORE_KINDS, opensWords } from "./palette/moreKinds";
 import { RECALL_SCOPE_GROUP_KEY, groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel, withScopedRecall } from "./palette/scope";
@@ -130,7 +130,7 @@ import { useFloating } from "./palette/useFloating";
 import { isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
-import { shellAppActions } from "../state/nativeAppMenu";
+import { mayRun, runnable, usableAppActions } from "../state/teamWrites";
 import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { foundWords, reloadFoundWords } from "../state/foundWords";
@@ -185,6 +185,7 @@ import { InProjectDetail, inProjectActions, inProjectVerb, runInProject, useInPr
 import { foundWords as wordsToFind, useLead } from "./palette/leadUse";
 import { searchFound } from "../state/foundSlips";
 import { lettingGo } from "../state/letGo";
+import { keptLists } from "../state/keptLists";
 import { personOf } from "./palette/people";
 import { PersonDetail } from "./palette/PersonDetail";
 import { usePeople, type PeopleDeps } from "./palette/usePeople";
@@ -598,8 +599,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The host's full list (descriptions and input schemas, which the palette's search and forms need; slim app rows carry
   // neither) replaces the slim rows once it arrives, so app actions show on the first render with no request in the way.
   const [fetched, setFetched] = useState<ActionInfo[] | null>(null);
-  const slimActions = shellAppActions.value;
-  const actions = fetched ?? slimActions;
+  const slimActions = usableAppActions.value;
+  // Without what the person may not do here (state/teamWrites.ts): every row that makes, changes or sends something looks in this list for its action.
+  const actions = useMemo(() => (fetched ? runnable(fetched) : slimActions), [fetched, slimActions]);
   // Refetch when the catalog changes or the set of app actions does (install, uninstall, enable): an app that carries no
   // actions (or a count change that leaves the actions alone) changes nothing the host's list would add.
   const actionKey = useMemo(() => slimActions.map((a) => `${a.appId}/${a.id}`).join("\n"), [slimActions]);
@@ -772,6 +774,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     void freshSearchRows().then(() => { if (live && allRows.peek() !== had) setRowsRead((n) => n + 1); });
     return () => { live = false; };
   }, [readRows, ws, session.seq]);
+  // What an app answers whatever is typed is not asked for again at each pause (state/keptLists.ts).
+  const lists = useState(() => keptLists())[0];
+  useEffect(() => {
+    const tap = (ev: MiniEvent) => { lists.heard(ev, actions); };
+    eventTaps.add(tap);
+    return () => { eventTaps.delete(tap); };
+  }, [lists, actions]);
+  useEffect(() => { lists.forget(); }, [lists, ws, session.seq, locked]);
   useEffect(() => {
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross((c) => (!c.q && c.workspace === ws && !c.hits.length && !c.failed.length ? c : { q: "", workspace: ws, hits: [], failed: [] })); return; }
@@ -785,7 +795,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setCross({ ...r, q: query, source, place: only?.word });
     };
     const asked = lettingGo(api.invoke);
-    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, asked.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, lists.through(asked.invoke), contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [q, scope, actions, locked, ws, source, stops, only, rowsRead]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
@@ -960,7 +970,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Recipes' lab "Recipes for the app you're in" (palette/recipesHere.ts): one row for the app the launcher is open over; null with it off.
   const front = standalone || focused.value?.appId === CORE ? null : focused.value;
   const recipesHere = useRecipesHere({ on: !standalone, appId: front?.appId, name: paneApp, actions, before: () => { follow.current ??= searchSelection.current; } });
-  const built = useMemo(() => [...buildItems(actions), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  const built = useMemo(() => [...buildItems(actions).filter((it) => { const d = launchOf(it); return d?.from !== "app" || !d.command.action || mayRun({ id: d.command.action }); }), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);

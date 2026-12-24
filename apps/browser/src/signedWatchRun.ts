@@ -110,7 +110,7 @@ async function tell(): Promise<void> {
   const notice = (text: string, params: Record<string, unknown>) => mini.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params }, deliver: true }).catch(() => {});
   // After quiet hours there can be many at once.
   if (said && said.length > 2) await notice(`Something is new on ${said.length} pages you watch with your sign-in.`, {});
-  else for (const w of said ?? []) await notice(signedNotice(w), { url: w.url });
+  else for (const w of said ?? []) await notice(signedNotice(w), { url: w.url, historyProfile: w.profile ?? null }); // the tab of that profile, never another account's
 }
 
 /** Marks of a page that may no longer be read, or that was not read for a month, go. */
