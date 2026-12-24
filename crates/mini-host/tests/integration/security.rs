@@ -2278,6 +2278,9 @@ async fn an_app_answers_other_programs_only_from_an_open_view_and_only_as_long()
     let (st, r) = t.delete(&format!("/api/v1/apps/{id}"), &t.shell).await;
     assert_eq!(st, 200, "{r}");
     assert!(gone(port).await, "the app is gone and the port is not");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- allowing a declined access later
 
 const LATER: &str = "dev.test.later";
