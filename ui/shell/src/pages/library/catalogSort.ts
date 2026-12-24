@@ -27,8 +27,9 @@ export function sortCatalog<T extends Pick<RichEntry, "name" | "packageId">>(ent
   return [...entries].sort((a, b) => (opens.get(b.packageId) ?? 0) - (opens.get(a.packageId) ?? 0) || byName(a, b));
 }
 
-/** "4 apps", or "1 of 4 apps" while a search, scope or kind narrows the list. */
-export function countLine(shown: number, total: number, narrowed: boolean): string {
+/** "4 apps", "1 of 4 apps" while a search, scope or kind narrows the list, or "1 theme" on the Themes shelf, which holds nothing else. */
+export function countLine(shown: number, total: number, narrowed: boolean, themes = false): string {
+  if (themes) return `${shown} ${shown === 1 ? "theme" : "themes"}`;
   const noun = (n: number) => (n === 1 ? "app" : "apps");
   return narrowed && shown !== total ? `${shown} of ${total} ${noun(total)}` : `${shown} ${noun(shown)}`;
 }

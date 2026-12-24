@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, useListMotion } from "@mini/kit";
 import { explain } from "./core";
 import type { BlockedBy, Column, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -157,6 +157,8 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     finally { pending.current = false; setBusy(false); }
   };
 
+  const listRef = useRef<HTMLUListElement>(null);
+  useListMotion(listRef, blockers.map((b) => b.id));
   if (!canEdit && blockers.length === 0) return null;
   const finder = canEdit && !full && (
     <div class="dep-add">
@@ -179,11 +181,11 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     <div class="blockers" role="group" aria-label="Blocked by">
       {blockers.length > 0 && <div class="cap">{open.length ? "Blocked by" : "Was blocked by"}</div>}
       {blockers.length > 0 && (
-        <ul class="dep-list">
+        <ul ref={listRef} class="dep-list">
           {blockers.map((b) => {
             const status = statusOf(b.id);
             return (
-            <li key={b.id} class={b.done ? "done" : ""}>
+            <li key={b.id} data-flip-key={b.id} class={b.done ? "done" : ""}>
               {onOpenTask && onBoard.has(b.id)
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}

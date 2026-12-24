@@ -8,18 +8,18 @@
 // the spot's line is, as a share in twentieths. Never the file's words, the line number or how long the file is. Once, with
 // nothing, when the lab goes off. Memory only on both sides; nothing is stored or published in the sidebar entry, and a press
 // does what it did.
+import {
+  GRAVITY_SPOTS,
+  MARK_STEPS,
+  MAX_PLACE_MARKS,
+  marksTeller,
+  type GravityWord,
+  type MarksTeller,
+  type PlaceMark,
+} from "@mini/sdk/gravity";
 import { isSpot, lineColOf, pinnable, resolveSpot, type FileSpot, type Places } from "./place";
 
-/** The message the shell reads (ui/shell/src/state/gravitySpotsMsg.ts `GRAVITY_SPOTS`). */
-export const GRAVITY_SPOTS = "gravity.spots";
-
-/** One kept spot: the file's row id, which of its places (null for the first), and how far down the file (0 to 1). */
-export interface PlaceMark { row: string; place: string | null; at: number }
-
-/** How fine the share is: never finer than a twentieth of the file. */
-export const MARK_STEPS = 20;
-/** At most this many marks in one message (the shell reads no more). */
-export const MAX_PLACE_MARKS = 200;
+export { GRAVITY_SPOTS, MARK_STEPS, MAX_PLACE_MARKS, marksTeller, type GravityWord, type MarksTeller, type PlaceMark };
 
 /** How far down a file of `lines` lines its `line` is (both 1-based), in twentieths: the first line is the top, the last the end. */
 export function shareOfLine(line: number, lines: number): number {
@@ -61,38 +61,4 @@ export function fileMarks(places: Places, textOf: (path: string) => string | nul
     }
   }
   return out;
-}
-
-/** What the shell said of Gravity: on or off, and a way to hear it change (placeLight.ts `gravityLab`). */
-export interface GravityWord { readonly on: boolean; subscribe(fn: (on: boolean) => void): () => void }
-
-type Post = (msg: { type: string; marks: PlaceMark[] }) => void;
-const postToShell: Post = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
-
-export interface MarksTeller {
-  /** The newest marks the Editor worked out (on each publish of its pinned files). Told at once while the lab is on. */
-  set(marks: readonly PlaceMark[]): void;
-  /** Stop hearing the lab. */
-  stop(): void;
-}
-
-/**
- * Keep the shell told where the kept spots are while the lab is on: nothing said while it is off; when it goes on, the marks
- * known then; after that, only a change; once, with nothing, when it goes off.
- */
-export function marksTeller(lab: GravityWord, post: Post = postToShell): MarksTeller {
-  let marks: PlaceMark[] = [];
-  let last: string | null = null;
-  const tell = () => {
-    const now = lab.on ? marks : [];
-    const sig = JSON.stringify(now);
-    if (last === null ? !lab.on : sig === last) return;
-    last = sig;
-    post({ type: GRAVITY_SPOTS, marks: now });
-  };
-  const off = lab.subscribe(tell);
-  return {
-    set(next) { marks = next.slice(0, MAX_PLACE_MARKS); tell(); },
-    stop() { off(); },
-  };
 }

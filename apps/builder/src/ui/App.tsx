@@ -38,6 +38,7 @@ import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
+import { afterTurn } from "../core/afterTurn";
 import { type AppMark, type AppPicture, markOf, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
@@ -281,6 +282,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
+  const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
   const runCtl = useRef<AbortController | null>(null);
   const answer = useRef<((ok: boolean) => void) | null>(null);
@@ -299,8 +301,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [keysOpen, setKeysOpen] = useState(false);
   // More › About this app.
   const [aboutOpen, setAboutOpen] = useState(false);
-  // It is about one app: opening another (a row in the sidebar, Start) closes it.
-  useEffect(() => { setAboutOpen(false); }, [draft.projectId, atStart]);
+  // Everything laid over the working screen is about one app: opening another (a row in the sidebar, Start) closes it.
+  useEffect(() => { setAboutOpen(false); setChangesAt(null); setAnotherAt(null); setNotesOpen(false); }, [draft.projectId, atStart]);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
   const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
@@ -312,7 +314,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A narrow window shows the app or the chat. It opens on the app, and turns to the chat when only the person can go on: a
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
-  const needsAnswer = Boolean(planAsk || running?.uses || running?.approval?.length);
+  const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length);
   useEffect(() => { if (needsAnswer || (unsent && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   const [lens, setLens] = useState<Lens>("build");
@@ -335,6 +337,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(null);
   const history = useRef(new History(initial));
   const edited = useRef(false);
+  // The draft as it was last read from or written to storage. One that has not changed since is not written again when it is
+  // left: another view of Builder may have saved a newer version of the same app.
+  const stored = useRef<Draft>(initial);
   const currentDraft = useRef<Draft | null>(initial);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const switchSeq = useRef(0);
@@ -438,6 +443,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [asked, setAsked] = useState<(Asked & { after: number })[]>([]);
   const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
   const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
+  // What only the chat says: an answer being written or why there is none, what is still wrong, and why the line waits.
+  const saysInChat = Boolean(answering || askProblem || problem || lineHold);
+  useEffect(() => { if (saysInChat) setSide("chat"); }, [saysInChat]);
   const askCtl = useRef<AbortController | null>(null);
   // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
   const [waysLab, setWaysLab] = useState(() => { try { return waysOn(labs()); } catch { return false; } });
@@ -578,6 +586,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     cancelPendingSave();
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
+      stored.current = draft;
       void host.store.save(draft);
     }, 400);
     return cancelPendingSave;
@@ -587,6 +596,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const d = currentDraft.current;
     if (!d) return;
     cancelPendingSave();
+    stored.current = d;
     void host.store.save(d);
     setSaved(d);
     setSaves((n) => n + 1);
@@ -765,6 +775,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     keepTogether((k) => withEnd(k, r.turn, end));
     pushTogether();
   };
+  /** Keeps a draft that is not the one on screen, and leaves the one on screen as the app Builder opens on next. */
+  const keepElsewhere = async (d: Draft) => {
+    await host.store.save(!d.name.trim() && d.app ? { ...d, name: d.app.header.name } : d);
+    const stay = currentDraft.current;
+    if (stay?.projectId) { stored.current = stay; await host.store.save(stay); }
+  };
+  /** What Publish made of the app: its id, its version and what was sent. Only those are kept, whatever else changed meanwhile. */
+  const keepPublished = async (d: Draft) => {
+    const only = (now: Draft): Draft => ({ ...now, id: d.id, version: d.version, ...(d.sent ? { sent: d.sent } : {}) });
+    const now = currentDraft.current;
+    if (now && now.projectId === d.projectId) { update(only(now)); save(); return; }
+    if (!d.projectId) return;
+    try { await keepElsewhere(only(await host.store.project(d.projectId))); } catch { /* deleted meanwhile: nothing to keep it with */ }
+  };
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
   const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
@@ -905,7 +929,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           setPins((now) => now.filter((p) => !lit.includes(p.path)));
           if (!editMode) setPointing(false);
         }
-        const next = result.draft;
+        const next = afterTurn(base, result.draft, currentDraft.current);
+        if (!next) {
+          // Another app was opened meanwhile (outside Mini, where it cannot open in a view of its own): the change is kept with
+          // the app it was made for, and nothing on screen moves.
+          await keepElsewhere(result.draft);
+          return;
+        }
         const kept = next.app?.turns[next.app.head];
         const was = kept?.parent && kept.parent !== kept.sha ? next.app?.snapshots[kept.parent] : undefined;
         if (whereLab && kept && typeof was === "string") setTour((t) => ({ key: (t?.key ?? 0) + 1, before: was, sha: kept.sha }));
@@ -958,6 +988,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const startApp = async (ask: string, ctl = new AbortController()) => {
     if (runCtl.current !== ctl) runCtl.current?.abort();
     runCtl.current = ctl;
+    const chat = `new-${Date.now()}`;
+    setNewChat({ id: chat });
     setAtStart(false);
     setWorking(true);
     setRunning({ ask });
@@ -966,7 +998,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       const base = currentDraft.current ?? draft;
       cancelPendingSave();
-      await host.store.save(base);
+      if (stored.current !== base) await host.store.save(base);
       const fresh = await host.store.create("");
       // Trail (Labs): the new app keeps the path its words came by. Kept on this device; the app is made either way.
       const trail = pendingTrail.current;
@@ -980,6 +1012,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (sketch && trailLabNow.current && fresh.projectId) sketches.keep({ project: fresh.projectId, ...sketch });
       if (runCtl.current !== ctl) return;
       update(fresh);
+      setNewChat({ id: chat, ...(fresh.projectId ? { project: fresh.projectId } : {}) });
       await runAsk(ask, fresh, ctl);
     } catch (e) {
       if (runCtl.current !== ctl) return;
@@ -1228,9 +1261,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       const leaving = currentDraft.current;
       cancelPendingSave();
-      if (leaving && hasRecentWork(leaving)) await host.store.save(leaving);
+      if (leaving && stored.current !== leaving && hasRecentWork(leaving)) await host.store.save(leaving);
       const next = await host.store.project(id);
       if (switchSeq.current !== seq) return;
+      stored.current = next;
+      setNewChat((c) => (c?.project ? c : null));
       update(next);
       setProblem(undefined);
       setUnsent(null);
@@ -1272,6 +1307,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const read = readPromptArrival(params, Date.now(), { screen: trailLabNow.current });
     if (!read) return;
     if (!host.model) return;
+    // A build here goes on: the words open Start in a view of their own.
+    if (runCtl.current && host.another) { host.another(params as Record<string, unknown>); return; }
     if (!read.ok) { setArrival(null); setArrivalProblem(read.reason); setWorking(false); setAtStart(true); return; }
     const h = read.value;
     if (handedIn.current.has(h.id)) return;
@@ -1564,7 +1601,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // top of the notes list.
   const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks, feedbackHome.notes,
     feedbackHome.hasBoard);
-  const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
+  const [fillAsk, setFillAsk] = useState<{ ask: string; key: number; project?: string }>();
+  const fillBox = (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1, ...(currentDraft.current?.projectId ? { project: currentDraft.current.projectId } : {}) }));
+  // The last words the box took, so coming back to the chat does not put them in again.
+  const filledKey = useRef(0);
+  // The chat of an app being started exists a moment before the app does, and stays the same chat once it has one.
+  const chatKey = newChat && (!newChat.project || newChat.project === draft.projectId) ? newChat.id : (draft.projectId ?? "");
+  // What is typed and not sent yet, by app: it waits in that app's box, never in another's.
+  const typed = useRef(new Map<string, string>());
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
   // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
@@ -1586,7 +1630,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
   // The sketch beside the app (Labs, Trail; ui/SketchBeside.tsx): an app made from a sketch shows it, part for part, beside the preview.
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
-    onPoint: setPointedPart, onAdd: (ask) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) });
+    onPoint: setPointedPart, onAdd: (ask) => fillBox(ask) });
 
   const inMini = useMemo(() => new Set(Object.keys(appIds).filter((id) => installedIds.has(appIds[id] ?? ""))), [appIds, installedIds]);
   if (atStart) {
@@ -1621,7 +1665,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
@@ -1654,7 +1698,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
-          publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
+          publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
@@ -1665,7 +1709,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onPoint={(n) => setPointedPart(n?.part ?? null)}
-          onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
+          onChange={(n) => fillBox(changeRequest(n))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
           inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }}
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
@@ -1691,7 +1735,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </div>
         )}
         <div class="bd-work">
-          <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={chatKey} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -1714,7 +1758,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
             } } : {})}
-            {...(fillAsk ? { fill: fillAsk } : {})}
+            {...(fillAsk && fillAsk.project === draft.projectId && fillAsk.key !== filledKey.current ? { fill: fillAsk } : {})} onFilled={(key) => { filledKey.current = key; }}
+            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); } }}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -1733,11 +1778,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           <div class="bd-work-stage">
             {draft.app
               ? (previewMod
-                ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
+                ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
-                    {...(sizesLab ? { sizes: { onFix: (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) } } : {})}
+                    {...(sizesLab ? { sizes: { onFix: (ask: string) => fillBox(ask) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(whereLab ? { where: {
@@ -1758,7 +1803,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <BuildStage step={running.step} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
-                      edit={() => setFillAsk((f) => ({ ask: splitPointed(unsent.ask).said, key: (f?.key ?? 0) + 1 }))} />
+                      edit={() => fillBox(splitPointed(unsent.ask).said)} />
                   : <EmptyStage asked={Boolean(planAsk)} />}
           </div>
         </div>
@@ -1779,7 +1824,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
           <AppDetails name={activeTitle} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
-            onAsk={(ask) => { setSide("chat"); setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })); }}
+            onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             onDownload={async () => {
               const d = currentDraft.current;
               if (!d) return;

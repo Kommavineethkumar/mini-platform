@@ -95,6 +95,10 @@ export interface ThreadProps {
    * again; nothing is sent until they send it.
    */
   fill?: { ask: string; key: number };
+  /** The box has taken the words of this key. */
+  onFilled?: (key: number) => void;
+  /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. */
+  words?: { get: () => string; set: (text: string) => void };
   /** Shown above the chat (Versions in pictures, Labs). */
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
@@ -376,8 +380,11 @@ export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined
   return undefined;
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
-  const [text, setText] = useState("");
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
+  const [text, setText] = useState(() => words?.get() ?? "");
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+  useEffect(() => { wordsRef.current?.set(text); }, [text]);
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
   // Nothing more can be asked for until the change that runs is done, or one of those in line has started.
   const waits = running !== undefined && (!lineUp || lineFull);
@@ -458,10 +465,13 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const fillKey = fillAsk?.key;
   const fillRef = useRef(fillAsk);
   fillRef.current = fillAsk;
+  const onFilledRef = useRef(onFilled);
+  onFilledRef.current = onFilled;
   useEffect(() => {
     const fillAsk = fillRef.current;
     if (fillKey === undefined || !fillAsk) return;
     setText(fillAsk.ask);
+    onFilledRef.current?.(fillKey);
     setFilled(null);
     boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
     // Only a new key fills the box again; the words in it are the person's from then on.

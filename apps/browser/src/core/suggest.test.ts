@@ -199,6 +199,13 @@ describe("international hosts in rows", () => {
     expect(rows[0]).toMatchObject({ kind: "tab", tabId: "t9", url: idn, sub: "bücher.de" });
   });
 
+  it("never offers an empty new tab, so typing in one does not list itself", () => {
+    const here = tab("t9", "mini://newtab", "");
+    const rows = addressSuggestions("a", here, { ...only, tabs: [here, tab("t8", "https://example.com/a", "A page")] });
+    expect(rows.some((r) => r.url === "mini://newtab")).toBe(false);
+    expect(rows.some((r) => r.tabId === "t8")).toBe(true);
+  });
+
   // Known limit, pinned so a later change is deliberate: matching still uses the address as the engine reports it.
   it("still matches the xn-- form, not the Unicode text", () => {
     const input = { ...only, history: [hist(idn, "Books")] };
