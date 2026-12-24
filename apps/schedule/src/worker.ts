@@ -254,8 +254,9 @@ export default defineWorker<ScheduleActions>({
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
         await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start, via });
-        // a routine can wait for this (docs/design/cross-app-flow.md); a private event says no more than its card does
-        for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? { title: PRIVATE_TITLE } : { eventId: d.o.eventId, title: clean(d.o.value.title, 120) || "An event" }), startsAt: d.start });
+        // a routine can wait for this (docs/design/cross-app-flow.md); a private event is named only if the person lets others read those
+        const named = chatReadsPrivate(ctx.settings);
+        for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? {} : { eventId: d.o.eventId }), title: d.o.private && !named ? PRIVATE_TITLE : clean(d.o.value.title, 120) || "An event", startsAt: d.start });
         return { told: due.length };
       }
       if (told.shown !== undefined && told.shown <= now) await clearNote(ctx, told);

@@ -866,8 +866,8 @@
     {
       "key": "chatReadsPrivate",
       "type": "boolean",
-      "title": "Let Chat read my Only me events",
-      "description": "Chat then sees the title, people, notes and link of events only you can see. The chat stays private: it is kept out of shared lists and Rooms. Off by default; Chat then sees only that you are busy.",
+      "title": "Let Chat and routines read my Only me events",
+      "description": "Chat then sees the title, people, notes and link of events only you can see. The chat stays private: it is kept out of shared lists and Rooms. A routine that starts when an event is about to start gets its title. Off by default; Chat then sees only that you are busy, and a routine gets “A private event”.",
       "default": false
     }
   ],

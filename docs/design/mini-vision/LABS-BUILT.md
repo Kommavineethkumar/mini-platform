@@ -67,6 +67,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Say what you want done | Terminal app setting `labsSayIt` | Terminal, More › Say what you want done…, and the button beside the status pill after a command fails | Off: asked with a stand-in model; real models' answers need a check in a running Mini |
 | Project set-ups | Terminal app setting `labsSetups` | Terminal, More › Save these tabs as a set-up… and Open a set-up… | Off: profiles and SSH connections are not saved; not yet seen in a running Mini |
 | Ideas from what you repeat | Recipes app setting `labsRecipeIdeas` | Recipes, a fold above the recipes when something repeats | Off: not yet tried on a real activity log; not yet seen in a running Mini |
+| Check a web page by itself | Recipes app setting `labsPageWatch` | Recipes, Watch a web page: Make it a routine | Off: the whole way seen with a stand-in for the window's page; not yet seen in Mini's own window |
 | See what a reference points to | Reader app setting `labsReferences` | Reader, point at a reference, or press an underlined one in the reading view | Off: English words only; not yet seen in a running Mini |
 | Review notes on the page | Reader app setting `labsReviewMarks` | Reader, with a review open: a marker in the margin, or a comment in the panel | Off: only comments on the revision shown; not yet seen in a running Mini |
 | Team highlights | Reader app setting `labsTeamMarks` | Reader, with a PDF open in a team workspace: More › Share highlights with … | Off: PDFs only, none in the reading view |

@@ -14,7 +14,9 @@ import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
 import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
+import { watchesPage } from "../watchPage";
 import { bringIntoView, focusFell } from "./focus";
+import { useLab } from "./useLab";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
 import { FolderField, NoteField } from "./ThingField";
@@ -240,6 +242,8 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (fn: () => void) => () => { setMenu(null); fn(); };
   const steps = stepsText(recipe);
+  const pageWatch = useLab("labsPageWatch");
+  const byHand = watchesPage(recipe) && !pageWatch;
   const footer = <div class="rc-foot">
     <IconButton icon="more" label="More for this recipe" haspopup="menu" expanded={menu !== null} onClick={(e) => {
       const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -247,7 +251,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
     }} />
     <div>
       {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}
-      <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
+      {!byHand && <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>}
       <Button kind={review === null ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
     </div>
     {menu && (
@@ -261,6 +265,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   </div>;
   const does = <>
     <StepsPreview recipe={recipe} />
+    {byHand && <div class="rc-sub">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
     <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
       installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
   </>;

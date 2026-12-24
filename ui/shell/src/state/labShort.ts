@@ -312,6 +312,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
   recipeideas: "Offers a recipe for things you do again and again.",
+  pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   routineweek: "See when your routines run over the next seven days.",
