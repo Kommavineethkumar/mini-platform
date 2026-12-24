@@ -22,12 +22,12 @@ export function scrollToShow(block: Span, view: Span): number {
 }
 
 /** What to show of an app in the list: its own row with its items, else its row in use, else its first. */
-function blockOf(nav: HTMLElement, appId: string): { block: Span; at?: Span | undefined } | null {
+function blockOf(nav: HTMLElement, appId: string): { block: Span; at?: Span | undefined; box?: Element | null } | null {
   const span = (el: Element | null | undefined): Span | undefined => { const r = el?.getBoundingClientRect(); return r && r.bottom > r.top ? { top: r.top, bottom: r.bottom } : undefined; };
   const own = [...nav.querySelectorAll<HTMLElement>(".sb-openapp[data-front]")].find((el) => el.dataset.openApp === appId);
   if (own) {
     const top = span(own), items = own.nextElementSibling?.classList.contains("sb-appitems") ? own.nextElementSibling : null;
-    return top ? { block: { top: top.top, bottom: span(items)?.bottom ?? top.bottom }, at: span(items?.querySelector(".sb-item.sel")) } : null;
+    return top ? { block: { top: top.top, bottom: span(items)?.bottom ?? top.bottom }, at: span(items?.querySelector(".sb-item.sel")), box: items } : null;
   }
   const rows = [...nav.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].filter((el) => el.dataset.entry?.startsWith(keyOf({ appId, id: "" })));
   const row = span(rows.find((r) => r.classList.contains("sel")) ?? rows[0]);
@@ -52,6 +52,11 @@ export function useFrontReveal(list: RefObject<HTMLElement>): void {
         if (!nav || document.activeElement?.closest(".sb-filter") || sbDrag.peek() || sbKeyLift.peek()) return;
         const found = blockOf(nav, id);
         if (!found) { if (--tries > 0) frame = requestAnimationFrame(reveal); return; }
+        // The app's rows in their own box first: the one in use shows there.
+        if (found.at && found.box) {
+          const own = found.box.getBoundingClientRect(), by = scrollToShow(found.at, { top: own.top, bottom: own.bottom });
+          if (by && found.box.scrollHeight > found.box.clientHeight + 1) { found.box.scrollTop += by; found.at = { top: found.at.top - by, bottom: found.at.bottom - by }; }
+        }
         const box = nav.getBoundingClientRect(), view = { top: box.top, bottom: box.bottom };
         const by = scrollToShow(found.block, view);
         // An app with more rows than fit starts at its name, unless the row in use is further down.

@@ -61,6 +61,8 @@ describe("in the Browser layout", () => {
     press(root.querySelector('[aria-label="Unfold Canvas"]'));
     expect(root.querySelector('[aria-label="Roadmap"]')).not.toBeNull();
     expect(layout.value.items[0]?.appId).toBe("notes");
+    // How many rows it draws, so a long list gives up its room first and a short one never keeps more than it uses (openApps.css).
+    expect(root.querySelector<HTMLElement>(".sb-appitems")?.style.getPropertyValue("--rows")).toBe("2");
     press(root.querySelector('[aria-label="Roadmap"]'));
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Roadmap" }), "activate");
   });
