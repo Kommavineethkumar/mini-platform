@@ -8,7 +8,7 @@ const asha = { id: "u1", name: "Asha", manages: false }, ben = { id: "u2", name:
 const who = ({ id, name }: { id: string; name: string }) => ({ id, name });
 const drill: Item = { kind: "item", name: "Drill", place: "Shelf", owner: who(asha) };
 const at = (id: string, value: Entry["value"], by = "u1", when = 1): Entry => ({ id, value, seq: 1, by, at: when });
-const row = (item: Item, me = asha, asks: Entry[] = []) => { const r = rowsOf([at("i:1", item), ...asks], me.id)[0]; if (!r) throw new Error("no row"); return r; };
+const row = (item: Item, me = asha, asks: Entry[] = []) => { const r = rowsOf([at("i:1", item), ...asks], me.id, DAY)[0]; if (!r) throw new Error("no row"); return r; };
 
 describe("what may be in the room", () => {
   it("takes what the app writes, and nothing else", () => {
@@ -183,7 +183,7 @@ it("keeps a small picture beside its thing, and nothing but a picture", () => {
   for (const bad of [{ kind: "picture", url: "https://example.com/a.jpg" }, { kind: "picture", url: "data:image/svg+xml;base64,AAAA" }, { kind: "picture", url: `${url}"` }, { kind: "picture", url: url + "A".repeat(9000) }, { kind: "picture", url, by: "Asha" }, drill])
     expect(entryProblem("p:1", bad), JSON.stringify(bad).slice(0, 80)).not.toBeNull();
   expect(entryProblem("p:1~u1", picture.value)).not.toBeNull();
-  expect(rowsOf([at("i:1", drill), at("i:2", drill), picture], "u1").map((r) => r.picture)).toEqual([url, undefined]);
+  expect(rowsOf([at("i:1", drill), at("i:2", drill), picture], "u1", DAY).map((r) => r.picture)).toEqual([url, undefined]);
   // Left behind by a thing that is no longer shared: whoever put it there clears it away.
   expect(leftOver([picture], "u1")).toEqual([picture]);
   expect(leftOver([picture], "u2")).toEqual([]);
@@ -191,7 +191,7 @@ it("keeps a small picture beside its thing, and nothing but a picture", () => {
 });
 
 it("finds a thing by its name, its place or who has it", () => {
-  const rows = rowsOf([at("i:1", handTo(drill, ben, DAY)), at("i:2", { ...drill, name: "Écran", place: "Room 2" })], "u1");
+  const rows = rowsOf([at("i:1", handTo(drill, ben, DAY)), at("i:2", { ...drill, name: "Écran", place: "Room 2" })], "u1", DAY);
   expect(search(rows, "ben dri").map((r) => r.item.name)).toEqual(["Drill"]);
   expect(search(rows, "ecran").map((r) => r.item.name)).toEqual(["Écran"]);
   expect(sumText(rows)).toBe("2 things, 1 in use");

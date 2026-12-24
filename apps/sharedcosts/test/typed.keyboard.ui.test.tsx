@@ -57,8 +57,8 @@ const cost = { id: "e", kind: "cost", what: "Taxi", date: "2026-12-20", amount: 
 
 /** `sets`: how many boxes and choices there are to change, so that a form that was not drawn whole does not pass. */
 const FORMS: [name: string, sets: number, form: Form][] = [
-  ["Add a cost", 14, (onClose) => <CostForm desk={desk} group={group} onSave={done} onClose={onClose} />],
-  ["Edit cost", 18, (onClose) => <CostForm desk={desk} group={group} entry={cost} onSave={done} onClose={onClose} />],
+  ["Add a cost", 15, (onClose) => <CostForm desk={desk} group={group} onSave={done} onClose={onClose} />],
+  ["Edit cost", 19, (onClose) => <CostForm desk={desk} group={group} entry={cost} onSave={done} onClose={onClose} />],
   ["Record a payment", 5, (onClose) => <PaymentForm desk={desk} group={group} onSave={done} onClose={onClose} />],
   ["New group", 3, (onClose) => <NewGroupDialog currency="INR" onSave={done} onClose={onClose} />],
   ["Split what this trip costs", 4, (onClose) => <NewGroupDialog name="Tuscany" currency="EUR" trip={{ people: ["Ana"], groups: [{ id: "g", name: "Goa" }], onUse: done }} onSave={done} onClose={onClose} />],

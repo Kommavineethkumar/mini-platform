@@ -30,16 +30,16 @@ function ForField({ people, value, onChange }: { people: readonly Someone[]; val
   );
 }
 
-export function BookingForm({ booking, found, trip, people = [], claim = false, onSave, onBack, onClose }: { booking?: BookingOut; found?: Suggestion; trip: TripRow; /** Who can have booked it, on a shared trip. */ people?: readonly Someone[]; /** The person says that they booked it now. */ claim?: boolean; onSave: (v: BookingValues) => Promise<void>; onBack?: () => void; onClose: () => void }) {
-  const given: Partial<BookingOut> | undefined = booking ?? found;
-  const [v, setV] = useState<BookingValues>(() => ({ type: given?.type ?? "other", ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, (given as Partial<BookingValues> | undefined)?.[k] ?? ""])) as Record<(typeof TEXT_FIELDS)[number], string>) }));
+export function BookingForm({ booking, found, trip, people = [], claim = false, mine = false, onSave, onBack, onClose }: { booking?: BookingOut; found?: Suggestion; trip: TripRow; /** Who can have booked it, on a shared trip. */ people?: readonly Someone[]; /** The person says that they booked it now. */ claim?: boolean; /** Their own way there or home, so it is for them alone to begin with. */ mine?: boolean; onSave: (v: BookingValues) => Promise<void>; onBack?: () => void; onClose: () => void }) {
+  const given: Partial<BookingOut> | undefined = booking ?? found, other: BookingType = mine ? "flight" : "other";
+  const [v, setV] = useState<BookingValues>(() => ({ type: given?.type ?? other, ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, (given as Partial<BookingValues> | undefined)?.[k] ?? ""])) as Record<(typeof TEXT_FIELDS)[number], string>) }));
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
   // A code that a teammate shared is not this person's to take away from the others.
   const askWho = !!trip.shared && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
   const me = people.find((p) => p.you)?.id ?? "", was = booking && (booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
-  const [its, setIts] = useState<string[]>(booking?.for ?? []), were = useRef(its), moved = its.join() !== were.current.join();
-  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}), ...(moved ? { for: its } : {}) }));
+  const kept = booking?.for ?? [], [its, setIts] = useState<string[]>(mine ? [me] : kept), were = useRef(its), moved = its.join() !== were.current.join();
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}), ...(its.join() !== kept.join() ? { for: its } : {}) }));
   // What was read out of a mail is lost with the form, so it counts as typed from the start.
   const opened = useOpened();
   const codeRow = useRef<HTMLDivElement>(null);
@@ -60,7 +60,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
           </div>
         </div>}
         <div class="tr-row tr-row-title">
-          <Field label="Title" {...wrong(v.title)} value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus={!claim} />
+          <Field label="Title" {...wrong(v.title)} value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? other }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus={!claim} />
           <Select label="Kind" value={v.type} onChange={(type) => { setChosen(true); set("type")(type); }} options={BOOKING_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
         </div>
         <fieldset class="tr-row"><legend class="lbl">{words.start}</legend>

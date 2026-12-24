@@ -1,13 +1,14 @@
 // The Bots page: every bot as a card (its avatar in the state it is in now, its name, its line, what it is doing in
 // words and the last thing it said), the ones that need the person first; a card opens that bot's chat. Under the
-// cards, the templates a new bot can start from. With no bot yet it says what a bot is, and offers to make one.
+// cards, the templates a new bot can start from: the few anyone could use, the rest behind one press. With no bot yet it says what a bot is, and offers to make one.
 import { Button, Empty, Skeleton, useListMotion } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
 import { BotFace, BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
-import { templateChoices, templateSeed } from "./draft";
+import { type BotTemplate, isEveryday, templateChoices, templateSeed } from "./draft";
+import { ForYou } from "./Looks";
 import { botRoster, recentBots } from "./roster";
 import { teamScope } from "../workScope";
 
@@ -21,6 +22,36 @@ const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and
  * Under the tagline, a ready-to-run template says what it brings in plain words, the quietest line of the row.
  */
 const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
+const FIRST = TEMPLATES.filter(isEveryday);
+const REST = TEMPLATES.filter((t) => !isEveryday(t));
+
+function TemplateButton({ t, onNew }: { t: BotTemplate; onNew: (template?: string) => void }) {
+  return (
+    <button type="button" class="bots-template" data-template={t.id} aria-haspopup="dialog" onClick={() => onNew(t.id)}>
+      <BotLookFace look={{ seed: templateSeed(t.id) }} size="md" />
+      <span class="bots-template-text">
+        <b>{t.title}</b>
+        <span>{t.tagline}</span>
+        {t.brings && <span class="bots-template-brings" title={t.bringsDetail}>{t.brings}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** The templates: the few anyone could use, then the rest once asked for. Opening them moves the keyboard to the first new one. */
+function Templates({ onNew }: { onNew: (template?: string) => void }) {
+  const [all, setAll] = useState(false);
+  const rest = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (all) rest.current?.querySelector<HTMLElement>("button")?.focus(); }, [all]);
+  return (
+    <section class="bots-templates" aria-label="Start from a template">
+      <div class="lbl">Start from a template</div>
+      <div class="bots-template-grid">{FIRST.map((t) => <TemplateButton key={t.id} t={t} onNew={onNew} />)}</div>
+      {all && <div ref={rest} class="bots-template-grid">{REST.map((t) => <TemplateButton key={t.id} t={t} onNew={onNew} />)}</div>}
+      <div><Button size="sm" kind="ghost" icon={all ? "up" : "down"} expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer templates" : `Show ${REST.length} more templates`}</Button></div>
+    </section>
+  );
+}
 
 interface Loaded { bots?: Conversation[]; error?: string }
 
@@ -80,6 +111,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
               <h2 class="bots-title">Bots</h2>
               {newBot}
             </div>
+            <ForYou c={c} s={s} bots={roster.map((b) => b.conv)} onOpen={onOpen} />
             <ul ref={cards} class="bots-roster" aria-label="Your bots">
               {roster.map((b) => (
                 <li key={b.id} data-flip-key={b.id} class="bots-card" data-bot={b.id} data-state={b.state}>
@@ -97,21 +129,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
             </ul>
           </>
         )}
-        <section class="bots-templates" aria-label="Start from a template">
-          <div class="lbl">Start from a template</div>
-          <div class="bots-template-grid">
-            {TEMPLATES.map((t) => (
-              <button key={t.id} type="button" class="bots-template" data-template={t.id} aria-haspopup="dialog" onClick={() => onNew(t.id)}>
-                <BotLookFace look={{ seed: templateSeed(t.id) }} size="md" />
-                <span class="bots-template-text">
-                  <b>{t.title}</b>
-                  <span>{t.tagline}</span>
-                  {t.brings && <span class="bots-template-brings" title={t.bringsDetail}>{t.brings}</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
+        <Templates onNew={onNew} />
         <TeamBotsLink c={c} />
       </div>
     </div>

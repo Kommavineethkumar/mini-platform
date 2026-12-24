@@ -27,8 +27,8 @@ function actionLine(lane: Lane, c: CardView, mark?: TaskMark): string {
   return `- ${taskBox(mark)}${label}${c.card.text.replace(/\s+/g, " ").trim()}${sourceMarkdown(c.card)}${about ? ` (${about})` : ""}${heldBy(mark)}`;
 }
 
-/** The note's text under its title. `more` is what the summary adds after the lanes (reactions, themes). */
-export function recapNote(kind: Kind, board: Board, veiled: boolean, day: string, more = "", answers: AnswersFor = NO_ANSWERS, tasks: TasksFor = NO_TASKS): string {
+/** The note's text under its title. `more` is what the summary adds after the lanes (reactions, themes); `next`, when the follow-up is. */
+export function recapNote(kind: Kind, board: Board, veiled: boolean, day: string, more = "", answers: AnswersFor = NO_ANSWERS, tasks: TasksFor = NO_TASKS, next = ""): string {
   const under = (c: CardView, row: string) => [row, ...answers(c.id).map((a) => `  - ${a}`)];
   const order = LEAD[kind];
   const lanes = [...board.lanes].sort((a, b) => order.indexOf(a.lane.id) - order.indexOf(b.lane.id));
@@ -36,7 +36,7 @@ export function recapNote(kind: Kind, board: Board, veiled: boolean, day: string
   const parts = lanes.map(({ lane, cards }) => ({ title: lane.title, lines: mostVotesFirst(cards).filter((c) => !toDo(lane, c)).flatMap((c) => under(c, cardLine(c, false, tasks(c.id)))) }));
   // The lane that says what the session came to, the actions, then the rest.
   parts.splice(1, 0, { title: "Actions", lines: actions });
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", veiled ? "Votes hidden" : ""].filter(Boolean).join(" · ");
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", veiled ? "Votes hidden" : "", next].filter(Boolean).join(" · ");
   const sections = parts.filter((p) => p.lines.length > 0).map((p) => `## ${p.title}\n\n${p.lines.join("\n")}`);
   return `${[head, ...sections, more.trim()].filter(Boolean).join("\n\n")}\n`;
 }
