@@ -9,7 +9,7 @@ const rust = readFileSync(new URL("../../../crates/mini-host/src/everyday.rs", i
 const words = (s: string) => [...s.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 const rows = [...rust.matchAll(/^ {4}\("(\w+)", "([\w.]+)", &\[([^\]]+)\], "(\w+)"\),$/gm)].map((m) => ({ name: m[1]!, key: m[2]!, words: words(m[3]!), def: m[4]! }));
 const action = platform.actions.find((a) => a.id === "platform.settings.set.v1");
-const props = (action?.input as { properties: Record<string, { enum?: string[] }> }).properties;
+const props = (action?.input as unknown as { properties: Record<string, { enum?: string[] }> }).properties;
 
 describe("everyday settings, one list in three places", () => {
   it("the host and the shell keep the same keys, words and defaults", () => {
