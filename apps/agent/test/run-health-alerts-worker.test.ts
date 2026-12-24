@@ -41,6 +41,7 @@ function fakeCtx(o: { settings?: Record<string, unknown>; notify?: Notify; sched
         return r ?? {};
       }
       if (cap === "model" && op === "complete") throw Object.assign(new Error("model down"), { code: "unavailable", retryAfterMs: 0 });
+      if (cap === "model" && op === "models") return { models: [{ id: "host", provider: "host", kind: "openai", default: true }] };
       if (cap === "actions.invoke") return op === "list" ? { actions: [] } : {};
       if (cap === "notify") {
         const call = { cap, op, args };
