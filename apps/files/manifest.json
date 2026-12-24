@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -223,6 +223,27 @@
       "type": "boolean",
       "title": "Labs: Look inside a zip",
       "description": "Press a .zip in Files to see what it holds, look at a file in it without unpacking, and see what you already have from it. Unpack all of it, some files, or only what is new or changed. “Make a zip” packs a folder or the files you picked. Nothing is ever replaced, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPictureEdit",
+      "type": "boolean",
+      "title": "Labs: Crop and resize a picture",
+      "description": "Adds “Edit picture…” to a picture. Crop it, turn it, make it smaller or save it as PNG, JPEG or WebP, with the size of the new file shown before you save. It is saved as a copy beside the first one, and the place and camera details in a photo are left out of the copy. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsKinds",
+      "type": "boolean",
+      "title": "Labs: See Word, Excel, sound and video",
+      "description": "Word documents, Excel sheets and PowerPoint slides show their words in the preview, and sound and video files play there. Files are only read, on this device. Layout, pictures and comments in a document are not shown, and the preview says so. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFinder",
+      "type": "boolean",
+      "title": "Labs: Find a file you half remember",
+      "description": "Adds “Find a file…” to the More menu in Files. Choose what you still know: the kind of file, when it changed, how big it was, part of its name or a word inside it. It looks through every folder here and shows what fits, newest first. Keep a search to run it again. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]
