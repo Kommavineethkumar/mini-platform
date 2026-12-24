@@ -1980,8 +1980,9 @@ export function App() {
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
-  const tools = [...ask.rows, ...space.rows, ...tidy.rows]; // The menu stays about ten rows: two of these show, the rest wait behind “More…”.
-  const trashRows: MoreRow[] = [...shelf.folderRows, ...space.rows,...space.rows, ...copies.rows, ...tidy.rows, ...names.rows,...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
+  const tools = [...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
+  const trashRows: MoreRow[] = [...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
   const folderItemRows: MoreRow[] = path ? [
@@ -1994,13 +1995,12 @@ export function App() {
   // Two bookmarks show, or one where a second would make the menu longer than its budget.
   const fixedRows = folderRows.length + tree.menu.length + sortRows.length + trashRows.length;
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
-  const folderGroups = [  const marksShown = BOOKMARKS_SHOWN - names.rows.length; // its row takes a bookmark's place, so the menu is no longer than before
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
-  const folderExtra = [ marksShown)]} extra={[...tools.slice(2), ...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  const folderGroups = [folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
+  const folderExtra = [...tools.slice(2), ...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
   // The terminal row leads the menu while there is room for it, and else what waits behind "More…".
   const terminal = folderConfirmed ? [terminalRow(path, "dir")] : [];
   const terminalShown = roomFor(terminal.length, folderGroups, folderExtra.length > 0);
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={terminalShown ? [terminal, ...folderGroups] : folderGroups} extra={terminalShown ? folderExtra : [...terminal, ...folderExtra] ...bookmarkRows.slice(marksShown)]} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={terminalShown ? [terminal, ...folderGroups] : folderGroups} extra={terminalShown ? folderExtra : [...terminal, ...folderExtra]} /></>;
   const fileMenu = (file: string): { groups: MoreRow[][]; extra: MoreRow[] } => {
     const copyName: MoreRow = { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(file)) };
     const duplicate: MoreRow = { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(file) };
