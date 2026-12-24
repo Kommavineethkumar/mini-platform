@@ -8,7 +8,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -47,7 +47,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -133,7 +133,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -208,7 +208,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -297,7 +297,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
