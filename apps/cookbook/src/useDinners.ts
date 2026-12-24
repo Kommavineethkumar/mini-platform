@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -192,6 +192,24 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         told({ dinners: what ? "brings something to a dinner" : "brings nothing to a dinner after all" });
         const where = `to ${d.name}, ${dayInWords(d.date, today)}`;
         return { message: what ? `You bring ${what} ${where}.` : `You bring nothing ${where}.`, undo: () => send(back) };
+      },
+      left: {
+        all: leftOvers(dinners, meId, today),
+        async say(m, portions) {
+          const d = now(m.id), key = leftKey(m.id), was = valueAt(key) as LeftValue | undefined, back = backTo([key]), what = `${d.name}, ${dayInWords(d.date, today)}`;
+          if (!Number.isInteger(portions) || portions < 0 || portions > LEFT_MAX) throw problem(`Choose a whole number from 1 to ${LEFT_MAX}.`);
+          // Changed, it is still the same food, so who said they have some keeps it.
+          await send([portions ? { op: "set", id: key, value: { portions, date: d.date, said: d.left && was ? was.said : newId() } } : { op: "del", id: key }]);
+          told({ dinners: portions ? "said that some of a dinner is left over" : "said that nothing is left over any more" });
+          return { message: portions ? `${what}: ${counted(portions, "portion")} left over.` : `${what}: nothing left over.`, undo: () => send(back) };
+        },
+        async have(m, on) {
+          const d = now(m.id), key = haveKey(m.id, meId), back = backTo([key]), had = d.left?.have.some((p) => p.id === meId);
+          if (on && !had && (!d.left || d.left.have.length >= d.left.portions)) throw problem("Someone else has the last of it.", "conflict");
+          if (on !== !!had) await send([on && d.left ? { op: "set", id: key, value: { name: me.name, said: d.left.said } } : { op: "del", id: key }]);
+          told({ dinners: on ? "has some of what was left over" : "left some of a dinner for others" });
+          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: () => send(back) };
+        },
       },
       async needs() {
         const { items } = await call("cookbook.basics.get.v1", {}), days = dinners.filter((d) => d.date >= week.from && d.date <= week.to && d.dish).sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1));

@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.16.0",
+ "version": "0.17.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -224,6 +224,28 @@
          "type": "string",
          "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
         },
+        "budget": {
+         "type": "object",
+         "description": "What the group wants to spend in all. Only there when they set one",
+         "properties": {
+          "amount": {
+           "type": "number"
+          },
+          "left": {
+           "type": "number",
+           "description": "Below 0 when they are over it"
+          },
+          "text": {
+           "type": "string",
+           "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          }
+         },
+         "required": [
+          "amount",
+          "left",
+          "text"
+         ]
+        },
         "shared": {
          "type": "object",
          "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -417,6 +439,28 @@
      "settleBy": {
       "type": "string",
       "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+     },
+     "budget": {
+      "type": "object",
+      "description": "What the group wants to spend in all. Only there when they set one",
+      "properties": {
+       "amount": {
+        "type": "number"
+       },
+       "left": {
+        "type": "number",
+        "description": "Below 0 when they are over it"
+       },
+       "text": {
+        "type": "string",
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+       }
+      },
+      "required": [
+       "amount",
+       "left",
+       "text"
+      ]
      },
      "shared": {
       "type": "object",
@@ -985,6 +1029,28 @@
      "settleBy": {
       "type": "string",
       "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+     },
+     "budget": {
+      "type": "object",
+      "description": "What the group wants to spend in all. Only there when they set one",
+      "properties": {
+       "amount": {
+        "type": "number"
+       },
+       "left": {
+        "type": "number",
+        "description": "Below 0 when they are over it"
+       },
+       "text": {
+        "type": "string",
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+       }
+      },
+      "required": [
+       "amount",
+       "left",
+       "text"
+      ]
      },
      "shared": {
       "type": "object",
@@ -1591,6 +1657,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2086,6 +2174,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2441,6 +2551,28 @@
        "settleBy": {
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
        },
        "shared": {
         "type": "object",
@@ -2806,6 +2938,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3165,6 +3319,28 @@
        "settleBy": {
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
        },
        "shared": {
         "type": "object",
@@ -3550,6 +3726,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3929,6 +4127,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -4289,6 +4509,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -4644,6 +4886,28 @@
        "settleBy": {
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
        },
        "shared": {
         "type": "object",
@@ -5005,6 +5269,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5190,6 +5476,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5282,7 +5590,7 @@
   {
    "id": "sharedcosts.group.update.v1",
    "title": "Change a group",
-   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.",
+   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget for all costs together, or changes its currency while it has no costs.",
    "input": {
     "type": "object",
     "properties": {
@@ -5312,6 +5620,13 @@
      "settleBy": {
       "type": "string",
       "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
+     },
+     "budget": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "What the group wants to spend in all, in its currency. 0 takes it away."
      }
     },
     "required": [
@@ -5377,6 +5692,28 @@
        "settleBy": {
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
        },
        "shared": {
         "type": "object",
@@ -5543,6 +5880,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5707,6 +6066,28 @@
        "settleBy": {
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
        },
        "shared": {
         "type": "object",
@@ -5883,6 +6264,28 @@
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -6052,6 +6455,28 @@
        "settleBy": {
         "type": "string",
         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
+       "budget": {
+        "type": "object",
+        "description": "What the group wants to spend in all. Only there when they set one",
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "left": {
+          "type": "number",
+          "description": "Below 0 when they are over it"
+         },
+         "text": {
+          "type": "string",
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+         }
+        },
+        "required": [
+         "amount",
+         "left",
+         "text"
+        ]
        },
        "shared": {
         "type": "object",

@@ -83,6 +83,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyup: "Arrange a loose selection into a neat grid.",
   boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
+  outandback: "Keep a board as a note, a table, a picture or slides, and bring both up to date later.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
   boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",
@@ -194,6 +195,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
+  pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
+  projectevents: "Put events in your projects, and see when each one is next.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
@@ -396,6 +399,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notecards: "Browse your notes as a wall of cards, grouped by day, tag or kind.",
   notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
+  todowho: "Type @ in a shared note's to-do to say who does it, and tell them.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -422,6 +426,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  codehelp: "Marks mistakes in code as you type, says what each name is, and offers repairs.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
@@ -435,6 +440,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  // Home page
+  acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",
@@ -447,6 +454,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherschedules: "Your own events from every workspace in one schedule, and what clashes. Only you see them.",
   datedone: "Mark a chore or a bill done from Schedule, and undo it there.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  pointSets: "A short agenda to begin with, and your own sets of points to use again.",
   workhours: "Offers you time only in the hours and on the days you work, without your lunch.",
   catchUp: "What your meetings of the last two weeks decided, with what is new to you marked.",
   findSaid: "Search in Schedule also finds decisions and next steps written down in meetings.",
@@ -460,6 +468,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   testcompare: "Send the same requests to two servers and read what differs in their answers.",
   testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
+  testpretend: "Stands in for a server your program calls, and can be slow, failing or down when you ask.",
   testagent: "Mini's Agent can run a set of your tests when you ask, and Mini checks with you before every run.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
