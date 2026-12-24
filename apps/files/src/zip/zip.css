@@ -2,7 +2,7 @@
 .zip-view, .zip-file { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 
 .zip-top { flex: none; padding: var(--sp-3); }
-.zip-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.zip-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .zip-card-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); }
 .zip-card-icon.ok { background: var(--ok-wash); color: var(--ok-ink); }
 .zip-card-icon.warn { background: var(--warn-wash); color: var(--warn-ink); }
@@ -35,9 +35,9 @@
 .zip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zip-row.closed > .zip-name, .zip-row.same > .zip-name { color: var(--muted); }
 .zip-tick { display: grid; flex: none; place-items: center; align-self: stretch; width: 28px; }
-.zip-tick > i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--hair3); /* style-ok: the ring of the kit check box */ }
+.zip-tick > i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); /* style-ok: the ring of the kit check box */ }
 .zip-tick[data-on] > i { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-.zip-tick[data-tick]:not([data-on]):hover > i { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: the ring of the kit check box */ }
+.zip-tick[data-tick]:not([data-on]):hover > i { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); /* style-ok: the ring of the kit check box */ }
 .zip-step { display: flex; flex: none; align-self: stretch; justify-content: flex-end; width: calc(16px + var(--depth, 0) * var(--sp-4)); }
 .zip-list.flat .zip-step { display: none; }
 .zip-step > .tree-arrow { width: 16px; display: grid; place-items: center; color: var(--muted); }

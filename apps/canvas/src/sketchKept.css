@@ -3,7 +3,7 @@
    pop-up's, and the line itself only changes colour on hover, which reduced motion turns off. */
 .canvas-app .sketch-kept {
   display: inline-flex; align-items: center; max-width: 16rem; margin-top: var(--sp-1); margin-left: var(--sp-1);
-  padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--mat-thin, var(--pop));
+  padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-xl); background: var(--mat-thin, var(--pop)); box-shadow: var(--pill-shadow);
   -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter);
   color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   cursor: pointer; pointer-events: auto;
@@ -49,3 +49,6 @@
    state, so in forced colours it simply takes the system's text colour. */
 .sketch-kept-talked { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .sketch-kept-talked { color: CanvasText; } }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .canvas-app .sketch-kept { border: 1px solid CanvasText; } }
