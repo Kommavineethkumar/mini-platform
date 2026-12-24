@@ -18,6 +18,8 @@ export interface TeamCardsProps {
 }
 
 const NOT_TAKEN = "Your computer did not take that. Try again.";
+/** It was paired with less than full access. */
+const MAY_NOT = "This phone may not do that. Pair it again with full access to answer from it.";
 
 export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: TeamCardsProps) {
   /** The last press and what the link said of it. What the computer did comes in the digest. */
@@ -33,7 +35,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
     latest.current = cmd;
     setMine({ cmd, item: e.id, say: "" });
     const failed = (say: string) => { if (latest.current === cmd) setMine({ cmd, item: "", say }); };
-    void send({ team: 1, item: e.id, press: what, cmd }).then((r) => { if (!r.ok) failed(r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
+    void send({ team: 1, item: e.id, press: what, cmd }).then((r) => { if (!r.ok) failed(r.error?.code === "forbidden" ? MAY_NOT : r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
   };
   return (
     <section class="deck-sec tm" aria-labelledby="team-h">
