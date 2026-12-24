@@ -76,7 +76,7 @@ describe("Labs: Crew", () => {
     await act(() => render(<StepRow step={step} c={c} />, root));
     expect(root.querySelector(".fan-card")).toBeNull();
     const crew = root.querySelector(".crew")!;
-    expect(crew.getAttribute("aria-label")).toBe("Lead and 3 sub-agents: 1 working, 1 waiting");
+    expect(crew.getAttribute("aria-label")).toBe("Lead and 3 helpers: 1 working, 1 waiting");
     expect(crew.querySelector(".crew-lead")!.textContent).toContain("claude-opus");
     expect([...crew.querySelectorAll(".crew-plan li")].map((li) => li.textContent)).toEqual(kids().map((k) => k.task));
     const members = [...crew.querySelectorAll<HTMLElement>(".crew-member")];
@@ -89,7 +89,7 @@ describe("Labs: Crew", () => {
     // Each sub-agent keeps one colour on its plan line and its card.
     expect(members[1]!.style.getPropertyValue("--c")).toBe(crew.querySelectorAll<HTMLElement>(".crew-plan li")[1]!.style.getPropertyValue("--c"));
     expect(crew.querySelector(".crew-summary")!.textContent).toContain("1 of 3 returned");
-    expect(crew.querySelector(".crew-summary")!.textContent).toContain("The lead merges what the sub-agents return.");
+    expect(crew.querySelector(".crew-summary")!.textContent).toContain("The lead merges what the helpers return.");
     expect(crew.querySelector(".crew-note")?.textContent).toBe("Applies to the next run");
     expect([...crew.querySelectorAll("button")].some((b) => b.textContent === "Stop")).toBe(true);
   });
@@ -105,7 +105,7 @@ describe("Labs: Crew", () => {
     c.set({ runs: { r1: leadRun(step, { status: "done", endedAt: 12_000, segments: [{ type: "step", stepId: "f1" }, { type: "text", text: "We charge more than Notewise for a smaller package." }] }) } });
     await act(() => render(<StepRow step={step} c={c} />, root));
     const crew = root.querySelector(".crew")!;
-    expect(crew.getAttribute("aria-label")).toBe("Lead and 3 sub-agents: Done");
+    expect(crew.getAttribute("aria-label")).toBe("Lead and 3 helpers: Done");
     const summary = crew.querySelector(".crew-summary")!;
     expect(summary.textContent).toContain("Merged 3 results");
     expect(summary.querySelector(".crew-sbody")!.textContent).toContain("We charge more than Notewise for a smaller package.");

@@ -139,7 +139,7 @@ body { background: var(--ground); overflow: hidden; }
    case, muted. The risk keeps its word and colour; the title and the Review button are the kit's. Other apps keep the
    kit's card as it is: every rule here is under .req. A question card in the thread is the same raised card. */
 .req.mini-approval { display: grid; align-items: stretch; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.req.ask-card:not(.surface-card) { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.req.ask-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* The badge is a flex row, which drops the spaces around its " · ": the gap puts them back ("Agent · Worker"). */
 .req.mini-approval .mini-approval-badge { gap: var(--sp-1); padding: 0; border-radius: 0; background: transparent; color: var(--ink2); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .req.mini-approval .mini-approval-who { text-transform: none; }
@@ -324,8 +324,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .pick[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .pick-sep { width: 1px; height: 12px; background: var(--hair2); margin: 0 var(--sp-05); }
 .effort-pop { position: absolute; bottom: calc(100% + 6px); left: 0; max-width: calc(100vw - 24px); max-height: 420px; overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-15); outline: none; }
-.effort-pop .mk-effort { display: flex; min-width: 0; }
-.effort-pop .mk-effort-models { flex-direction: column; max-height: 216px; overflow: auto; }
+/* The popover has the edge: the picker in it is a quiet well with its two rows on it. */
+.effort-pop .mk-effort { display: flex; min-width: 0; box-shadow: none; }
+.effort-pop .mk-effort-models { flex-direction: column; max-height: 216px; margin: calc(-1 * var(--bw)); padding: var(--bw); /* the picked row's edge is outside it, and the scroll cut it off */ overflow: auto; }
 .effort-pop .mk-effort-models:empty { display: none; }
 .effort-pop .mk-effort-model { flex: none; width: 100%; }
 
@@ -434,7 +435,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .todo-took[data-longest] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
 .todo-added { color: var(--muted); font-style: italic; }
 .todo-plan { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--ink2); }
-.touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; }
+.touch + .touch { border-top: 1px solid var(--hair); }
 .touch .nm { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .touch .s { font-size: var(--fs-meta); color: var(--muted); }
 
@@ -557,6 +559,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .tasks-group { display: flex; flex-direction: column; gap: var(--sp-15); }
 .tasks-group-head { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
 .trow { display: flex; align-items: center; gap: var(--sp-25); padding: 9px 0; border-bottom: 1px solid var(--hair); }
+.trow:last-child { border-bottom: 0; }
 .trow .t { font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .s { font-size: var(--fs-sm); margin-top: 1px; }
 .trow .acts { display: flex; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
@@ -707,7 +710,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-ask { margin: 0; color: var(--ink2); }
 .bot-create-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh); }
 .bot-create-templates, .bots-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--sp-2); }
-.bot-create-template, .bots-template { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: 9px var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: 0 0 0 .5px var(--hair); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.bot-create-template, .bots-template { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: 9px var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .bot-create-template:hover, .bots-template:hover { background: var(--hover); }
 .bot-create-template[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent-line); }
 .bot-create-template-text, .bots-template-text { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-meta); line-height: var(--lh); color: var(--muted); }
@@ -935,6 +938,8 @@ button.bot-working-open:hover { background: var(--wash); }
 /* Labs: generative UI. A surface the agent showed; closed, it keeps its place in the thread without asking for attention. */
 .surface-card[data-closed] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
 .surface-body { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* A Card the agent put in its surface is a quiet group in this card, not a second card. */
+.surface-body .card { --cover: var(--wash); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: none; }
 .ask-choices { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .ask-choice { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--raised); color: var(--ink); font-size: calc(12.5px * var(--text-scale)); box-shadow: inset 0 0 0 1px var(--agent-line), var(--canvas-shadow); text-align: left; }
 .ask-choice:hover:not(:disabled) { background: var(--agent-wash); color: var(--agent-ink); }
@@ -1349,8 +1354,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .diff-hunk { background: var(--agent-wash); color: var(--agent-ink); }
 .diff-more { display: block; width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; }
 .plan-card, .review-card { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
-/* The card draws its own edge (PlanReviewCards.tsx), as the goal and the step graph beside it do: a shadow and a ring too made three lines. */
-.plan-card, .review-card { box-shadow: var(--c-card-sh, none); }
 .plan-steps, .review-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 .plan-head { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
 .plan-head > svg { flex: none; margin-top: var(--sp-05); }
@@ -1385,10 +1388,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .plan-revise { display: flex; align-items: center; gap: var(--sp-15); width: 100%; flex-wrap: wrap; }
 .plan-revise > .inp { flex: 1 1 200px; min-width: 0; }
 .review-counts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
-.review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); border-left: 2px solid var(--hair2); line-height: var(--lh); }
-.review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
-.review-finding.medium, .review-finding.warning, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
-.review-finding.low, .review-finding.suggestion { border-left-color: var(--agent-line); }
+.review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); line-height: var(--lh); }
+.review-finding.high, .review-finding.critical, .review-finding.bug { background: var(--danger-wash); }
+.review-finding.medium, .review-finding.warning, .review-finding.risk { background: var(--warn-wash); }
 .term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
@@ -1745,12 +1747,12 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .crew-members::before, .crew-members::after { content: ""; position: absolute; left: calc(50% / var(--n)); right: calc(50% / var(--n)); height: 1px; background: var(--rail); }
 .crew-members::before { top: 6px; }
 .crew-members::after { bottom: 6px; }
-.crew-member { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--canvas-shadow); }
+.crew-member { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); }
 .crew-member::before, .crew-member::after { content: ""; position: absolute; left: 50%; width: 7px; height: 7px; transform: translateX(-50%); border-radius: var(--r-round); background: var(--c); }
 .crew-member::before { top: -11px; }
 .crew-member::after { bottom: -11px; opacity: 0.35; }
 .crew-member.returned::after { opacity: 1; }
-.crew-member.failed { box-shadow: var(--canvas-shadow), inset 0 0 0 1px var(--danger); }
+.crew-member.failed { box-shadow: inset 0 0 0 1px var(--danger); }
 .crew-member.queued :is(.crew-model, .crew-mtitle) { color: var(--muted); }
 .crew-member.queued::before { opacity: 0.35; }
 .crew-mhead { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
@@ -2199,7 +2201,7 @@ button.todo-strip:hover { background: var(--hover); }
 /* What could not be read, then the way to try again: one step apart. */
 .ag-changes > .muted:has(> .btn) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); overflow-wrap: anywhere; }
 /* AGT-25: the "Done in the worktree" card at the end of a worktree thread (WorktreeDoneCard.tsx). */
-.ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--agent-line); border-radius: var(--r-xl); background: var(--raised); font-size: var(--fs-sm); }
+.ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-sm); }
 .ag-wt-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .ag-wt-done-where { overflow-wrap: anywhere; }
 .ag-wt-done-files { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
@@ -2255,6 +2257,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-queue-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A narrow pane or a phone has no room for the words beside a movable row's five buttons: the buttons get the line under them. */
 .ag-queue-tray { container: ag-queue / inline-size; }
+/* The tray is the box: a status line in it has no box of its own. */
+.ag-queue-tray > .queue:not(.ag-queue-chip) { padding: 0; background: none; box-shadow: none; }
 @container ag-queue (max-width: 460px) {
   .ag-queue-chip[draggable="true"] { height: auto; flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-05); border-radius: var(--r-lg); }
   .ag-queue-chip[draggable="true"]::after { content: ""; flex: 0 0 100%; height: 0; order: 1; }

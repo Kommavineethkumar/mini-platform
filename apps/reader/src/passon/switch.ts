@@ -18,7 +18,22 @@ export interface PassApi {
   open: boolean;
   /** The row in More, only with something made from this PDF. */
   row: { label: string; run(): void } | null;
+  /** The same slip and marks for a passage in a list instead of under a selection (dates/); null where Board is not here. */
+  task: PassTask | null;
 }
+/** Words of one page, as `takeSelection` gives them (place.ts), and the whole passage they are from. */
+export interface Passage { passage: string; page: number; quote: string; nth: number }
+export interface PassTask {
+  /** The task these words were made into, and where it stands: "Task · To do". */
+  of(p: Passage): { id: string; words: string } | null;
+  /** Opens the slip by `from`, where the keyboard goes back to. */
+  make(p: Passage, from: HTMLElement): void;
+  /** The card of one that was made. */
+  open(id: string, from: HTMLElement): void;
+}
+/** Dates that are kept, for the page to draw a ring round (dates/). */
+export interface Rings { list: readonly Ring[]; open(): void }
+export interface Ring { id: string; page: number; quote: string; nth: number; mark: readonly [number, number]; done: boolean; fresh: boolean }
 
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
 /** Anything but `true` is off. */
