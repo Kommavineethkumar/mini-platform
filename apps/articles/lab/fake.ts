@@ -1,5 +1,8 @@
 // A stand-in for the host: the actions of core/types.ts over a sample held in memory, and the parts of the SDK the view uses.
-import type { Actions, Block, Post, SavedPage, Site } from "../src/core/types";
+import { caughtBy, chosenOf, fateOf, formsOf, hitsOf, inReach } from "../src/core/chosen";
+import { plainText } from "../src/core/text";
+import type { Actions, Block, Post, SavedPage, Site, Word, WordSeen } from "../src/core/types";
+import { wordProblem } from "../src/core/wordMatch";
 import type { Sample } from "./data";
 import { LINES } from "./short";
 import { DOWN } from "./lists";
@@ -19,6 +22,10 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
   const page = (id: string) => need(data.saved.find((p) => p.id === id));
   const edit = (id: string, f: Partial<SavedPage>) => { data.saved = data.saved.map((p) => (p.id === id ? { ...p, ...f } : p)); return page(id); };
   const link = (id: string, savedId?: string) => { data.posts = data.posts.map((p) => { if (savedId ? p.id !== id : p.savedId !== id) return p; const { savedId: _s, ...rest } = p; return savedId ? { ...rest, savedId } : rest; }); };
+  /** The person's words over the sample, as core/chosenStore.ts has them. */
+  const chosen = () => chosenOf(data.words), hits = (p: Post) => hitsOf(formsOf(p, plainText(data.bodies[p.id] ?? "")), chosen().needles.values());
+  const shown = (p: Post): Post => ({ ...p, ...fateOf(chosen(), { ...p, hits: hits(p) }) });
+  const seenWord = (w: Word): WordSeen => ({ ...w, caught: data.posts.filter((p) => inReach(p) && caughtBy(chosen(), p.siteId, hits(p)).some((x) => x.id === w.id)).length });
   const act: Handlers = {
     "articles.site.find.v1": ({ url }) => {
       const host = new URL(url).hostname, feeds = data.feeds[host] ?? [];
@@ -41,8 +48,22 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.site.update.v1": ({ id, ...change }) => { data.sites = data.sites.map((s) => (s.id === id ? { ...s, ...change } : s)); return { site: site(id) }; },
     "articles.refresh.v1": () => { data.sites = data.sites.map((s) => ({ ...s, checkedAt: Date.now() })); return { checked: data.sites.length, added: 0, failed: [] }; },
     "articles.sites.list.v1": () => ({ sites: data.sites }),
-    "articles.posts.list.v1": ({ scope, siteId, keep = [] }) => ({ posts: data.posts.filter((p) => (scope === "site" ? p.siteId === siteId : keep.includes(p.id) || (!p.old && !p.readAt && Date.now() - p.seenAt < NEW_DAYS))) }),
-    "articles.post.get.v1": ({ id }) => ({ post: need(data.posts.find((p) => p.id === id)), body: data.bodies[id] === undefined ? null : { html: data.bodies[id] } }),
+    "articles.posts.list.v1": ({ scope, siteId, keep = [] }) => {
+      if (scope === "site") return { posts: data.posts.filter((p) => p.siteId === siteId).map(shown) };
+      const all = data.posts.filter((p) => data.sites.some((x) => x.id === p.siteId)).map(shown);
+      return { posts: all.filter((p) => !p.left && (keep.includes(p.id) || (!p.old && !p.readAt && Date.now() - p.seenAt < NEW_DAYS))), left: all.filter((p) => p.left).sort((a, b) => b.at - a.at) };
+    },
+    "articles.words.list.v1": () => ({ words: data.words.map(seenWord).sort((a, b) => b.addedAt - a.addedAt) }),
+    "articles.words.add.v1": ({ kind, text, siteId }) => {
+      const problem = wordProblem(text), had = data.words.find((w) => w.kind === kind && w.siteId === siteId && w.text.toLowerCase() === text.toLowerCase());
+      if (problem) throw new Error(problem);
+      if (had) return { word: seenWord(had), had: true };
+      const word: Word = { id: `word${++made}`, kind, text, ...(siteId ? { siteId } : {}), addedAt: Date.now() + made };
+      data.words = [...data.words, word];
+      return { word: seenWord(word), undo: { action: "articles.words.remove.v1", input: { id: word.id } } };
+    },
+    "articles.words.remove.v1": ({ id }) => { const n = data.words.length; data.words = data.words.filter((w) => w.id !== id); return { removed: data.words.length < n }; },
+    "articles.post.get.v1": ({ id }) => ({ post: shown(need(data.posts.find((p) => p.id === id))), body: data.bodies[id] === undefined ? null : { html: data.bodies[id] } }),
     "articles.posts.mark.v1": ({ items, read }) => { const ids = new Set(items.map((i) => i.id)); data.posts = data.posts.map((p) => { if (!ids.has(p.id)) return p; const { readAt: _r, ...rest } = p; return read ? { ...rest, readAt: Date.now() } : rest; }); return { changed: ids.size }; },
     "articles.lines.list.v1": ({ items }) => ({ lines: items.flatMap(({ siteId, id }) => { const text = kv.get(`line:${id}`); return typeof text === "string" ? [{ siteId, id, text }] : []; }) }),
     "articles.line.write.v1": ({ siteId, id }) => { const text = LINES[id]; if (text) kv.set(`line:${id}`, text); return { line: { siteId, id, ...(text ? { text } : {}) } }; },

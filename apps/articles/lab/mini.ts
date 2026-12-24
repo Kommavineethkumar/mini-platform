@@ -16,6 +16,8 @@ function start(scene: string) {
   const data = sample();
   if (scene === "first") Object.assign(data, { sites: [], posts: [], saved: [] });
   if (scene === "quiet") data.posts = data.posts.map((p) => ({ ...p, readAt: p.readAt ?? 1 }));
+  // #scene=words: some words are chosen already.
+  if (scene === "words") data.words = ([["watched", "ferry"], ["watched", "குடை"], ["left", "Transport", "harbourledger"], ["left", "council"], ["left", "umbrella"], ["only", "chair", "smallrepairs"], ["only", "ferry", "smallrepairs"]] as const).map(([kind, text, siteId], i) => ({ id: `word${i}`, kind, text, ...(siteId ? { siteId } : {}), addedAt: Date.now() - i * 1000 }));
   const short = scene.startsWith("short");
   if (short) withStories(data);
   const made = makeFake(data, { wait: 40, picture: bitmap, settings: { labsShort: short }, ...(params ? { params: JSON.parse(params) } : {}) });

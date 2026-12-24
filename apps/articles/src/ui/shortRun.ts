@@ -3,6 +3,7 @@
 import { useEffect, useReducer } from "preact/hooks";
 import { call, noConnection } from "../api";
 import { orderQuietFirst, SHOWN_PER_SITE } from "../core/cadence";
+import { watchedFirst } from "../core/chosen";
 import { ownLine } from "../core/lines";
 import { storiesOf, type Story } from "../core/stories";
 import type { LineStop, Post, Site } from "../core/types";
@@ -31,13 +32,16 @@ export interface ShortState {
   left: number;
 }
 
-/** The posts by site in the order of New, a story under the first of its sites, each site's rest folded as New folds it. */
+/** Stands for a site where the posts with a watched word are. */
+export const WATCHED = "watched";
+/** What the person watches for, then the posts by site in the order of New, a story under the first of its sites, each site's rest folded as New folds it. */
 export function groupsOf(sites: Site[], posts: Post[]): ShortGroup[] {
-  const stories = storiesOf(orderQuietFirst(sites, posts).flatMap((g) => [...g.shown, ...g.folded]));
+  const { watched, rest } = watchedFirst(posts), known = new Set(sites.map((s) => s.id));
+  const stories = storiesOf([...watched.filter((p) => known.has(p.siteId)), ...orderQuietFirst(sites, rest).flatMap((g) => [...g.shown, ...g.folded])]);
   const bySite = new Map<string, Story<Post>[]>();
-  for (const s of stories) { const list = bySite.get(s.lead.siteId); if (list) list.push(s); else bySite.set(s.lead.siteId, [s]); }
+  for (const s of stories) { const id = s.lead.watched ? WATCHED : s.lead.siteId, list = bySite.get(id); if (list) list.push(s); else bySite.set(id, [s]); }
   return [...bySite].map(([siteId, all]) => {
-    const show = all.length === SHOWN_PER_SITE + 1 ? all.length : SHOWN_PER_SITE;
+    const show = siteId === WATCHED || all.length === SHOWN_PER_SITE + 1 ? all.length : SHOWN_PER_SITE;
     return { siteId, shown: all.slice(0, show), folded: all.slice(show) };
   });
 }

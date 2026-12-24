@@ -51,7 +51,7 @@ export interface ArticlePaneProps {
 }
 
 export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts }: ArticlePaneProps) {
-  const known = reading.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
+  const known = reading.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.left.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
   const [got, setGot] = useState<Article | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fetching, setFetching] = useState(false);
@@ -152,6 +152,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         <MoreMenu label="More for this article">{(close) => <>
           {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
+          {post && site && <MenuItem icon="minus" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
           {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
