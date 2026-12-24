@@ -19,7 +19,7 @@ vi.mock("./mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }), refreshRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }),
   hostRole: async () => "server", viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}), ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    handle: (a: string, f: any) => handlers.set(a, f), on: (name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
+    handle: (a: string, f: any) => handlers.set(a, f), on: (_name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
     cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),

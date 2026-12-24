@@ -4,9 +4,10 @@
 // Needs a Browser view open somewhere: a tab's page belongs to a view. With none open, a page that is back loads when it is opened, and
 // what changed on it is there all the same, since the worker read it (snoozeWatch.ts).
 import { effect } from "@preact/signals";
-import { aheadTabs } from "./aheadTabs";
+import { aheadTabs, inTurn, resetTurn } from "./aheadTabs";
 import { BACKGROUND_LIMITS } from "./core/backgroundLimits";
 import { LEAD_MS, pickAhead, soonBack } from "./core/loadAhead";
+import { beingReadied } from "./core/pageSets";
 import { ownerOf } from "./core/ownership";
 import type { Tab } from "./core/types";
 import { viewInstance } from "./mini";
@@ -38,18 +39,20 @@ async function run(): Promise<void> {
       if (tab.snoozedUntil) aheadTabs.value = new Set([...aheadTabs.peek(), id]);
       unseen.add(id);
       try {
-        await ensurePage(tab);
-        const page = pages.peek()[id]?.wvId;
-        if (!page) { unseen.delete(id); continue; }
-        if (!tab.muted && tabs.peek().activeId !== id) await mutePage(page, true, id).catch(() => {});
-        await waitLoaded(id, BACKGROUND_LIMITS.loadMs);
+        await inTurn(async () => {
+          await ensurePage(tab);
+          const page = pages.peek()[id]?.wvId;
+          if (!page) { unseen.delete(id); return; }
+          if (!tab.muted && tabs.peek().activeId !== id) await mutePage(page, true, id).catch(() => {});
+          await waitLoaded(id, BACKGROUND_LIMITS.loadMs);
+        });
       } catch { unseen.delete(id); /* it loads when it is opened, like any other */ }
     }
   } finally { running = false; }
 }
 
-/** The snoozed tabs that are due within a minute. */
-export const loadSoonBack = (now = Date.now()): void => { const soon = soonBack(tabs.peek().tabs, now); if (soon.length) loadAhead(soon); };
+/** The snoozed tabs that are due within a minute. Those of a set of pages load earlier, by its own rules (pageSets.ts). */
+export const loadSoonBack = (now = Date.now()): void => { const s = tabs.peek(), soon = soonBack(s.tabs, now).filter((t) => !beingReadied(s, t)); if (soon.length) loadAhead(soon); };
 
 /** Tabs the worker brought back because their pages changed: their pages load now, so that they are ready too. */
 const RECENT_MS = 5 * 60_000;
@@ -72,4 +75,4 @@ export function startLoadAhead(): () => void {
   return () => { for (const stop of stops) stop(); };
 }
 /** For tests: as after a start. */
-export function resetLoadAhead(): void { unseen.clear(); queue.length = 0; running = false; aheadTabs.value = new Set(); }
+export function resetLoadAhead(): void { unseen.clear(); queue.length = 0; running = false; resetTurn(); aheadTabs.value = new Set(); }

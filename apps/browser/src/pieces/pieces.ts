@@ -75,7 +75,7 @@ export async function putPiece(p: Piece, place: Place): Promise<PutOutcome> {
 /** Take one away. Answers it, with its place, so that Undo can put it back. */
 export async function dropPiece(id: string): Promise<{ piece: KeptPiece; at: number } | null> {
   let was: { piece: KeptPiece; at: number } | null = null;
-  const ok = await change((list) => { const at = list.findIndex((x) => x.id === id); was = at < 0 ? null : { piece: list[at]!, at }; return at < 0 ? null : list.filter((x) => x.id !== id); });
+  const ok = await change((list) => { const at = list.findIndex((x) => x.id === id), piece = list[at]; was = piece ? { piece, at } : null; return !piece ? null : list.filter((x) => x.id !== id); });
   return ok ? was : null;
 }
 export const restorePiece = (was: { piece: KeptPiece; at: number }): Promise<boolean> =>
