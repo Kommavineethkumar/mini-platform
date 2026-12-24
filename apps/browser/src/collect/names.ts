@@ -84,7 +84,7 @@ export const wordsOfLeaf = (leaf: string): string => {
 };
 
 /** Words of a link that say what to press, not what the file is, in the languages people meet them most. */
-const PRESS = /^(\W*(click|tap|here|this|now|link|file|files|document|attachment|download|downloads|downloaden|view|open|read|more|details|see|get|it|show|save|add|to|calendar|calender|full|size|print|version|preview|the|as|a|pdf|word|excel|doc|docx|xls|xlsx|ppt|pptx|csv|zip|ics|vcf|slides|picture|image|photo|herunterladen|hier|klicken|datei|ansehen|öffnen|télécharger|telecharger|ici|voir|ouvrir|fichier|descargar|aquí|aqui|ver|abrir|archivo|baixar|scarica|apri|qui|pobierz|скачать|下载|ダウンロード|다운로드)\W*)+$/iu;
+const PRESS = /^(\W*(\(\d{1,3}\)|click|tap|here|this|now|link|file|files|document|attachment|download|downloads|downloaden|view|open|read|more|details|see|get|it|show|save|add|to|calendar|calender|full|size|print|version|preview|the|as|a|pdf|word|excel|doc|docx|xls|xlsx|ppt|pptx|csv|zip|ics|vcf|slides|picture|image|photo|herunterladen|hier|klicken|datei|ansehen|öffnen|télécharger|telecharger|ici|voir|ouvrir|fichier|descargar|aquí|aqui|ver|abrir|archivo|baixar|scarica|apri|qui|pobierz|скачать|下载|ダウンロード|다운로드)\W*)+$/iu;
 export const saysNothing = (words: string): boolean => { const s = words.replace(UNSEEN, "").trim(); return !/[\p{L}\p{N}]/u.test(s) || /^\W*\d{1,2}\W*$/.test(s) || PRESS.test(s); };
 const SIZE = "(?:\\d+(?:[.,]\\d+)?\\s*(?:bytes|[kmg]i?b|[kmg]o))", KIND = `(?:${[...DOC, ...PICTURE, ...SOUND, ...VIDEO].join("|")}|word|excel|powerpoint|slides)`;
 const TAIL_BRACKETS = new RegExp(`\\s*[([][^()[\\]]*(?:\\b${KIND}\\b|${SIZE})[^()[\\]]*[)\\]]\\s*$`, "iu");
