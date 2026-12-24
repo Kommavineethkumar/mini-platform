@@ -11,15 +11,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .keepintouch[data-beside] > .kt-main, .kt-beside { min-height: 0; height: 100%; overflow: auto; }
 
 /* ---------------------------------------------------------------- head */
-.kt-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.kt-sum { flex: 1 1 8em; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.kt-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+/* Beside a title of several lines the buttons stay level with its first one, together. */
+.kt-head > :not(.kt-sum) { flex: none; }
+.kt-head > .ib { margin-top: calc((var(--hit) - var(--icon-hit)) / 2); }
+.kt-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .kt-filters { display: flex; flex-direction: column; gap: var(--sp-25); }
 .kt-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 .kt-starters { justify-content: center; }
 
 /* ---------------------------------------------------------------- lists */
 .kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
-.kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .kt-count { color: var(--muted); font-weight: var(--fw-regular); }
 .kt-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
@@ -28,7 +31,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-card > li + li { border-top: 1px solid var(--hair-0); }
 .kt-card .mini-lr, .kt-card .mini-lr-main { border-radius: inherit; }
 .kt-card .mini-lr-main, .kt-card button.mini-lr { padding-block: var(--sp-2); }
-.kt-more { margin-top: var(--sp-1); }
+/* The words of the button stand under the heading, not a step in from it. */
+.kt-more { margin-top: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-2)); }
 /* Under "Say hello" the button is what people come for, so it never waits for a hover; in the long list it does. */
 .kt-card .mini-lr-actions { gap: var(--sp-1); }
 .kt-deleted .mini-lr-actions, .kt-lines .mini-lr-actions { opacity: 1; }
@@ -44,7 +48,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-fact { display: inline-block; white-space: nowrap; }
 /* The day as a leaf of a calendar. */
 .kt-leaf { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; min-width: calc(34px * var(--text-scale)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-tight); }
-.kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .kt-leaf[data-today] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); }
 .kt-leaf[data-today] b { color: inherit; }
 
@@ -54,7 +58,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-beside:focus { outline: none; }
 .kt-beside:focus-visible > .kt-beside-card { outline: 2px solid var(--focus-ring); }
 .kt-beside-head { display: flex; align-items: center; gap: var(--sp-25); padding-bottom: var(--sp-2); }
-.kt-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.kt-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .kt-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .kt-page .kt-known { margin-bottom: calc(-1 * var(--sp-25)); overflow-wrap: anywhere; }
 .kt-state { font-size: var(--fs-lead); line-height: var(--lh-tight); }
@@ -62,14 +66,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-acts .kt-did { min-height: var(--hit); }
 .kt-grow { flex: 1; }
 .kt-facts { display: grid; gap: var(--sp-15); margin: 0; }
-.kt-facts > div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: var(--sp-2); }
-.kt-facts dt { color: var(--muted); overflow-wrap: anywhere; }
+/* The labels share a column: as wide as they need, up to about a third, so a long one is not a tower of short words. */
+.kt-facts { grid-template-columns: fit-content(31%) minmax(0, 1fr); }
+.kt-facts > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: var(--sp-3); }
+.kt-facts dt { min-width: 5.5em; color: var(--muted); overflow-wrap: anywhere; }
 .kt-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .kt-leap { display: block; }
 .kt-copy { display: flex; align-items: flex-start; gap: var(--sp-1); }
-.kt-copy > span { min-width: 0; }
+.kt-copy > span { flex: 1; min-width: 0; }
 .kt-copy > span > span { display: block; }
-.kt-copy .ib { margin-block: calc(-1 * var(--sp-1)); }
+.kt-copy .ib { margin-block: calc((1lh - var(--icon-hit)) / 2); }
+/* On a phone a label stands over its value, as in People: a long one takes the line. */
+@media (max-width: 440px) {
+  .kt-facts { grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); }
+  .kt-facts > div { row-gap: 0; }
+  .kt-facts dt { font-size: var(--fs-sm); }
+}
 .kt-deleted { margin-inline: calc(-1 * var(--sp-3)); }
 .keepintouch .kt-lines { margin: 0 calc(-1 * var(--sp-2)) var(--sp-15); }
 .kt-lines .mini-lr .mini-lr-title { font-weight: var(--fw-regular); white-space: pre-line; }
@@ -90,7 +102,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-field > .lbl { margin-bottom: 0; padding: 0; }
 .kt-field > legend.lbl { padding-bottom: var(--sp-15); }
 .kt-field .hint { margin: 0; }
+/* Day, month and year stay on one line as long as each can be read: the month and the year give way together. */
 .kt-date { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.kt-date > :not(:first-child) { flex: 1 1 104px; min-width: 0; }
+.kt-date > :nth-child(2) { max-width: 128px; }
+.kt-date > :nth-child(3) { max-width: 118px; }
 .kt-add { display: flex; box-sizing: border-box; width: 100%; align-items: flex-start; gap: var(--sp-2); }
 .kt-add > :first-child { flex: 1; min-width: 0; }
 .kt-other { display: flex; width: 100%; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }

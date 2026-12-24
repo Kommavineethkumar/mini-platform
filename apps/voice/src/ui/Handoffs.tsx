@@ -5,9 +5,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Avatar, Banner, Button, Dialog, Disclosure, Icon, LinkButton, ListRow, Pill, SETTLE_SM, Skeleton, Waiting, ago, personActed, settle, useListMotion } from "@mini/kit";
 import { ANSWER_MOST, pointOf, stillOpen, type Answer, type HandoffQuestion, type HandoffTask, type OpenPoint, type TeamHandoff } from "../core/teamHandoff";
 import { questionPlace, type HandoffTeam } from "../session/handoffTeam";
-import { Group, GrowField } from "./DebriefParts";
+import { Group } from "./DebriefParts";
 import { useKeepFocus } from "./keepFocus";
+import { ListenButton, ListenNotes, Read } from "./Listening";
+import { SpeakBox } from "./SpeakBox";
+import { tell } from "./tell";
+import type { Speech } from "./useDictation";
 import type { HandoffsView } from "./useHandoffs";
+import type { Listen } from "./useListen";
+import { HandOver, useHandOver } from "./WhoFor";
 
 export const FEW = 5;
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -31,17 +37,23 @@ const WHY = { mine: "You took this", forMe: "For you", free: "Free to take", que
 const MARK = { mine: "user", forMe: "user", free: "hand", question: "chat" } as const;
 const pointKey = (p: Pick<OpenPoint, "handoff" | "point">) => `${p.handoff}~${p.point}`;
 
-/** What this person can still do in all the handoffs, each line leading to its place in its handoff. Not shown while nothing was asked of anybody. */
-function StillOpen({ v, onOpen }: { v: HandoffsView; onOpen: (key: string, point: string) => void }) {
+/** What this person can do in all the handoffs, what is theirs first, each line leading to its place in its handoff. Not shown while nothing was asked of anybody. */
+export function StillOpen({ v, back, onOpen }: { v: HandoffsView; /** Where the person came back from: that line gets the keyboard. */ back: { key: string; point?: string } | null; onOpen: (key: string, point: string) => void }) {
   const [all, setAll] = useState(false);
-  const listEl = useRef<HTMLUListElement>(null);
-  const { points, others } = useMemo(() => stillOpen(v.list, v.team?.me ?? ""), [v.list, v.team]);
-  const rows = all ? points : points.slice(0, FEW);
+  const root = useRef<HTMLElement>(null), listEl = useRef<HTMLUListElement>(null);
+  const { points, others } = useMemo(() => stillOpen(v.list), [v.list]);
+  const mine = points.filter((p) => p.why === "mine" || p.why === "forMe").length;
+  // What is this person's own is never behind "Show more".
+  const few = Math.max(FEW, mine), rows = all ? points : points.slice(0, few);
   useListMotion(listEl, rows.map(pointKey));
-  if (!v.canWrite || !v.list.some((h) => h.questions.length + h.tasks.length)) return null;
+  const lines = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-flip-key]") ?? [])];
+  useLayoutEffect(() => { if (back?.point) lines().find((el) => el.dataset.flipKey === `${back.key}~${back.point}`)?.querySelector<HTMLElement>("button")?.focus(); }, []);
+  // A line goes when a teammate takes or finishes it: the keyboard goes to the one in its place.
+  useKeepFocus(root, ({ at }) => lines()[at]?.querySelector<HTMLElement>("button") ?? root.current?.querySelector<HTMLElement>("#ho-open-title"), { rows: ".ho-list li" });
   return (
-    <section class="ho-home" aria-labelledby="ho-open-title">
-      <div class="hist-head"><h2 class="cap" id="ho-open-title">Still open</h2></div>
+    <section ref={root} class="ho-home" aria-labelledby="ho-open-title">
+      <div class="hist-head"><h2 class="cap" id="ho-open-title" tabIndex={-1}>Still open</h2></div>
+      {mine > 0 && <p class="sub">{count(mine, "task")} for you</p>}
       {rows.length === 0 && <p class="sub">{others === 0 ? "Every question has an answer and every task is done." : `Nothing is waiting for you. ${others === 1 ? "1 task for someone else is" : `${others} tasks for other people are`} not done yet.`}</p>}
       {rows.length > 0 && (
         <ul ref={listEl} class="vcard ho-list">
@@ -54,14 +66,17 @@ function StillOpen({ v, onOpen }: { v: HandoffsView; onOpen: (key: string, point
           ))}
         </ul>
       )}
-      {points.length > FEW && <Button size="sm" kind="ghost" class="msg-all" icon={all ? "up" : "down"} label={all ? "Show fewer that are still open" : `Show ${points.length - FEW} more that are still open`} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${points.length - FEW} more`}</Button>}
+      {points.length > few && <Button size="sm" kind="ghost" class="msg-all" icon={all ? "up" : "down"} label={all ? "Show fewer that are still open" : `Show ${points.length - few} more that are still open`} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${points.length - few} more`}</Button>}
     </section>
   );
 }
+/** Whether anything was asked of anybody that this person may do. */
+export const hasOpen = (v: HandoffsView) => v.phase === "open" && v.status !== "access-removed" && v.canWrite && v.list.some((h) => h.questions.length + h.tasks.length > 0);
+
 
 // ------------------------------------------------------------------ the list
 
-export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: HandoffsView; /** That there is no connection is said above it already. */ quiet?: boolean; /** It was not here at the last look, and has not been opened since. */ isNew: (h: TeamHandoff) => boolean; /** What just happened to one of them. */ said: string; /** Where the person came back from: that row gets the keyboard. */ back: { key: string; point?: string } | null; onOpen: (key: string, point?: string) => void }) {
+export function HandoffList({ v, quiet, reading, said, back, onOpen }: { v: HandoffsView; /** That there is no connection is said above it already. */ quiet?: boolean; /** The key of the one that is read aloud. */ reading?: string; /** What just happened to one of them. */ said: string; /** Where the person came back from: that row gets the keyboard. */ back: { key: string; point?: string } | null; onOpen: (key: string) => void }) {
   const [all, setAll] = useState(false);
   const root = useRef<HTMLDivElement>(null), listEl = useRef<HTMLUListElement>(null);
   const rows = all ? v.list : v.list.slice(0, FEW);
@@ -69,15 +84,15 @@ export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: Handof
   useLayoutEffect(() => {
     if (!back) return;
     const row = (key: string) => [...(root.current?.querySelectorAll<HTMLElement>("[data-flip-key]") ?? [])].find((el) => el.dataset.flipKey === key)?.querySelector<HTMLElement>("button");
-    // What they came from under "Still open" may be done by now: then the handoff it was in.
-    ((back.point && row(pointKey({ handoff: back.key, point: back.point }))) || row(back.key) || root.current?.querySelector<HTMLElement>("#ho-home-title"))?.focus();
+    // The line they came from under "Still open" has it already; when that is done by now, the handoff it was in gets it.
+    if (back.point && document.activeElement?.closest('[aria-labelledby="ho-open-title"]')) return;
+    (row(back.key) || root.current?.querySelector<HTMLElement>("#ho-home-title"))?.focus();
   }, []);
-  // A line goes when a teammate takes or finishes it: the keyboard goes to the one in its place.
+  // A handoff goes when its author stops sharing it: the keyboard goes to the one in its place.
   useKeepFocus(root, ({ at }) => root.current?.querySelectorAll<HTMLElement>(".ho-list li button")[at] ?? root.current?.querySelector<HTMLElement>("#ho-home-title"), { rows: ".ho-list li" });
   const name = v.team?.name;
   return (
     <div ref={root} class="ho-team">
-      {v.phase === "open" && v.status !== "access-removed" && <StillOpen v={v} onOpen={onOpen} />}
       <section class="ho-home" aria-labelledby="ho-home-title">
         <div class="hist-head"><h2 class="cap" id="ho-home-title" tabIndex={-1}>{name ? `Handoffs in ${name}` : "Handoffs"}</h2></div>
         <p class="hist-status faint" role="status">{said}</p>
@@ -89,11 +104,11 @@ export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: Handof
         {rows.length > 0 && (
           <ul ref={listEl} class="vcard ho-list">
             {rows.map((h) => (
-              <li key={h.key} data-flip-key={h.key}>
+              <li key={h.key} data-flip-key={h.key} data-reading={reading === h.key ? "" : undefined}>
                 <ListRow size="lg" wrap lead={<Avatar name={h.mine && v.team ? v.team.me : h.by} size={28} />} onClick={() => onOpen(h.key)}
                   title={<span class="ho-title" data-finished={h.finished ? "" : undefined} dir="auto">{h.title}</span>}
                   sub={<>{byWhom(h)} · <span class="num">{h.waiting ? WAITING : ago(h.at)}</span>{h.open > 0 && <> · <span class="num">{count(h.open, "open question")}</span></>}{h.left > 0 && <> · <span class="num">{count(h.left, "open task")}</span></>}{h.finished && " · Finished"}</>}
-                  trail={isNew(h) ? <span class="ho-new" role="img" aria-label="New" /> : undefined} />
+                  trail={v.isNew(h) ? <span class="ho-new"><span class="sr-only">, </span>New</span> : undefined} />
               </li>
             ))}
           </ul>
@@ -108,9 +123,15 @@ export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: Handof
 
 type Act = (row: string, run: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
-export function HandoffPage({ v, at, handoff: h, point, overDraft, onBack }: { v: HandoffsView; /** Its key. */ at: string; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** The question or task it was opened at. */ point?: string; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
+export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, overDraft, onBack }: { v: HandoffsView; listen?: Listen; speech: Speech; /** Its key. */ at: string; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** The question or task it was opened at. */ point?: string; /** A question to answer by speaking, asked for where it was read aloud; a new object for each press. */ answer?: { question: string }; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
   const root = useRef<HTMLDivElement>(null), card = useRef<HTMLElement>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(answer?.question ?? null), bySpeech = useRef(!!answer);
+  useEffect(() => {
+    if (!answer) return;
+    bySpeech.current = true;
+    // Its box may be open already.
+    if (editing === answer.question) root.current?.querySelector<HTMLElement>(".ho-form .say-box button")?.focus(); else setEditing(answer.question);
+  }, [answer]);
   const [stopping, setStopping] = useState(false);
   /** What went wrong, or who was first, under the line it is about. */
   const [note, setNote] = useState<{ row: string; text: string } | null>(null);
@@ -121,12 +142,16 @@ export function HandoffPage({ v, at, handoff: h, point, overDraft, onBack }: { v
     // The line itself, not its button: a key still held down from the press that led here must not take or finish anything.
     const line = point ? root.current?.querySelector<HTMLElement>(".ho-item[tabindex]") : null;
     line?.scrollIntoView?.({ block: "center" });
-    (line ?? back())?.focus({ preventScroll: !!line });
+    // The box to answer in has the keyboard already.
+    if (!answer) (line ?? back())?.focus({ preventScroll: !!line });
   }, []);
   // A press takes its own button away (Answer opens a box, a teammate was first): the keyboard goes to what is left of that line.
   useKeepFocus(root, ({ row }) => row?.querySelector<HTMLElement>("textarea, button") ?? back(), { rows: ".ho-item" });
   useListMotion(card, [...(h?.questions.map((q) => q.id) ?? []), "tasks", "words", "foot"], { layout: `${editing}|${note?.row}|${h?.questions.map((q) => q.answers.length).join()}|${h?.tasks.map((t) => (t.taken?.mine ? 1 : 0) + (t.taken?.doneAt ? 2 : 0)).join()}` });
-  const team = v.team, key = h?.key;
+  const team = v.team, key = h?.key, names = h?.mine && !h.waiting ? h.tasks.flatMap((t) => (t.for && !t.forMe && !t.taken ? [t.for] : [])) : [];
+  const handOver = useHandOver(names.length > 0 && v.canWrite);
+  // Read here is heard: it is not offered again under "Listen to what is new".
+  useEffect(() => { if (h && !h.mine && !h.waiting) v.heard(h.key); }, [key, h?.waiting, !!team]);
   useEffect(() => team?.onBeaten((b) => { if (b.handoff === key) setNote({ row: b.task, text: `${b.by} took this first.` }); }), [team, key]);
   const act: Act = async (row, run, done = "") => {
     setNote(null); setSaid("");
@@ -136,7 +161,8 @@ export function HandoffPage({ v, at, handoff: h, point, overDraft, onBack }: { v
   if (!h || !team) {
     return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this handoff." : v.status === "offline" ? "You are offline, and this handoff is not on this device yet. It shows here when you are back online." : "This handoff is no longer shared."}</Banner><Written list={[...v.answers].filter(([place]) => place.startsWith(questionPlace(at, ""))).map(([, a]) => a)} /></div>;
   }
-  const row = { h, team, canWrite: v.canWrite, answers: v.answers, act, note, point };
+  const reads = listen?.at === h.key ? listen.part : "";
+  const row = { h, team, canWrite: v.canWrite, answers: v.answers, addLate: v.addLateAnswer, act, note, point, reads, speech, onSpeak: () => listen?.pause() };
   return (
     <div ref={root} class="ho-page">
       {top}
@@ -144,16 +170,19 @@ export function HandoffPage({ v, at, handoff: h, point, overDraft, onBack }: { v
       <StatusLine v={v} />
       <article ref={card} class="vcard ho-card" aria-labelledby="ho-name">
         <header>
-          <h2 class="title" id="ho-name" dir="auto">{h.title}</h2>
+          <h2 class="title" id="ho-name" dir="auto"><Read on={reads === "title"}>{h.title}</Read></h2>
           <p class="sub">{byWhom(h)} · {h.waiting ? WAITING : <span class="num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>}{h.finished && " · Finished"}</p>
         </header>
-        {h.summary.length > 0 && <Group title="Summary"><ul class="ho-lines">{h.summary.map((t, i) => <li key={i} dir="auto">{t}</li>)}</ul></Group>}
+        {listen?.can && !h.waiting && <div class="ho-acts"><ListenButton listen={listen} id={h.key} name={`“${h.title}”`} /></div>}
+        {listen && <ListenNotes listen={listen} />}
+        {h.summary.length > 0 && <Group title="Summary"><ul class="ho-lines">{h.summary.map((t, i) => <li key={i} dir="auto"><Read on={reads === `summary~${i}`}>{t}</Read></li>)}</ul></Group>}
         {h.questions.length > 0 && (
           <Group title="Questions">
-            <ul class="ho-items">{h.questions.map((q) => <Question key={q.id} {...row} q={q} editing={editing === q.id} onEdit={(on) => setEditing(on ? q.id : null)} />)}</ul>
+            <ul class="ho-items">{h.questions.map((q) => <Question key={q.id} {...row} q={q} editing={editing === q.id} bySpeech={bySpeech.current} onEdit={(on) => { bySpeech.current = false; setEditing(on ? q.id : null); }} />)}</ul>
           </Group>
         )}
         {h.tasks.length > 0 && <Group title="Tasks" flip="tasks"><ul class="ho-items">{h.tasks.map((t) => <Task key={t.id} {...row} t={t} />)}</ul></Group>}
+        {handOver && <div class="ho-acts" data-flip-key="hand"><HandOver names={names} onClick={handOver} /><span class="sub">They get a notification.</span></div>}
         {h.transcript && <div data-flip-key="words"><Disclosure class="deb-fold" title="Transcript"><p class="ho-words" dir="auto">{h.transcript}</p></Disclosure></div>}
         {h.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setStopping(true)}>Stop sharing</Button></div>}
       </article>
@@ -163,7 +192,7 @@ export function HandoffPage({ v, at, handoff: h, point, overDraft, onBack }: { v
 }
 
 /** What people answered to `to`, a question or a message; the person's own answer can be changed and taken away. */
-export function Answers({ list, to, canWrite, onChange, onRemove }: { list: readonly Answer[]; to: string; canWrite: boolean; onChange: () => void; onRemove: (key: string) => void }) {
+export function Answers({ list, to, canWrite, onChange, onRemove }: { list: readonly Answer[]; to: string; canWrite: boolean; onChange: () => void; onRemove: (a: Answer) => void }) {
   if (!list.length) return null;
   return (
     <ul class="ho-answers" aria-label="Answers">
@@ -173,7 +202,7 @@ export function Answers({ list, to, canWrite, onChange, onRemove }: { list: read
           <p class="ho-text" dir="auto">{a.text}</p>
           {a.mine && canWrite && <div class="ho-acts">
             <LinkButton tone="muted" label={`Change your answer to “${to}”`} onClick={onChange}>Change</LinkButton>
-            <LinkButton tone="muted" label={`Remove your answer to “${to}”`} onClick={() => onRemove(a.key)}>Remove</LinkButton>
+            <LinkButton tone="muted" label={`Remove your answer to “${to}”`} onClick={() => onRemove(a)}>Remove</LinkButton>
           </div>}
         </li>
       ))}
@@ -181,36 +210,52 @@ export function Answers({ list, to, canWrite, onChange, onRemove }: { list: read
   );
 }
 
-interface RowProps { h: TeamHandoff; team: HandoffTeam; canWrite: boolean; answers: HandoffsView["answers"]; act: Act; note: { row: string; text: string } | null; point?: string }
+/** An answer of this person's that was just taken away, and the way back. */
+export const Removed = ({ onUndo }: { onUndo: () => void }) => <p class="sub ho-undo">Your answer is removed. <LinkButton size="inline" label="Undo removing your answer" onClick={onUndo}>Undo</LinkButton></p>;
 
-function Question({ h, team, canWrite, answers, act, note, point, q, editing, onEdit }: RowProps & { q: HandoffQuestion; editing: boolean; onEdit: (on: boolean) => void }) {
+interface RowProps { h: TeamHandoff; team: HandoffTeam; canWrite: boolean; answers: HandoffsView["answers"]; addLate: HandoffsView["addLateAnswer"]; act: Act; note: { row: string; text: string } | null; point?: string; /** The line that is read aloud. */ reads: string; speech: Speech; /** The microphone is about to open. */ onSpeak: () => void }
+
+function Question({ h, team, canWrite, answers, addLate, act, note, point, reads, speech, onSpeak, q, editing, bySpeech, onEdit }: RowProps & { q: HandoffQuestion; editing: boolean; /** The keyboard goes to Speak, not to the words. */ bySpeech: boolean; onEdit: (on: boolean) => void }) {
   // What is typed is kept until it is shared or cancelled, also when the person goes to another question, or away and back.
   const place = questionPlace(h.key, q.id), kept = answers.get(place);
   const [, draw] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const [busy, setBusy] = useState(false), [speaking, setSpeaking] = useState(false);
+  const [removed, setRemoved] = useState("");
+  /** Cancel lets go of what is still being said; every other way out keeps it. */
+  const letGo = useRef(false);
   const mine = q.answers.find((a) => a.mine);
-  useLayoutEffect(() => { if (editing) box.current?.focus(); }, [editing]);
   const text = kept?.text ?? mine?.text ?? "";
   const write = (t: string) => { answers.set(place, { text: t }); draw((n) => n + 1); };
   const close = () => { if (!text.trim() || text === mine?.text) answers.delete(place); onEdit(false); };
   const started = !!kept?.text.trim();
   const save = async () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || speaking) return;
     setBusy(true);
-    if (await act(q.id, () => team.answer(h.key, q.id, text), "Your answer is shared.")) { if (answers.get(place)?.text === text) answers.delete(place); onEdit(false); }
+    if (await act(q.id, () => team.answer(h.key, q.id, text), "Your answer is shared.")) {
+      if (!mine) tell(team, "answered a question", h);
+      if (answers.get(place)?.text === text) answers.delete(place);
+      setRemoved(""); onEdit(false);
+    }
     setBusy(false);
+  };
+  useEffect(() => { if (editing) letGo.current = false; }, [editing]);
+  const remove = async (a: Answer) => { setRemoved(a.text); if (!(await act(q.id, () => team.removeAnswer(a.key), "Your answer is removed."))) setRemoved(""); };
+  const keys = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLTextAreaElement)) return;
+    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void save(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
   };
   return (
     <li class="ho-item" data-flip-key={q.id} tabIndex={point === pointOf("question", q.id) ? -1 : undefined}>
-      <div class="ho-line"><span class="ho-text" dir="auto">{q.text}</span><Pill kind={q.open ? "progress" : "ok"}>{q.open ? "Open" : q.answers.length ? "Answered" : "Settled"}</Pill></div>
-      <Answers list={q.answers.filter((a) => !(editing && a.mine))} to={q.text} canWrite={canWrite} onChange={() => onEdit(true)} onRemove={(a) => void act(q.id, () => team.removeAnswer(a), "Your answer is removed.")} />
+      <div class="ho-line"><span class="ho-text" dir="auto"><Read on={reads === pointOf("question", q.id)}>{q.text}</Read></span><Pill kind={q.open ? "progress" : "ok"}>{q.open ? "Open" : q.answers.length ? "Answered" : "Settled"}</Pill></div>
+      <Answers list={q.answers.filter((a) => !(editing && a.mine))} to={q.text} canWrite={canWrite} onChange={() => onEdit(true)} onRemove={remove} />
+      {removed && !mine && !editing && canWrite && <Removed onUndo={() => void act(q.id, () => team.answer(h.key, q.id, removed), "Your answer is back.").then((ok) => { if (ok) setRemoved(""); })} />}
       {editing ? (
-        <div class="ho-form">
-          <GrowField fieldRef={box} label={`Your answer to “${q.text}”`} describedBy={`${q.id}-who`} value={text} max={ANSWER_MOST} onInput={write} onEnter={() => void save()} onEscape={close} />
-          <p class="sub" id={`${q.id}-who`}>Everyone in {team.name} can read it.</p>
-          <div class="btns"><Button size="sm" kind="primary" disabled={!text.trim() || busy} busy={busy} onClick={() => void save()}>Share answer</Button><Button size="sm" kind="ghost" onClick={() => { answers.delete(place); onEdit(false); }}>Cancel</Button></div>
-        </div>
+        <form class="ho-form" onSubmit={(e) => e.preventDefault()} onKeyDown={keys}>
+          <SpeakBox label={`Your answer to “${q.text}”`} focus={bySpeech ? "speak" : true} value={text} max={ANSWER_MOST} speech={speech} disabled={busy} onStart={onSpeak} onBusy={setSpeaking} onLeft={() => (letGo.current ? null : addLate(place, mine?.text ?? ""))} onText={write} />
+          <p class="sub">Everyone in {team.name} can read it. Only the words go, never a recording.</p>
+          <div class="btns"><Button size="sm" kind={text.trim() ? "primary" : ""} disabled={!text.trim() || busy || speaking} busy={busy} onClick={() => void save()}>Share answer</Button><Button size="sm" kind="ghost" onClick={() => { letGo.current = true; answers.delete(place); onEdit(false); }}>Cancel</Button></div>
+        </form>
       ) : canWrite && (!mine || h.mine) && (
         <div class="ho-acts">
           {!mine && <Button size="sm" label={`${started ? "Finish your answer to" : "Answer"} “${q.text}”`} onClick={() => onEdit(true)}>{started ? "Finish your answer" : "Answer"}</Button>}
@@ -223,20 +268,20 @@ function Question({ h, team, canWrite, answers, act, note, point, q, editing, on
   );
 }
 
-function Task({ h, team, canWrite, act, note, point, t }: RowProps & { t: HandoffTask }) {
+function Task({ h, team, canWrite, act, note, point, reads, t }: RowProps & { t: HandoffTask }) {
   const { taken } = t, done = taken?.doneAt;
-  const who = taken ? <><bdi>{taken.by}</bdi> {done === undefined ? "took" : "finished"} this</> : t.for ? <>For <bdi>{t.for}</bdi></> : null;
+  const who = taken ? <><bdi>{taken.by}</bdi> {done === undefined ? "took" : "finished"} this</> : t.forMe ? "For you" : t.for ? <>For <bdi>{t.for}</bdi></> : null;
   return (
     <li class="ho-item" tabIndex={point === pointOf("task", t.id) ? -1 : undefined}>
       <div class="ho-line">
-        <div class="ho-text"><p dir="auto">{t.text}</p>{who && <p class="sub">{who}{taken?.waiting ? ` · ${WAITING}` : done !== undefined && <> · <span class="num" title={new Date(done).toLocaleString()}>{ago(done)}</span></>}</p>}</div>
+        <div class="ho-text"><p dir="auto"><Read on={reads === pointOf("task", t.id)}>{t.text}</Read></p>{who && <p class="sub">{who}{taken?.waiting ? ` · ${WAITING}` : done !== undefined && <> · <span class="num" title={new Date(done).toLocaleString()}>{ago(done)}</span></>}</p>}</div>
         {done !== undefined && <Pill kind="ok">Done</Pill>}
-        {canWrite && !taken && <Button size="sm" label={`Take “${t.text}”`} onClick={() => void act(t.id, () => team.take(h.key, t.id))}>Take this</Button>}
+        {canWrite && !taken && <Button size="sm" label={`Take “${t.text}”`} onClick={() => void act(t.id, async () => { if (await team.take(h.key, t.id)) tell(team, "took a task", h); })}>Take this</Button>}
       </div>
       {canWrite && taken?.mine && (
         <div class="ho-acts">
           {done === undefined ? <>
-            <Button key="done" size="sm" label={`Done: “${t.text}”`} onClick={() => void act(t.id, () => team.finish(h.key, t.id, true), "Marked as done. Everyone here can see it.")}>Done</Button>
+            <Button key="done" size="sm" label={`Done: “${t.text}”`} onClick={() => void act(t.id, async () => { await team.finish(h.key, t.id, true); tell(team, "finished a task", h); }, "Marked as done. Everyone here can see it.")}>Done</Button>
             <Button key="let-go" size="sm" kind="ghost" label={`Let go of “${t.text}”`} onClick={() => void act(t.id, () => team.letGo(h.key, t.id))}>Let go</Button>
           </> : <LinkButton key="undo" tone="muted" label={`Not done yet: “${t.text}”`} onClick={() => void act(t.id, () => team.finish(h.key, t.id, false), "Open again.")}>Not done yet</LinkButton>}
         </div>

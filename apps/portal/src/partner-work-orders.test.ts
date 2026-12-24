@@ -493,8 +493,8 @@ it("sender compares and recovers the exact revised agreement", async () => {
   await click("Review counteroffer");
   const terms = ["Verify the partner release", "Return two deployment notes", "Review release and recovery", "Provide rollback notes and two checks"];
   await vi.waitFor(() => { for (const value of terms) expect(shown()).toContain(value); });
-  expect(shown()).toContain("Original terms · Revision 1");
-  expect(shown()).toContain("Revised terms · Revision 2");
+  expect(shown()).toContain("Original terms · Version 1");
+  expect(shown()).toContain("Revised terms · Version 2");
   expect(digest).toMatch(/^[a-f0-9]{64}$/);
   await click("Decline counteroffer");
   await click("Cancel");
@@ -545,7 +545,7 @@ it("sender review hides absent or late counter terms and cannot confirm after ch
   expect(shown()).not.toContain("Review release and recovery");
 });
 
-it("sender withdraws the reviewed revision once and recovers the receipt", async () => {
+it("sender withdraws the reviewed version once and recovers the receipt", async () => {
   const base = process.env.MINI_P69_WITHDRAWAL_ORIGIN_BASE;
   const id = process.env.MINI_P69_WITHDRAWAL_REQUEST ?? "withdraw-first";
   const url = `/orgs/${org}/partner-work-orders/proposals/${id}/withdrawal`;
@@ -587,16 +587,16 @@ it("sender withdraws the reviewed revision once and recovers the receipt", async
     await act(async () => { need(btn, text).click(); });
   };
   await clickRow("Review withdrawal");
-  await vi.waitFor(() => expect(shown()).toContain("Withdrawal review · Revision 2"));
+  await vi.waitFor(() => expect(shown()).toContain("Withdrawal review · Version 2"));
   expect(shown()).toContain("Review recovery too");
   expect(shown()).toContain("Return two notes and a recovery check");
-  await click("Withdraw reviewed revision");
+  await click("Withdraw reviewed version");
   await click("Cancel");
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p === url)).toHaveLength(0);
-  await click("Withdraw reviewed revision");
+  await click("Withdraw reviewed version");
   await click("Confirm withdrawal");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm withdrawal."));
-  expect(button("Withdraw reviewed revision")).toBeUndefined();
+  expect(button("Withdraw reviewed version")).toBeUndefined();
   await click("Check that the withdrawal was saved");
   await vi.waitFor(() => expect(shown()).toContain("Proposal withdrawn. The original message was not recalled."));
   expect(row.textContent).toContain("Withdrawn");
@@ -621,7 +621,7 @@ it("switching account after a withdrawal review cannot withdraw the old proposal
   });
   await show();
   await click("Review withdrawal");
-  await click("Withdraw reviewed revision");
+  await click("Withdraw reviewed version");
   await show("neighbor", "other-org");
   await click("Confirm withdrawal");
   expect(request.mock.calls.filter(([, m]) => m === "POST")).toHaveLength(0);
@@ -702,7 +702,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   expect(button("Confirm result attachment")).toBeUndefined();
   expect(button("Attach reviewed result")).toBeUndefined();
   await click("Preview result attachment");
-  await vi.waitFor(() => expect(shown()).toContain("Reviewed result · Agreement revision 1"));
+  await vi.waitFor(() => expect(shown()).toContain("Reviewed result · Agreement version 1"));
   expect(shown()).toContain("Launch packet");
   await click("Attach reviewed result");
   await click("Cancel");
@@ -718,7 +718,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
     recorded = true;
   }
   await click("Check that the result was attached");
-  await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 1. It has not been accepted."));
+  await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement version 1. It has not been accepted."));
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(request.mock.calls.filter(([, , p]) => p === path).map(([a, m, , b]) => [a, m, b])).toEqual([
     ["author", "GET", undefined], ["author", "POST", { shareId: expectedShare, resultDigest: reviewedDigest }], ["author", "GET", undefined],
@@ -890,7 +890,7 @@ it("explicitly rechecks a confirmed empty revised result picker without choosing
   expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });
 
-it("P126 sender saves the exact reviewed revision privately and checks without another submission", async () => {
+it("P126 sender saves the exact reviewed version privately and checks without another submission", async () => {
   const base = process.env.MINI_P69_BASE;
   const id = process.env.MINI_P126_SENDER_REQUEST ?? "original-request";
   const previousResultDigest = process.env.MINI_P126_PREVIOUS_DIGEST ?? "a".repeat(64);
@@ -986,44 +986,44 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
   const writes = () => request.mock.calls.filter(([, m, p]) => p === path && m === "POST");
   const publications = () => request.mock.calls.filter(([, m, p]) => p === publishPath && m === "POST");
   async function publishAndRecover() {
-    await vi.waitFor(() => expect(shown()).toContain("Revision saved privately"));
+    await vi.waitFor(() => expect(shown()).toContain("Version saved privately"));
     expect(shown()).toContain(expectedShare);
-    await click("Share revision for review");
+    await click("Share version for review");
     await click("Cancel");
     expect(publications()).toHaveLength(0);
     if (!base) {
-      await click("Share revision for review");
+      await click("Share version for review");
       await act(async () => {
         need(button("Close result attachment"), "close result review").click();
-        need(button("Confirm sharing this revision"), "old publish confirmation").click();
+        need(button("Confirm sharing this version"), "old publish confirmation").click();
         await Promise.resolve();
       });
       expect(publications()).toHaveLength(0);
       await open();
-      await vi.waitFor(() => expect(shown()).toContain("Revision saved privately"));
+      await vi.waitFor(() => expect(shown()).toContain("Version saved privately"));
     }
-    await click("Share revision for review");
-    await click("Confirm sharing this revision");
+    await click("Share version for review");
+    await click("Confirm sharing this version");
     await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm sharing."));
     expect(publications().map(c => c[3])).toEqual([{ reviewDigest: exactReviewed }]);
-    expect(button("Share revision for review")).toBeUndefined();
+    expect(button("Share version for review")).toBeUndefined();
     if (!base) {
       corruptCheck = true;
-      await click("Check whether revision was shared");
+      await click("Check whether version was shared");
       await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm the exact revised result."));
-      expect(shown()).not.toContain("Revision shared on this agreement");
+      expect(shown()).not.toContain("Version shared on this agreement");
     }
     const beforeCheck = request.mock.calls.length;
-    await click("Check whether revision was shared");
-    await vi.waitFor(() => expect(shown()).toContain("Revision shared on this agreement"));
+    await click("Check whether version was shared");
+    await vi.waitFor(() => expect(shown()).toContain("Version shared on this agreement"));
     expect(request.mock.calls.slice(beforeCheck).map(([, m, p]) => [m, p])).toEqual([["GET", path]]);
     expect(shown()).toContain(feedback);
     expect(shown()).toContain("Agreement recorded");
     await click("Close result attachment");
     await open();
-    await vi.waitFor(() => expect(shown()).toContain("Revision shared on this agreement"));
+    await vi.waitFor(() => expect(shown()).toContain("Version shared on this agreement"));
     expect(publications()).toHaveLength(1);
-    expect(button("Share revision for review")).toBeUndefined();
+    expect(button("Share version for review")).toBeUndefined();
   }
   await show(); await open();
   if (publishOnly) {
@@ -1036,16 +1036,16 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
     await select("same-title-other"); await click("Preview revised result");
     await vi.waitFor(() => expect(button("Save revised result privately")).toBeTruthy());
     await act(() => {
-      const choose = need(root.querySelector("select"), "revision share select");
+      const choose = need(root.querySelector("select"), "version share select");
       const stale = need(button("Save revised result privately"), "old private save button");
       choose.value = expectedShare;
       choose.dispatchEvent(new Event("change", { bubbles: true }));
       stale.click();
     });
-    expect(button("Confirm private revision save")).toBeUndefined();
+    expect(button("Confirm private version save")).toBeUndefined();
     expect(writes()).toHaveLength(0);
     await select("same-title-other"); await click("Preview revised result");
-    await click("Save revised result privately"); await click("Confirm private revision save");
+    await click("Save revised result privately"); await click("Confirm private version save");
     await vi.waitFor(() => expect(shown()).toContain("This result share is not available"));
     expect(button("Save revised result privately")).toBeUndefined();
     await click("Prepare or check a revised result");
@@ -1053,20 +1053,20 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
   await select(expectedShare); await click("Preview revised result");
   await click("Save revised result privately"); await click("Cancel");
   expect(writes()).toHaveLength(base ? 0 : 1);
-  await click("Save revised result privately"); await click("Confirm private revision save");
+  await click("Save revised result privately"); await click("Confirm private version save");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm the private save."));
   expect(exactReviewed).toMatch(/^[a-f0-9]{64}$/);
   expect(writes().at(-1)?.[3]).toEqual({ shareId: expectedShare, reviewDigest: exactReviewed });
   expect(button("Save revised result privately")).toBeUndefined();
-  await click("Check saved revision");
-  await vi.waitFor(() => expect(shown()).toContain("Revision saved privately"));
+  await click("Check saved version");
+  await vi.waitFor(() => expect(shown()).toContain("Version saved privately"));
   expect(shown()).toContain("Not shared on this agreement.");
   expect(shown()).toContain(feedback);
   expect(shown()).toContain("Agreement recorded");
   const count = writes().length;
   await click("Close result attachment");
   await open();
-  await vi.waitFor(() => expect(shown()).toContain("Revision saved privately"));
+  await vi.waitFor(() => expect(shown()).toContain("Version saved privately"));
   expect(writes()).toHaveLength(count);
   expect(button("Save revised result privately")).toBeUndefined();
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p !== path && p !== previewPath)).toHaveLength(0);
@@ -1077,13 +1077,13 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
     saved = privateReceipt;
     await click("Close result attachment");
     await open();
-    await click("Share revision for review");
+    await click("Share version for review");
     revokeOnConfirm = true;
-    await click("Confirm sharing this revision");
+    await click("Confirm sharing this version");
     await vi.waitFor(() => expect(shown()).toContain("This share has been revoked."));
-    await click("Check whether revision was shared");
+    await click("Check whether version was shared");
     await vi.waitFor(() => expect(shown()).toContain("The saved share is no longer available."));
-    expect(button("Share revision for review")).toBeUndefined();
+    expect(button("Share version for review")).toBeUndefined();
     expect(publications()).toHaveLength(2);
   }
 });
@@ -1224,7 +1224,7 @@ it("P127 sender checks the exact revised decision without repeating the original
     await act(async () => control.click());
     await click("Check result decision");
     await click("Prepare or check a revised result");
-    await vi.waitFor(() => expect(shown()).toContain("Revision shared on this agreement"));
+    await vi.waitFor(() => expect(shown()).toContain("Version shared on this agreement"));
     expect(shown()).toContain("The saved share is no longer available.");
   };
   const reads = () => request.mock.calls.filter(([, , p]) => p === decisionPath);
@@ -1377,7 +1377,7 @@ it("retries the exact partner attachment lookup after an unusable cached reply",
   await click("Retry attachment lookup");
   expect(freshRequest, "Explicit attachment retry must make a fresh exact GET").toHaveBeenCalledExactlyOnceWith(
     "GET", `/api/v1/portal/author${path}`, undefined, { cache:"no-store" });
-  await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 2."));
+  await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement version 2."));
   expect(shown()).toContain("Current agreed artifact");
   expect(button("Retry attachment lookup")).toBeUndefined();
   expect(request.mock.calls.filter(([, , p]) => p === path)).toHaveLength(1);

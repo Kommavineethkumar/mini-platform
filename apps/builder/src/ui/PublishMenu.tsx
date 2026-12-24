@@ -178,6 +178,15 @@ export function PublishMenu(p: PublishMenuProps) {
   /** The list of earlier versions shows in place of the panel's main part. */
   const [older, setOlder] = useState(false);
   useEffect(() => { p.onShow?.(at !== null); }, [at !== null]);
+  // The panel opens with the keyboard on what Publish is for, not on a "more" button that stands above it.
+  const acts = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (at) acts.current?.querySelector<HTMLElement>(".btn.primary:not([disabled])")?.focus({ preventScroll: true }); }, [at !== null]);
+  // Back from the earlier versions: on the button that opened them, not on the main one beside it.
+  const wasOlder = useRef(false);
+  useEffect(() => {
+    if (wasOlder.current && !older && at) acts.current?.parentElement?.querySelector<HTMLElement>(".bd-pub-older")?.focus({ preventScroll: true });
+    wasOlder.current = older;
+  }, [older]);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
@@ -378,7 +387,7 @@ export function PublishMenu(p: PublishMenuProps) {
                       )}
                     </ul>
                   : installable && !have && <p>Install it here so it opens like any other app.</p>}
-                <div class="bd-pub-act">
+                <div class="bd-pub-act" ref={acts}>
                   {mine?.same && canOpen && have && openButton(have)}
                   {losses.length > 0 && p.onAsk && <Button kind="primary" disabled={p.busy || working} onClick={() => { close(); p.onAsk?.(keepAsk(losses)); }}>Ask Builder to keep it</Button>}
                   <Button kind={losses.length > 0 || (mine?.same && canOpen) ? undefined : "primary"} disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>

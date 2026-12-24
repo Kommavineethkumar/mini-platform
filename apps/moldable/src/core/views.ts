@@ -1,6 +1,7 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
 import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
+import { groupsOf } from "./groups";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
 
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
@@ -47,6 +48,8 @@ export interface ViewDef {
   origin: "builtin" | "tool";
   when(v: unknown): boolean;
   build(v: unknown): ViewSpec | Promise<ViewSpec>;
+  /** The part of a script's view that people use together (core/together.ts). Such a view fits no value, so it is no tab. */
+  together?(team: unknown): unknown;
 }
 
 // --- describing values ---------------------------------------------------------------------------------------------------
@@ -295,6 +298,10 @@ function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
     builtin("spread", "Spread", -10.6, (v) => numbersOnly(v) && v.length >= SPREAD_FROM && new Set(v).size > 1, (v) => ({ kind: "bars", items: spreadOf(plainList(v as number[])) })),
     builtin("counts", "Counts", -10.7, (v) => wordsOnly(v) && countsOf(v) !== null, (v) => ({ kind: "bars", items: countsOf(plainList(v as string[])) ?? [] })),
     builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows(plainList(v as unknown[]).filter(isPlain), { isWhen, whenSaid, said: str }) })),
+    builtin("groups", "Groups", -10.9, (v) => arrayOfObjects(v) && groupsOf(plainList(v as unknown[]).filter(isPlain), isWhen) !== null, (v) => {
+      const g = groupsOf(plainList(v as unknown[]).filter(isPlain), isWhen);
+      return { kind: "table", columns: g?.columns ?? [], groupBy: "Grouped by", rows: g?.rows ?? [] };
+    }),
     builtin("items", "Items", -11, (v) => (Array.isArray(v) || v instanceof Set || v instanceof Map) && sizeOf(v) !== 0, (v) => list(entriesOf(v).map(([, x]) => x))),
     builtin("chart", "Chart", -12, numericObject, (v) => bars(Object.entries(v as object), (e) => e[1], (e) => e[0])),
     builtin("text", "Text", -13, (v) => typeof v === "string" && v.includes("\n"), (v) => text(v)),

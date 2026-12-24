@@ -22,6 +22,7 @@ pub mod app_update_install; // "Install and restart": the held download checked 
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
+mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
 pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
@@ -82,6 +83,7 @@ pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
+pub mod live_entries; // CONTRACT § 3.11: the live entries that are up, for a shell that starts or comes back
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod launcher; // the core setting `launcher` and the capability `shell.launcher`: aliases, pins, own commands
 pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write
@@ -95,6 +97,7 @@ pub mod restore; // Bringing a backup back: preview, restore, undo (docs/design/
 pub mod retention;
 pub mod schedule;
 pub mod service;
+pub mod service_data;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
@@ -346,6 +349,7 @@ impl HostBuilder {
         let schedule_cap = Arc::new(schedule::ScheduleCap::default());
         caps.entry(schedule::CAPABILITY.to_string()).or_insert_with(|| schedule_cap.clone() as Arc<dyn Capability>);
         // Long-running helpers owned by apps (`host.service`, service.rs).
+        mini_caps::runtimes::init(&self.profile_dir);
         let services = service::Services::new(&self.profile_dir);
         caps.entry(service::CAPABILITY.to_string()).or_insert_with(|| Arc::new(service::ServiceCap(services.clone())) as Arc<dyn Capability>);
         // Browser engines (§ 3.6): `host.webview` is served by the engine router, which keeps the
@@ -397,6 +401,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            services: services.clone(),
             decided,
             caps,
             worker: self.worker.take(),
@@ -426,6 +431,7 @@ impl HostBuilder {
             bgwork: bgwork::Hub::default(),
             watching: schedule::Watching::default(),
             proactive: proactive::Hub::default(),
+            live_entries: live_entries::Hub::default(),
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
             watching_orgs: Mutex::new(Default::default()),
@@ -619,6 +625,7 @@ impl Host {
             .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
+            .merge(live_entries::router(state.clone()))
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(relay::router(state.clone()))

@@ -3,7 +3,7 @@
 .source-bar { position: fixed; z-index: 5; /* style-ok: over the note's text, under the kit's menus and dialogs, as the table bar */ display: flex; padding: 1px; /* style-ok: so it fits in one empty line */ border: 1px solid transparent; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
 .source-bar .btn { max-width: 320px; padding-inline: var(--sp-2); overflow: hidden; text-overflow: ellipsis; }
 
-.notes .md .md-source, .notes .md .md-quote-open { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: 0; border: 0; font: inherit; font-size: .86em; /* style-ok: a share of the note text it stands in, as a tag beside it */ line-height: 1.6; color: var(--ink2); background: var(--fill2); border-radius: var(--r-pill); text-decoration: none; vertical-align: baseline; cursor: pointer; }
+.notes .md .md-source, .notes .md .md-quote-open { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: 0; border: 0; font: inherit; font-size: .86em; /* style-ok: a share of the note text it stands in, as a tag beside it */ line-height: var(--lh-loose); color: var(--ink2); background: var(--fill2); border-radius: var(--r-pill); text-decoration: none; vertical-align: baseline; cursor: pointer; }
 .notes .md .md-source { max-width: 100%; margin-left: var(--sp-1); padding: 0 var(--sp-2); }
 .notes .md .md-source > span { overflow-wrap: anywhere; }
 .notes .md .md-source > svg, .notes .md .md-quote-open > svg { flex: none; }
@@ -16,11 +16,16 @@
 .sources-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
 .sources-list > li { min-width: 0; }
 .sources-quotes { list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-3); border-left: 2px solid var(--hair3); }
-.sources-quote { display: block; width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: 1.45; text-align: left; cursor: pointer; }
+.sources-quote { display: block; width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); text-align: left; cursor: pointer; }
 .sources-quote > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .sources-quote:hover { background: var(--hover); color: var(--ink); }
 .sources-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.sources-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+.sources-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.sources-sides { margin-bottom: var(--sp-3); }
+.refs-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
+.refs-list > li { padding-left: var(--sp-4); text-indent: calc(-1 * var(--sp-4)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.refs-list.code > li { padding-left: 0; text-indent: 0; font-family: var(--mono); white-space: pre-wrap; }
+.refs-hint { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
 /* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
 :root[data-contrast="more"] .source-bar { border-color: var(--hair3); }
 @media (prefers-contrast: more) { .source-bar { border-color: var(--hair3); } }

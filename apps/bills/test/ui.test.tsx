@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
-    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; }, onActive: () => () => {},
   } };
 });
 import { App } from "../src/App";
@@ -308,6 +308,43 @@ describe("the list", () => {
     await press("Mark Rent as paid");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Mark Rent as paid")).toBe(true);
+  });
+});
+
+describe("bringing in a file", () => {
+  const choose = async (name: string, content: string) => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([content], name)] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+  };
+  const words = () => dialog()?.textContent ?? "";
+  it("starts on the empty screen, shows what it would add, adds it and takes it back from the window later", async () => {
+    await mount();
+    await press("Import it");
+    await choose("list.csv", "name,amount,due\nRent,800,03/02/2027\nGift,x,\n");
+    expect(words()).toContain("1 bill to add.");
+    expect(words()).toContain("1 left out1 row has an amount that was not understood.");
+    expect(words()).toContain("03/02/2027 is read as");
+    await confirm();
+    expect(text()).toContain("Rent");
+    expect(document.body.textContent).toContain("Added 1 bill from list.csv.");
+    await press("Undo");
+    expect(document.body.textContent).toContain("Took back 1 bill from list.csv.");
+    await press("Import it"); await choose("list.csv", "name,amount,due\nRent,800,03/02/2027\n"); await confirm();
+    await press("More"); await press("Import bills");
+    expect(words()).toContain("Last import: 1 bill from list.csv, 24 Dec.");
+    await press("Take them back");
+    expect(await stored()).toEqual([]);
+  });
+  it("says why a file cannot be read, and asks for a column it did not find", async () => {
+    await mount();
+    await press("Import it");
+    await choose("a.png", "\u0000\u0001");
+    expect(words()).toContain("This is not a text file.");
+    await choose("list.csv", "Wer,Zahl\nRent,8\n");
+    expect(words()).toContain("Choose which columns hold the name and the amount.");
+    expect(dialog()?.querySelectorAll("select, [role=combobox]").length).toBeGreaterThanOrEqual(4);
   });
 });
 

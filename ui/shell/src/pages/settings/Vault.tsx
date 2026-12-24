@@ -1,12 +1,12 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useNow, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { SectionHead, SettingGroup, settingEl } from "./SettingsUi";
 import { stepRows } from "../common/rowKeys";
 import "./settingsPages.css";
 import { makePassword } from "./passwordMaker";
@@ -36,7 +36,7 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
   const go = async () => { const ok = await act.run(() => api.vaultUnlock(pass || undefined)); setPass(""); if (ok !== undefined) onDone(); };
   return (
     <SettingGroup id="vault-items">
-      <div style={{ padding: "var(--sp-35) 0", display: "flex", flexDirection: "column", gap: "var(--sp-3)", maxWidth: 440, width: "100%", margin: "0 auto" }}>
+      <div class="vault-open" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", maxWidth: 440, width: "100%", margin: "0 auto" }}>
         <Empty level={2} icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this computer's own key."} />
         <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
         <ErrorNote error={act.error} />
@@ -76,13 +76,27 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   useLayoutEffect(() => {
     if (!deleted.current || all.some((i) => i.id === deleted.current)) return;
     deleted.current = undefined;
-    (list.current?.querySelector<HTMLElement>('button.row[tabindex="0"]') ?? findBox.current?.querySelector("input"))?.focus();
+    (list.current?.querySelector<HTMLElement>('button.row[tabindex="0"]') ?? findBox.current?.querySelector("input") ?? settingEl("vault-items")?.querySelector("button"))?.focus();
   }, [items.data]);
   const changed = () => { void items.reload(); props.onChanged(); };
   // An item added or deleted moves its row; another kind settles the list as a whole; the detail settles when a press changed it.
   useRowMotion(list, items.data ? shown.map((i) => i.id) : undefined, { view: `${kind}|${q}` });
   const detail = useRef<HTMLDivElement>(null);
   useSettlePicked(detail, current?.id);
+
+  const dialog = form && <ItemDialog id={form.id} init={form.init} toast={props.toast} onClose={() => setForm(undefined)} onSaved={(m) => { const made = kindOf(m?.kind ?? ""); setForm(undefined); setSel(m?.id); if (made) setKind(made.value); if (!form.id) setQ(""); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />;
+  // Nothing in it at all: what it is for and the one thing to do. The search, the kinds and the detail come with the first item.
+  if (items.data && all.length === 0) {
+    return (
+      <SettingGroup id="vault-items">
+        <div style={{ padding: "var(--sp-5) 0" }}>
+          <Empty level={2} icon="key" title="Keep your first login here" sub="Mini fills it in on its own site, so you do not have to remember it."
+            action={<Button kind="primary" onClick={() => setForm({ init: emptyItem("login") })}>Add a login</Button>} />
+        </div>
+        {dialog}
+      </SettingGroup>
+    );
+  }
 
   return (
     <SettingGroup id="vault-items" title="Your items" sub="Hidden until you ask to see them.">
@@ -119,11 +133,12 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
             </button>
           ))}</div>}
       </div>
-      <div ref={detail} style={{ flex: "3 1 320px", minWidth: 0 }}>
+      {/* With an empty list there is nothing to pick, and the list says what to do: a second empty beside it would only repeat it. */}
+      <div ref={detail} class="vault-detail" style={{ flex: "3 1 320px", minWidth: 0, ...(!current && shown.length === 0 ? { display: "none" } : {}) }}>
         {current ? <Detail key={current.id} item={current} toast={props.toast} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
-      {form && <ItemDialog id={form.id} init={form.init} toast={props.toast} onClose={() => setForm(undefined)} onSaved={(m) => { const made = kindOf(m?.kind ?? ""); setForm(undefined); setSel(m?.id); if (made) setKind(made.value); if (!form.id) setQ(""); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
+      {dialog}
       {del && (
         <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
           onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
@@ -177,11 +192,11 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
   const kind = KINDS.find((k) => k.value === (item.kind === "portal_token" ? "api_key" : item.kind));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+      <div class="vault-head">
         <Avatar name={item.title} size={40} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{item.title}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt).replace("Just", "just").replace("Yesterday", "yesterday")}</div>
+        <div>
+          <div style={{ fontSize: "var(--fs-lg)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{item.title}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt).replace("Just", "just").replace("Yesterday", "yesterday")}</div>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
       </div>
@@ -203,7 +218,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
         </div>}
         <ErrorNote error={act.error} />
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "flex-start" }}><span class="vault-note-i"><Icon name="shield" size={13} /></span>Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
     </div>
   );
 }

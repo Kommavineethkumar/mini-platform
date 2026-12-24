@@ -18,6 +18,8 @@ export interface FollowLine {
   person: string | null;
   /** The line this one was indented under. */
   under: string | null;
+  /** Where it is in the note, 0-based. */
+  line: number;
 }
 export interface FollowUp { title: string; lines: Record<PartId, FollowLine[]> }
 /** One line of the message; `id` says what it is, so a later version can be put into a message the person has changed. */
@@ -77,7 +79,8 @@ const AT_NAME = /(^|[\s(])@(\p{L}(?:[\p{L}\p{N}_-]|\.(?=[\p{L}\p{N}]))*)/u;
 const NOT_A_NAME = new Set(("todo to-do task action actions note notes next question questions decision decisions agreed idea urgent important priority optional blocked waiting done later soon by due deadline date when " +
   "where who what why how update reminder warning info budget design marketing sales finance legal draft final new old high low medium today tomorrow monday tuesday wednesday thursday friday saturday sunday " +
   "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec tbd tbc fyi asap q1 q2 q3 q4").split(" "));
-const aName = (s: string) => s.split(/, | and | & |\/| /).every((w) => !NOT_A_NAME.has(w.toLowerCase().replace(/\.$/, "")));
+/** Whether words written like a name can be one: "Monday" and "Budget" are not. */
+export const aName = (s: string) => s.split(/, | and | & |\/| /).every((w) => !NOT_A_NAME.has(w.toLowerCase().replace(/\.$/, "")));
 
 /** Who a to-do is for, and its words without the name where taking it out leaves a whole sentence. */
 export function personOf(text: string): { person: string | null; text: string } {
@@ -118,16 +121,18 @@ const labelOf = (s: string): string | null => {
 export function readFollowUp(markdown: string): FollowUp {
   const lines: Record<PartId, FollowLine[]> = { decided: [], doing: [], open: [] };
   const seen = new Set<string>();
+  let row = -1;
   const add = (part: PartId, raw: string, person: string | null, under: string | null): string | null => {
     const text = noNoteLinks(raw).replace(LINK, (whole, _i, label: string, to: string) => (isAddress(to) ? whole : label)).trim(), words = plainLine(text), key = `${part}:${person ?? ""}:${words}`;
     if (!words) return null;
-    if (!seen.has(key)) { seen.add(key); lines[part].push({ key, text, person, under }); }
+    if (!seen.has(key)) { seen.add(key); lines[part].push({ key, text, person, under, line: row }); }
     return key;
   };
   // The part the heading above puts a line in, and how that heading ends: a heading by the next as big, a label by a gap.
   let part: PartId | null = null, level = 0, gap = false, titled = false;
   let above: Above | null = null;
   for (const { text: line, code } of scanLines(markdown)) {
+    row++;
     if (code) { above = null; continue; }
     const words = line.trim();
     if (!words) { gap = true; continue; }

@@ -1,10 +1,11 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
-import { giveBackBody, handoverState, isHandoverNote, outcomeNote, requestNote, takeBody, wantsBack, type HandoverComment } from "@mini/briefs/handover";
+import { giveBackBody, handoverState, isHandoverNote, outcomeNote, readComment, requestNote, takeBody, wantsBack, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
-import { withoutItemLinks } from "@mini/types/itemLink";
+import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
+import { QUESTION_SUBJECT, parseQuestion, type Question } from "@mini/types/itemQuestion";
 
 /** The most that fits in a task's comment, in characters (the Portal's own limit). */
 export const COMMENT_LIMIT = 4000;
@@ -46,25 +47,49 @@ export interface Asked { asks: "review" | "return" | "change"; /** What they wro
 /** What a note on a task asks of `me`: to look at it, to give it back, or to change what came back. Null for any other notification. */
 export const askedOf = (n: OrgNotification, me: string | undefined): Asked | null => (me && n.kind === "task" ? (requestNote(n.body, me) ?? null) : null);
 
+/**
+ * A question with answers to pick, in an item's discussion, whose answers a row offers. The Portal says that it is one; an older Portal
+ * does not, and the row shows its text. What is picked is checked against the message itself (`pickAnswer`). Null for anything else.
+ */
+export const pickable = (n: OrgNotification): Question | null =>
+  n.kind === "message" && n.question && n.workspaceId && parseDiscussionTitle(n.title) ? parseQuestion({ from: "user:-" as Address, subject: QUESTION_SUBJECT, body: n.body }) : null;
+
+/** Whether what somebody wrote asks the reader something: it has answers to pick, or a sentence in it ends in a question mark. A link's own "?" is none. */
+export const isQuestion = (n: OrgNotification): boolean => (n.kind === "message" || n.kind === "task") && (pickable(n) !== null || /[?？][)"'”’*_]*(?:\s|$)/.test(withoutItemLinks(splitItems(n.body).text)));
+
+/**
+ * The place in an item that a message is about: its last line is a link to one and nothing else, as an app writes it when it tells
+ * somebody about a comment or asks them to read something (apps/notes/src/notices/notice.ts). The row opens that place; the words are
+ * what comes before it. Null for a link in a sentence, and for a message with nothing but a link.
+ */
+export function linkedIn(n: OrgNotification): { link: ItemLink; words: string } | null {
+  if (n.kind !== "message") return null;
+  const at = n.body.trimEnd().lastIndexOf("\n"), words = at < 0 ? "" : n.body.slice(0, at).trim();
+  const link = words ? parseItemLink(n.body.slice(at + 1).trim()) : null;
+  return link && { link, words };
+}
+
+/** An app's channel for asking people something: "a request to read the note “Launch plan”", with a link to it in the message. */
+const REQUEST = /^a request to (\p{L}+) (\S.*)$/u;
+export interface Request { /** "read". */ to: string; /** "the note “Launch plan”". */ what: string }
+export function requestIn(n: OrgNotification): Request | null {
+  const m = linkedIn(n) && REQUEST.exec(n.title ?? "");
+  return m ? { to: m[1], what: m[2] } : null;
+}
+
 /** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
   // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? n.body, me, nameOf);
-  return words.replace(/^@you\b[,:]?\s*/, "") || words || undefined;
+  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf);
+  return words.replace(/^@you\b[,:]?\s*/, "").replace(/: @you$/, "") || words || undefined;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** A task's comment as the Portal answers it, or null for anything else. */
-export function commentIn(v: unknown): HandoverComment | null {
-  if (!isObj(v) || !str(v.id)) return null;
-  const a = isObj(v.author) ? v.author : {}, t = isObj(v.thread) ? v.thread : null, id = str(a.id);
-  return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
-}
+export const commentIn = readComment;
 
-/** Whether a thumbs up is seen where it was written: on a task and in Portal's Messages, and not yet beside an item or in a Canvas room's chat. */
-const showsMarks = (n: OrgNotification): boolean => n.kind === "task" || (n.kind === "message" && !parseDiscussionTitle(n.title) && !n.title?.startsWith("canvas:"));
+/** Whether a thumbs up is seen where it was written: on a task and in Portal's Messages, and not yet beside an item, in a Canvas room's chat or at the place in an item that an app told of. */
+const showsMarks = (n: OrgNotification): boolean => n.kind === "task" || (n.kind === "message" && !parseDiscussionTitle(n.title) && !n.title?.startsWith("canvas:") && !linkedIn(n));
 
 /** Which answers a row offers. `take` is "I have this", for something that was given to the reader; `back` gives a task to whoever wants it back; `nod` is a thumbs up on what was written, in these words. */
 export interface Answers { reply: boolean; take: boolean; back: boolean; nod?: Nod }
@@ -77,7 +102,7 @@ export function answersFor(n: OrgNotification, me: string | undefined): Answers 
   if (n.kind === "message" || n.kind === "task") {
     const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || handedOver(n, me) !== null;
     // Only for words that ask nothing: a question, or work to take, needs more than a thumbs up.
-    const nod = asked || take || came === "taken" || came === "returned" || !showsMarks(n) ? undefined : came === "finished" ? "Thanks" as const : /[?？]\s*$/.test(n.body) ? undefined : "Got it" as const;
+    const nod = asked || take || came === "taken" || came === "returned" || !showsMarks(n) ? undefined : came === "finished" ? "Thanks" as const : isQuestion(n) ? undefined : "Got it" as const;
     return { reply: true, take, back: asked === "return", ...(nod ? { nod } : {}) };
   }
   const holder = n.kind === "task_assigned" ? addressParts(n.assignee) : null;

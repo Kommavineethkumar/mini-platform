@@ -214,7 +214,7 @@ export function App() {
   return (
     <main ref={all} class="mini-root keepintouch" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!home ? (error ? <ErrorNote error={error} /> : <div class="kt-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!home ? (error ? <div class="kt-main"><EmptyPanel fill kind="error" level={2} title="Your people could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /></div> : <div class="kt-main" aria-hidden="true"><Skeleton height={28} width="55%" /><Skeleton height={30} />{[0, 1, 2, 3].map((n) => <Skeleton key={n} height={44} />)}</div>)
         : <div ref={first} class="kt-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {people.length === 0 ? (
@@ -231,7 +231,7 @@ export function App() {
             </header>
             {(people.length >= SEARCH_FROM || query || circles.length > 1) && <div class="kt-filters">
               {(people.length >= SEARCH_FROM || query) && <Field ariaLabel="Search people and notes" type="search" icon="search" placeholder="Search people and notes" value={query} onInput={setQuery} />}
-              {circles.length > 1 && <ChipGroup label="Show one circle">
+              {circles.length > 1 && <ChipGroup label="Show one group">
                 {chips.map((c) => <Chip key={c.name} pressed={c.name === here} onClick={() => setCircle(c.name === here ? "" : c.name)}>{c.name}</Chip>)}
                 {chips.length < circles.length && <Chip onClick={() => setAllCircles(true)}>{`${circles.length - chips.length} more`}</Chip>}
               </ChipGroup>}

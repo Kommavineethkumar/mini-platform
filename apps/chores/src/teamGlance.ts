@@ -2,24 +2,28 @@
 // All of it from the copy on this device (teamCopy.ts), so each says which day that was read. A worker can not write in the team's list,
 // so a shared chore opens in Chores to be marked done. Pure.
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
+import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
-import { capital, dateText, fullDate } from "./days";
-import { lastText, readShared, type SharedChore, type SharedValue, turnText } from "./shared";
+import { addDays, capital, dateText, fullDate } from "./days";
+import { lastText, partsText, readShared, type SharedChore, type SharedValue, turnText } from "./shared";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
 
+const AHEAD = 28, NEXT = 6;
 const APP = "dev.mini.chores";
 export type TeamCopy = Copy<SharedValue>;
 
 const listOf = (c: TeamCopy, today: string): SharedChore[] => readShared(c.entries, c.me, today);
 const isMine = (c: SharedChore, me: string): boolean => c.row.status === "due" && c.turn?.id === me;
+/** Someone else asks for a hand with a chore that is due. */
+const asked = (c: SharedChore, me: string): boolean => c.row.status === "due" && !!c.asks && c.asks.by.id !== me;
 const whose = (c: SharedChore, me: string): string => (!c.turn ? "" : c.turn.id === me ? "You" : c.turn.name);
 
 function item(c: SharedChore, me: string, today: string): LauncherItem {
   const { row } = c, turn = turnText(c, me), last = lastText(c, me);
   const away = c.line.filter((p) => c.back.has(p.id)).map((p) => `${p.id === me ? "You" : p.name}, back ${dateText(c.back.get(p.id) ?? "", today)}`);
-  const facts = [["Whose turn", whose(c, me)], ["How often", capital(row.rhythm)], ["Last done", last ? capital(last.replace("last done ", "")) : "Not done yet"], ["Away", away.join("; ")], ["Place", row.place ?? ""]] as const;
+  const facts = [["Whose turn", whose(c, me)], [c.asks ? "Asks for a hand" : "", c.asks?.note ?? ""], ...c.notes.map((n) => [`Note from ${n.by.id === me ? "you" : n.by.name}`.slice(0, 40), n.note] as const), ["Parts", partsText(c)?.replace(" parts", "") ?? ""], ["How often", capital(row.rhythm)], ["Last done", last ? capital(last.replace("last done ", "")) : "Not done yet"], ["Away", away.join("; ")], ["Place", row.place ?? ""]] as const;
   return {
-    id: `team:${row.id}`, title: row.name, subtitle: `${capital(row.when)} · ${turn ?? row.rhythm}`, icon: isMine(c, me) ? "bell" : row.doneToday ? "check" : "users", ...(row.place ? { tags: [{ text: row.place }] } : {}),
+    id: `team:${row.id}`, title: row.name, subtitle: `${capital(row.when)} · ${turn ?? row.rhythm}`, icon: isMine(c, me) || asked(c, me) ? "bell" : row.doneToday ? "check" : "users", ...(row.place ? { tags: [{ text: row.place }] } : {}),
     detail: { ...(row.notes ? { text: row.notes } : {}), facts: facts.flatMap(([label, value]) => (value ? [{ label, value }] : [])) },
     actions: [{ do: "open", title: "Open in Chores", icon: "right", view: "main", params: { shared: row.id } }],
   };
@@ -29,26 +33,29 @@ const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as
 export const teamSection = (c: TeamCopy, today: string): LauncherSection =>
   ({ title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: listOf(c, today).map((x) => item(x, c.me, today)) });
 
-/** The shared chores that are due and wait for this person. */
-export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => listOf(c, today).filter((x) => isMine(x, c.me)).map(({ row }) => ({
-  id: `team:${row.id}`, title: row.name, subtitle: ["Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
+/** The shared chores that are due and wait for this person, then those someone asks for a hand with. */
+export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) => [...all.filter((x) => isMine(x, c.me)), ...all.filter((x) => asked(x, c.me))])(listOf(c, today)).map(({ row, ...x }) => ({
+  id: `team:${row.id}`, title: row.name, subtitle: [turnText(x, c.me) ?? "Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
 }));
 
 export interface TeamChore {
-  key: string; name: string; status: "due" | "soon" | "later"; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; takeTurns?: string[]; away?: { name: string; back: string }[]; place?: string; notes?: string;
+  key: string; name: string; status: "due" | "soon" | "later"; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; asksForHand?: { name: string; note?: string }; doneFor?: string; notesForNext?: { name: string; note: string }[]; takeTurns?: string[]; next?: { day: string; who: string }[]; away?: { name: string; back: string }[]; parts?: { name: string; doneBy?: string[] }[]; place?: string; notes?: string;
 }
 export interface TeamChores { summary: string; place?: string; readOn?: string; chores: TeamChore[]; count: number; untrusted?: typeof TEAM_WORDS }
 export function teamList(c: TeamCopy | "none" | null, today: string): TeamChores {
   if (c === "none") return { summary: "There is no team in a personal workspace, so there are no shared chores here.", chores: [], count: 0 };
   if (!c) return { summary: "The shared chores were not opened on this computer lately. Open Chores here once, then ask again.", chores: [], count: 0 };
-  const list = listOf(c, today), name = (p: { id: string; name: string }) => (p.id === c.me ? "You" : p.name), mine = list.filter((x) => isMine(x, c.me)).length;
+  const list = listOf(c, today);
+  // So an agent can say who is on next week. Only a few: a daily chore would say the same over and over.
+  const next = (id: string) => turnsAhead(c.entries, id, c.me, today, addDays(today, AHEAD)).slice(0, NEXT).flatMap((t) => (t.who ? [{ day: t.day, who: name(t.who) }] : []));
+  const name = (p: { id: string; name: string }) => (p.id === c.me ? "You" : p.name), mine = list.filter((x) => isMine(x, c.me)).length, hands = list.filter((x) => x.asks && x.asks.by.id !== c.me).length;
   const chores = list.map((x): TeamChore => {
-    const { row } = x, by = x.history.filter((h) => h.day === row.lastDone).flatMap((h) => (h.by ? [name(h.by)] : [])), away = x.line.flatMap((p) => { const back = x.back.get(p.id); return back ? [{ name: name(p), back }] : []; });
+    const { row } = x, by = x.history.filter((h) => h.day === row.lastDone).flatMap((h) => [...(h.by ? [name(h.by)] : []), ...(h.with ?? []).map(name)]), away = x.line.flatMap((p) => { const back = x.back.get(p.id); return back ? [{ name: name(p), back }] : []; });
     return {
       key: row.id, name: row.name, status: row.status === "paused" ? "later" : row.status, when: row.when, howOften: row.rhythm, ...(row.due ? { due: row.due } : {}), ...(row.lastDone ? { lastDone: row.lastDone } : {}), ...(by.length ? { lastDoneBy: by } : {}),
-      ...(x.turn ? { turn: name(x.turn) } : {}), ...(x.line.length ? { takeTurns: x.line.map(name) } : {}), ...(away.length ? { away } : {}), ...(row.place ? { place: row.place } : {}), ...(row.notes ? { notes: row.notes } : {}),
+      ...(x.turn ? { turn: name(x.turn) } : {}), ...(x.asks ? { asksForHand: { name: name(x.asks.by), ...(x.asks.note ? { note: x.asks.note } : {}) } } : {}), ...(x.helps ? { doneFor: name(x.helps) } : {}), ...(x.notes.length ? { notesForNext: x.notes.map((n) => ({ name: name(n.by), note: n.note })) } : {}), ...(x.line.length ? { takeTurns: x.line.map(name) } : {}), ...(x.line.length > 1 ? { next: next(row.id) } : {}), ...(away.length ? { away } : {}), ...(x.parts.length ? { parts: x.parts.map((p) => ({ name: p.name, ...(p.by.length ? { doneBy: p.by.map(name) } : {}) })) } : {}), ...(row.place ? { place: row.place } : {}), ...(row.notes ? { notes: row.notes } : {}),
     };
   });
-  const told = list.length ? `${summaryText(list.map((x) => x.row), today).replace(/\.$/, "")}.${mine ? ` ${mine === 1 ? "1 waits" : `${mine} wait`} for the person, whose turn it is.` : ""}` : `No chores are shared in ${c.name} yet.`;
+  const told = list.length ? `${summaryText(list.map((x) => x.row), today).replace(/\.$/, "")}.${mine ? ` ${mine === 1 ? "1 waits" : `${mine} wait`} for the person, whose turn it is.` : ""}${hands ? ` Teammates ask for a hand with ${hands}.` : ""}` : `No chores are shared in ${c.name} yet.`;
   return { summary: `${told}${c.day === today ? "" : ` This is the list as it was read here on ${fullDate(c.day)}.`}`, place: c.name, readOn: c.day, chores, count: list.length, untrusted: TEAM_WORDS };
 }

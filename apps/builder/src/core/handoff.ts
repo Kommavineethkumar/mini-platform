@@ -7,6 +7,7 @@
 // the person's first ask, and its headings, buttons and fields, as a frame on Canvas). The app's code, its data and its other
 // turns stay here.
 import { readWorkScreen, type WorkScreen } from "@mini/sdk";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Part } from "./app/changes";
 import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
@@ -41,6 +42,9 @@ export function handoffId(random: () => number = Math.random): string {
   for (let i = 0; i < 16; i++) out += Math.floor(random() * 36).toString(36);
   return out;
 }
+
+/** "Add to a task…": the app's name and the params that open it here again (`projectParam`). Nothing else of the app travels. */
+export const toTask = (name: string, project: string): TaskLink => taskLink(name.trim() || "Untitled app", { view: "main", params: { project } });
 
 // ------------------------------------------------------------------ arriving: a prompt from Canvas or Creative
 
@@ -126,6 +130,14 @@ export function nameAppParam(params: unknown): string | null {
 export function changeAppParam(params: unknown): string | null {
   const p = rec(params);
   return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
+}
+
+/** The intent that an app with shared records sends when the person wants something changed in it (sdk/js/src/teamBar.ts). */
+export const SUGGEST_INTENT = "builder.suggest";
+/** The app that sent it, in the word of Mini, which delivers it: what the app itself wrote is not read. */
+export function suggestParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && p.intent === SUGGEST_INTENT && typeof p.from === "string" && INSTALLED.test(p.from) ? p.from : null;
 }
 
 /** `{ start: true }` in the view params: a new view of Builder that opens on Start. */

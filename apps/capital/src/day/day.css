@@ -5,7 +5,7 @@
   width: max-content; min-width: 100%; max-width: min(420px, 78vw); /* style-ok: a title on one line, inside a narrow pane */
   padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
 }
-.intent-tasks-h { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.intent-tasks-h { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .intent-task { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
 .intent-task:hover { background: var(--hover); }
 .intent-task[aria-selected="true"] { background: var(--sel); }
@@ -25,3 +25,14 @@ form:has(> .set-disc[open]) > .in-the-way { order: 0; }
   .intent-tasks { border: 1px solid CanvasText; }
   .intent-task[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* The day's events from Schedule in the timeline: one muted line each, lighter than an hour and in line with its words. */
+.day-event {
+  display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; margin: 0; padding: var(--sp-1) var(--sp-2); text-align: start; white-space: normal;
+  border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums;
+}
+.day-event:hover:not(:disabled) { color: var(--ink); background: var(--hover); box-shadow: none; }
+.day-event > svg { flex: none; align-self: center; }
+.day-event-t { min-width: 0; overflow-wrap: anywhere; }
+.day-event-when { white-space: nowrap; }
+.day-event + article { border-top: 0; }

@@ -1,0 +1,16 @@
+/* "Add from your apps" (ThingPicker.tsx): a field over a list grouped by app, inside the kit's dialog. */
+.thing-picker .thing-search { width: 100%; box-sizing: border-box; }
+.thing-picker .thing-list { max-height: min(46vh, 380px); overflow-y: auto; }
+.thing-picker .thing-list:empty { display: none; }
+.thing-picker .thing-app { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.thing-picker .thing-list > :first-child > .thing-app { padding-top: 0; }
+.thing-picker .thing-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: var(--sp-05) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: default; }
+.thing-picker .thing-row > svg { flex: none; color: var(--muted); }
+.thing-picker .thing-row[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.thing-picker .thing-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thing-picker .thing-sub { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.thing-picker .thing-added { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ink); font-size: var(--fs-meta); }
+.thing-picker .thing-none { margin: var(--sp-1) 0 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.thing-picker .thing-list .thing-none { margin-bottom: var(--sp-1); }
+.thing-picker .thing-count { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .thing-picker .thing-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

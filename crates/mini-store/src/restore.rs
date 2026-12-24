@@ -489,6 +489,22 @@ mod tests {
         assert_eq!(s.workspace_list().unwrap().len(), 2);
     }
 
+    /// A chart or a drawing can hold thousands of numbers like these. Reading one must give the very number that was written, or the copy
+    /// in a backup "differs" from the same thing here, and an undo takes what it wrote itself for a later change.
+    #[test]
+    fn numbers_with_many_digits_come_back_the_same_and_can_be_undone() {
+        let s = Store::open_in_memory().unwrap();
+        let mut x = 0.5f64;
+        let points: Vec<f64> = (0..2000).map(|_| { x = 3.99 * x * (1.0 - x); x / 1_000_000.0 }).collect();
+        s.kv_set(NS, "ink", &json!(points)).unwrap();
+        let dumped = s.kv_dump().unwrap().remove(0);
+        // What a backup file does to it: written as text and read again.
+        let copy: Value = serde_json::from_str(&serde_json::to_string(&dumped.2).unwrap()).unwrap();
+        assert_eq!(s.restore_compare(&[row("ink", &copy, dumped.3)]).unwrap().0, [RowState::Same]);
+        apply(&s, vec![row("drawing", &copy, 1)], false, 10);
+        assert_eq!(undo_last(&s, 11), crate::UndoDone { removed: 1, ..Default::default() });
+    }
+
     #[test]
     fn plain_namespaces_are_never_written_by_a_restore() {
         let s = Store::open_in_memory().unwrap();

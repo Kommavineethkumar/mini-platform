@@ -7,9 +7,9 @@
 //   suggested from the card's words, each a single press, written live for everyone.
 // - Under the session's lines: the action items tray, "3 action items" with the owners' faces, Send to Tasks, and a list
 //   grouped by who does what. When the host ends the session it opens by itself once: what everyone leaves with.
-// - Sending: each item becomes a task on the Board (Mini's Tasks), labelled "creative", saying which session it came from;
-//   its owner is assigned when the board knows them. The stamps turn to "In Tasks" one after another, and Open takes you
-//   to the task in Board.
+// - Sending: each item becomes its card's one task on the Board (Mini's Tasks, CardTask.tsx), labelled "creative", saying which
+//   session it came from; its owner is assigned when the board knows them. On the card, the task's chip then says who, where it
+//   stands and when, and takes the stamp's place; the tray and the recap say "In Tasks", and Open takes you to the task in Board.
 // - The recap (and the wrap-up, once it shows it): "Action items", one line each with the owner's face, the day and
 //   "In Tasks", and Send to Tasks for the rest. Copy summary and Save as file add them after the lanes.
 //
@@ -19,15 +19,16 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "p
 import { mini } from "@mini/sdk";
 import { Button, frameHidden, Icon, motionLevel, peerHue, peerInitials, Popover } from "@mini/kit";
 import {
-  actionCount, actionId, actionItemsLab, byOwner, dayOf, dueLong, dueWords, heldBy, inTasksText, isDay, looksLikeAction, newAction, ownerChoices,
-  quickDays, sentText, taskInput, toSend, type ActionItem, type ActionView, type BoardPerson, type SessionRef, actionsOf,
+  actionCount, actionId, actionItemsLab, byOwner, heldBy, inTasksText, looksLikeAction, newAction, ownerChoices, sentText, TASK_LABEL, toSend,
+  type ActionItem, type ActionView, actionsOf,
 } from "./actionItems";
+import type { BoardMaking, CardTasks } from "./CardTask";
 import { oneLine, type Card, type CardView, type Entry, type Item, type Kind, type Person } from "./model";
 import type { Room } from "./rooms";
+import { runTasks } from "./taskRun";
+import { addressOf, boardPersonOf, dayOf, dueLong, dueWords, isDay, quickDays, type BoardPerson } from "./whoWhen";
 import "./actionItems.css";
 
-/** The Board app, where Mini's tasks are. */
-export const TASKS_APP = "dev.mini.teamboard";
 const EDIT_WIDTH = 300;
 /** How long a fresh stamp or a fresh "In Tasks" keeps its landing class. */
 const FRESH_MS = 900;
@@ -38,22 +39,23 @@ export function useActionItemsLab(): boolean {
   return on;
 }
 
-/** What the screen needs from Mini: the Board's actions, and opening a task in Board. Handed in so tests can stand in. */
-export interface ActionHost {
-  invoke(action: string, input: unknown): Promise<{ status: string; output?: unknown; error?: { message?: string } }>;
-  openView(o: { app: string; view: string; params: unknown }): void;
-}
-export const miniActionHost: ActionHost = {
-  invoke: (action, input) => mini.invoke(action, input) as Promise<{ status: string; output?: unknown; error?: { message?: string } }>,
-  openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]),
+/** An owner as the Board takes them, or undefined when it does not list them. You are yours on any board, without a list. */
+const addressIn = (owner: Person, me: Person, people: readonly BoardPerson[]): string | undefined => {
+  if (owner.id === me.id) return "me";
+  const p = boardPersonOf(owner, people);
+  return p ? addressOf(p.id) : undefined;
 };
 
 interface Editing { card: string; x: number; y: number; from: HTMLElement | null; guessed: boolean }
 
 export interface ActionItems {
   of(card: string): ActionView | undefined;
-  /** A card that reads like an action without being one. */
-  looks(card: Card): boolean;
+  /** A card that reads like an action without being one, or a task. */
+  looks(id: string, card: Card): boolean;
+  /** What the card's menu offers; null for a card that is a task without having been an action item: the task says who and when. */
+  step(card: string): string | null;
+  /** The card shows its task's own mark, or is about to: no second one. */
+  marked(a: ActionView): boolean;
   /** Make the card an action item (with what its words suggest) if it is not one, and open who and when. */
   edit(card: string, from: HTMLElement | null): void;
   /** This person takes an action item no one owns yet. */
@@ -66,6 +68,8 @@ export interface ActionItems {
   actions: ActionView[]; editing: Editing | null; close(): void; set(card: string, change: Partial<Pick<ActionItem, "owner" | "due">>): void; remove(card: string): void;
   send(cards?: string[]): Promise<void>; sending: boolean; said: string; problem: string | null; clearProblem(): void;
   choices: Person[]; ended: boolean; now: number;
+  /** The Board is here, and this person can make tasks on it. */
+  canSend: boolean;
 }
 
 export const ActionItemsContext = createContext<ActionItems | null>(null);
@@ -75,20 +79,25 @@ const moving = () => motionLevel() === "full" && !frameHidden();
 
 export interface ActionItemsArgs {
   on: boolean; room: Room<Item> | null; entries: readonly Entry<Item>[]; cards: ReadonlyMap<string, CardView>; me: Person;
-  here: readonly Person[]; hues: ReadonlyMap<string, number>; title: string; kind: Kind; readonly: boolean; ended: boolean;
-  host?: ActionHost;
+  here: readonly Person[]; hues: ReadonlyMap<string, number>; kind: Kind; readonly: boolean; ended: boolean;
+  /** The cards' tasks, and how one is made; null where this person can make none (CardTask.tsx). */
+  tasks: CardTasks; making: BoardMaking | null;
 }
 
 /** The session's action items and what can be done with them; null while the lab is off. */
-export function useActionItems({ on, room, entries, cards, me, here, hues, title, kind, readonly, ended, host = miniActionHost }: ActionItemsArgs): ActionItems | null {
+export function useActionItems({ on, room, entries, cards, me, here, hues, kind, readonly, ended, tasks, making }: ActionItemsArgs): ActionItems | null {
   const [now, setNow] = useState(() => Date.now());
   const plain = useMemo(() => new Map([...cards].map(([id, v]) => [id, v.card] as const)), [cards]);
-  const actions = useMemo(() => (on ? actionsOf(entries, plain) : []), [on, entries, plain]);
+  const actions = useMemo(() => (on ? actionsOf(entries, plain, tasks) : []), [on, entries, plain, tasks]);
   const byCard = useMemo(() => new Map(actions.map((a) => [a.card, a] as const)), [actions]);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [sending, setSending] = useState(false);
   const [said, setSaid] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // Both are new on every render of the session.
+  const makingNow = useRef(making), roomNow = useRef(room), canSend = making !== null;
+  makingNow.current = making;
+  roomNow.current = room;
   const [fresh, setFresh] = useState<ReadonlyMap<string, "stamp" | "sent">>(new Map());
   // A stamp lands for everyone, not only for whoever pressed: each item seen for the first time (after the first look) lands.
   const seen = useRef<Map<string, boolean> | null>(null);
@@ -148,22 +157,17 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, title
       }
       setEditing({ card, ...at, from, guessed: false });
     };
+    const follow = async (task: string, { owner, due }: Partial<Pick<ActionItem, "owner" | "due">>) => {
+      const via = makingNow.current, to = !owner ? owner : addressIn(owner, me, via && via.where !== null && owner.id !== me.id ? await via.people() : []);
+      if (!via || (owner && !to)) throw new Error("The Board has nobody to give it to.");
+      await via.change(task, { ...(due === undefined ? {} : { due }), ...(to === undefined ? {} : { assignee: to }) });
+    };
     const set = (card: string, change: Partial<Pick<ActionItem, "owner" | "due">>) => {
       const have = byCard.get(card);
       if (!have) return;
       void write({ ...have.item, ...change });
       // A task already in Tasks follows: the Board's own update, on this person's press, as the task was made.
-      if (have.task) {
-        const patch: Record<string, unknown> = { id: have.task.id };
-        if ("due" in change) patch.due = change.due ?? null;
-        if ("owner" in change && change.owner?.id === me.id) patch.assignee = "me";
-        else if ("owner" in change && change.owner === null) patch.assignee = null;
-        if (Object.keys(patch).length > 1) {
-          void host.invoke("teamboard.task.update.v1", patch).then((r) => {
-            if (r.status !== "ok") setProblem("Changed here. The task in Tasks still has the old details: change it in Board.");
-          }).catch(() => setProblem("Changed here. The task in Tasks still has the old details: change it in Board."));
-        }
-      }
+      if (have.task) follow(have.task.id, change).catch(() => setProblem("Changed here. The task in Tasks still has the old details: change it in Board."));
     };
     const remove = (card: string) => {
       if (!room || readonly) return;
@@ -172,58 +176,38 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, title
     };
     const claim = (card: string) => { const have = byCard.get(card); if (have && !have.owner) set(card, { owner: me }); };
     const send = async (only?: string[]) => {
-      if (!room || readonly || sending) return;
+      const via = makingNow.current;
+      if (!room || !via || readonly || sending) return;
       const list = toSend(actions, me.id, Date.now()).filter((a) => !only || only.includes(a.card));
       if (!list.length) return;
       setSending(true); setProblem(null); setSaid("");
-      const from: SessionRef = { title, day: dayOf(Date.now()) };
       // Who the board can assign: read once; on a board that lists nobody (a personal one), the owner goes in the notes.
-      let boardPeople: BoardPerson[] | null = null;
-      try {
-        const r = await host.invoke("teamboard.project.people.v1", {});
-        const out = r.output as { people?: unknown } | undefined;
-        if (r.status === "ok" && Array.isArray(out?.people)) boardPeople = out.people as BoardPerson[];
-      } catch { /* the notes say who */ }
-      let sent = 0, failed = 0, unassigned = 0;
-      for (const a of list) {
-        const mark = { ...a.item, sending: { by: me, at: Date.now() } };
-        if (!(await write(mark))) { failed++; continue; }
-        // Your own items are yours on any board: "me" needs no list of people.
-        const mine = a.owner?.id === me.id;
-        let input = taskInput(mine ? { ...a, owner: null } : a, from, boardPeople);
-        if (mine) input = { ...input, assignee: "me" };
-        try {
-          let r = await host.invoke("teamboard.task.create.v1", input);
-          // An owner the board turned down: the task still goes, and its notes say who it is for.
-          if (r.status !== "ok" && input.assignee) {
-            const { assignee: _drop, ...rest } = input;
-            const notes = a.owner ? `${rest.notes}\nFor ${a.owner.name}.` : rest.notes;
-            r = await host.invoke("teamboard.task.create.v1", { ...rest, notes });
-            if (r.status === "ok") unassigned++;
-          } else if (r.status === "ok" && a.owner && !input.assignee) unassigned++;
-          const id = (r.output as { task?: { id?: unknown } } | undefined)?.task?.id;
-          if (r.status !== "ok" || typeof id !== "string") throw new Error(r.error?.message ?? "not sent");
-          await write({ ...a.item, sending: null, task: { id, by: me, at: Date.now() } });
-          sent++;
-        } catch {
-          failed++;
-          await write({ ...a.item, sending: null });
-        }
-      }
+      const people = via.where === null ? [] : await via.people().catch(() => []);
+      let unassigned = 0;
+      const end = await runTasks(list.map((a) => ({ id: a.card, text: a.text, on: true })), async (card) => {
+        const { owner, due } = list.find((a) => a.card === card) as ActionView;
+        const to = owner ? addressIn(owner, me, people) : undefined;
+        const out = await via.make(card, { labels: [TASK_LABEL], ...(to ? { to } : {}), ...(owner ? { name: owner.name } : {}), ...(due ? { due } : {}) });
+        if (out.is === "made" && owner && (!to || out.spare)) unassigned++;
+        return out;
+      }, () => {}, () => roomNow.current === room);
       setSending(false);
-      const text = sentText(sent, failed, unassigned);
+      if (!end) return;
+      const failed = end.refused.length, text = sentText(end.made, failed, unassigned, end.taken, [...new Set(end.refused.map((r) => r.why))].join(" "));
       setSaid(text);
       if (failed) setProblem(text);
     };
     return {
       of: (card) => byCard.get(card),
-      looks: (card) => looksLikeAction(card, kind),
+      looks: (id, card) => looksLikeAction(card, kind) && !tasks.task(id),
+      step: (card) => (byCard.has(card) ? "Who and when" : tasks.task(card) ? null : "Make it an action"),
+      marked: (a) => tasks.shown.has(a.card) || (a.task !== null && tasks.waiting),
       edit, claim, set, remove, send,
-      open: (task) => host.openView({ app: TASKS_APP, view: "main", params: { taskId: task } }),
+      open: tasks.open,
       close: () => { const from = editing?.from; setEditing(null); if (from?.isConnected) from.focus(); },
-      readonly, me, today, hues, fresh, actions, editing, sending, said, problem, clearProblem: () => setProblem(null), choices, ended, now,
+      readonly, me, today, hues, fresh, actions, editing, sending, said, problem, clearProblem: () => setProblem(null), choices, ended, now, canSend,
     };
-  }, [on, byCard, actions, cards, editing, sending, said, problem, fresh, choices, readonly, me, today, hues, here, writers, kind, title, room, host, write, ended, now]);
+  }, [on, byCard, actions, cards, editing, sending, said, problem, fresh, choices, readonly, me, today, hues, here, writers, kind, room, tasks, canSend, write, ended, now]);
   return api;
 }
 
@@ -246,13 +230,13 @@ export function stampLabel(a: Pick<ActionView, "owner" | "due" | "task">, me: st
   return `Action item for ${who}${when}${a.task ? ". In Tasks" : ""}. Change who and when`;
 }
 
-/** Under a card's words: its action item's stamp, or "Who's on it?" for a card that reads like an action. */
+/** Under a card's words: its action item's stamp until its task has a mark of its own there (`CardTaskChip`), or "Who's on it?" for a card that reads like an action. */
 export function ActionStamp({ card, view }: { card: string; view: Card }) {
   const ai = useActionItemsHere();
   if (!ai) return null;
   const a = ai.of(card);
   if (!a) {
-    if (ai.readonly || !ai.looks(view)) return null;
+    if (ai.readonly || !ai.looks(card, view)) return null;
     return (
       <div class="ai-row">
         <button type="button" class="ai-ask" onClick={(e) => ai.edit(card, e.currentTarget)}>
@@ -261,6 +245,7 @@ export function ActionStamp({ card, view }: { card: string; view: Card }) {
       </div>
     );
   }
+  if (ai.marked(a)) return null;
   const fresh = ai.fresh.get(card);
   const held = heldBy(a, ai.me.id, ai.now);
   return (
@@ -363,7 +348,7 @@ function ActionTray({ ai, cardText }: { ai: ActionItems; cardText: (card: string
           <Icon name={open ? "up" : "down"} size={12} />
         </button>
         <span class="grow" />
-        {!ai.readonly && waiting.length > 0 && (
+        {ai.canSend && waiting.length > 0 && (
           <Button size="sm" kind={ai.ended ? "primary" : ""} disabled={ai.sending} onClick={() => void ai.send()}>
             <Icon name="send" size={14} />{ai.sending ? "Sending…" : waiting.length === ai.actions.length ? "Send to Tasks" : `Send ${waiting.length} to Tasks`}
           </Button>
@@ -434,7 +419,7 @@ export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items"
           </li>
         ))}
       </ul>
-      {!ai.readonly && waiting.length > 0 && (
+      {ai.canSend && waiting.length > 0 && (
         <p class="ai-recap-send">
           <Button size="sm" disabled={ai.sending} onClick={() => void ai.send()}>
             <Icon name="send" size={14} />{ai.sending ? "Sending…" : waiting.length === ai.actions.length ? "Send to Tasks" : `Send ${waiting.length} to Tasks`}

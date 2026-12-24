@@ -58,7 +58,7 @@ function fakeHost(initial: Grant[], o: { failOn?: string; noLedger?: boolean } =
 }
 
 describe("dontAllowPlan and its words", () => {
-  it("strikes only yeses given on a request; install and dev grants stay, and denials are never touched", () => {
+  it("strikes only permissions given on a request; install and dev grants stay, and denials are never touched", () => {
     const p = dontAllowPlan([
       grant("g1", "host.pty", "request"), grant("g2", "net.fetch", "request"), grant("g3", "host.fs", "user"),
       grant("g4", "vault", "request", "deny"), grant("g5", "net.fetch", "dev"), grant("g6", "host.fs", "user"),

@@ -29,6 +29,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @container (max-width: 700px) { .adm-list-detail { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); } }
 .adm-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .adm-title-words { flex: 1; min-width: 0; }
+.adm-title-name { margin: 0; font-family: inherit; font-size: var(--pt-fs-title); font-weight: 650; letter-spacing: inherit; text-wrap: inherit; overflow-wrap: anywhere; }
 
 /* Add a person: the fields and the button share one baseline and fill the row. */
 .adm-add { display: flex; gap: var(--sp-2); align-items: flex-end; flex-wrap: wrap; }
@@ -60,16 +61,23 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-queue-notes { padding: var(--pt-page-y) var(--pt-page-x) 0; }
 .adm-queue-notes:empty { display: none; }
 /* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
-.adm-queue-main .pt-touch-name { white-space: normal; line-height: 1.25; }
+.adm-queue-main .pt-touch-name { white-space: normal; line-height: var(--lh-tight); }
 
-/* Catalog's view picker: never inside a scroller, which would cut the field's lower edge. */
-.adm-show { display: flex; }
+/* Devices: one that waits for an answer. Its two buttons go under its name when both do not fit beside it. */
+.adm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-25); padding: var(--sp-3); }
+.adm-wait-words { flex: 1 1 200px; min-width: 0; line-height: 1.35; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.adm-wait-words > b { display: block; font-weight: var(--fw-semibold); }
+.adm-wait-words > .muted { font-size: var(--pt-fs-sm); }
+.adm-wait-acts { display: inline-flex; gap: var(--sp-15); margin-left: auto; }
+
+/* Catalog's view picker: as wide as its words, and never inside a scroller, which would cut the field's lower edge. */
+.adm-show { flex: none; max-width: 100%; }
 
 /* Activity: the count line sits inside the card, on the table's own left edge. */
 .adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }
 /* A heading for each day. The columns stay in line from one day's table to the next. */
 .adm-day + .adm-day { border-top: 1px solid var(--hair); }
-.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .adm-day-head > .num { margin-left: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .portal-audit .adm-day-more .tbl th { position: static; height: 0; padding-block: 0; border: 0; font-size: 0; line-height: 0; }
 .portal-audit .tbl { table-layout: fixed; }
@@ -78,6 +86,10 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
 .portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
 .adm-when { display: block; font-size: var(--fs-sm); }
+/* A name in the log is a button that looks like the name: the underline says so under the pointer and on focus. */
+.adm-person { all: unset; cursor: pointer; border-radius: var(--r-md); }
+.adm-person:hover, .adm-person:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.adm-person:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .adm-about { display: block; font-size: var(--fs-sm); }
 
 /* Server health: what a service does wraps under its name instead of being cut. */
@@ -100,6 +112,6 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 
 /* Server, Advanced: each tool's heading, with its button on the same line. */
 .adm-sub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.adm-sub-title { font-size: var(--pt-fs-lead); font-weight: var(--fw-semibold); }
+.adm-sub-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .adm-block-fields { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .adm-block-fields > * { flex: 1 1 180px; min-width: 0; }

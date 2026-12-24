@@ -39,9 +39,25 @@ export function ShareButton(p: ShareButtonProps) {
   // The check reads one version of one app: when that changes, what it was going to share is no longer what is on screen.
   useEffect(() => { run.current?.abort(); setWorking(false); setLosses(null); }, [p.draft.projectId, p.draft.app?.html]);
 
+  // Mini's window takes the keyboard out of this frame, and WebKit then forgets which button had it. When the frame has it
+  // again and nothing here does, it goes back to Share.
+  const button = useRef<HTMLButtonElement | null>(null);
+  const away = useRef(false);
+  useEffect(() => {
+    const back = () => {
+      if (!away.current) return;
+      away.current = false;
+      const at = document.activeElement;
+      if (!at || at === document.body) button.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
+
   /** The version people were last given by Share, or as a file; Publish looks at the one in this Mini. */
   const theirs = p.draft.sent?.find((x) => x.out?.includes("shared") || x.out?.includes("file"));
   const start = async (sure = false) => {
+    if (working) return;
     const lost = sure ? [] : lossesIn(p.draft, theirs);
     if (lost.length > 0) { setLosses(lost); return; }
     setLosses(null);
@@ -64,6 +80,7 @@ export function ShareButton(p: ShareButtonProps) {
       const out = await sendingOf(d, forLocalInstall(d, (p.hex ?? randomHex)()));
       if (ctl.signal.aborted) return;
       p.keep(out.draft);
+      away.current = true;
       p.share({ appId: out.draft.id, version: out.draft.version, name: out.draft.name || "Your app", base64: out.base64, records: out.records });
     } catch (e) {
       if (!ctl.signal.aborted) setToast({ id: "share", kind: "warn", icon: "warn", text: "Couldn't get it ready to share.", sub: messageOf(e) });
@@ -74,8 +91,9 @@ export function ShareButton(p: ShareButtonProps) {
 
   return (
     <>
-      <Button size="sm" class="bd-work-share" label="Share" title="Give this app to other people" haspopup="dialog" busy={working} disabled={p.busy || working} onClick={() => { void start(); }}>
-        <Icon name="users" size={14} /><span class="bd-work-share-word">{working ? "Checking…" : "Share"}</span>
+      {/* Not disabled while it checks: a disabled button loses the keyboard, and it is wanted here again when Mini's window closes. */}
+      <Button size="sm" class="bd-work-share" label="Share" title="Give this app to other people" haspopup="dialog" busy={working} disabled={p.busy} onClick={(e) => { button.current = e.currentTarget as HTMLButtonElement; void start(); }}>
+        <Icon name="share" size={14} /><span class="bd-work-share-word">{working ? "Checking…" : "Share"}</span>
       </Button>
       {losses && (
         <Dialog title="Share this version?" width={440} onClose={() => setLosses(null)}

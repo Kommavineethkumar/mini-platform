@@ -13,13 +13,15 @@ import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { paletteCommands, runCommand } from "../commands";
 import { Sidebar } from "../Sidebar";
-import { sidebarCommand } from "./commands";
+import { sidebarCommand, sidebarCreate } from "./commands";
 import { ProjectPickMount } from "./ProjectPanels";
 import { ProjectAsksMount } from "./ProjectAsks";
 import { EnvironmentSheetMount } from "./ProjectEnvironment";
 import { sbDrag, sbDragAll } from "./dnd";
 import { api } from "../../api/client";
 
+const runMake = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../palette/makeRun", () => ({ runMake }));
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null), sidebarCreate: vi.fn() }));
 const B = "dev.mini.browser", N = "dev.mini.notes", TERM = "dev.mini.terminal", AGENT = "dev.mini.agent";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
@@ -49,7 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   projectPick.value = null; envSheet.value = null; pairSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
-  sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks();
+  sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks(); vi.mocked(sidebarCommand).mockImplementation(async () => null);
 });
 
 describe("with the switch off", () => {
@@ -242,6 +244,7 @@ it("the palette opens a project by name and leaves it", () => {
 });
 
 describe("a project's pages, the Agent, and things that are not open", () => {
+  const opens = () => vi.mocked(sidebarCommand).mock.calls.filter((c) => c[1] === "action").map((c) => c[2] as { action: string; workspace: string; pages: { id: string }[]; front?: string; left: number });
   const more = () => { press($('.pj-title button[aria-haspopup="menu"]') ?? $('.pj-title [aria-label^="More"]')); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
 
   it("closes its open pages together and keeps them in it, but not a pinned one", async () => {
@@ -260,6 +263,79 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     sidebarEntries.value = [tab("b")];
     draw();
     expect(more().some((e) => e.textContent?.includes("Open its closed page"))).toBe(true);
+    press([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("Open its closed page")));
+    expect(opens()[0]?.pages.map((x) => x.id)).toEqual(["a"]);
+  });
+
+  const pick = () => $<HTMLButtonElement>(".pj-pickup");
+
+  it("asks the Browser once for all its closed pages, from the line at the top of its pages, which goes once they are open", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject([tab("a"), tab("b"), tab("c")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    expect(pick()?.textContent).toBe("Open its 3 pages");
+    await act(async () => { pick()?.click(); });
+    expect(opens()).toEqual([{ action: "pages:open", workspace: "local:w1", left: 0, pages: ["a", "b", "c"].map((id) => ({ id, url: `https://${id}.test/`, title: `Page ${id}` })) }]);
+    expect(layout.value.items.map((i) => i.appId)).toEqual([B]); // no Browser was open: it is, before it is asked
+    expect(toasts.value).toEqual([]);
+    act(() => { sidebarEntries.value = [tab("c")]; });
+    expect(pick()?.textContent).toBe("Open its 2 closed pages");
+    act(() => { sidebarEntries.value = [tab("b"), tab("c")]; });
+    expect(pick()).toBeNull();
+    act(() => { sidebarEntries.value = [tab("a"), tab("b"), tab("c")]; });
+    expect(pick()).toBeNull();
+  });
+
+  it("opens one page as it was and in front, never by its address alone", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject([tab("a"), note("n")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    expect(pick()).toBeNull();
+    await act(async () => { $<HTMLButtonElement>(".pj-kept .sb-r")?.click(); });
+    expect(opens()).toMatchObject([{ front: "a", pages: [{ id: "a" }] }]);
+    expect(layout.value.items.some((i) => (i as { params?: unknown }).params)).toBe(false);
+  });
+
+  it("asks again when the Browser was still starting, says so when it never answers, and stops at another workspace", async () => {
+    newProject([tab("a"), tab("b")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    vi.mocked(sidebarCommand).mockResolvedValue(null);
+    await act(async () => { pick()?.click(); });
+    expect(opens()).toHaveLength(2);
+    expect(toasts.value.at(-1)?.text).toBe("Browser could not open those pages. Try again.");
+    vi.mocked(sidebarCommand).mockClear(); toasts.value = [];
+    vi.mocked(sidebarCommand).mockImplementation(async () => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }); return null; });
+    await act(async () => { pick()?.click(); });
+    expect(opens()).toHaveLength(1);
+    expect(opens()[0]?.workspace).toBe("local:w1");
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("asks for sixty at most and says how many are left", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject(Array.from({ length: 63 }, (_, i) => tab(`p${i}`)), { name: "Big", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    await act(async () => { pick()?.click(); });
+    expect(opens()[0]?.pages).toHaveLength(60);
+    expect(opens()[0]?.left).toBe(3);
+  });
+
+  it("is in the palette while there is a closed page, and not with the switch off", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject([tab("a"), tab("b")], { name: "Trip", enter: true });
+    const cmd = () => paletteCommands().find((c) => c.name === "projects.pages" && c.available());
+    sidebarEntries.value = [tab("a"), tab("b")];
+    expect(cmd()).toBeUndefined();
+    sidebarEntries.value = [tab("b")];
+    expect(cmd()?.title).toBe("Open the pages of Trip");
+    await act(async () => { runCommand("projects.pages"); });
+    expect(opens()[0]?.pages.map((x) => x.id)).toEqual(["a"]);
+    labProjects.value = false;
+    expect(cmd()).toBeUndefined();
   });
 
   it("offers the Agent only while nobody else may be looking", () => {
@@ -409,5 +485,83 @@ describe("the environment of a project", () => {
     act(() => { saveEnvironment(id, { kind: "research", vars: [], setup: [] }); presenting.value = true; });
     drawAll();
     expect(button("New chat")).toBeUndefined();
+  });
+});
+
+describe("making something from inside a project", () => {
+  const maker = (id: string, name: string, create?: string, enabled = true) => ({ ...(app(id, name) as object), enabled, manifest: { id, name, entry: { ui: "index.html" }, capabilities: create ? [{ id: "shell.sidebar", create }] : [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
+  const BUILDER = "dev.mini.builder", CANVAS = "dev.mini.canvas";
+  const makes = () => [...document.querySelectorAll(".pj-make button")].map((b) => b.textContent);
+  const make = (label: string) => press([...document.querySelectorAll(".pj-make button")].find((b) => b.textContent === label));
+  const add = () => press($('[aria-label="Add to Trip"]'));
+  const find = (q: string) => act(() => { const i = $<HTMLInputElement>(".pj-find input"); if (i) { i.value = q; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+  const builder = () => layout.value.items.find((i) => i.appId === BUILDER) as { params?: unknown } | undefined;
+  beforeEach(() => {
+    apps.value = [maker(B, "Browser"), maker(AGENT, "Agent"), maker(TERM, "Terminal", "New session"), maker("dev.mini.recipes", "Recipes", "New recipe"), maker(CANVAS, "Canvas", "New board"), maker("dev.mini.tables", "Tables", "Open a table"), maker("dev.mini.moldable", "Pages", "New page", false), maker(BUILDER, "Builder", "New app"), maker(N, "Notes", "New note")];
+  });
+
+  it("an empty project offers four things, and what is made goes in it", () => {
+    newProject([], { name: "Trip", enter: true });
+    draw();
+    expect(makes()).toEqual(["New note", "New app", "New chat", "New board"]);
+    make("New board");
+    expect(sidebarCreate).toHaveBeenCalledWith(CANVAS);
+    act(() => { sidebarEntries.value = [tab("a"), { appId: CANVAS, id: "b1", kind: "item", title: "Map" }]; });
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["b1"]);
+  });
+  it("the plus offers its own apps first, six at most, the rest on More, and none of an app that is off", () => {
+    newProject([{ appId: "dev.mini.recipes", id: "r1", kind: "item", title: "Stew" }], { name: "Trip", enter: true });
+    draw(); add();
+    expect(makes()).toEqual(["New recipe", "New note", "New app", "New chat", "New board", "New tab", "More…"]);
+    make("More…");
+    expect(makes().slice(6)).toEqual(["New session", "Open a table"]);
+    find("app");
+    expect(makes()).toEqual(["New app"]);
+    find("zebra");
+    expect(makes()).toEqual([]);
+  });
+  it("a new tab is made as the palette makes it, and goes in once it has a page", async () => {
+    newProject([note("n")], { name: "Trip", enter: true });
+    draw(); add(); make("New tab");
+    expect($(".pj-find")).toBeNull();
+    await vi.waitFor(() => { expect(runMake).toHaveBeenCalledWith({ make: "tab" }); });
+    act(() => { sidebarEntries.value = [tab("a"), tab("b"), note("n"), tab("new")]; });
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["n", "new"]);
+  });
+  it("a new app opens Builder on Start with the project, from the row and from the palette", () => {
+    const id = newProject([], { name: "Trip", enter: true }) ?? "";
+    draw(); make("New app");
+    const sent = builder()?.params as { start: boolean; forProject: Record<string, unknown> };
+    expect(sent).toEqual({ start: true, forProject: { id, name: "Trip", color: expect.stringMatching(/^#[0-9a-f]{6}$/i) } });
+    // The next app listed is not taken by itself: Builder says which one was made for it.
+    act(() => { sidebarEntries.value = [{ appId: BUILDER, id: "app:x", kind: "item", title: "Other" }]; });
+    expect(currentProject.value?.items).toEqual([]);
+    act(() => { projectsState.value = { ...projectsState.value, projects: projectsState.value.projects.map((p) => ({ ...p, about: "Two weeks in Lisbon" })) }; });
+    expect(paletteCommands().find((c) => c.name === "projects.app")?.title).toBe("New app for Trip");
+    act(() => { runCommand("projects.app"); });
+    expect(builder()?.params).toMatchObject({ forProject: { id, about: "Two weeks in Lisbon" } });
+  });
+  it("Builder is told nothing of the project while someone else may be looking", () => {
+    newProject([], { name: "Trip", enter: true });
+    presenting.value = true;
+    draw(); make("New app");
+    expect(builder()).toBeUndefined();
+    expect(sidebarCreate).toHaveBeenCalledWith(BUILDER);
+  });
+  it("in a team's project with nothing in it yet, what is made still has somewhere to go", () => {
+    contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Launch" }]);
+    enterProject("team:p1");
+    draw(); make("New note");
+    act(() => { sidebarEntries.value = [note("made")]; });
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["made"]);
+    expect(currentProject.value?.team).toBe("p1");
+  });
+  it("offers no app in the palette without Builder, or outside a project", () => {
+    const offered = () => paletteCommands().find((c) => c.name === "projects.app")?.available();
+    expect(offered()).toBe(false);
+    newProject([], { name: "Trip", enter: true });
+    expect(offered()).toBe(true);
+    apps.value = [app(N, "Notes")];
+    expect(offered()).toBe(false);
   });
 });

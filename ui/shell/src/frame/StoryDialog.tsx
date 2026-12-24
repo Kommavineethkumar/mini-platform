@@ -18,7 +18,7 @@ export function StoryDialog() {
 }
 
 const WEEKS = 4, ROWS = 6;
-const ICONS: Record<Kind, IconName> = { task: "check", note: "note", meeting: "cal", milestone: "flag", kept: "layers", update: "chat", start: "play" };
+const ICONS: Record<Kind, IconName> = { task: "check", note: "note", meeting: "cal", session: "users", milestone: "flag", kept: "layers", update: "chat", start: "play" };
 const TONE: Record<Health, "ok" | "warn" | "danger"> = { on_track: "ok", at_risk: "warn", off_track: "danger" };
 
 /** A row that opens its item, or one that is only read when the app is not here. */

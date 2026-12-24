@@ -4,6 +4,7 @@ import { THRESHOLDS } from "./run-health";
 import { REPORT_KINDS } from "./run-health-reports";
 import { projectAskSpec } from "./project-ask";
 import { projectsLookSpec } from "./project-names";
+import { teamChatsSpec } from "./team/look";
 import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
@@ -13,14 +14,15 @@ import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMe
 import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
+import { SHORT_PLAN } from "./plan-first";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
-  ...WAKE_TOOLS, BRING_UPDATE, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK,
+  ...WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS,
   ...BOARD_TOOLS,
 ]);
 /**
@@ -63,6 +65,12 @@ export interface VirtualSpecOptions {
   executingPlan?: boolean;
   /** Plan mode: offer `submit_plan`. */
   plan?: boolean;
+  /** A plan before a big job: offer `submit_plan` for a short one (core/plan-first.ts). */
+  planFirst?: boolean;
+  /** A plan the run showed waits for the person, who has just written: offer `start_plan`. */
+  startPlan?: boolean;
+  /** Offer `check_plan` with `plan_step_update`: a plan the person started, not a skill's steps. */
+  checkPlan?: boolean;
   /** Review mode: offer `submit_review`. */
   review?: boolean;
   /** Offer `handoff_to_bot`. */
@@ -84,6 +92,8 @@ export interface VirtualSpecOptions {
   surface?: boolean;
   /** Labs (Projects): offer `projects_look` (core/project-names.ts). */
   projects?: boolean;
+  /** Offer `team_chats`: the run is a person's own, in a team's workspace (core/team/look.ts). */
+  teamChats?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -171,6 +181,27 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     });
   }
+  if (o.executingPlan && o.checkPlan) {
+    specs.push({ name: CHECK_PLAN, description: "Check your result against the plan, once, before your final answer. Look at the result first. One entry for each step: done, partly or not_done. In note say what shows it is done, or what is missing and why, in one plain sentence.", inputSchema: { type: "object", properties: { steps: { type: "array", minItems: 1, maxItems: MAX_PLAN_STEPS, items: { type: "object", properties: { id: { type: "string", maxLength: 40 }, outcome: { type: "string", enum: ["done", "partly", "not_done"] }, note: { type: "string", maxLength: 240 } }, required: ["id", "outcome"] } } }, required: ["steps"] } });
+  }
+  if (o.startPlan) {
+    specs.push({ name: START_PLAN, description: "Start the plan you showed. Only when the person's latest message plainly says to go ahead with it. leaveOut: ids of steps they told you to leave out.", inputSchema: { type: "object", properties: { leaveOut: { type: "array", items: { type: "string", maxLength: 40 }, maxItems: MAX_PLAN_STEPS } } } });
+  }
+  if (o.planFirst && !o.plan) {
+    specs.push({
+      name: SUBMIT_PLAN,
+      description: "Show the person a short plan before a big job. This ends your turn; nothing changes until they start it. Not for small requests or questions.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string", minLength: 1, maxLength: 80, description: "What they will have at the end." },
+          steps: { type: "array", minItems: 1, maxItems: SHORT_PLAN, items: { type: "object", properties: { text: { type: "string", maxLength: 200, description: "One plain sentence." }, files: { type: "array", items: { type: "string" }, maxItems: 20 }, verification: { type: "string", maxLength: 200, description: "How you will tell it worked." } }, required: ["text"] } },
+          risks: { type: "array", items: { type: "string", maxLength: 200 }, maxItems: 3, description: "Only what they should know before they say yes." },
+        },
+        required: ["title", "steps"],
+      },
+    });
+  }
   if (o.executingPlan) {
     specs.push({ name: PLAN_STEP_UPDATE, description: "Update an approved plan step by its stable id as work progresses.", inputSchema: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done", "blocked"] } }, required: ["id", "status"] } });
   }
@@ -200,6 +231,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.surface) specs.push(surfaceToolSpec());
   if (o.projects) specs.push(projectsLookSpec());
   if (o.projects && o.ask && o.delegate) specs.push(projectAskSpec());
+  if (o.teamChats) specs.push(teamChatsSpec());
   for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({
@@ -407,7 +439,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     });
   }
   if (o.activate) {
-    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing; one search per kind of thing.", inputSchema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load. Default 5." } }, required: ["query"] } });
+    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing. Ask for all the kinds of tools the task needs in one call, one entry each.", inputSchema: { type: "object", properties: { queries: { type: "array", items: { type: "string", minLength: 2, maxLength: 200 }, minItems: 1, maxItems: 6, description: "For example [\"list the files in a folder\", \"read a file\", \"make a note\"]" }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load for each. Default 5, or 3 when you ask for several." } }, required: ["queries"] } });
     specs.push({ name: ACTIVATE_TOOLS, description: "Load every tool of whole namespaces. That is a lot of text sent with each later step, so use find_tools unless you need most of an app's tools. Use names from the list of tool namespaces.", inputSchema: { type: "object", properties: { namespaces: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["namespaces"] } });
   }
   if (o.escalate) {
@@ -663,12 +695,12 @@ function parseQuestions(raw: unknown): AskQuestionPart[] | string {
 // ---------------------------------------------------------------- plans and reviews
 
 /** A `submit_plan` call as a draft plan, or the problem in words. */
-export function parsePlan(input: unknown, o: { now: number; newId: (prefix: string) => string }): { plan: PlanArtifact } | { error: string } {
-  if (!isRecord(input)) return { error: "submit_plan needs {title, summary, steps}." };
+export function parsePlan(input: unknown, o: { now: number; newId: (prefix: string) => string; short?: boolean }): { plan: PlanArtifact } | { error: string } {
+  if (!isRecord(input)) return { error: `submit_plan needs {title, ${o.short ? "" : "summary, "}steps}.` };
   const title = line(input.title, 200);
   const summary = typeof input.summary === "string" ? input.summary.trim().slice(0, 4000) : "";
   if (!title) return { error: "title is required." };
-  if (!summary) return { error: "summary is required." };
+  if (!summary && !o.short) return { error: "summary is required." };
   if (!Array.isArray(input.steps) || !input.steps.length) return { error: "steps must be a non-empty list." };
   const steps: PlanStep[] = [];
   for (const r of input.steps.slice(0, MAX_PLAN_STEPS)) {

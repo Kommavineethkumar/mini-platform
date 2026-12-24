@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -125,6 +125,13 @@ describe("toolbarItems", () => {
     const s = toolbarState(withOffer);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
+  it("counts what links to this page in the band only when something does, with the whole sentence as its name", () => {
+    expect(byId(base)[PAGE_LINKS_ITEM]).toBeUndefined();
+    const linked = { ...base, pageLinks: { label: "2 in Notes", sentence: "2 things in Notes link to this page" } };
+    expect(byId(linked)[PAGE_LINKS_ITEM]).toEqual({ id: "pageLinks", name: "Links to this page", title: "2 things in Notes link to this page", icon: "link", default: "band", text: "2 in Notes" });
+    const s = toolbarState(linked);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
   it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {
     expect(byId(base)[LOGIN_SAVE_ITEM]).toBeUndefined();
     const save = { ...base, loginSave: { host: "northwind.example", update: false } };
@@ -220,9 +227,9 @@ describe("toolbarMenu", () => {
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
-    expect(m[at]?.label).toBe("Notes about this page");
+    expect(m[at]?.label).toBe("Where you used this page");
     expect(m[at - 1]?.id).toBe("page:recipe");
-    expect(m[at + 1]?.id).toBe("page:askSelection");
+    expect(m[at + 1]?.id).toBe("s9");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
@@ -241,11 +248,27 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /check/i.test(id))).toEqual([]);
   });
 
+  it("offers the page's calls only with their Labs switch on, on a web page, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:pageCalls");
+    expect(ids({ ...base, pageCalls: true })).toContain("menu:pageCalls");
+    expect(ids({ ...base, pageCalls: true, web: false })).not.toContain("menu:pageCalls");
+    expect(ids({ ...base, pageCalls: true, standalone: true })).not.toContain("menu:pageCalls");
+  });
+
   it("offers a practice copy only with its Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:practice");
-    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
+    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "copy" });
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
+  });
+  it("offers Refresh when files are saved only on a page this computer serves, first, with a check while it is on", () => {
+    expect(ids(base)).not.toContain("menu:refreshOnSave");
+    expect(ids({ ...base, refreshOnSave: false, web: false })).not.toContain("menu:refreshOnSave");
+    expect(toolbarMenu({ ...base, refreshOnSave: false })[0]).toEqual({ id: "menu:refreshOnSave", label: "Refresh when files are saved", icon: "refresh", sub: "Files you save in the Editor" });
+    expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
+    expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
+    const later = (i: Partial<ToolbarInput>) => toolbarState({ ...base, ...i }).items.some((x) => x.id === "readLater");
+    expect([later({}), later({ refreshOnSave: false }), later({ refreshOnSave: false, waitsToBeRead: true })]).toEqual([true, false, true]);
   });
   it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
     const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
@@ -281,8 +304,10 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
+    // The shell cuts from the end: the rows that close tabs are still there.
+    expect(full.slice(-3).map((x) => x.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });
   it("entries have unique ids", () => {
@@ -367,4 +392,26 @@ describe("Return in the address field", () => {
 it.each(["tab-one", null] as const)("preserves the optional address scope %s through the toolbar wire format", (tabId) => {
   expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, tabId }))))?.tabId).toBe(tabId);
   expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
+});
+
+describe("toolbarMenu, its headings", () => {
+  const under = (title: string) => {
+    const m = toolbarMenu(base), at = m.findIndex((e) => e.kind === "title" && e.label === title), rest = m.slice(at + 1);
+    return at < 0 ? [] : rest.slice(0, rest.findIndex((e) => e.kind === "sep")).map((e) => e.id);
+  };
+  it("says which rows are about the page and which need words selected on it", () => {
+    expect(under("This page")).toEqual(expect.arrayContaining(["menu:openSystem", "page:askPage", "page:notePage", "menu:readAloud"]));
+    expect(under("This page")).not.toContain("menu:findInTabs");
+    expect(under("Text you selected")).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
+  });
+  it("draws no such heading where there is no web page", () => {
+    expect(toolbarMenu({ ...base, web: false }).filter((e) => e.kind === "title").map((e) => e.label)).not.toEqual(expect.arrayContaining(["This page"]));
+    expect(toolbarMenu({ ...base, web: false }).some((e) => e.label === "Text you selected")).toBe(false);
+  });
+});
+
+it("the reader's two buttons do not look alike: one leaves it, one changes how it looks", () => {
+  const items = toolbarItems({ ...base, reader: "ready" });
+  expect(items.find((x) => x.id === "reader")).toMatchObject({ title: "Leave reader mode", icon: "reader" });
+  expect(items.find((x) => x.id === "readerSettings")).toMatchObject({ title: "Reader appearance", icon: "sliders", text: "Appearance", live: true });
 });
