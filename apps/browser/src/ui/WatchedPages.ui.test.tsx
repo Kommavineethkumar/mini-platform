@@ -184,6 +184,17 @@ describe("one row", () => {
     await settle(20);
     expect([host.now.kv.get(LOG_KV.log(id)), host.now.kv.get(LOG_KV.state(id))]).toEqual([log, state]);
   });
+  it("opens Recipes for this page from its own menu, and only where Recipes is here", async () => {
+    await press("More for B");
+    expect(document.body.textContent).not.toContain("When it changes, do…");
+    render(null, root); document.body.replaceChildren(root);
+    const openView = vi.fn(), id = watched.value.find((w) => w.title === "B")?.id;
+    Object.assign(host.now.mini, { actions: { list: async () => [{ id: "recipes.events.wanted.v1", appId: "dev.mini.recipes" }] }, ui: { ...(host.now.mini as { ui?: object }).ui, openView } });
+    await show();
+    await press("More for B");
+    await press("When it changes, do…");
+    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { routine: { event: "browser.page.changed", watch: { id, title: "B" } } } });
+  });
   it("tells right away or in the summary, from its own menu", async () => {
     await press("More for B");
     const item = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Tell me right away");
