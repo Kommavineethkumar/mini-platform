@@ -10,6 +10,7 @@ import { MiniApiError } from "../../../../sdk/js/src/errors";
 import { createCodeClient } from "../../src/code/client";
 import { hostPrograms } from "../../src/code/programs";
 import { SERVERS } from "../../src/code/servers";
+import type { Json } from "./host";
 import { programAt, until } from "./program";
 
 const binary = process.env.MINI_E2E_BINARY, packages = process.env.MINI_E2E_PACKAGES, ts = programAt("typescript-language-server");
@@ -18,7 +19,7 @@ let host: Host | undefined, token = "";
 vi.mock("@mini/sdk", () => ({ mini: {
   cap: async (id: string, op: string, args: object) => {
     const r = await fetch(`${host?.url}/api/v1/cap/${id}/${op}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(args) });
-    const body = await r.json() as any;
+    const body = await r.json() as Json;
     if (!r.ok) throw new MiniApiError(body.error?.code ?? body.code, body.error?.message ?? body.message, r.status, body.error?.detail ?? body.detail);
     return body.result ?? body;
   },
@@ -29,7 +30,8 @@ afterAll(async () => { await host?.close(); });
 it.skipIf(!binary || !packages || !ts)("starts in the folder, answers over the socket, and is ended", async () => {
   process.env.PATH = `${dirname(ts ?? "")}${delimiter}${process.env.PATH}`;
   const lib = await import(/* @vite-ignore */ resolve(import.meta.dirname, "../../../../tools/e2e/lib.mjs")) as { startRealHost(binary: string, packages: string): Promise<Host> };
-  const h = host = await lib.startRealHost(resolve(binary ?? ""), resolve(packages ?? ""));
+  const h = await lib.startRealHost(resolve(binary ?? ""), resolve(packages ?? ""));
+  host = h;
   await h.install("dev.mini.editor");
   token = (await (await fetch(`${h.url}/api/v1/apps/dev.mini.editor/token`, { method: "POST", headers: { Authorization: `Bearer ${h.shellToken}`, "content-type": "application/json" }, body: "{}" })).json() as { token: string }).token;
   mkdirSync(join(h.workspace, "web/src"), { recursive: true });

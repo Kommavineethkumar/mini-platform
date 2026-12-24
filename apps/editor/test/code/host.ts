@@ -2,10 +2,13 @@
 // socket each. What a program is, is the test's to say: a real one from its pipes (program.ts) or a function that answers.
 import type { Transport } from "../../src/code/rpc";
 
-type Answer = (method: string, params: any, say: (message: object) => void) => unknown;
+/** What a program is sent, as it came: each test looks at the part it is about. */
+// biome-ignore lint/suspicious/noExplicitAny: any shape of JSON, only read by tests
+export type Json = any;
+type Answer = (method: string, params: Json, say: (message: object) => void) => unknown;
 export interface FakeProgram { transport: Transport & { stderr?(): string; kill?(): void } }
 /** A program that answers by method. `say` sends the Editor a message of its own. */
-export function pretendProgram(answer: Answer, got: { method: string; params: any }[]): FakeProgram {
+export function pretendProgram(answer: Answer, got: { method: string; params: Json }[]): FakeProgram {
   let hear = (_: string) => {};
   const say = (m: object) => hear(JSON.stringify({ jsonrpc: "2.0", ...m }));
   return { transport: {

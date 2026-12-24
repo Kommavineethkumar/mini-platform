@@ -24,6 +24,8 @@ export interface LanguageServer {
   /** Sent with the first message. Anything that would download is turned off here and in `settings`. */
   init?: Record<string, unknown>;
   settings?: Record<string, unknown>;
+  /** Part of what it finds is only looked for on a save, so a change made elsewhere has to be told as one. */
+  looksOnSave?: boolean;
   /** The work whose percentage says how far the whole reading is; without one, any. */
   measured?: RegExp;
   /** How long the first answer may take, in ms. */
@@ -58,6 +60,7 @@ export const SERVERS: LanguageServer[] = [
     projectsSetting: "rust-analyzer.linkedProjects",
     init: RUST_SETTINGS,
     settings: { "rust-analyzer": RUST_SETTINGS },
+    looksOnSave: true,
     measured: /^Indexing/,
     startMs: 60_000,
   },

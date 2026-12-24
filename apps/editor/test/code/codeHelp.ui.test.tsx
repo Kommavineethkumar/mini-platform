@@ -11,7 +11,7 @@ import { EditorView } from "@codemirror/view";
 import { MiniApiError } from "../../../../sdk/js/src/errors";
 import { App } from "../../src/App";
 import { WORKSPACE } from "../../src/paths";
-import { type FakeHost, pretendProgram, serviceOf } from "./host";
+import { type FakeHost, type Json, pretendProgram, serviceOf } from "./host";
 import { programAt, type Project, projectWith, runProgram } from "./program";
 
 const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), write: vi.fn(), watch: vi.fn(), send: vi.fn(), call: vi.fn(), openView: vi.fn(), cap: vi.fn(), toast: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>() }));
@@ -25,7 +25,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 } }));
 
 const MAIN = "import { greet } from \"./greet\";\nconst n: number = greet(\"a\");\nn.toFixd(2);\nconst old = 1;\n";
-let files: Record<string, string>, root: HTMLDivElement, host: FakeHost, got: { method: string; params: any }[], say: (m: object) => void = () => {}, project: Project | undefined;
+let files: Record<string, string>, root: HTMLDivElement, host: FakeHost, got: { method: string; params: Json }[], say: (m: object) => void = () => {}, project: Project | undefined;
 const service = serviceOf(() => host);
 const slow = { timeout: 8000, interval: 30 };
 const at = (l1: number, c1: number, l2: number, c2: number) => ({ start: { line: l1, character: c1 }, end: { line: l2, character: c2 } });
@@ -152,7 +152,7 @@ it("leaves the line being written alone for longer than the rest", async () => {
   await running();
   await type("\nconst x = ", editor().state.doc.length);
   await vi.waitFor(() => expect(sent("textDocument/didChange").length).toBe(1), slow);
-  found(2, [TWO[0]!, { range: at(5, 10, 5, 10), severity: 1, code: 1109, source: "typescript", message: "Expression expected." }]);
+  found(2, [...TWO.slice(0, 1), { range: at(5, 10, 5, 10), severity: 1, code: 1109, source: "typescript", message: "Expression expected." }]);
   await wait(900);
   expect(count()).toBe("1 problem");
   await vi.waitFor(() => expect(count()).toBe("2 problems"), slow);

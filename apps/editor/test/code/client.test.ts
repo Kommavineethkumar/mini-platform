@@ -2,18 +2,19 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createCodeClient } from "../../src/code/client";
 import { connect, RpcError, type Transport } from "../../src/code/rpc";
-import { languageId, projectOf, serverFor, SERVERS, settingAt, withSetting } from "../../src/code/servers";
+import { languageId, type LanguageServer, projectOf, serverFor, SERVERS, settingAt, withSetting } from "../../src/code/servers";
 import { applyChanges, lineStarts, moveRange, posAt, spliceOf } from "../../src/code/text";
 import { absOfUri, folderOf, pathOfUri, uriOf } from "../../src/code/uri";
+import type { Json } from "./host";
 import type { FileChanges } from "../../src/code/types";
 
-type Message = { id?: number; method?: string; params?: any; result?: any; error?: any };
+type Message = { id?: number; method?: string; params?: Json; result?: Json; error?: Json };
 /** A program under the test's hand: `answers` by method, everything it was sent in `got`. */
-function pretend(answers: Record<string, (params: any) => unknown> = {}, capabilities: Record<string, unknown> = {}) {
+function pretend(answers: Record<string, (params: Json) => unknown> = {}, capabilities: Record<string, unknown> = {}) {
   const got: Message[] = [];
   let hear = (_: string) => {}, gone = () => {};
   const say = (m: Message) => hear(JSON.stringify({ jsonrpc: "2.0", ...m }));
-  const all: Record<string, (params: any) => unknown> = { initialize: () => ({ capabilities: { textDocumentSync: 2, hoverProvider: true, completionProvider: { triggerCharacters: ["."], resolveProvider: true }, renameProvider: true, codeActionProvider: true, documentFormattingProvider: true, ...capabilities } }), shutdown: () => null, ...answers };
+  const all: Record<string, (params: Json) => unknown> = { initialize: () => ({ capabilities: { textDocumentSync: 2, hoverProvider: true, completionProvider: { triggerCharacters: ["."], resolveProvider: true }, renameProvider: true, codeActionProvider: true, documentFormattingProvider: true, ...capabilities } }), shutdown: () => null, ...answers };
   const transport: Transport = {
     send: (body) => {
       const m = JSON.parse(body) as Message;
@@ -25,7 +26,7 @@ function pretend(answers: Record<string, (params: any) => unknown> = {}, capabil
   };
   return { transport, got, say, end: () => gone(), sent: (method: string) => got.filter((m) => m.method === method).map((m) => m.params) };
 }
-const TS = SERVERS[0]!, RUST = SERVERS[1]!;
+const [TS, RUST] = SERVERS as [LanguageServer, LanguageServer];
 const start = (program: ReturnType<typeof pretend>, more: object = {}) => createCodeClient({ transport: program.transport, root: "/w/app", server: TS, ...more });
 const settled = () => vi.waitFor(() => {});
 const range = (l1: number, c1: number, l2: number, c2: number) => ({ start: { line: l1, character: c1 }, end: { line: l2, character: c2 } });

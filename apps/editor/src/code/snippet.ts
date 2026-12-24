@@ -3,6 +3,8 @@
 // The protocol: $1, ${1:words}, ${1|a,b|}, ${NAME:words}, $0 for where the caret ends, \$ \} \\ for the signs themselves; words may
 // hold more places. CodeMirror: ${1:words} and ${} for the end, with { and } escaped everywhere else.
 
+// biome-ignore lint/suspicious/noTemplateCurlyInString: CodeMirror's own sign for where the caret ends
+const END = "${}";
 const plain = (text: string): string => text.replace(/[{}]/g, "\\$&");
 /** A place's words can hold no bracket there: they are only what is selected and typed over. */
 const inPlace = (text: string): string => text.replace(/[{}\n]/g, "");
@@ -31,11 +33,11 @@ export function snippetFrom(source: string): string {
         if (source[i] === "}") i++;
       }
       if (!numbered) put(words); // a variable: none is filled in here
-      else if (name === "0") { out += "${}"; bare += words; ended = true; }
+      else if (name === "0") { out += END; bare += words; ended = true; }
       else { out += `\${${name}${inPlace(words) ? `:${inPlace(words)}` : ""}}`; bare += words; }
     }
     return { out, bare };
   };
   const { out } = read(null);
-  return ended ? out : `${out}\${}`; // with no end of its own, the caret ends after it
+  return ended ? out : out + END; // with no end of its own, the caret ends after it
 }

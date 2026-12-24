@@ -1,7 +1,7 @@
 // Code help (Labs, `labsCode`): the client of one language program (LSP 3.17), without a view and without a language of its own.
 // It keeps the program's copy of the open texts, asks its questions, and hands back plain shapes (types.ts, read.ts). Nothing it
 // is sent can change a file: an edit is always an answer the caller decides about, and `workspace/applyEdit` is refused.
-import { isRaw, type Raw, readChanges, readCompletions, readDiagnostic, readHover, readPlaces, readPos, readRange, readSignature, readWords, readWorkspaceEdit, writePos, writeRange } from "./read";
+import { isRaw, type Raw, readChanges, readCompletions, readDiagnostic, readHover, readPlaces, readRange, readSignature, readWords, readWorkspaceEdit, writePos, writeRange } from "./read";
 import { askAgain, connect, METHOD_NOT_FOUND, RpcError, type Transport } from "./rpc";
 import { type LanguageServer, settingAt, withSetting } from "./servers";
 import { type Moved, comparePos, lineStarts, moveRange, offsetAt, posAt, spliceOf } from "./text";
@@ -35,7 +35,7 @@ const CAPABILITIES = {
   window: { workDoneProgress: true, showMessage: { messageActionItem: { additionalPropertiesSupport: false } } },
   workspace: {
     configuration: true, workspaceFolders: true, applyEdit: false, workspaceEdit: { documentChanges: true }, didChangeConfiguration: { dynamicRegistration: true },
-    // Said plainly to be no: the Editor sees only the folders it shows, so the program keeps its own eye on the rest of the project.
+    // Said plainly to be no: the Editor sees only the folders it shows, so a program that can watch the rest of the project does that itself.
     didChangeWatchedFiles: { dynamicRegistration: false },
   },
   textDocument: {
@@ -274,7 +274,10 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     isOpen: (path) => docs.has(path),
     filesChanged(events: readonly FileEvent[]) {
       const changes = events.map((e) => ({ uri: uriFor(e.path), type: e.kind === "created" ? 1 : e.kind === "modified" ? 2 : 3 }));
-      if (initialized && changes.length) rpc.notify("workspace/didChangeWatchedFiles", { changes });
+      if (!initialized || !changes.length) return;
+      rpc.notify("workspace/didChangeWatchedFiles", { changes });
+      const [open] = docs.keys();
+      if (server.looksOnSave && open) client.saved(open);
     },
     setProjects(next) {
       const sorted = [...new Set(next)].sort();

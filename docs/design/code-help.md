@@ -26,7 +26,9 @@ which program to start. Research: `docs/research/ide-language-packs.md`.
 | JSON-RPC over the helper's socket | `apps/editor/src/code/rpc.ts` |
 | The client: documents in, answers out | `apps/editor/src/code/client.ts` |
 | The yes per folder | `apps/editor/src/code/consent.ts` |
-| Life cycle in the Editor | `apps/editor/src/code/useCodeHelp.ts` |
+| Starting a program through Mini | `apps/editor/src/code/programs.ts` (`createStdioHelper` of the SDK) |
+| Life of the programs, the open texts, places in the text | `apps/editor/src/code/engine.ts` (`CodeEngine`, no screen) |
+| The Editor's side of it | `apps/editor/src/code/useCodeHelp.ts`; all but this file is one lazy chunk (`lazyCode.ts`) |
 | Marks, hover, suggestions in the text | `problems/problemsField.ts` (shared) and `apps/editor/src/code/codeField.ts` |
 | Plain words | `apps/editor/src/code/words.ts` |
 
@@ -52,6 +54,7 @@ interface Place { path: string | null; /** absolute, for a file outside the work
 interface Diagnostic { range: Range; severity: "error" | "warning" | "hint"; message: string; code?: string; source?: string; unused?: boolean }
 interface TextChange { range: Range; text: string }
 interface FileChanges { path: string; changes: TextChange[] }
+// The full and current types are in apps/editor/src/code/types.ts.
 interface CodeClient {
   readonly status: CodeStatus;           // starting | loading (percent?, words?) | ready | stopped | failed {message, logTail}
   can(what: "hover" | "definition" | "typeDefinition" | "references" | "rename" | "complete" | "fixes" | "format" | "symbols" | "signature"): boolean;
@@ -68,3 +71,27 @@ interface CodeClient {
   dispose(): void;
 }
 ```
+
+## As built (2026-12-24)
+
+- **Going further from here.** `code.engine?.client()` (the hook's `engine`, `engine.ts`) gives `{client, path, view}` for the
+  file in front, with the program's copy of the text brought up to date first, or null when there is no program. Ask
+  `client.can("definition")` before showing a control. `posIn`, `offsetIn`, `rangeIn` and `changesIn` (engine.ts) turn places
+  into offsets of a CodeMirror text and back; `applyChanges` (text.ts) does it for a string. Lines in the protocol end with
+  `\n` whatever the disk has: a file that is not open must keep its own line endings when a rename writes it.
+- **Late answers.** Hover, places, fixes and the like give null or an empty list when the text changed meanwhile; `rename` and
+  `format` throw a sentence for the person. Suggestions are kept, because typing on is the usual case.
+- **Nothing may change a file by itself.** `workspace/applyEdit` is always refused, and a fix that is a command of the
+  program's own ("Install a package") or that touches another file too is not offered.
+- **Nothing downloads.** TypeScript's automatic types, cargo's network, rustup's automatic installs and Go's proxy are turned
+  off in `servers.ts`. A program's own launcher is outside our reach (the `pyright` from pip fetches its other half at first run).
+- **Projects below the folder.** Programs find these themselves, but rust-analyzer only one level down: the nearest
+  `Cargo.toml` (or the `[workspace]` above it) of each open file is given to it by name.
+- **Changes on disk.** The Editor passes on what it sees in the folders it watches (the open files' own, the top one and the
+  open ones of the tree, twelve at most). TypeScript and rust-analyzer watch the rest themselves, but rustc's own messages are
+  renewed only by a save or a change in a watched folder. pyright does not watch, and gopls asks its client to: after a change
+  in a folder that is not watched they may need an edit or Restart.
+- **Keys.** F8 and Shift+F8 as before; ⌘. the preferred fix; Alt+Enter goes to the open card's buttons; F1 what a name is
+  (⌘K is Mini's own), F1 again goes into the card; ⌘⇧Space the parameters of a call.
+- **Checks.** `apps/editor/test/code/`: a pretend program, the real ones where they are installed, and a real Mini host with
+  `MINI_E2E_BINARY` and `MINI_E2E_PACKAGES` set (`realHost.test.ts`).

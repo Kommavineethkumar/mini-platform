@@ -11,14 +11,14 @@ import type { Launch, Programs } from "../../src/code/programs";
 import { snippetFrom } from "../../src/code/snippet";
 import { carry } from "../../src/code/text";
 import { counted, LINE_QUIET_MS, type Problem, settledOnly } from "../../src/problems/list";
-import { pretendProgram } from "./host";
+import { type Json, pretendProgram } from "./host";
 
-type Got = { command: string; method: string; params: any };
+type Got = { command: string; method: string; params: Json };
 let got: Got[], log: string[], ends: (() => void)[], launch: Launch, places: Record<string, string | null>, kv: Map<string, unknown>, docs: Map<string, { text: Text; saved: Text; dirty: boolean }>, front: string | null, files: Record<string, string>;
 const programs: Programs = {
   find: async () => new Map(Object.entries(places)),
   launch: (id, { command }) => {
-    const mine: { method: string; params: any }[] = [];
+    const mine: { method: string; params: Json }[] = [];
     const { transport } = pretendProgram((method, params) => { got.push({ command, method, params }); return method === "initialize" ? { capabilities: { textDocumentSync: { openClose: true, change: 2, save: true } } } : null; }, mine);
     return {
       start: async () => { log.push(`start ${id.replace(/-[^-]*$/, "")}`); return launch; },
