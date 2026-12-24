@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.90.0",
+  "version": "1.92.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2849,6 +2849,9 @@
         "properties": {
           "woken": {
             "type": "number"
+          },
+          "nothingToDo": {
+            "type": "boolean"
           }
         }
       },
@@ -3048,7 +3051,7 @@
       "title": "Check the watched pages that are due",
       "description": "Checks the watched pages whose time has come. Mini runs it by itself while a page is watched.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"checked": {"type": "number"}, "matched": {"type": "number"}, "waiting": {"type": "number"}}},
+      "output": {"type": "object", "properties": {"checked": {"type": "number"}, "matched": {"type": "number"}, "waiting": {"type": "number"}, "nothingToDo": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Checks the watched pages that are due"},
       "sideEffect": "local",
       "handler": "worker",
