@@ -522,6 +522,13 @@ export function bringSavedLayouts(raw: unknown): string[] {
 export function dropSavedLayouts(ids: readonly string[]): void {
   if (savedLayouts.value.some((s) => ids.includes(s.id))) persist(savedLayouts.value.filter((s) => !ids.includes(s.id)));
 }
+/** Puts layouts from a kept copy (state/keptCopies.ts) after the ones here. Throws, with nothing changed, when they cannot be saved. */
+export function addSavedLayouts(back: readonly SavedLayout[]): void {
+  const next = [...savedLayouts.peek(), ...back];
+  keepUnread();
+  localStorage.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next));
+  savedLayouts.value = next;
+}
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => { if (e.key === SAVED_LAYOUTS_KEY) savedLayouts.value = load(); });

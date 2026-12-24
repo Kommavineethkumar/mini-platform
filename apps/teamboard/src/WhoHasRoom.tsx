@@ -121,7 +121,9 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
         <span class="tb-lab-where muted ell">{p.where}</span>
         <IconButton icon="x" label="Close Who has room" shortcut="Esc" onClick={p.onClose} />
       </header>
-      <div ref={status} class="whr-said" role="status" tabIndex={-1} hidden={!said}>
+      {/* Always there, so its words are read out as they come: a status that was hidden until then is often passed over. */}
+      <span class="sr-only" role="status">{said?.text ?? ""}</span>
+      <div ref={status} class="whr-said" tabIndex={-1} hidden={!said}>
         {said && <><span>{said.text}</span>{said.undo && <Button size="sm" disabled={pending.current.has(said.undo.id)} onClick={() => { if (said.undo) void undo(said.undo); }}>Undo</Button>}</>}
       </div>
       <div class="wb-body">

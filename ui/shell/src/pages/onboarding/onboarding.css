@@ -223,8 +223,8 @@
 .fif-choices { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); }
 .fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: var(--lh); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .fif-choice .btn { flex: none; }
-.fif-choice.off .fif-text { color: var(--muted); }
 .fif-text { text-wrap: wrap; }
+.fif-choice.off .fif-text { color: var(--muted); }
 .fif-fine { display: block; }
 :root[data-motion="reduced"] .fif-choice, :root[data-motion="reduced"] .fif-sketch { animation-name: mini-fade; }
 

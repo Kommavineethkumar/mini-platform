@@ -45,7 +45,7 @@ describe("the list", () => {
     expect(inOrder([w({ id: "w_old", status: "done", lastMatch: { at: 5 } }), w({ id: "w_new", status: "done", createdAt: 0, lastMatch: { at: 9 } })]).map((x) => x.id)).toEqual(["w_new", "w_old"]);
   });
   it("names what is waited for", () => {
-    expect([w(), w({ rule: { kind: "says", words: "Open" } }), w({ rule: { kind: "says", words: "Closed", not: true } }), w({ rule: { kind: "meaning" }, ask: "when tickets go on sale" })].map(wants)).toEqual(["Any change", "It says “Open”", "“Closed” is gone", "when tickets go on sale"]);
+    expect([w(), w({ rule: { kind: "says", words: "Open" } }), w({ rule: { kind: "says", words: "Closed", not: true } }), w({ rule: { kind: "meaning" }, ask: "when tickets go on sale" })].map(wants)).toEqual(["Any change", "It says “Open”", "“Closed” is gone", "When tickets go on sale"]);
   });
   it("says which part of the page is watched", () => {
     const part = { v: 1, tag: "div", name: "Price", says: "$40", classes: [] } as unknown as NonNullable<ShownWatch["part"]>;

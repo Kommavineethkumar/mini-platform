@@ -192,7 +192,6 @@ export function sparkPath(points: [number | string, number][] | undefined): stri
   return ys.map((y, i) => `${i ? "L" : "M"}${((i / (ys.length - 1)) * 100).toFixed(1)} ${(26 - ((y - lo) / span) * 24).toFixed(1)}`).join(" ");
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${wgNumber(n)} ${n === 1 ? one : many}`;
 /** The figure over a list: `value` when it is a count, or a figure of its own (then it has a `unit`, "12" days), else how many rows there are. */
 const listFigure = (d: WgData) => (typeof d.value === "number" || (d.unit && d.value) ? d.value : d.items?.length ?? 0);
 /** A list that is not about how many there are (four settings) says so with `value: ""`: then no figure is drawn over it. */

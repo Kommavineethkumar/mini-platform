@@ -78,8 +78,28 @@ describe("saving", () => {
     expect((await run("qrcodes.list.v1", {})).codes).toEqual([code]);
     await expect(run("qrcodes.restore.v1", { id: code.id })).rejects.toMatchObject({ message: "That was deleted for good, or is already back." });
   });
+  it("changes what is given, keeps the rest and the place in the list, and can be put back", async () => {
+    const { code } = await run("qrcodes.save.v1", { name: "Guest", ...wifi });
+    host.clock.advance(1000);
+    await run("qrcodes.save.v1", { text: "https://example.com" });
+    const out = await run("qrcodes.change.v1", { id: code.id, password: "battery staple" });
+    expect(out.code).toEqual(code); expect(JSON.stringify(out)).not.toContain("horse");
+    expect(await run("qrcodes.make.v1", { id: code.id })).toMatchObject({ name: "Guest", text: "WIFI:T:WPA;S:Home;P:battery staple;;", kind: "wifi", fields: { network: "Home", password: "battery staple", security: "wpa" } });
+    expect((await run("qrcodes.list.v1", {})).codes.map((c) => c.name)).toEqual(["example.com", "Guest"]);
+    await host.run(worker, out.undo.action, out.undo.input);
+    expect(await run("qrcodes.make.v1", { id: code.id })).toMatchObject({ text: "WIFI:T:WPA;S:Home;P:correct horse;;" });
+  });
+  it("takes away a field left empty, begins again for another kind, and changes nothing it can not draw", async () => {
+    const { code } = await run("qrcodes.save.v1", { kind: "upi", upi: "asha@okbank", payee: "Asha", amount: "250" });
+    expect((await run("qrcodes.change.v1", { id: code.id, amount: "", name: "Rent" })).code).toMatchObject({ name: "Rent", detail: "UPI payment · asha@okbank" });
+    await expect(run("qrcodes.change.v1", { id: code.id, upi: "asha" })).rejects.toMatchObject({ message: "Enter a full UPI ID, like asha@okbank." });
+    await expect(run("qrcodes.change.v1", { id: code.id, kind: "text" })).rejects.toMatchObject({ message: "Enter a link or some text." });
+    expect((await run("qrcodes.list.v1", {})).codes).toMatchObject([{ name: "Rent", kind: "upi" }]);
+    await expect(run("qrcodes.change.v1", { id: "none", name: "x" })).rejects.toMatchObject({ code: "not_found" });
+  });
   it("forgets a deleted code, password and all, after a day", async () => {
     const { code } = await run("qrcodes.save.v1", wifi);
+    await run("qrcodes.change.v1", { id: code.id, password: "battery staple" });
     await run("qrcodes.delete.v1", { id: code.id });
     host.clock.advance(25 * 60 * 60 * 1000);
     await run("qrcodes.list.v1", {});

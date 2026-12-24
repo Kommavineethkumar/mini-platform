@@ -102,7 +102,7 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
 }
 
 /** The activity for a face: never carries what was said (other presenters, and the built-in island, are not the person's transcript). */
-export function activityFor(face: Face, startedAt: number, call: Pick<Call, "title" | "since"> | null = null, dictating = false): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
+export function activityFor(face: Face, call: Pick<Call, "title" | "since"> | null = null, dictating = false): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
   if (call && face !== "off" && face !== "error") {
     const doing = face === "muted" ? "The microphone is off" : face === "listening" ? "The microphone is on" : face === "thinking" ? "Working on it" : face === "answering" ? "Talking" : "Waiting for you";
     return call.since ? { title: `On a call with ${call.title}`, subtitle: doing, compactText: face === "muted" ? "Muted" : "", priority: "high" } : { title: `Calling ${call.title}`, compactText: "", priority: "high" };
@@ -197,7 +197,7 @@ export class SessionProvider {
     const api = this.d.activities;
     if (!api) return;
     const { s, face } = this.d.ctl;
-    const a = activityFor(face, this.startedAt, s.call, s.dictating);
+    const a = activityFor(face, s.call, s.dictating);
     try {
       if (!a) {
         if (this.activityOn) { this.activityOn = false; this.lastActivity = ""; await api.end(VOICE_ACTIVITY_ID, { dismissAfterMs: 0 }); }

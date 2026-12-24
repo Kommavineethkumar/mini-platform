@@ -185,7 +185,7 @@ function autoFix(t: MadeTheme): MadeTheme {
 // ---------------------------------------------------------------- pack file
 function slug(name: string): string {
   const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return ("my-" + (s || "theme")).slice(0, 30).replace(/-+$/, "");
+  return (`my-${s || "theme"}`).slice(0, 30).replace(/-+$/, "");
 }
 
 function packTokens(t: ThemeTokens, depth: Depth): Record<string, string> {

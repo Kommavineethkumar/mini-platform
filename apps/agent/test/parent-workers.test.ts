@@ -135,7 +135,7 @@ const turnIndex = (req: CompleteRequest) => req.messages.filter((m) => m.role ==
 const allText = (req: CompleteRequest) => JSON.stringify(req.messages);
 function lastToolResult(req: CompleteRequest, id: string) {
   const r = [...req.messages].reverse().flatMap((m) => (typeof m.content === "string" ? [] : m.content)).find((b) => b.type === "tool_result" && b.toolUseId === id);
-  if (!r || r.type !== "tool_result") throw new Error(`missing result for ${id}`);
+  if (r?.type !== "tool_result") throw new Error(`missing result for ${id}`);
   return { text: typeof r.content === "string" ? r.content : JSON.stringify(r.content), isError: !!r.isError };
 }
 const jobsIn = (req: CompleteRequest, id: string) => JSON.parse(lastToolResult(req, id).text) as ChildJob[];
@@ -373,7 +373,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
         yield text("Worker B timed out and was cancelled; no patch."); yield done();
       }
     }, {
-      "WORKER-B": async function* (req, signal) {
+      "WORKER-B": async function* (_req, signal) {
         await waitAbort(signal);
         bAborted = !!signal?.aborted;
         yield done();

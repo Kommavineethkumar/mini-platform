@@ -282,7 +282,7 @@ struct Names {
 
 impl Names {
     fn new(s: &S, doc: &Value) -> Names {
-        let here = s.store.app_list().unwrap_or_default().into_iter().map(|a| (a.id, a.manifest.name)).collect();
+        let here = s.store.app_list().unwrap_or_default().into_iter().map(|a| (a.id, a.manifest.name.clone())).collect();
         let file = doc["appNames"]
             .as_object()
             .into_iter()

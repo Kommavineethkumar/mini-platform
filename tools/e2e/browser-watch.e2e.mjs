@@ -80,8 +80,9 @@ try {
   });
   await check("pause, go on, remove and Undo, and the keyboard stays with the row", async () => {
     const bike = () => rows(frame).filter({ hasText: "Trail bike" });
-    await bike().getByRole("button", { name: /^Pause/ }).focus();
+    await bike().getByRole("button", { name: /^More for/ }).focus();
     await win.keyboard.press("Enter");
+    await frame.getByRole("menuitem", { name: "Pause" }).click();
     await bike().getByRole("button", { name: /^Resume/ }).waitFor();
     await frame.waitForTimeout(200);
     assert.match(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), /^Resume: Trail bike/);
@@ -155,15 +156,19 @@ try {
   await kv("set", { key: "browser.watch.history.w_seeded040", value: packed(costs.map(([d, n, out]) => [d, [...lamp, `€${n}.00`, out ? "Sold out" : "Add to basket"], { price: { at: now - d * DAY, ...eur(n), ...(out ? { out: true } : {}) } }])) });
   await kv("set", { key: "browser.watch.history.w_seeded041", value: packed(seasons) });
   const history = (f) => f.getByTestId("watched-history");
+  // A line that changed is said in words for a screen reader, and shown in one line with the old words struck through.
+  const said = (f) => history(f).locator(".wh-say").evaluateAll((all) => all.map((x) => (x.querySelector(".sr-only") ?? x).textContent));
   const openHistory = async (f, title) => {
-    await rows(f).filter({ hasText: title }).getByRole("button", { name: /^More for/ }).click();
-    await f.getByRole("menuitem", { name: "Changes over time" }).click();
+    // On the row once the page has changed, else in its menu.
+    const row = rows(f).filter({ hasText: title }), there = row.getByRole("button", { name: /^Changes over time/ });
+    if (await there.count()) await there.click();
+    else { await row.getByRole("button", { name: /^More for/ }).click(); await f.getByRole("menuitem", { name: "Changes over time" }).click(); }
     await history(f).locator(".wh-step").first().waitFor();
     await f.waitForTimeout(300);
   };
   await check("one watched page shows how it changed over time, in words", async () => {
     await openHistory(frame, "Winter concerts");
-    assert.deepEqual(await history(frame).locator(".wh-say").allInnerTexts(), [
+    assert.deepEqual(await said(frame), [
       "“Few tickets left” became “Sold out”, and 2 more changes", "“Buy tickets” became “Few tickets left”, and 1 more change", "“Seats from €24 to €60” became “Seats from €28 to €60”",
       "“Tickets go on sale on 3 December” became “Buy tickets”, and 1 more change", "“Tickets go on sale soon” became “Tickets go on sale on 3 December”", "How the page was at first"]);
     assert.equal(await fits(frame), 0);
@@ -184,7 +189,7 @@ try {
   });
   await check("a price shows its line and every step, and its history can be deleted and brought back", async () => {
     await openHistory(frame, "Desk lamp");
-    assert.deepEqual((await history(frame).locator(".wh-say").allInnerTexts()).map((x) => x.replace(/\.00/g, "")), ["The price went down to €59, from €79", "Can be bought again, at €79", "Sold out", "The price went down to €79, from €89", "How the page was at first"]);
+    assert.deepEqual((await said(frame)).map((x) => x.replace(/\.00/g, "")), ["The price went down to €59, from €79", "Can be bought again, at €79", "Sold out", "The price went down to €79, from €89", "How the page was at first"]);
     await snap(win, "watch-history-price-light");
     await history(frame).getByRole("button", { name: "Delete history" }).click();
     await history(frame).getByText("No changes yet").waitFor();
@@ -198,9 +203,9 @@ try {
     const about = { id: "w_seeded041", url: "https://site41.example/page", title: "Winter concerts, City Hall", ask: "" };
     await kv("set", { key: "browser.watch.events", value: { v: 1, next: 3, events: [{ seq: 1, kind: "match", at: now - DAY, watch: about, quote: "Few tickets left" }, { seq: 2, kind: "match", at: now - DAY / 10, watch: about, quote: "Sold out" }] } });
     await goTo(frame, "mini://updates");
-    await frame.getByRole("button", { name: "See each change of Winter concerts, City Hall" }).waitFor();
+    await frame.getByRole("button", { name: "More for Winter concerts, City Hall" }).click();
     await snap(win, "watch-history-from-updates-light");
-    await frame.getByRole("button", { name: "See each change of Winter concerts, City Hall" }).click();
+    await frame.getByRole("menuitem", { name: "Changes over time" }).click();
     await history(frame).locator(".wh-step").nth(5).waitFor();
   });
   await win.close();

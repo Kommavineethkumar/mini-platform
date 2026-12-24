@@ -249,7 +249,7 @@ describe("the worker", () => {
     const gone = await run("trips.remove.v1", { items: [b.item.id] });
     expect(gone.removed).toEqual(["Change money"]);
     await undo(gone.undo);
-    await undo(a.undo);
+    await undo(a.undo ?? undefined);
     expect(await list()).toEqual([b.item]);
     await expect(run("trips.todo.update.v1", { item: "dentist", done: true })).rejects.toThrow("There is no thing to do called “dentist”.");
     await expect(run("trips.todo.add.v1", { text: "" })).rejects.toThrow("Say what has to be done");

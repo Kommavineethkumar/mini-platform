@@ -41,7 +41,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("in the same moment", () => {
   }, 120_000);
   afterAll(async () => { await t?.end(); });
   /** Each starts in an empty room, whatever the one before left. */
-  beforeEach(async () => { as.meanwhile = null; await be(asha); const left = [...(askedRoom.value?.entries.keys() ?? [])]; if (left.length) await writes(asha, left.map((id) => ({ op: "del", id }))); });
+  beforeEach(async () => { as.meanwhile = null; await be(asha); if (askedRoom.value?.entries.size) await t.admin("DELETE", `/orgs/${t.org}/collab/workspace/${t.workspace}/core/asked`); });
 
   /** This window is now theirs. */
   const be = async (p: One): Promise<CollabScope> => {

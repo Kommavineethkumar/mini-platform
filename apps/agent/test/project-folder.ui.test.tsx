@@ -174,7 +174,7 @@ describe("choosing it in the message box", () => {
   });
 
   it("keeps a long list short, and says what to do when there is nothing to choose", async () => {
-    const { c, show, folders } = await setup();
+    const { show, folders } = await setup();
     folders(listing(Array.from({ length: 12 }, (_, i) => `app-${i}`)));
     await show();
     await press("Add");

@@ -1,8 +1,8 @@
 // Reading the person's own open tabs: which tab is read, what is sent and kept, and when a tab is loaded again. The page is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = new Map<string, unknown>(), calls: { c: string; op: string; a: any }[] = [], listeners = new Map<string, Set<(v: any) => void>>();
-const box = vi.hoisted(() => ({ page: null as any, asked: [] as string[], conditions: {} as any, blocked: false, typed: false }));
+const store = new Map<string, unknown>(), calls: { c: string; op: string; a: any }[] = [], listeners = new Map<string, Set<(v: unknown) => void>>();
+const box = vi.hoisted(() => ({ page: null as unknown, asked: [] as string[], conditions: {} as unknown, blocked: false, typed: false }));
 const cap = vi.fn(async (c: string, op: string, a: any = {}) => {
   calls.push({ c, op, a });
   if (c === "host.webview") return box.conditions;
@@ -22,7 +22,7 @@ vi.mock("./mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     app: { id: "dev.mini.browser" }, context: { workspace: "w1" }, settings: { updatesQuiet: false }, handle: vi.fn(), request: vi.fn(async () => ({})), cap,
-    on: (event: string, fn: (v: any) => void) => { const all = listeners.get(event) ?? new Set(); listeners.set(event, all.add(fn)); return () => all.delete(fn); },
+    on: (event: string, fn: (v: unknown) => void) => { const all = listeners.get(event) ?? new Set(); listeners.set(event, all.add(fn)); return () => all.delete(fn); },
     kv: { get: async (k: string) => store.get(k), set: async () => {}, delete: async () => {}, list: async () => [] }, ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), focus: vi.fn() },
   },
 }));

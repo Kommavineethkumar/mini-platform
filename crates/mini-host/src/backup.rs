@@ -418,7 +418,7 @@ fn collect(s: &S, vault: Option<Vec<Value>>, with_pictures: bool) -> MiniResult<
 /// The names of the apps whose data is in the file, so a restore can name an app that is not installed there.
 fn app_names(s: &S, ids: &std::collections::BTreeSet<String>) -> Value {
     let installed = s.store.app_list().unwrap_or_default();
-    Value::Object(installed.into_iter().filter(|a| ids.contains(a.id.as_str())).map(|a| (a.id, Value::String(a.manifest.name))).collect())
+    Value::Object(installed.into_iter().filter(|a| ids.contains(a.id.as_str())).map(|a| (a.id, Value::String(a.manifest.name.clone()))).collect())
 }
 
 /// The app whose data a kv namespace (`app:<id>:<workspace>`) holds.
