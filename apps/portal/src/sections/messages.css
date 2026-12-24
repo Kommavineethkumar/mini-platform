@@ -3,6 +3,8 @@
 .msg-list { width: clamp(280px, 32%, 360px); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
 .msg-root[data-narrow] .msg-list { width: 100%; border-right: 0; }
 .msg-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--pt-page-y) var(--sp-35) var(--sp-15) var(--pt-page-x); }
+/* One column: the list ends where every other page ends, not at a split's edge. */
+.msg-root[data-narrow] :is(.msg-list-head, .msg-list-tools) { padding-right: var(--pt-page-x); }
 .msg-h1 { margin: 0; flex: none; }
 .msg-list-head > .btn { margin-inline-start: auto; }
 .msg-sum { min-width: 0; font-size: var(--fs-sm); }
@@ -170,6 +172,8 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-member-id { font-size: var(--fs-meta); align-self: start; }
 .msg-members code { font-size: var(--fs-meta); white-space: normal; overflow-wrap: anywhere; }
 .msg-members-add { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+.msg-root[data-narrow] .msg-rows { padding-right: calc(var(--pt-page-x) - var(--sp-2)); }
 
 @media (pointer: coarse) {
   .msg-row { min-height: 56px; }
