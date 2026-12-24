@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Badge, Checkbox, Group, Segmented, Tile } from "./index";
+import { Badge, Checkbox, Field, Group, Segmented, SubNav, Tile } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
