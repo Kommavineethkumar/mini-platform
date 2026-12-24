@@ -23,6 +23,7 @@ import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
 import { Fold } from "../fold";
 import { GaveOut } from "./GaveOut";
+import { WithYourTeams } from "./TeamItems";
 
 /** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
 export function greetName(name: string | undefined, email: string | undefined, orgName: string): string {
@@ -92,8 +93,9 @@ export function Home() {
 }
 
 // Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "Your work",
-// "Your workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills,
-// news, the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
+// "Work you gave out", "With your teams", "Your workspaces and projects", then "More on Home": one closed fold holding the rest
+// (apps, shared, team skills, news, the catalog and outside mail), which opens by itself when something in it failed or a
+// workspace was chosen.
 function HomeContent({ needs }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
@@ -254,6 +256,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       </Section>
 
       <GaveOut today={today} />
+      <WithYourTeams />
 
       <Section title="Your workspaces and projects" sub={wsList.length ? `${wsList.length}` : undefined}>
         {wsList.length === 0 ? <EmptyState icon="layers" title="No workspaces yet" sub="You have not been added to a workspace. Ask an admin to add you from Members or Workspaces." /> : (

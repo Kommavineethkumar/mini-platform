@@ -1,8 +1,9 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
-// evidence is. Every row is a view over existing records — the project's board tasks and the
-// snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
-// the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
-// are the project's own and the server only lists snapshots the caller may see in this project.
+// evidence is. Every row is a view over existing records — the project's board tasks, what the team
+// keeps or discusses here (TeamItems.tsx) and the snapshots shared to it — and opens in the app that
+// owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
+// files never reach this view: the tasks and the team's items are the project's own and the server
+// only lists snapshots the caller may see in this project.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -21,6 +22,7 @@ import { Rows } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
+import { ProjectItems } from "./TeamItems";
 
 export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
@@ -62,6 +64,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
+
+      <ProjectItems row={row} />
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
         {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0

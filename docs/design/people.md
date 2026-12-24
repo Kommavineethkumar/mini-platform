@@ -13,6 +13,7 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    has said what goes.
 2. **Nothing is guessed or gathered.** People never looks anyone up, never fills a card from mail, messages or the web, and never
    works out how close two people are. Every value was typed, pasted or imported by the person.
+   A photo is one too: it is never looked up by name or email, and a link to one in a file is not opened.
 3. **The Agent has no standing access.** Every action refuses a caller that is an agent, or any app but People itself (and the
    person, and Mini drawing People's launcher screen). Letting the Agent read contacts is the person's decision and is not
    built.
@@ -27,6 +28,14 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 ## The screens
 
 - **List and page.** People on the left by letter, the open person on the right. One column in a narrow pane.
+- **Order.** Under the list's More: first name, last name, company, or added last, kept on this device. See "The orders of the list".
+- **Cards to complete.** "Find cards to complete…" under the same More opens a page with what is missing and how often: a phone or
+  email, a birthday, more than a first name, a country code on a number. A line narrows the list to those cards, with one chip
+  above it that says so and an x that ends it. Saving a card so that it no longer belongs opens the next, with "3 left", and the
+  end is said in the list. It never shows by itself: no badge, no score, no percent. Only what is missing is said, never what it
+  might be.
+- **Everyone from one company.** Pressing the company under a name shows them in the list with the same chip, when there are
+  two or more.
 - **Coming up.** One quiet line above the list names the next birthday or other yearly day on the cards in the next two weeks;
   it opens the days of the next month, which is also what stands beside the list while no one is open.
 - **Add someone** is the one main button. It opens one box: type or paste what you know ("Asha Rao, asha@example.com, 4 May"),
@@ -67,9 +76,31 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   Never read off a phone number. A city in the card's own address is offered as "Stockholm time?" while editing, and nothing
   is kept before that press. All of it comes from this device's clock and the zones the engine has. It goes into a contacts file, and
   never into a code or to Keep in touch.
+- **A photo.** The round initials on a page take one: press them (or More, "Add a photo…"), paste a picture while the page is open, or
+  drop one. "Change photo…" and "Remove photo" are there after. It then stands wherever the initials did. See "Photos".
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
+
+## The orders of the list
+
+Starred people stay on top in each. Selecting, ranges, the keys, search and tags work on the rows as they stand.
+
+- **Last name** is the last word of the name. Titles after it (Jr., PhD), brackets and signs do not count, and "Rao, Asha" is
+  under R. Small words go with it: "Maria de la Cruz" is under D, "Anna van der Berg" under V. The name is still shown as it was
+  written, and typing a letter in the list looks for a last name first.
+- **When there is no telling, the whole name counts**, as it does by first name: one word ("Asha"), an initial at the end
+  ("Priya S"), a comma followed by something else, a name that is the card's own company, Vietnamese spelling (family name first), and
+  every name with a Tamil, Chinese, Japanese or Korean letter outside brackets, or in another script where the last word is not
+  reliably the family name. So 山田 太郎 is under 山 and ப. செல்வம் under ப. It is wrong for a second surname ("Gabriela García
+  Márquez" is under M), a Hungarian name, and a Vietnamese one typed without its accents.
+- **Company** has a heading for each, by name and not by size: a list by size moves whenever someone is added, and most companies
+  have one person. "No company" is last. Case, accents, points and a word for the kind of company at the end (Inc., Ltd, GmbH, Pvt)
+  do not make another one, and the heading is written as most cards write it. "Spa" or "Labs" can be the name, so they do. A
+  press on a heading selects everyone from there whom the list shows, starred ones too, and a second press lets them go. The
+  word "Select" shows on hover and focus; by keyboard it is Shift+Tab from any row of that company.
+- **Added last** has the last 7 days, the last 30 days and earlier. "This week" would be one day long on a Monday.
+- Only headings and rows in sight are drawn, so 5,000 people with a company each cost what twenty do.
 
 ## People who belong together
 
@@ -88,6 +119,27 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   in a code to scan or the file saved beside it, and never given to Keep in touch.
 - **Search** finds someone by a name on their page that has no card, last, like what is written under About. It does not find people
   through other cards: the row could not say why it is there.
+
+## Photos
+
+- **Made here, small and square.** A PNG, JPEG, WebP, GIF (its first frame) or, where the window can open it, HEIC is known by its bytes,
+  never by its name; an SVG is refused. It is drawn again at 256 by 256 pixels at most and 40 KB, as WebP or, where the window cannot
+  write that, JPEG, so the place and the camera in the file are left behind. The worker checks kind, size and square again.
+- **Cut without asking.** The middle of a wide picture, a bit toward the top of an upright one. There is no step to move or
+  zoom it: that would stand in the way each time, and Undo or another picture is one press.
+- **A card holds an id, never the picture.** The photo is `photo/<its own id>` and never changes; another photo is another key. So the
+  list is read as fast as without photos, and an edit, a merge, a removal and each Undo move an id and copy nothing. A merge
+  keeps the kept card's photo, else the other's.
+- **Gone when nobody needs it.** A change notes the photos it took off a card (`before/<change>/photos`). Once it can no longer be undone,
+  those that no card has are erased with it.
+- **Read when seen.** The view asks for the rows in sight and the open page, 40 at most in one call, and keeps the last 300. A
+  photo that is missing or cannot be drawn is the initials again.
+- **Contacts files.** The reader notes only where a photo stands in the file. The look before an import makes the small ones, two at a time, and
+  says how many come and how many could not be read. The button sends them ahead in calls of about 1 MB (`people.photos.keep.v1`),
+  since one request holds 8, and the import names them by id: one change, one Undo. Photos that no import took are erased with a
+  later change, an hour after. Someone here who has a photo keeps it. A contacts file is written with JPEG, which every
+  contacts app reads.
+- **Not handed on** in a code or the file saved beside it, to Keep in touch or in the launcher.
 
 ## How it lives beside Keep in touch
 
@@ -128,16 +180,19 @@ time come in as arguments).
 
 | File | Exports |
 | --- | --- |
-| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?, relatedTo?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
+| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?, relatedTo?, photoOf?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
+| `core/photo.ts` | `kindOf`, `readHead(bytes)`: what a picture is by its bytes; `cleanPhoto(value)`: the check before one is kept; `squareOf`; `pictureIn(raw)`: the photo of a contacts file |
 | `core/card.ts` | `partsOf(contact)`: what can be ticked; `startWith`, `pickCard`, `codeText`, `cardText`, `tooMuch`: the first choice, the card with only what is ticked, that card for a code and as text, and the sentence when it is too much |
 | `core/csv.ts` | `readCsv(text, fileName): FileRead` (Google, Outlook and Apple exports, and any file with plain headings) |
 | `core/file.ts` | `readContactsFile(bytes: Uint8Array, fileName): FileRead` (finds the text encoding, then which kind it is) |
 | `core/clean.ts` | `cleanDraft(value: unknown): Draft` (checks every field, throws a plain sentence); `emptyDraft(name?): Draft`; `newId(random: () => number): string` |
-| `core/keys.ts` | `emailKey(s)`, `phoneKey(s)`, `nameKey(s)`: what two cards are compared by; `initialOf(contact)` for the list's letters |
+| `core/keys.ts` | `emailKey(s)`, `phoneKey(s)`, `nameKey(s)`: what two cards are compared by; `initialOf(contact)` for the list's letters; `byName(people, textOf?)` |
 | `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people, connected?): ImportPlan` |
 | `core/links.ts` | `connectionsOf(id, links, nameOf): Connection[]` as one page says them; `connect` and `moveLinks`: what a change does to the links; `whoIsNamed(people)`; `cleanWord`, `turned`, `WORDS` |
 | `core/typed.ts` | `readTyped(text, today: string): TypedRead` |
 | `core/handed.ts` | `readHanded(intent, data): Handed \| null` (what another app sent: text, a file already read, or why not) |
+| `core/order.ts` | `groupPeople(people, order, { today, companies }): Group[]`: the list under its headings; `lastPart(name)`; `companyKey(company)` and `companiesOf(people)`: which companies are one, and how it is written |
+| `core/lacks.ts` | `lacksOf(people)`: what cards are without, counted; `lacks(contact, what)`; `fits(contact, only)`: whether a card belongs in the narrowed list |
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string` |
 | `core/find.ts` | `findPeople(people, query, named?): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
@@ -145,8 +200,12 @@ time come in as arguments).
 | `core/zones.ts` | `zoneOf(value): string \| null` (a real zone, under the one name it is kept by), `zoneName(zone)`, `findPlaces(text)`, `placeInAddress(address)`; `timeThere(zone, here, now)` and `thereWords(...)`; `timesNow(...)`, `sharedHours(...)` for several people |
 | `core/places.ts` | the small table of countries, their zones and big cities, and the zone ids that were renamed |
 | `core/named.ts` | `nameOf(contact)`: what to call a card in a change, a message or a launcher row |
+| `store.ts`, `photoStore.ts` | the worker's reads and writes; keeping, reading and erasing photos |
+| `ui/drawPhoto.ts` | `drawPhoto(bytes)`: the small photo of a picture; `asJpeg(photo)` for a file |
+| `ui/photos.ts`, `ui/filePhotos.ts`, `ui/Photo.tsx` | the photos on screen; those of a file being imported; a face, and the one on a page |
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
+| `ui/OrderRows.tsx`, `ui/GroupHead.tsx`, `ui/ToComplete.tsx`, `ui/WorkLine.tsx` | the order menu, a company's heading, the cards to complete with their chip and end, the company on a page |
 | `client.ts` | the view's typed calls to the worker |
 | `together-client.ts` | `loadTogether(contact)` |
 | `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday` and `readEveryone`, each only on a press |
