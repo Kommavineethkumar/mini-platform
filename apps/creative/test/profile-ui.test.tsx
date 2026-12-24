@@ -30,6 +30,10 @@ vi.mock("@mini/sdk", async original => {
   };
 });
 
+// Waiting for you (WaitingLine.tsx) reads the newest sessions' rooms for the list's rows. It is left out here, so that
+// every room asked for in these tests is one the profile asked for.
+vi.mock("../src/WaitingLine", async original => ({ ...(await original<typeof import("../src/WaitingLine")>()), useWaitingFor: () => new Map() }));
+
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
 const me = { id: "me", name: "Rico" };
