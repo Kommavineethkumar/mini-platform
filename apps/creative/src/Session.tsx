@@ -1062,7 +1062,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           The dashed space above it is only a picture of where cards go (a small pile of blank cards, EmptyPicture.tsx);
           pressing it puts the pointer in that field.
           On a new board, a lane with suggested first cards shows them there instead, one press each. */}
-      {cards.length === 0 ? inLane.length > 0 ? <p class="lane-empty muted">No matches in this lane</p> : (readonly ? <p class="lane-empty muted"><LanePicture lane={lane.id} readonly />Nothing here yet. {lane.hint}</p> : offered ? (
+      {cards.length === 0 ? inLane.length > 0 ? <p class="lane-empty no-find muted">No matches in this lane</p> : (readonly ? <p class="lane-empty muted"><LanePicture lane={lane.id} readonly />Nothing here yet. {lane.hint}</p> : offered ? (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul ref={offerList} class="lane-starters" role="list" aria-label={`Suggested cards for ${lane.title}`}>
           {starters.map((s) => (
@@ -3304,7 +3304,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
           {narrow && !loading && (
             <LaneSwitch
-              lanes={lanesFound.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}`, life: life.lives.get(l.lane.id) }))}
+              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: found ? l.cards.filter((c) => found.has(c.id)).length : l.cards.length, panel: `${laneUid}-${l.lane.id}`, life: life.lives.get(l.lane.id) }))}
               active={at} onPick={showLane}
             />
           )}

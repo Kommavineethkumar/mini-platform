@@ -88,13 +88,12 @@ const shapes = async (): Promise<Map<string, Shape & { from?: unknown; to?: unkn
   return all;
 };
 
-/** The view starts at -40, -40 at 100%, and the canvas sits at the page origin: client = board + 40. */
+/** The view starts at -40, -40 at 100%, and the canvas sits at the page origin: client = board + 40. No pointerup follows: once
+ *  the menu is open, WebKit sends the board none. */
 const rightClick = async (x: number, y: number, pointerType = "mouse") => {
   const at = { clientX: x + 40, clientY: y + 40, bubbles: true, cancelable: true, button: 2 };
   const e = new MouseEvent("contextmenu", at);
   await act(async () => { stage().dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerId: 1, pointerType })); stage().dispatchEvent(e); });
-  // The button comes up over the menu, not over the board.
-  await act(async () => { window.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerId: 1, pointerType })); });
   await tick();
   return e.defaultPrevented;
 };

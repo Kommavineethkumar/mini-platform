@@ -886,7 +886,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
-            onContextMenu={openPressMenu} onKeyDown={keyPressMenu}
+            onContextMenu={(e) => { openPressMenu(e); pressEnd(); }} onKeyDown={keyPressMenu}
             onPointerDown={(e) => { finger.current = e.pointerType === "touch"; e.currentTarget.dataset.pressed = ""; setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />

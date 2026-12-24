@@ -404,6 +404,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card:hover .card-more, .creative-app .card:focus-within .card-more, .creative-app .card.menu-open .card-more { opacity: 1; }
 @media (hover: none) { .creative-app .card-more { opacity: 1; } }
 .creative-app .lane-empty { padding-block: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
+/* It fills the lane, so the add field under it stays where it was while someone types in the search. */
+.creative-app .lane-empty.no-find { flex: 1; }
 /* Dragging a card (mouse or pen): it can be picked up from anywhere but its buttons. The card left behind dims; lanes
    that can take it show the drop wash, and the one under the pointer gets a dashed edge and the words "Drop here". */
 .creative-app .card[draggable="true"] { cursor: grab; }

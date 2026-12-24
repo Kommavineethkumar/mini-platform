@@ -165,6 +165,17 @@ it("closes the recent settings on Escape, gives way to typing, and Clear forgets
   expect(localStorage.getItem(RECENT_KEY)).toBeNull();
 });
 
+it("lists them again on ⌘F or a press when a pick left the keyboard in the field", async () => {
+  act(() => field().focus());
+  await type("recovery"); key("Enter");
+  expect(root.querySelector(".set-recent")).toBeNull();
+  act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true, cancelable: true })); });
+  expect(root.querySelector(".set-recent")).not.toBeNull();
+  key("Escape");
+  act(() => field().click());
+  expect(root.querySelector(".set-recent")).not.toBeNull();
+});
+
 it("moves through results with the arrow keys", async () => {
   await type("key");
   const opts = () => [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];

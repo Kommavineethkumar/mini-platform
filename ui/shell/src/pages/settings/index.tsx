@@ -106,7 +106,9 @@ function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, in
     return () => observer.disconnect();
   }, [curId, q]);
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    // A pick with no row of its own leaves the keyboard here: asking for the search again lists the recent ones again.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "f") setHere(true);
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!typed && !here) { setHere(true); return; }
       setSel((i) => stepIndex(Math.min(i, rows.length - 1), rows.length, e.key === "ArrowDown" ? 1 : -1));
@@ -125,8 +127,8 @@ function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, in
         <Icon name="search" size={13} />
         <input ref={inputRef} type="search" class="inp" value={q} placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck={false}
           role="combobox" aria-expanded={rows.length > 0} aria-controls={rows.length > 0 ? (typed ? "set-hits" : "set-recents") : undefined} aria-autocomplete="list" aria-activedescendant={curId}
-          onFocus={() => setHere(true)}
-          onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} />
+          onFocus={() => setHere(true)} onClick={() => setHere(true)}
+          onInput={(e) => { setHere(true); setQ((e.target as HTMLInputElement).value); }} onKeyDown={onKey as any} />
         {slash && !q && <span class="set-search-k" title="Press / to search settings" aria-hidden="true"><Kbd>/</Kbd></span>}
       </div>
       {/* Only options live in the listbox. With no match, a plain panel takes its place (same box, so the side list stays
