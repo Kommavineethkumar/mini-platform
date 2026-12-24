@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, ErrorNote, Field, SettingRow, Toggle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { fullDate } from "./days";
 import { readMoney, toDecimal } from "./money";
 import type { BillOut, PastPayment } from "./outlook";

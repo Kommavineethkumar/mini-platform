@@ -6,9 +6,9 @@
 import type { PaletteItem } from "../../state/rank";
 import { scoreItem, titleMatch } from "../../state/rank";
 import {
-  TEXT_MAX, bulletList, cannotUse, countSaid, countText, decodeBase64, decodeUrl, dropRepeats, encodeBase64, encodeUrl, escapeHtml, formatJson,
+  TEXT_MAX, bulletList, cannotUse, countSaid, countText, decodeBase64, decodeUrl, dropEmptyLines, dropRepeats, encodeBase64, encodeUrl, escapeHtml, formatJson,
   joinLines, looksLikeBase64, looksLikeJson, looksLikeStamp, lorem, lowerCase, momentSaid, newPassword, newUuid, numberedList, PASSWORD_LENGTH,
-  qrWords, quoteLines, randomNumber, readColour, readLorem, readMoment, readRange, sentenceCase, shrinkJson, slug, sortLines, tidySpaces,
+  qrWords, quoteLines, randomNumber, readColour, readLorem, readMoment, readRange, reverseLines, sentenceCase, shrinkJson, slug, sortLines, tidySpaces,
   titleCase, upperCase, withoutMarks, writeColour, type Colour, type ColourAs, type RandomBytes, type TextResult,
 } from "../../state/textTools";
 import type { PaletteGroup } from "./bar";
@@ -85,8 +85,10 @@ const CHANGES: readonly Change[] = [
   { id: "join", title: "Remove line breaks", icon: "list", names: ["remove line breaks", "join lines", "unwrap lines", "remove newlines", "one line"], also: ["line breaks", "newlines", "unwrap"], does: joinLines },
   { id: "sort", title: "Sort lines", icon: "filter", names: ["sort lines", "sort a to z", "sort alphabetically", "alphabetize", "alphabetise"], also: ["sort", "sort list", "a to z"], does: sortLines },
   { id: "unique", title: "Remove repeated lines", icon: "filter", names: ["remove repeated lines", "remove duplicates", "remove duplicate lines", "unique lines", "dedupe"], also: ["duplicates", "repeated", "unique"], does: dropRepeats },
+  { id: "noempty", title: "Remove empty lines", icon: "filter", names: ["remove empty lines", "remove blank lines", "delete empty lines", "delete blank lines"], also: ["empty lines", "blank lines"], does: dropEmptyLines },
+  { id: "reverse", title: "Reverse the lines", icon: "filter", names: ["reverse the lines", "reverse lines", "reverse line order", "last line first"], also: ["reverse", "reverse order", "reverse list"], does: reverseLines },
   { id: "bullets", title: "Make a list", icon: "list", names: ["bullet list", "bulleted list", "bullet points", "make bullets"], also: ["make a list", "bullets", "list"], does: bulletList },
-  { id: "numbers", title: "Make a numbered list", icon: "list", names: ["numbered list", "number lines", "make a numbered list"], also: ["numbering", "ordered list"], does: numberedList },
+  { id: "numbers", title: "Make a numbered list", icon: "list", names: ["numbered list", "number lines", "number the lines", "make a numbered list"], also: ["numbering", "ordered list"], does: numberedList },
   { id: "quote", title: "Quote", icon: "chat", names: ["quote text", "quote lines", "block quote", "blockquote"], also: ["quote", "quoted"], does: quoteLines },
   { id: "plain", title: "Remove formatting", icon: "doc", names: ["remove formatting", "strip formatting", "remove markdown", "strip markdown", "clear formatting"], also: ["plain text", "markdown to text", "formatting", "markdown"], does: (t) => withoutMarks(t, wordsOf) },
   { id: "slug", title: "Make a name for a web address", icon: "link", names: ["slug", "slugify", "make a slug", "url slug"], also: ["web address name", "file name", "kebab case"], does: slug, code: true },
@@ -385,7 +387,7 @@ export const keepOf = (r: TextRow, way: TextWay): "ends" | "breaks" | undefined 
 /** What is said once it is done. A password is never named. */
 export const textSaid = (r: TextRow, way: TextWay) => ({
   inserted: r.secret ? "Put in a new password. Mini did not keep it." : way === "replace" ? "Replaced the selected text." : "Put it where you were typing.",
-  copied: r.secret ? "Copied a new password. Mini did not keep it." : r.from === "made" ? "Copied." : "Copied the result.",
+  copied: r.secret ? "Copied a new password. Mini did not keep it." : way === "replace" ? "Copied the result, because the selected text could not be replaced." : r.from === "made" ? "Copied." : "Copied the result.",
   failed: "Mini could not copy that. Select the result and copy it.",
 });
 

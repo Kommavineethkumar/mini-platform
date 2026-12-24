@@ -2,7 +2,7 @@
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
-import { CURRENCIES, currencyOf } from "./currencies";
+import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { dayOf, shortDay } from "./days";
 import { inField, readAmount, toDecimal } from "./money";
 import { LOGO_ACCEPT, readLogo } from "./logo";

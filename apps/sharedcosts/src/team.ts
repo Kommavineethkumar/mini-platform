@@ -2,7 +2,7 @@
 // has a room of its own, with one entry for its name (`g`), one for each person (`p.<id>`) and one for each cost or payment
 // (`e.<id>`), so two people who write at the same moment do not touch the same entry. What a teammate's Mini wrote is read here as
 // carefully as what was stored: anything may be missing, too long or made up. Pure.
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { isDay, monthOf } from "./days";
 import { type Entry, freeName, type Group, GROUP_NAME_MAX, isBudget, isPayment, isTripId, ME, NAME_MAX, newestFirst, NO_SUMS, NOTE_MAX, oneLine, type Person, readEntry, sumsOf, type Team, type Teammate, WHAT_MAX } from "./group";
 

@@ -32,6 +32,8 @@ export interface TextTools {
   /** Where the result of a row would go, from where the person was typing. */
   way: (it: PaletteItem, spot: CaretSpot | null) => TextWay;
   another: () => void;
+  /** The whole selected text a result may be written over; none when there is none, or only a part of it is known. */
+  selected?: string;
 }
 const NOTHING: TextRows = { rows: [], lead: false };
 
@@ -60,7 +62,7 @@ export function useTextTools(d: TextToolsDeps): TextTools {
   const found = useMemo(() => (typed.trim() ? textToolRows(context) : NOTHING), [typed, selection, copied, draw, d.seq]);
   const offers = useMemo(() => (d.on && selection && !typed.trim() ? offeredTools({ ...context, copied: null }).slice(0, OFFER_CAP) : []), [d.on, !typed.trim(), selection]);
   return {
-    found, offers, another: () => setDraw((n) => n + 1),
+    found, offers, ...(selection?.editable && selection.whole ? { selected: selection.text } : {}), another: () => setDraw((n) => n + 1),
     way: (it, spot) => { const r = textRowOf(it); return r ? wayOf(r, { caret: !!spot && !dropped, selected: !!spot && !!selection?.editable }) : "none"; },
   };
 }
@@ -71,7 +73,7 @@ export interface TextRunDeps {
   spot: () => CaretSpot | null;
   /** The spot this text may be typed at: never several lines into a terminal (insert.ts `spotForAppText`). */
   safe: (spot: CaretSpot | null, text: string) => CaretSpot | null;
-  deliver: (text: string, said: Said, spot: CaretSpot | null, keep?: TextInsertKeep) => void;
+  deliver: (text: string, said: Said, spot: CaretSpot | null, keep?: TextInsertKeep, was?: string) => void;
   fill: (text: string) => void;
   say: (text: string) => void;
   close: () => void;
@@ -99,7 +101,7 @@ export function runTextTool(it: PaletteItem, tools: TextTools, d: TextRunDeps, c
     return true;
   }
   const spot = way === "copy" ? null : d.safe(d.spot(), out.text);
-  d.deliver(out.text, textSaid(r, way), spot, spot ? keepOf(r, way) : undefined);
+  d.deliver(out.text, textSaid(r, way), spot, spot ? keepOf(r, way) : undefined, spot && way === "replace" ? tools.selected : undefined);
   return true;
 }
 

@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import type { Ctx } from "../src/core";
 import { type PersonalState, personalApi, personalKey } from "../src/personal";
@@ -82,7 +83,7 @@ it("Run a recipe on this… opens Recipes with the task's id and title alone, an
   await more();
   expect(row("Run a recipe on this…")).toBeUndefined();
   await act(async () => render(null, root));
-  h.actions = ["recipes.run.v1"];
+  h.actions = ["recipes.run.v1"]; moment();
   const t = await openReport();
   await more();
   await press(row("Run a recipe on this…"));

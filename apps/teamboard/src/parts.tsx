@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { Avatar, Icon, Pill } from "@mini/kit";
+import { Avatar, Button, EmptyPanel, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
@@ -18,6 +18,10 @@ export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" 
 export const focusOnMount = (el: HTMLElement | null): void => { if (el) el.focus({ preventScroll: false }); };
 
 const clip = (s: string, n = 28): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/** The search or the filters leave nothing: one line and the one step that brings the tasks back, the same in every view. */
+export const NoMatches = ({ words = "No tasks match these filters.", onShowAll }: { words?: string; onShowAll?: () => void }) =>
+  <EmptyPanel size="compact" icon="search" class="tb-nomatch" title={words} actions={onShowAll && <Button size="sm" onClick={onShowAll}>Show all tasks</Button>} />;
 
 /** A crisp "Blocked" pill when the portal says the task is held up. A task only labelled "blocked" already shows that label. */
 export function BlockedPill({ task }: { task: Pick<Task, "blocked" | "blockedBy"> }) {
@@ -45,7 +49,7 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
 /** Where a bot's work on the task is (queued, working, waiting for its owner, done, failed). */
 export function WorkPill({ work }: { work: TaskWork }) {
   const label = workLabel(work);
-  return label ? <Pill kind={workTone(work)} icon="agent">{label}</Pill> : null;
+  return label ? <span class="t-work"><Pill kind={workTone(work)} icon="agent">{label}</Pill></span> : null;
 }
 
 /** The milestone a task belongs to, small and quiet. */
