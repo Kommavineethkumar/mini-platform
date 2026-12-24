@@ -38786,8 +38786,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.12.0",
-    "sha256": "350eb0eec7748f49b9674e88e31365d96507427ebb3ef0f26ba89465b018d0e9",
-    "size": 343939,
+    "sha256": "88d2e7d5a83a6cfa1ef93e47da549b85484dfe2216b77b7db795d7ac2bde1471",
+    "size": 343960,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
