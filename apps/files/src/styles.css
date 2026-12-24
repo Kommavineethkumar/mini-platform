@@ -326,7 +326,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .file-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
-:root[data-pointer="coarse"] .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; }
 
 .name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
 
@@ -402,3 +401,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
 }
+
+/* Finger-sized rows also when touch is the pointer the page was told about (html[data-pointer]), as the density tokens do. */
+:root[data-pointer="coarse"] .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; }

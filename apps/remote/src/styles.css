@@ -276,9 +276,6 @@ textarea { resize: vertical; min-height: 64px; }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .actv.compact { flex-direction: row; align-items: center; flex: none; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }
 .actv.compact .bar { width: 40px; }
-/* An activity its app stopped updating keeps readable words; the "Out of date" badge says so, and the bar goes grey. */
-.actv.stale .actv-title { color: var(--muted); }
-.actv.stale .bar > span { background: var(--muted); }
 .actv.prio-urgent, .actv.prio-high { box-shadow: inset 3px 0 0 var(--warn-ink), var(--card-shadow); }
 .actv-main { display: flex; align-items: center; gap: var(--sp-2); border: 0; background: none; padding: 0; text-align: left; min-width: 0; }
 .actv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -472,6 +469,10 @@ textarea { resize: vertical; min-height: 64px; }
 /* Activity progress moves smoothly between updates instead of jumping. */
 .actv .bar:not(.indet) > span { transition: width .3s ease-out; }
 @media (prefers-reduced-motion: reduce) { .actv .bar:not(.indet) > span { transition: none; } }
+
+/* An activity its app stopped updating keeps readable words; the "Out of date" badge says so, and the bar goes grey. */
+.actv.stale .actv-title { color: var(--muted); }
+.actv.stale .bar > span { background: var(--muted); }
 
 /* Reduced motion chosen in Mini (html[data-motion]), not only in the system: the slides, the pop and the bars that glide. */
 :root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok) { animation: none; }
