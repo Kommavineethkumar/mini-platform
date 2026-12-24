@@ -12,7 +12,8 @@ import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseS
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
-import { aboutChoices, focusWidget, lengthChoices, startChoice } from "./widget";
+import { aboutChoices, focusWidget, lengthChoices, minutesText, startChoice } from "./widget";
+import { lastDays } from "./widgetWeek";
 import { showBlock } from "./blockActivity";
 import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";
@@ -397,10 +398,11 @@ export default defineWorker<Actions>({
  },
  async "focus.widget.active.v1"(i,c) {
    const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
+   const days=lastDays(log.map(d=>({at:Date.parse(d.completedAt),minutes:d.focusedMin})),Date.now(),minutesText);
    return {
      ...focusWidget({
        status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, ...(s.status === "active" && s.session ? {endsAt:Date.parse(s.session.endsAt)} : {}), plannedMin:s.session?.durationMin ?? 0,
-       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
+       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0), ...(days ? {days} : {}),
        presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace, start:startChoice(i,BLOCK_MIN,BLOCK_MAX),
      }),
      ...(s.lastDigest?{lastDigest:s.lastDigest}:{}),

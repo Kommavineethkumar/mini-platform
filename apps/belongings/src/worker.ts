@@ -35,7 +35,7 @@ export type Actions = {
   "belongings.add.v1": { input: ThingFields; output: Changed };
   "belongings.update.v1": { input: ThingFields & { id: string }; output: Changed };
   "belongings.lend.v1": { input: Which & LendFields & { change?: boolean }; output: Changed };
-  "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean }; output: Changed };
+  "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean; /** For a widget's button: the loan its row showed. */ loan?: { to: string; since: string } }; output: Changed };
   "belongings.gone.v1": { input: Which & { gone?: boolean }; output: Changed };
   "belongings.delete.v1": { input: Which; output: { name: string; undo: Undo } };
   "belongings.insurance.v1": { input: Record<string, never>; output: InsuranceList & { currency: string } };
@@ -221,7 +221,11 @@ export default defineWorker<Actions>({
 
   async "belongings.returned.v1"(input, ctx) {
     const day = today();
-    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => giveBack(t, input.on, input.mistake === true, day));
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => {
+      const shown = input.loan;
+      if (shown && t.loan && (t.loan.to !== shown.to || t.loan.since !== shown.since)) throw problem(`${quoted(t.name)} was lent out again since, so it stays lent.`, "conflict");
+      return giveBack(t, input.on, input.mistake === true, day);
+    });
     return { thing: rowOf(after, day), undo: { action: "belongings.lend.v1", input: { id: after.id, ...before.loan }, title: `${quoted(after.name)} is still lent to ${before.loan?.to}` } };
   },
 

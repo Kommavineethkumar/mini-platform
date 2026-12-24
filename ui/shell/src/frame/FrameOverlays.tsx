@@ -13,6 +13,7 @@ import { launcher, launcherOpen } from "../state/launcher";
 import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
+import { folderSetup } from "../state/workspaceFolder";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
@@ -22,6 +23,7 @@ import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
 import { seeSheet } from "../state/whoCanSeeStore";
+import { guestsSheet } from "../state/guestsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
@@ -91,6 +93,7 @@ const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMou
 // What joining an organisation did, once per workspace, and its suggested apps (flows ACC-03, ACC-06).
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 // The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
+const FolderSetup = lazyComponent(() => import("./FolderSetup").then((m) => m.FolderSetup));
 const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
@@ -108,6 +111,7 @@ const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) =
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const GuestsDialog = lazyComponent(() => import("./GuestsDialog").then((m) => m.GuestsDialog));
 const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
@@ -190,6 +194,7 @@ export function Overlays() {
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {seeSheet.value && <WhoCanSeeDialog />}
+      {guestsSheet.value && <GuestsDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
@@ -206,6 +211,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {workspaceEdit.value && <WorkspaceEditDialog />}
+      {folderSetup.value && <FolderSetup />}
       {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />

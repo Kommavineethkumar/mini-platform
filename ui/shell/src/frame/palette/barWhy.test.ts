@@ -114,3 +114,10 @@ describe("a word of the person's own", () => {
     for (const kind of ["app", "note"] as const) expect(whyHere({ id: "x", kind, title: "Q3 plan" }, { query: "zed", first: true, groupKey: ALIAS_GROUP_KEY })).toEqual(["What you typed is your own word for it, so it comes first."]);
   });
 });
+
+describe("a web address", () => {
+  it("needs no reason: the row and its detail say what each does with it", () => {
+    for (const it of [{ id: "web:address", kind: "web", title: "Open example.com" }, { id: "link-do:snooze:tomorrow", kind: "verb", title: "Snooze" }] as PaletteItem[])
+      expect(whyHere(it, { query: "https://example.com", groupKey: "address", paneApp: null, usage: 3, first: true })).toEqual([]);
+  });
+});

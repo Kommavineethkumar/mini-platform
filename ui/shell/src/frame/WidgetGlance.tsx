@@ -6,14 +6,15 @@
 // What each card draws has been through the shared redaction function at the person's own level, as on the sidebar: while Presenting
 // it shows no private line and nothing to press. While Mini is locked it does not open (state/widgetGlance.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Dialog, Empty, Icon, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, type WgActions, type WgData } from "@mini/kit";
+import { Button, Dialog, Empty, Icon, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, type WgActions, type WgData } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
-import { api } from "../api/client";
+import { WidgetIcon } from "./widgetIcon";
 import { appById, openCore } from "../state/store";
 import { audienceFilter } from "../state/widgetAudience";
 import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { closeWidgetGlance, widgetsAtAGlance } from "../state/widgetGlance";
 import { fixWidget, widgetLine } from "../state/widgetLine";
+import { titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates } from "../state/widgets";
 import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
 import { peekFooter } from "./TopbarPeek";
@@ -33,7 +34,7 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
   const live = useCountdown(st?.data);
   const { said, say, clear } = useSaid();
   if (!app || !def) return null;
-  const name = app.manifest.name;
+  const name = app.manifest.name, title = titleWithChoice(w, def.title);
   const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
   const drawn = f?.level === "glance" ? f.glance : undefined;
@@ -54,10 +55,10 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
     : <div class="wv wv-empty">Nothing to show right now.</div>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a card the arrow keys move to, not a form group; a fieldset would bring form chrome
-    <div role="group" class="wgl-card" data-wgl-card="" data-widget={`${w.app}/${w.widget}`} aria-label={`${def.title}, ${name}`} tabIndex={tab ? 0 : -1} autofocus={first} onFocus={onFocus} onKeyDown={onKeyDown as never}>
-      <WidgetCard size="m" title={def.title} icon={<AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" />} style={style} preset={widgetPreset(style.preset)}
+    <div role="group" class="wgl-card" data-wgl-card="" data-widget={`${w.app}/${w.widget}`} aria-label={`${title}, ${name}`} tabIndex={tab ? 0 : -1} autofocus={first} onFocus={onFocus} onKeyDown={onKeyDown as never}>
+      <WidgetCard size="m" title={title} icon={<WidgetIcon app={w.app} widget={w.widget} size={18} />} style={style} preset={widgetPreset(style.preset)}
         data={full ? { ...full, footer: foot.footer } as unknown as WgData : undefined} body={body} act={act} rows={ROWS} now={widgetNow.value} />
-      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install" || line.action === "choose") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
       <div class="wgl-f">
         <span class="wgl-said" role="status">{said ? <><Icon name="check" size={13} /><span class="t">{said.text}</span></> : <span class="t">{foot.beside}</span>}</span>
         {said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}

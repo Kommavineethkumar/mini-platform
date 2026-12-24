@@ -22,7 +22,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   return out;
 }
 const as = (actor: { kind: "agent"; runId: string; appId: string } | { kind: "app"; appId: string }) => host.ctxFor({ actor });
-const undo = (u: { action: string; input: Record<string, unknown> } | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null | undefined) => host.run(worker, u?.action ?? "", u?.input);
 const add = async (name: string, x: Partial<Actions["keepintouch.person.add.v1"]["input"]> = {}) => (await run("keepintouch.person.add.v1", { name, ...x })).person;
 const get = async (id: string) => (await run("keepintouch.person.get.v1", { id, contact: true, talks: 1000 })).person;
 const names = async () => (await run("keepintouch.home.v1", {})).people.map((p) => p.name);
@@ -259,6 +259,13 @@ describe("the widget", () => {
     await expect(run("keepintouch.talked.v1", { id: p.id, talked: false })).rejects.toThrow("You wrote what was said that day");
     expect(await get(p.id)).toMatchObject({ talkedToday: true });
   });
+});
+
+it("has no way back for a talk that was noted before the press", async () => {
+  const p = await add("Ann", { every: "week" });
+  const first = await run("keepintouch.talked.v1", { id: p.id });
+  expect([first.undo?.action, (await run("keepintouch.talked.v1", { id: p.id })).undo]).toEqual(["keepintouch.undo.v1", null]);
+  expect(await get(p.id)).toMatchObject({ talkedToday: true });
 });
 
 describe("what the widget opens", () => {

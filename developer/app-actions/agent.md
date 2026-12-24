@@ -18,6 +18,7 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [List bots](#list-bots) | The workspace's bots with their health: mode, circuit state, failures in a row, open dead letters and triggers. | Reads |
 | [Bot picture](#bot-picture) | One bot's own picture, for an app that lists bots to draw in place of the generated face. | Reads |
 | [Recall from memory](#recall-from-memory) | Looks up the agent's memory for this chat: notes, preferences, procedures and finished tasks, best match first (keywords, newest and most used win ties). | Reads |
+| [List what's coming up](#list-whats-coming-up) | Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. | Reads |
 | [Read memory as files](#read-memory-as-files) | Reads the agent's memory for this chat as a folder of markdown files: a profile, people and organisations, knowledge, this chat, a timeline of days and weeks, and work in progress. | Reads |
 | [Read a skill](#read-a-skill) | Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. | Reads |
 | [Pages in your chats](#pages-in-your-chats) | For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. | Reads |
@@ -545,6 +546,85 @@ const out = await ctx.invoke("agent.memory.recall.v1", {});
 | `items` | list |  |
 | `notes` | list of strings |  |
 | `tasks` | list |  |
+
+## List what's coming up
+
+`agent.coming.list.v1`
+
+Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("agent.coming.list.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `from` | string | The first day, YYYY-MM-DD. |
+| `to` | string | The last day, YYYY-MM-DD, at most 28 days in all. |
+| `tzOffsetMinutes` | integer | Filled in by the Agent. Leave it out. |
+| `unattended` | boolean | Filled in by the Agent. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `today` | string |  |
+| `from` | string |  |
+| `to` | string |  |
+| `days` | list of objects | Only days that hold something, in order. |
+| `days[].day` | string |  |
+| `days[].weekday` | string |  |
+| `days[].items` | list of objects |  |
+| `days[].items[].app` | string |  |
+| `days[].items[].what` | string |  |
+| `days[].items[].time` | string | HH:mm, local. Left out: the whole day, or no time known. |
+| `days[].items[].end` | string |  |
+| `days[].items[].until` | string | The last day, when it runs over several. |
+| `days[].items[].since` | string | The day it began, before the first day asked for. |
+| `days[].items[].placeTime` | boolean | The time is the one at that place, not at home. |
+| `days[].items[].repeats` | string |  |
+| `days[].items[].detail` | string |  |
+| `days[].items[].busy` | boolean | A private event: only that the time is taken is known. |
+| `days[].items[].open` | object | The ids the app knows it by. |
+| `late` | list of objects | Past its day and not done, the oldest first. |
+| `late[].app` | string |  |
+| `late[].what` | string |  |
+| `late[].time` | string | HH:mm, local. Left out: the whole day, or no time known. |
+| `late[].end` | string |  |
+| `late[].until` | string | The last day, when it runs over several. |
+| `late[].since` | string | The day it began, before the first day asked for. |
+| `late[].placeTime` | boolean | The time is the one at that place, not at home. |
+| `late[].repeats` | string |  |
+| `late[].detail` | string |  |
+| `late[].busy` | boolean | A private event: only that the time is taken is known. |
+| `late[].open` | object | The ids the app knows it by. |
+| `late[].day` | string |  |
+| `anyDay` | list of objects | Still to do in this time, on any day. |
+| `anyDay[].app` | string |  |
+| `anyDay[].what` | string |  |
+| `anyDay[].time` | string | HH:mm, local. Left out: the whole day, or no time known. |
+| `anyDay[].end` | string |  |
+| `anyDay[].until` | string | The last day, when it runs over several. |
+| `anyDay[].since` | string | The day it began, before the first day asked for. |
+| `anyDay[].placeTime` | boolean | The time is the one at that place, not at home. |
+| `anyDay[].repeats` | string |  |
+| `anyDay[].detail` | string |  |
+| `anyDay[].busy` | boolean | A private event: only that the time is taken is known. |
+| `anyDay[].open` | object | The ids the app knows it by. |
+| `read` | list of strings | The apps that answered, also those with nothing. |
+| `couldNotRead` | list of objects | Apps that are missing, or only partly here, and why. Say so in the answer. |
+| `couldNotRead[].app` | string |  |
+| `couldNotRead[].why` | string |  |
+| `onlyInSchedule` | list of strings | Apps that show their dates to the person in Schedule and to no assistant. Mention them only when asked whether this is everything. |
+| `more` | integer | Things that did not fit, from the last day on. Ask again from that day. |
+| `forOthers` | integer | Events and tasks that are other people's. |
+| `timeZone` | string | The person's clock, when it is not this computer's. |
+| `private` | boolean |  |
+| `untrusted` | object |  |
 
 ## Read memory as files
 
