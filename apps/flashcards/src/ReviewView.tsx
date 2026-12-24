@@ -9,8 +9,10 @@ import { EditCard } from "./dialogs";
 import { CountDone, Counted, useChanged, useSettled } from "./motion";
 import { More, useEscape, Words } from "./parts";
 import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./schedule";
-import { back, begin, change, type Item, progress, type Sitting, step, summary } from "./session";
+import { back, begin, beginAll, change, type Item, progress, shuffled, type Sitting, step, stepOn, summary } from "./session";
 
+/** The answers while going through all cards. */
+const KNEW: readonly { word: string; knew: boolean }[] = [{ word: "Show again", knew: false }, { word: "I knew it", knew: true }];
 const SHOWN_HARD = 8;
 /** The next card stands in the place of the last one: it is never gone, only new. */
 const NEXT_CARD = { opacity: 0.2 };
@@ -18,8 +20,8 @@ const NEXT_CARD = { opacity: 0.2 };
 const sizeOf = (text: string) => (text.length <= 28 && !/\S{17}/.test(text) ? "l" : text.length <= 120 ? "m" : "s");
 
 /** One sitting. Each answer is saved as it is given, so leaving at any point keeps everything done so far. */
-export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
-  deck?: string; library: Library | null; tell: Tell; refresh: () => Promise<void>; onLeave: () => void; onAgain: () => void;
+export function ReviewView({ deck, all, library, tell, refresh, onLeave, onAgain }: {
+  deck?: string; /** Every card of the deck, due or not. Nothing is saved: when the cards come back stays as it was. */ all?: boolean; library: Library | null; tell: Tell; refresh: () => Promise<void>; onLeave: () => void; onAgain: () => void;
 }) {
   const [sitting, setSitting] = useState<Sitting | null>(null);
   const [shown, setShown] = useState(false);
@@ -32,7 +34,12 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
 
   useEffect(() => {
     let live = true;
-    call("flashcards.review.list.v1", deck ? { deck } : {}).then((r) => { if (live) setSitting(begin(r.cards)); }, (e: unknown) => { if (live) setError(words(e)); });
+    const read = async (): Promise<Sitting> => {
+      if (!all || !deck) return begin((await call("flashcards.review.list.v1", deck ? { deck } : {})).cards);
+      const r = await call("flashcards.deck.get.v1", { deck });
+      return beginAll(shuffled(r.cards.filter((c) => !c.paused).map((card) => ({ deck: r.deck.id, deckName: r.deck.name, card }))));
+    };
+    read().then((s) => { if (live) setSitting(s); }, (e: unknown) => { if (live) setError(words(e)); });
     return () => { live = false; };
   }, []);
 
@@ -76,9 +83,11 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
     setSitting(step(s, a, card, Date.now()));
     setShown(false);
   });
+  const goOn = (knew: boolean) => run(async (s) => { setSitting(stepOn(s, knew)); setShown(false); });
   const undo = () => run(async (s) => {
     const last = s.steps[s.steps.length - 1];
     if (!last) return;
+    if (all) { setSitting(back(s)); setShown(true); return; }
     const { card } = await call("flashcards.review.undo.v1", { deck: last.item.deck, card: last.item.card.id, before: last.before, after: last.after });
     setSitting(change(back(s), card));
     // The answer was just seen, so the card comes back with it showing: a slip of the finger is one key to put right.
@@ -99,9 +108,10 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
     const target = e.target as HTMLElement | null;
     if (editing || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
     const nth = /^[1-4]$/.test(e.key) ? Number(e.key) : Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
-    const a = ANSWERS[nth - 1];
+    const a = ANSWERS[nth - 1], way = KNEW[nth - 1];
     if (e.key === "u" || e.key === "U") void undo();
     else if (item && (e.key === "e" || e.key === "E")) setEditing(true);
+    else if (item && shown && all) { if (way) void goOn(way.knew); else return; }
     else if (item && shown && a) void answer(a);
     else if (item && !shown && (e.key === " " || e.key === "Enter") && !target?.closest("button")) setShown(true);
     else return;
@@ -129,9 +139,9 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
     }
     return (
       <div class="column finish" ref={finish}>
-        <header class="top"><h1 ref={end} tabIndex={-1}><CountDone text={`${counted(sum.reviewed, "card")} reviewed`} /></h1></header>
+        <header class="top"><h1 ref={end} tabIndex={-1}><CountDone text={all ? `You went through ${counted(sum.reviewed, "card")}` : `${counted(sum.reviewed, "card")} reviewed`} /></h1></header>
         <ErrorNote error={error} />
-        <p>{[sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
+        <p>{[sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", all ? "This did not change when your cards come back." : next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
         {sum.hard.length > 0 && (
           <ul class="pairs" aria-label="Cards that needed another look">
             {sum.hard.slice(0, SHOWN_HARD).map((i) => <li key={`${i.deck}/${i.card.id}`}><Words lines>{i.card.front}</Words><Words lines class="muted">{i.card.back}</Words></li>)}
@@ -139,8 +149,8 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
           </ul>
         )}
         <div class="do">
-          {ready > 0 ? <><Button kind="primary" onClick={onAgain}>{`Review ${counted(ready, "card")}`}</Button><Button onClick={onLeave}>Done</Button></> : <Button kind="primary" onClick={onLeave}>Done</Button>}
-          {known && !ready && row && row.newWaiting > 0 && <Button onClick={() => run(async () => { await call("flashcards.review.more.v1", { deck: row.id }); onAgain(); })}>{`Learn ${Math.min(MORE_NEW, row.newWaiting)} more now`}</Button>}
+          {all ? <><Button kind="primary" onClick={onLeave}>Done</Button><Button onClick={onAgain}>Go through them again</Button></> : ready > 0 ? <><Button kind="primary" onClick={onAgain}>{`Review ${counted(ready, "card")}`}</Button><Button onClick={onLeave}>Done</Button></> : <Button kind="primary" onClick={onLeave}>Done</Button>}
+          {!all && known && !ready && row && row.newWaiting > 0 && <Button onClick={() => run(async () => { await call("flashcards.review.more.v1", { deck: row.id }); onAgain(); })}>{`Learn ${Math.min(MORE_NEW, row.newWaiting)} more now`}</Button>}
           <Button kind="ghost" icon="rotate-left" onClick={undo}>Undo the last answer</Button>
         </div>
       </div>
@@ -171,7 +181,11 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
       </section>
       <footer class="answers-bar">
         <ErrorNote error={error} />
-        {shown ? (
+        {shown && all ? (
+          <fieldset class="answers two" aria-label="Did you know it?">
+            {KNEW.map(({ word, knew }, i) => <button type="button" key={word} onClick={() => goOn(knew)}><span class="answer-word">{word}<Kbd silent>{i + 1}</Kbd></span></button>)}
+          </fieldset>
+        ) : shown ? (
           <fieldset class="answers" aria-label="How well did you know it?">
             {ANSWERS.map((a, i) => (
               <button type="button" key={a} data-answer={a} onClick={() => answer(a)}>

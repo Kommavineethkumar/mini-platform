@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { parseRhythm, type ChoreRow } from "./core";
 import { addDays, MONTHS, type Unit } from "./days";
 import type { Idea } from "./ideas";
+import { onEnter } from "./parts";
 import { explain } from "./useChores";
 
 export interface FormValues { name: string; rhythm: string; place: string; notes: string; months: number[]; lastDone?: string }
@@ -38,8 +39,8 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
   return (
     <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : "Add chore"}</BusyButton></>}>
-      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Field label="What needs doing" value={name} onInput={setName} placeholder="Change the water filter" onEnter={() => void save()} autoFocus />
+      <form class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
+        <Field label="What needs doing" value={name} onInput={setName} placeholder="Change the water filter" autoFocus />
         <fieldset class="ch-field">
           <legend class="lbl">How often</legend>
           <div class="ch-every">
@@ -58,7 +59,7 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
         <Disclosure title="More details" defaultOpen={!!(from.place || from.notes || from.months)}>
           <div class="ch-form">
             <div class="ch-field">
-              <Field label="Place or group" value={place} onInput={setPlace} placeholder="Kitchen" onEnter={() => void save()} />
+              <Field label="Place or group" value={place} onInput={setPlace} placeholder="Kitchen" />
               {known.length > 0 && <ChipGroup label="Places you use">{known.map((p) => <Chip key={p} size="sm" onClick={() => setPlace(p)}>{p}</Chip>)}</ChipGroup>}
             </div>
             <TextArea label="Notes" value={notes} onInput={setNotes} rows={3} placeholder="Part number, how to do it" />
