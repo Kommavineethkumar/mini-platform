@@ -89,7 +89,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   if (form && may) {
     const ready = readyQuestion(draft.text, draft.answers, draft.several), times = closeChoices(Date.now());
     return (
-      <Dialog title={`Ask everyone in ${place}`} sub="They see it on Home and answer with one press." width={520} onClose={busy ? undefined : closePolls} footer={<>
+      <Dialog title={`Ask everyone in ${place}`} sub="They see it on Home and in their inbox, and answer there." width={520} onClose={busy ? undefined : closePolls} footer={<>
         <Button onClick={() => { setError(undefined); setForm(false); go.current = LIST; }} disabled={busy}>Back</Button>
         <Button kind="primary" busy={busy} disabled={busy || !("question" in ready)} onClick={() => void ask()}>Ask</Button>
       </>}>
