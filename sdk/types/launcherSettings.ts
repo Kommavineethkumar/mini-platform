@@ -14,6 +14,8 @@ export const LAUNCHER_PINS_MAX = 9;
 export const LAUNCHER_OWN_MAX = 100;
 export const LAUNCHER_ROW_MAX = 200;
 export const LAUNCHER_PROMPT_MAX = 4000;
+export const LAUNCHER_STEPS_MIN = 2;
+export const LAUNCHER_STEPS_MAX = 8;
 
 /** Who made or last changed an own command, when it was not the person. Written by the host, never taken from a caller. */
 export interface LauncherMadeBy { kind: "agent" | "app"; name: string }
@@ -27,13 +29,16 @@ interface OwnBase {
   /** Present until the person pressed it once and agreed: the first press shows what it does and asks. */
   madeBy?: LauncherMadeBy;
 }
-/** A command a person has, made by them or for them. `{input}` in a prompt or an address is what they type beside it. */
-export type LauncherOwnCommand = OwnBase & (
+/** One thing a command does. `{input}` in a prompt or an address is what the person types beside it. */
+export type LauncherStep =
   | { do: "ask"; prompt: string }
   | { do: "run"; action: string; input?: Record<string, unknown> }
   | { do: "open"; app: string; view?: string; params?: Record<string, unknown> }
-  | { do: "link"; url: string }
-);
+  | { do: "link"; url: string };
+/** What a command does: one thing, or 2 to 8 of them in order. Only the last step may ask the agent; steps hold no steps. */
+export type LauncherBody = LauncherStep | { do: "steps"; steps: LauncherStep[] };
+/** A command a person has, made by them or for them. */
+export type LauncherOwnCommand = OwnBase & LauncherBody;
 
 export interface LauncherSettings {
   aliases: Record<string, string>;
@@ -79,6 +84,10 @@ export function launcherOwnProblem(v: unknown): string | null {
   if (v.subtitle !== undefined && !lineOk(v.subtitle, 120)) return "subtitle must be one line of 1 to 120 visible characters";
   if (v.icon !== undefined && !(typeof v.icon === "string" && /^[a-z0-9-]{1,40}$/.test(v.icon))) return "icon must be a kit icon name such as plus or search (a-z, 0-9, -)";
   if (v.keywords !== undefined && !(Array.isArray(v.keywords) && v.keywords.length <= 12 && v.keywords.every((k) => lineOk(k, 40)))) return "keywords must be at most 12 words of at most 40 characters";
+  return launcherBodyProblem(v);
+}
+
+function stepProblem(v: Json): string | null {
   switch (v.do) {
     case "ask": return typeof v.prompt === "string" && v.prompt.trim() && v.prompt.length <= LAUNCHER_PROMPT_MAX ? null : `do ask needs a prompt of at most ${LAUNCHER_PROMPT_MAX} characters`;
     case "run": return typeof v.action !== "string" || !ACTION.test(v.action) ? "do run needs an action" : smallJson(v.input) ? null : "input must be an object of at most 4096 bytes";
@@ -91,14 +100,31 @@ export function launcherOwnProblem(v: unknown): string | null {
   }
 }
 
+/** Why `v` does nothing a command may do, or null. Looks only at `do` and its fields. */
+export function launcherBodyProblem(v: Json): string | null {
+  if (v.do !== "steps") return v.do === "ask" || v.do === "run" || v.do === "open" || v.do === "link" ? stepProblem(v) : "do must be ask, run, open, link or steps";
+  const steps = v.steps;
+  if (!Array.isArray(steps) || steps.length < LAUNCHER_STEPS_MIN || steps.length > LAUNCHER_STEPS_MAX) return `do steps needs ${LAUNCHER_STEPS_MIN} to ${LAUNCHER_STEPS_MAX} steps`;
+  for (const [i, x] of steps.entries()) {
+    if (!isObj(x)) return `step ${i + 1} must be an object`;
+    const no = stepProblem(x) ?? (x.do === "ask" && i < steps.length - 1 ? "only the last step may ask the agent" : null);
+    if (no) return `step ${i + 1}: ${no}`;
+  }
+  return null;
+}
+
+const FIELDS: Record<string, readonly string[]> = { ask: ["prompt"], run: ["action", "input"], open: ["app", "view", "params"], link: ["url"] };
+const keep = (c: Json, ...ks: string[]): Json => Object.fromEntries(ks.filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
+/** `do` and its own fields, of something `launcherBodyProblem` found nothing wrong with. */
+export const launcherBody = (c: Json): LauncherBody =>
+  (c.do === "steps" ? { do: "steps", steps: (c.steps as Json[]).map((x) => launcherBody(x)) } : keep(c, "do", ...FIELDS[c.do as string]!)) as LauncherBody;
+
 /** The command with the fields it may have and no others, or null. `madeBy` is kept when it is well formed. */
 export function readOwnCommand(v: unknown): LauncherOwnCommand | null {
   if (launcherOwnProblem(v)) return null;
   const c = v as Json;
-  const keep = (...ks: string[]) => Object.fromEntries(ks.filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
   const by = isObj(c.madeBy) && (c.madeBy.kind === "agent" || c.madeBy.kind === "app") && nameOk(c.madeBy.name) ? { madeBy: { kind: c.madeBy.kind, name: c.madeBy.name } } : {};
-  const own = { ask: ["prompt"], run: ["action", "input"], open: ["app", "view", "params"], link: ["url"] }[c.do as "ask"]!;
-  return { ...keep("id", "title", "subtitle", "icon", "keywords", "do", ...own), ...by } as unknown as LauncherOwnCommand;
+  return { ...keep(c, "id", "title", "subtitle", "icon", "keywords"), ...launcherBody(c), ...by } as unknown as LauncherOwnCommand;
 }
 
 const rows = (v: unknown, max: number): string[] => (Array.isArray(v) ? [...new Set(v.filter(launcherRowOk))].slice(0, max) : []);

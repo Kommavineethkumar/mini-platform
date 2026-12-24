@@ -4,16 +4,17 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { ONLY_ME_ROOM, READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
+import { ONLY_ME_ROOM, READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type ScheduleWidget } from "./widgets";
 import { daysUntilWidget } from "./daysUntil";
 import { riverLab } from "./river";
 import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
-import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
+import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
 import type { Occurrence, Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
+import { isTurnsId, readTurns, turnsId, type Turns } from "./turns";
 import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
 import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
@@ -240,6 +241,19 @@ async function readAnswers(ctx: WorkerCtx, keys: string[], events: Stored[], eve
   return prefix || out.size > 0 ? out : undefined;
 }
 
+/**
+ * Who takes turns leading, from this device's copy; nothing when no listed event does, or when there is more than one refresh reads:
+ * the numbers go by every date that was changed or deleted, so a part of them would name the wrong person.
+ */
+async function readLeads(ctx: WorkerCtx, keys: string[], events: Stored[], now: number): Promise<Turns | undefined> {
+  const room = talkRoom(keys, scheduleRooms(keys, ctx.context)), shared = new Map(events.filter((s) => !s.private).map((s) => [s.id, s.value]));
+  const at = `${room}/e/`, ids = room ? keys.filter((k) => k.startsWith(at)).map((k) => k.slice(at.length)).filter((id) => isTurnsId(id) || id.startsWith("l~")) : [];
+  if (![...shared.keys()].some((id) => ids.includes(turnsId(id))) || ids.length > READ_CAP) return undefined;
+  const read = await Promise.all(ids.map(async (id) => ({ id, record: await readKv(ctx, `${at}${id}`) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined })));
+  return readTurns(read.flatMap(({ id, record: r }) =>
+    r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []), shared, { now });
+}
+
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
 async function personHere(ctx: WorkerCtx): Promise<Person | null> {
   const { account, org, workspace, project } = ctx.context;
@@ -295,11 +309,12 @@ export default defineWorker<ScheduleActions>({
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
       const ids = [...new Set(list.events.flatMap((e) => (e.id && shared.has(e.id) ? [e.id] : [])))];
-      const [replies, busy] = await Promise.all([
+      const [replies, busy, turns] = await Promise.all([
         readAnswers(ctx, keys, events, ids).catch(() => undefined),
         readOthersBusy(ctx, keys, events, now).catch(() => []),
+        capped ? undefined : readLeads(ctx, keys, events, now).catch(() => undefined),
       ]);
-      return { ...withText(replies || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy }) : list), ...onlyMe };
+      return { ...withText(replies || turns || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy, turns }) : list), ...onlyMe };
     } catch (e) {
       // Nothing is shown from before the lock.
       return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: readProblem(e) });
@@ -343,7 +358,7 @@ export default defineWorker<ScheduleActions>({
     const now = Date.now();
     listBlocks([], input, now); // a day that is not one is refused before anything is read
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
-    return listBlocks(events, input, now, capped);
+    return listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
   },
 
   // Board tasks whose time today is over and not planned again, for the Dashboard's wrap-up of the day: ids and times only.

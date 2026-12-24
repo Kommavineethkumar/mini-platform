@@ -12,7 +12,7 @@ import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -55,11 +55,11 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 /** Asha's Mini, with a flat that has one cost, and a group that is nobody else's business. */
 beforeEach(async () => {
   team = new Team();
-  shell.shown = [];
+  shell.shown = []; shell.did = [];
   shell.opener = null;
   shell.apps = [];
   const host = createTestHost({ manifest });
-  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, invoke: host.ctx.invoke, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
+  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, invoke: host.ctx.invoke, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
   flat = (await run(host, "group.add", { name: "Flat", people: ["Ben", "Cara"], currency: "INR" })).group.id;
   await run(host, "cost.add", { group: flat, what: "Rent", amount: 900, paidBy: "me" });
   root = document.createElement("div");
@@ -82,6 +82,8 @@ describe("whoever shares", () => {
     expect(document.querySelector(".head .shared")?.textContent).toBe("Shared with Mini HQ by you");
     expect(text()).not.toContain("Which one are you?");
     expect(shell.shown.at(-1)).toEqual({ key: flat, title: "Flat" });
+    // Mini knows that the group is on screen by then, so the others hear that it was shared.
+    expect(shell.did).toEqual(["shared it"]);
     await press("More");
     expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Save as a spreadsheet", "Archive group", "Stop sharing…"]);
     await press("Stop sharing…");
@@ -232,6 +234,35 @@ describe("a teammate", () => {
     expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
   });
 
+  it("is asked whether a payment to them came, says yes with one press, and can take it back", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await press("Ben");
+    expect(text()).not.toContain("Did this payment reach you?");
+    for (const amount of [40, 50]) await act(async () => { await (worker["sharedcosts.payment.add.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, from: "Me", to: "Ben", amount }, asha.groups.ctx()); });
+    await says("Did these payments reach you?");
+    expect(names(".who button")).toEqual(["Open: Asha paid you ₹50", "Confirm: Asha paid you ₹50", "Open: Asha paid you ₹40", "Confirm: Asha paid you ₹40"]);
+    await press("Confirm: Asha paid you ₹50");
+    await says("Confirmed: Asha paid you, ₹50.");
+    await says("Payment, confirmed by you");
+    await says("Did this payment reach you?");
+    await press("Undo");
+    await says("Did these payments reach you?");
+    await press("Confirm: Asha paid you ₹40");
+    await until("one left", () => names(".who button").length === 2);
+    button("Confirm: Asha paid you ₹50")?.focus();
+    await press("Confirm: Asha paid you ₹50");
+    await until("no question", () => !document.querySelector(".who"));
+    // The keyboard is not lost with the button that went.
+    expect(document.activeElement?.tagName).toBe("H1");
+    // It can be said the other way later, from the payment's own menu.
+    await act(async () => { button("More for Asha paid you")?.click(); });
+    await press("Take confirmation back");
+    await says("Not confirmed any more: Asha paid you");
+    expect(shell.did).toEqual(["confirmed a payment", "took a change back", "confirmed a payment", "confirmed a payment", "changed a payment"]);
+    await says("Did this payment reach you?");
+  });
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
     await open(team.person("u4", "Vic", "viewer"));
