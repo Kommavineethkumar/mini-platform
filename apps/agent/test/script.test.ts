@@ -366,7 +366,7 @@ describe("what a change gives back", () => {
       { tool: "files.folder.create.v1", input: { path: "Invoices" } },
       { tool: "files.move.v1", input: { path: "a.pdf", to: "{{1.path}}" }, uses: [{ at: ["to"], from: 1, path: ["path"] }] },
     ], { tool: (n) => ({ name: n, action: FILES.find((a) => a.id === n)! }), title: (a) => a.title! }, new ItemNames());
-    expect(list).toMatchObject({ changes: [{ gives: [["path"]] }, { line: "Move a file · path: a.pdf, to: what “Make a folder · path: Invoices” makes" }] });
+    expect(list).toMatchObject({ changes: [{ gives: [["path"]] }, { line: "Move a file · path: a.pdf, to: the new “Invoices”" }] });
   });
 
   it.each([
@@ -417,7 +417,7 @@ describe("what a change gives back", () => {
 
   it("asks once, with the source named, where a plan would come first", async () => {
     const p = files([[script("s", `const f = change("files.folder.create.v1", { path: "Invoices" }); for (let i = 0; i < 9; i++) change("files.move.v1", { path: "f" + i, to: f.path });`), next], last]);
-    p.answerWith((q) => { expect(p.invocations).toHaveLength(0); expect(q.prompt).toContain("to: what “"); return { status: "answered", choiceId: "deny" }; });
+    p.answerWith((q) => { expect(p.invocations).toHaveLength(0); expect(q.prompt).toContain("to: the new “Invoices”"); return { status: "answered", choiceId: "deny" }; });
     await go(p, { mode: "ask", interactionMode: "act", planFirst: true, typed: true } as Partial<RunOptions>);
     expect(p.asked).toHaveLength(1);
     expect(p.invocations).toHaveLength(0);

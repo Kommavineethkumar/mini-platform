@@ -41,7 +41,7 @@ input, and one bad entry means none is done. Then it is shown, and only then is 
 Some values exist only once something has been made: the id of a new task, the name a folder got because the first was taken. A
 later change can use such a value (`core/script-later.ts`), and the list still says everything before anything is made:
 
-- **On the list** the value is named by where it comes from: *Move a file · a.pdf · to: what “Make a folder · Invoices” makes*. After
+- **On the list** the value is named by where it comes from: *Move a file · a.pdf · to: the new “Invoices”*. After
   the change was made its line has the real value.
 - **Nobody knows it yet, the script included.** Reading it, joining it to a text, comparing it or deciding on it (`if`, `?:`, `||`) is an
   error that says so. So the list never depends on an answer, only a value on it does.

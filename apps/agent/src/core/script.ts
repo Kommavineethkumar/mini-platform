@@ -168,8 +168,12 @@ function badUse(u: Use, source: ListedChange | undefined, target: unknown): stri
   const number = (t: string) => t === "number" || t === "integer";
   return given && takes && given !== takes && !(number(given) && number(takes)) ? `"${pathKey(u.path)}" of change ${u.from} is ${given === "integer" ? "an" : "a"} ${given}, and this takes a ${takes}` : undefined;
 }
-/** What stands in a line where a value is still to come: which change makes it. */
-const toCome = (source: ListedChange | undefined) => (source ? `what “${oneLine(source.line.split(" · ").slice(0, 2).join(" · "), 50)}” makes` : "");
+/** What stands in a line where a value is still to come: the new thing by its name, or the change that gives it. */
+function toCome(source: ListedChange | undefined): string {
+  if (!source) return "";
+  const [what = "", which = ""] = source.line.split(" · "), name = oneLine(which.replace(/^[a-z ]{1,20}: /, ""), 40);
+  return name && /\.(create|add|new|make|copy|import)\b/.test(source.action.id) ? `the new “${name}”` : `from “${oneLine([what, which].filter(Boolean).join(" · "), 50)}”`;
+}
 
 /** The whole list checked before any of it is done: one bad entry, and nothing is. */
 export function checkList(written: readonly WrittenChange[], host: Pick<ScriptHost, "tool" | "title">, names: ItemNames): { changes: ListedChange[] } | { error: string } {
