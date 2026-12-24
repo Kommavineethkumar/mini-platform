@@ -293,6 +293,36 @@
       "handler": "worker"
     },
     {
+      "id": "focus.session.rename.v1",
+      "title": "Say what a focus block is about",
+      "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the block is about, on one line."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "focus.session.alarm.v1",
       "title": "Session Alarm",
       "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",

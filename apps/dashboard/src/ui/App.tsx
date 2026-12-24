@@ -53,7 +53,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {!embedded && <h1>Dashboard</h1>}
       {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
       {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
-      {editing && !fixed && <span class="muted org-note" role="note">Drag to move · E to finish</span>}
+      {editing && !fixed && <span class="muted org-note edit-hint" role="note">Drag to move · E to finish</span>}
       <span class="grow" />
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
