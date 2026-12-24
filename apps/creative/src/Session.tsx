@@ -3518,7 +3518,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!r || r.readOnly) return;
       const short = oneLine(c.card.text, 40);
       // Every one of mine of this kind on the card, in case another client stored one under a different id.
-      const has = (e: Entry<Item>) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id;
+      const has = (e: (typeof entries)[number]) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id;
       const mine = entries.filter(has);
       setSaid("");
       const again = onceMore(c.id, () => ctxRef.current.entries.some(has) === mine.length > 0, (a, now) => a.react(now, kind));
