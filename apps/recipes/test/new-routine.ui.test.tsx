@@ -59,7 +59,7 @@ it("asks what should run, and then when, and saves that routine", async () => {
   expect(rows()[0]).toBe("Water the plants");
   await press("Water the plants");
   expect(sheet("Choose what to run")).toBeNull();
-  expect(sheet("Routine")?.textContent).toContain("Runs “Water the plants” on a schedule");
+  expect(sheet("Routine")?.textContent).toContain("Runs “Water the plants” by itself");
   expect(save).not.toHaveBeenCalled();
   await press("Save");
   expect(save.mock.calls[0]?.[0]).toMatchObject({ recipeId: "mine", label: "Water the plants", enabled: true });
