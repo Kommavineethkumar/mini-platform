@@ -46,3 +46,5 @@
 @keyframes rl-end-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .rl-end-card { animation: none; } }
 @media (forced-colors: active) { .rl-end-card { border: 1px solid CanvasText; } .rl-prog { border: 1px solid CanvasText; } .rl-prog i { background: Highlight; } }
+/* "You reached the end" stands over the foot of the page: the last highlight and its buttons scroll clear of it. */
+.rl-paper .reader.gathered .hl-rail { padding-bottom: calc(var(--sp-12) * 1.5); }
