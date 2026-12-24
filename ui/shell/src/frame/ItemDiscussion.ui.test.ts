@@ -1184,6 +1184,38 @@ describe("the list", () => {
     expect(titles()).toHaveLength(32);
   });
 
+  it("finds a decision by its words, a person or the item, and copies out what is shown with names and years", async () => {
+    const written: string[] = [], had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    try {
+      for (let i = 0; i < 6; i++) { const c = talk(`k${i}`, ["Yes"], `Item ${i}`); note(`k${i}`, { conversation: c.id, decided: [decision(`mcnv_d${i}`, 1, `Choice ${i}`, 1000 + i)] }, `Item ${i}`); }
+      await show();
+      await act(async () => { openDiscussionList(); }); await flush();
+      await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Decisions"));
+      const field = () => sheet().querySelector<HTMLInputElement>('[aria-label="Find a decision"]');
+      expect([field(), button("Copy 6 decisions", sheet()) !== undefined]).toEqual([null, true]);
+      const c = talk("plan", ["Ship on Friday", "Ship on Monday"], "Spring launch");
+      const at = Date.UTC(2026, 11, 24, 12);
+      await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data: note("plan", { conversation: c.id, decided: [decision("mcnv_p1", 1, "Print 500 copies", at), decision("mcnv_p2", 2, "Ship on Monday", at, { by: "u_me", byName: "Sara", was: decision("mcnv_p3", 1, "Ship on Friday", at) })] }, "Spring launch") }); }); await flush();
+      const lines = () => [...sheet().querySelectorAll(".team-list .idisc-decw")].map((x) => x.textContent);
+      const find = async (q: string) => { const f = must(field()); await act(async () => { f.value = q; f.dispatchEvent(new Event("input", { bubbles: true })); }); };
+      // By what it was before, by who marked it, and by the item, which brings all of its decisions.
+      await find("friday"); expect(lines()).toEqual(["Ship on Monday"]);
+      await find("sara monday"); expect(lines()).toEqual(["Ship on Monday"]);
+      await find("SPRING"); expect(lines()).toHaveLength(2);
+      expect(must(sheet().querySelector('[role="status"].sr-only')).textContent).toBe("2 decisions found");
+      await click(button("Copy 2", sheet())); await flush();
+      const day = new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" });
+      expect(written.pop()).toBe(`Decisions in Design\n\nSpring launch (Canvas)\n- Ship on Monday (Sara, ${day})\n  Before: Ship on Friday (Priya, ${day})\n- Print 500 copies (Priya, ${day})`);
+      expect(toasts.value.at(-1)?.text).toBe("2 decisions copied.");
+      await find("nothing like it");
+      expect(sheet().textContent).toContain("No decision has those words");
+      expect(button("Copy", sheet())).toBeUndefined();
+      await find(""); await click(button("Copy all", sheet())); await flush();
+      expect(written.pop()?.match(/^- /gm)).toHaveLength(8);
+    } finally { if (had) Object.defineProperty(navigator, "clipboard", had); else Reflect.deleteProperty(navigator, "clipboard"); }
+  });
+
   it("drops an entry a teammate's Mini wrote wrong", async () => {
     portal.room.set("junk", { value: { v: 1, app: CANVAS, key: "k", title: "<img>", conversation: "c", count: 1, lastSeq: 1, lastAt: 1, lastBy: "u" }, seq: ++portal.head });
     portal.room.set("junk2", { value: "nope", seq: ++portal.head });

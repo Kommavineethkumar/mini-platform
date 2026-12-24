@@ -293,6 +293,10 @@ const ADDED_RULES: readonly string[] = [
   // The setup card's step buttons share one width, so a short label lines up with the rest.
   ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.
+  // A long shortcut goes under its label when large text leaves no room for both (tokens.css, .mi .mi-k).
+  ".mi:has(> .mi-k){flex-wrap: wrap;row-gap: 0;}",
+  ".mi:has(> .mi-k) > .t{flex-basis: 6em;}",
+  ".mi:has(> .mi-k) > .mi-k{margin-left: auto;padding-left: 16px;}",
   ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mi.mi-stack .mi-sub{display: block;margin-inline-start: 0;}",
@@ -438,6 +442,8 @@ const ADDED_RULES: readonly string[] = [
   '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text{max-width: calc(100% - var(--sp-35) - var(--sp-2));}',
   ".mini-pane-mark{box-sizing: border-box;}",
   ".mk-setup-text{overflow-wrap: break-word;}",
+  // The scrim of a dialog opened over another one covers that dialog too.
+  ".mini-dialog ~ .mini-scrim{z-index: calc(var(--z-dialog-scrim) + 1);}",
   ".hint, .card{overflow-wrap: break-word;}",
   // A notice with actions keeps its close button on the first line under a finger (tokens.css).
   ".mini-toast.acts .tt{flex-basis: calc(100% - 36px - var(--hit-sm));}",

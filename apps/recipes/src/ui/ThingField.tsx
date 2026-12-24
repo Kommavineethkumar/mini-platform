@@ -15,6 +15,8 @@ export interface ThingFieldProps {
   onChange: (v: string) => void;
   /** What another app called the thing it handed over, by its value (../forThing.ts). */
   names?: Readonly<Record<string, string>>;
+  /** Why a run can't start with what is here (../missingAnswer.ts). */
+  error?: string;
 }
 
 interface NoteRow { id: string; title: string; at?: number }
@@ -40,7 +42,7 @@ async function foldersIn(path: string): Promise<string[]> {
 }
 
 /** The field at rest, and the panel under it while it is open. */
-export function Closed({ label, shown, empty, icon, onClear, children }: { label: string; shown: string; empty: string; icon: string; onClear?: () => void; children: (close: () => void) => ComponentChildren }) {
+export function Closed({ label, shown, empty, icon, error, onClear, children }: { label: string; shown: string; empty: string; icon: string; error?: string; onClear?: () => void; children: (close: () => void) => ComponentChildren }) {
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -49,13 +51,14 @@ export function Closed({ label, shown, empty, icon, onClear, children }: { label
     <div>
       <label class="lbl" id={`${id}-l`} for={id}>{label}</label>
       <div class="tf">
-        <button ref={ref} id={id} type="button" class="inp mini-listbox" aria-haspopup="dialog" aria-expanded={at !== null} aria-labelledby={`${id}-l ${id}-v`} onClick={() => (at ? setAt(null) : open())}>
+        <button ref={ref} id={id} type="button" class="inp mini-listbox" aria-haspopup="dialog" aria-expanded={at !== null} aria-labelledby={`${id}-l ${id}-v`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined} onClick={() => (at ? setAt(null) : open())}>
           <span class="tf-ic" aria-hidden="true"><Icon name={icon} size={14} /></span>
           <span id={`${id}-v`} class={shown ? "t" : "t tf-none"}>{shown || empty}</span>
           <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={14} /></span>
         </button>
         {onClear && <IconButton icon="x" size={14} label={`Clear ${label}`} onClick={() => { onClear(); ref.current?.focus(); }} />}
       </div>
+      {error && <div id={`${id}-e`} class="hint rc-wrong" role="alert">{error}</div>}
       {at && <Popover role="dialog" modal x={at.x} y={at.y} width={at.width} label={empty} onClose={() => setAt(null)}><Panel>{children(() => { setAt(null); ref.current?.focus({ preventScroll: true }); })}</Panel></Popover>}
     </div>
   );
@@ -75,7 +78,7 @@ export const Row = ({ icon, title, sub, on, mark = on ? "check" : undefined, onC
   </button>
 );
 
-export function NoteField({ label, value, required, onChange, names }: ThingFieldProps) {
+export function NoteField({ label, value, required, onChange, names, error }: ThingFieldProps) {
   /** Null while the first list is on its way; "gone": Notes is missing or refused. */
   const [recent, setRecent] = useState<NoteRow[] | null | "gone">(null);
   const [title, setTitle] = useState<{ id: string; title: string } | null>(null);
@@ -94,9 +97,9 @@ export function NoteField({ label, value, required, onChange, names }: ThingFiel
       .then((t) => { if (live) setTitle({ id: ask, title: t ?? "A note that is not here any more" }); });
     return () => { live = false; };
   }, [ask]);
-  if (recent === "gone") return <Field label={label} value={value} onInput={onChange} icon="note" hint="Your notes can’t be listed here. Paste the note’s id, or open Recipes from the note." />;
+  if (recent === "gone") return <Field label={label} value={value} onInput={onChange} icon="note" error={error} hint="Your notes can’t be listed here. Paste the note’s id, or open Recipes from the note." />;
   return (
-    <Closed label={label} icon="note" empty="Choose a note" shown={value ? known ?? "Finding the note…" : ""} onClear={!required && value ? () => onChange("") : undefined}>
+    <Closed label={label} icon="note" error={error} empty="Choose a note" shown={value ? known ?? "Finding the note…" : ""} onClear={!required && value ? () => onChange("") : undefined}>
       {(close) => <NoteList recent={recent} value={value} onPick={(n) => { setTitle({ id: n.id, title: n.title }); onChange(n.id); close(); }} />}
     </Closed>
   );
@@ -130,16 +133,16 @@ const ROOT = "The whole workspace";
 const nameOf = (path: string) => (path === "." ? ROOT : path.split("/").pop() ?? path);
 const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
 
-export function FolderField({ label, value, required, onChange }: ThingFieldProps) {
+export function FolderField({ label, value, required, onChange, error }: ThingFieldProps) {
   const [top, setTop] = useState<string[] | null | "gone">(null);
   useEffect(() => {
     let live = true;
     foldersIn(".").then((r) => { if (live) setTop(r); }, () => { if (live) setTop("gone"); });
     return () => { live = false; };
   }, []);
-  if (top === "gone") return <Field label={label} value={value} onInput={onChange} icon="folder" placeholder="docs/plans" hint="Your folders can’t be listed here. Type the folder’s path inside the workspace." />;
+  if (top === "gone") return <Field label={label} value={value} onInput={onChange} icon="folder" error={error} placeholder="docs/plans" hint="Your folders can’t be listed here. Type the folder’s path inside the workspace." />;
   return (
-    <Closed label={label} icon="folder" empty="Choose a folder" shown={value === "." ? ROOT : value} onClear={!required && value ? () => onChange("") : undefined}>
+    <Closed label={label} icon="folder" error={error} empty="Choose a folder" shown={value === "." ? ROOT : value} onClear={!required && value ? () => onChange("") : undefined}>
       {(close) => <FolderList top={top} start={value} onPick={(p) => { onChange(p); close(); }} />}
     </Closed>
   );

@@ -30,7 +30,7 @@ export function ShareTable({ file, view, team, onDone, onClose }: { file: OpenFi
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" onClick={() => void go()}>Share</BusyButton></>}>
       <p class="share-what">A copy of this table goes to {team.place}: {count(ready.rows.length, "row")} in {count(ready.table.columns.length, "column")}. Everyone there can open it, and those who may make changes edit it together with you.</p>
       <Field label="Name for the team" value={name} onInput={(v) => { setName(v.slice(0, 80)); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus />
-      <p class="hint">Your file stays as it is. What you change in it later is not shared, and what the team changes does not come into it. The columns are fixed once shared; rows can come and go.{view.base.formulas ? " Formulas go along as the results they show now." : ""}</p>
+      <p class="hint">Your file stays as it is. What you change in it later is not shared, and what the team changes does not come into it. The columns are fixed once shared; rows can come and go.{view.base.formulas || view.shown.columns.some((c) => c.work) ? " Formulas go along as the results they show now." : ""}</p>
     </Dialog>
   );
 }
