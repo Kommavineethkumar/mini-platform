@@ -474,7 +474,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .meter.near .meter-bar > span { background: var(--agent); }
 
 .composer { position: relative; }
-.slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
+.slash { box-sizing: border-box; position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
 /* A row's second line starts under its name, not under its icon, and is not letter-spaced as the group's heading is. */
 .slash .mrow { letter-spacing: normal; text-transform: none; }
 .slash .mrow > .s { padding-inline-start: calc(var(--sp-3) + var(--sp-15)); }
