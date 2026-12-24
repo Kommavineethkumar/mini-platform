@@ -104,8 +104,11 @@ describe("Notebook", () => {
     await settle();
     expect(run).toHaveBeenCalledWith(expect.stringContaining("const orders"), expect.objectContaining({ origin: "s_orders_2" }));
     expect(snippet.querySelector('[role="status"]')!.textContent).toMatch(/Done in \d+ ms\./);
+    // The result is its own table, small: the first rows, and the way to all of them.
+    expect([...snippet.querySelectorAll(".mo-peek tbody tr")].map((r) => r.textContent)).toHaveLength(5);
+    expect(snippet.querySelector(".mo-peek-foot")!.textContent).toBe("First 5 of 6 rowsInspect");
     await click([...snippet.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Inspect"));
-    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array));
+    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array), "Array(6)");
   });
 
   it("shows the line of a script error", async () => {
