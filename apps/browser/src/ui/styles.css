@@ -273,7 +273,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-undo-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Each download is a named group (a fieldset), drawn as a plain row: no frame, and free to shrink so long names truncate. */
 .dl-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; margin: 0; border: 0; padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, 7px); }
-.dl-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.dl-row:is(:hover, :focus-within) { background: var(--c-row-hov-c, var(--hover)); }
 .dl-file { width: 30px; height: 30px; flex: none; border-radius: var(--c-tile-r, 7px); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -364,7 +364,11 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-site-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-rows { list-style-type: ""; margin: 0; padding: 0; }
 .hist-row { display: flex; align-items: center; gap: var(--sp-25); height: 34px; padding: 0 var(--sp-2); border-radius: var(--c-row-r, 7px); }
-.hist-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+/* The keyboard lights a row as the pointer does: its buttons arrive on that ground, and stood on a lone patch of it. */
+.hist-row:is(:hover, :focus-within) { background: var(--c-row-hov-c, var(--hover)); }
+/* The keyboard is on the page's name: the ring goes round the row, not round a box that the row's own buttons cut through. */
+.hist-row:has(> .lnk:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.hist-row > .lnk:focus-visible { outline: none; }
 .hist-row .time { width: 58px; /* style-ok: "12:38 PM" */ flex: none; text-align: end; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .hist-row .lnk { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; min-height: 24px; text-align: left; display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .hist-row .lnk .ti { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -387,8 +391,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-dot { width: 16px; flex: none; display: inline-flex; justify-content: center; }
 .hist-dot > i { width: 10px; height: 10px; border-radius: var(--r-round); background: currentColor; opacity: .4; }
 .hist-dot > i[style] { opacity: 1; }
-.hist-row .lnk.hist-group { display: flex; white-space: pre; gap: 0; cursor: default; }
-.hist-row .lnk.hist-group .ho { font-variant-numeric: tabular-nums; }
+.hist-row .lnk.hist-group { display: flex; gap: 0; cursor: default; }
+.hist-row .lnk.hist-group .ho { white-space: pre; font-variant-numeric: tabular-nums; }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
 /* Clear browsing data: one card, with its groups further apart than the choices in them. */
@@ -422,7 +426,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--c-pop-c, var(--menu-bg)); }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
-  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: 0; border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
+  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: var(--sp-05); border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
   /* The words under them fade out before the first button instead of being cut mid-letter. */
   :is(:is(.hist-rows, .bm-layout) .hist-row:not(.renaming), .dl-row) .row-acts::before { content: ""; position: absolute; right: 100%; inset-block: 0; width: var(--sp-6); background: inherit; -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000); /* style-ok: a mask's ink, never drawn */ }
   .bm-folder:not(.renaming):is(:hover, :focus-within) .row { padding-right: 60px; /* style-ok: the width of its two buttons */ }
