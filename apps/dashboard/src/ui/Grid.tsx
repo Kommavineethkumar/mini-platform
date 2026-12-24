@@ -19,6 +19,7 @@ import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
 import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
+import { canChooseTile, ChoiceLine, chosenTitle } from "./tileChoice";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
 import { DashCallScope } from "./copyCall";
 import { NEEDS_YOU_REGION } from "../pointParts";
@@ -92,7 +93,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
   const data = st.data as WidgetData | undefined;
   const pin = isPin(inst.ref);
-  const title = (pin ? pinHeading(store, inst) : inst.title) ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst);
+  const title = chosenTitle(store, inst, (pin ? pinHeading(store, inst) : inst.title) ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst), data);
   const sizes = store.sizesOf(inst);
   const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
   const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
@@ -103,7 +104,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here.
-  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst));
+  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst) || canChooseTile(store, inst));
   const view = tileView(store, inst, st, act);
   const canEdit = !store.fixed.value;
   // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
@@ -174,7 +175,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   if (taken && st.data === undefined) return { body: <Taken text={taken} open={() => store.openLibrary()} /> };
   const footer = taken
     ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
-    : <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
+    : <><StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} /><ChoiceLine store={store} inst={inst} data={st.data as WidgetData | undefined} /></>;
   if (isPin(inst.ref)) return { body: <BuiltinView inst={inst} state={st} id={(inst.ref as { id: string }).id} /> }; // its copy stands until its app answers
   if (st.status === "loading" && st.data === undefined) return { body: st.late ? <Waiting text={st.late} /> : <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={doRetry} /> };

@@ -106,6 +106,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
     if (typeof raw.glance.tint === "string" && (TINTS as string[]).includes(raw.glance.tint)) g.tint = raw.glance.tint as Tint;
     if (g.text || g.icon) d.glance = g;
   }
+  if (isObj(raw.chosen)) { const c = { text: str(raw.chosen.text, 200), gone: str(raw.chosen.gone, 40), ask: str(raw.chosen.ask, 40) }; if (c.text || c.gone || c.ask) d.chosen = c; }
   if (isObj(raw.footer)) { const t = str(raw.footer.text, 200); if (t) d.footer = { text: t, open: open(raw.footer.open) }; }
   if (Array.isArray(raw.actions)) { const list = raw.actions.slice(0, 3).map(action).filter((x): x is ActionRef => !!x); if (list.length) d.actions = list; }
   const box = add(raw.add); if (box) d.add = box;
@@ -127,6 +128,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
         const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet.", ...(icon ? { icon } : {}) } };
         const a = action(e.action); if (a) out.empty!.action = a;
         if (d.glance) out.glance = d.glance;
+        if (d.chosen) out.chosen = d.chosen;
         if (d.title) out.title = d.title;
         if (d.footer) out.footer = d.footer;
         if (d.actions) out.actions = d.actions;
