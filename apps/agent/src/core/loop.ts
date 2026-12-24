@@ -3658,6 +3658,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       onFallback = true;
     }
     run.attempts.push({ attempt: run.attempts.length + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}) });
+    // The person sees that it is tried again, not a run that only thinks (`retryWords`).
+    await saveRun();
     if (remedy === "retry" && !compacted) await sleep(retryAfterMs(failure) ?? decision.delayMs, signal);
     return signal?.aborted ? undefined : remedy;
   };

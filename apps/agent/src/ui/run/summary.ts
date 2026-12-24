@@ -139,6 +139,20 @@ export function changesLine(c: RunChanges): string {
   return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
 }
 
+/**
+ * What a running run says while its model call is tried again after a failed one, or nothing when it is not: the last
+ * recorded try follows a failed one, and nothing has come back or been done since it began.
+ */
+export function retryWords(run: Pick<Run, "attempts" | "steps">): string | undefined {
+  const last = run.attempts?.at(-1);
+  const before = run.attempts?.at(-2);
+  if (!last || last.endedAt !== undefined || !before?.error) return undefined;
+  if (run.steps.some((s) => (s.endedAt ?? 0) >= last.startedAt || (s.kind !== "model" && s.startedAt >= last.startedAt))) return undefined;
+  if (last.fallback) return "The model did not answer. Trying another one…";
+  if (before.errorClass === "rate_limit") return "The model is busy. Trying again…";
+  return before.errorClass === "transient" ? "The model did not answer. Trying again…" : undefined;
+}
+
 /** The steps the thread shows for a run: every step but the model's own turns. */
 export const stepCount = (run: Pick<Run, "steps">): number => run.steps.filter((s) => s.kind !== "model").length;
 
