@@ -71,6 +71,11 @@ equally good matches and says the project of every file from another one; Mod+Al
 with the file in front there. Find in files, its Replace and Find a name start in the project (its folder, and its files put there by hand)
 and have one choice beside it, "Everywhere", kept for each project while the Editor is open (`desk/finding.ts`).
 
+A file in one project's folder that is at the same path in another's says "Also in Trip" in the status bar. A press, the row in More, or
+Trip among the Diff view's choices compares the two, and "Bring over" puts the other's lines into the file in front as one edit with Undo;
+the other file is only read, and only then. A file that is in no other project can be copied to one, never over a file that is there, and
+not when its name says that it may hold passwords or keys (`desk/twins.ts`, `useTwins.ts`).
+
 ### In Terminal
 
 * **What shows.** The project's tabs with their splits, and the one that was in front there. A tab is in a project because it was opened
