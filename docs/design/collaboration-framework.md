@@ -146,6 +146,7 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
 - **On the home page** "With your team" lists the discussions with messages the person has not read, and who is at a shared item now ([home.md](home.md)). It reads the index and "Who is here" as they are, and fetches nothing.
 - **In the island** what a teammate handed to the person waits in the top bar: "Priya handed this to you", the item's name, and "Open" or "Not now" (`ui/shell/src/state/handed.ts`, rules in `handedLogic.ts`). One entry at most, the newest, with how many more there are. "Open" brings up the item with its discussion beside it. The entry goes when the discussion is read anywhere, the item is settled or taken back, or after 7 days; what was opened or put away is remembered on this computer, and the same item handed over again is news again. It waits while Mini is locked, presenting or shared on screen, and while Do Not Disturb, a quiet hour or a focus block is on. It is the shell's own, so it never reaches a paired device or the menu bar.
+- **On the phone** a paired phone lists the same hand-overs, and teammates who ask the person to join them, under "From your team" in Remote's "Needs you" (`ui/shell/src/state/phoneTeam.ts`, `apps/remote/src/teamcard.ts`, `ui/TeamCards.tsx`). "On it" writes that in the item's discussion, with the person's own rights there; "Open on computer" brings the item up; "Not now" puts it away. A press is a `focus_app` for `core/team` that names an entry the phone has now, so a phone sends no words and names no item of its own. A phone that may only read sees the list and is refused when it presses; one limited to some apps, or to approvals, does not get it. While Mini is locked the phone learns how many wait and nothing else.
 - **In Portal's Messages** (`apps/portal/src/itemDiscussions.ts`) these channels read as the item ("Launch plan in Canvas"), sit in their own "About items" group, and have "Open in Canvas" in their header. Only a channel that Mini made (`open: true`) counts; a channel someone titled that way by hand never reads as an item's, and Portal refuses such a title.
 
 ### A task or project in a message
@@ -161,6 +162,8 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 ### What comes first in the inbox
 
 Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
+
+**What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
 
 ### One catch-up on coming back
 
@@ -196,6 +199,16 @@ Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/i
 - **Back** at its time, or at once when something new arrives about the same work. It is an unread row, also when it had been read, and says "back from snooze" until it is opened or marked read. A mute does not keep it back.
 - **Said once.** At its time one notice, "Launch plan is back", in the window in front. Someone who was away gets it with the catch-up. Not during a focus block.
 - **Where it is kept.** The core setting `inbox.snoozes`, at most 100, on this computer, with the notification but not its text: by the time it is due it may be older than the 100 the Portal answers with. One the Portal no longer has because the person cannot see it does not come back.
+
+### What reaches the inbox without an @
+
+Added 2026-12-24. Someone who is answered, or written to directly, should not have to be named to hear of it.
+
+- **A reply** tells the person whose message it answers: "Dana replied to you in Launch plan". A reply that also names them is one row, and answering yourself tells nobody.
+- **A direct message** tells the other person: "Dana sent you a message". A direct conversation has one row, its latest message, so ten lines in a row are one thing to look at.
+- **Only what a person writes** counts. A bot has to name someone. The person has to be a member who can see the conversation, and nobody is added to one by being answered.
+- **Reading is reading.** Reading a conversation anywhere (Portal's Messages, a discussion beside its item) reads its inbox rows up to that message, on the Portal, so on every computer. The host says so with `inbox.read` and the bell counts again.
+- The row is a `message` with `why: "reply" | "direct"`; an older Mini shows it as a mention.
 
 ### Team shelf
 
@@ -285,6 +298,7 @@ Added 2026-12-24. Platform tools (`apps/platform/src/team.ts`) gives an agent th
 - **Teammates' words are content.** An answer with titles, notes or messages carries `untrusted: { source, notice }`, so the Agent wraps and scans it like a web page.
 - **What teammates will see is asked about, as it will be.** `platform.team.discussion.reply.v1`, `platform.team.discussion.resolve.v1`, `platform.team.item.handover.v1`, `platform.team.item.done.v1`, `platform.team.shelf.keep.v1` and `platform.team.shelf.remove.v1` (`teamWrite.ts`) are `external`, so every mode asks. The card names the item, the person it goes to and the words, so the action takes the item's title and refuses one that is not the title the team knows; a mention is written `@Name` and listed, never as an address the card would not show; a name two people share is answered with their addresses, never guessed.
 - **An agent can close what it was handed.** `platform.team.item.done.v1` ends a hand-over to or from the person (never one between two others), and `platform.team.discussion.resolve.v1` resolves the discussion, which then reads "Resolved by Sara via Claude". A note goes in the discussion first, so whoever handed it over reads what was done. They are two actions because the card names an action, and not what its fields say. A hand-over made while the agent was asking is another one, and stays.
+- **"This" is what is on screen.** `platform.team.items.v1` with `show: "on_screen"` lists the shared items the person's own window shows, whether or not the team has anything on them yet, with the one they were in last marked `front`: an Agent chat beside a board leaves the board "this". It is how "hand this to Ben" or "put this on the shelf" finds an item that nobody shared before. The window tells the host (`portal.api` `openItems`, HOST_API.md), a locked window tells nothing, and the choice about what teammates see of it does not matter here: it goes to the person's own agents only.
 - **The agent's name is on it.** The host stamps `via` on the messages. Entries in `items` (`with.via`) and `shelf` (`via`) carry the agent's name as the action's worker writes it: "Asha via Claude" on the shelf, "from Asha via Claude" on a hand-over. Like `by`, it says whom to ask and proves nothing.
 
 ## Membership
