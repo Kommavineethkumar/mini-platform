@@ -15,6 +15,7 @@ const onShelf = (key: string, over: Partial<ShelfEntry> = {}): [string, unknown]
   const id = discussionEntryId(APP, key);
   return [id, shelfValue({ id, app: APP, key, title: `Board ${key}`, by: { id: "u_ben", name: "Ben" }, at: NEW, pos: 0, seq: 1, ...over })];
 };
+const link = (key: string) => `mini://open?app=${APP}&item=${key}&ws=w1&prj=p1`;
 const task = (id: string, over: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, column: "todo", assignee: null, assigneeLabel: null, createdBy: { id: "u_ben", name: "Ben" }, createdAt: OLD, updatedAt: OLD, ...over });
 const event = (type: string, id: string, actorId: string, data: Record<string, unknown> = {}, at = NEW) => ({ type, at, actorId, target: { kind: "task", id }, data: { title: `Task ${id}`, ...data } });
 // biome-ignore lint/suspicious/noExplicitAny: read field by field
@@ -30,7 +31,7 @@ describe("platform.team.recap", () => {
     const p = fakePortal({ shelf: [onShelf("a"), onShelf("b", { at: OLD })] });
     const day = await run(p);
     expect(day).toMatchObject({ place: { kind: "project", name: "Launch" }, since: "2026-12-23T12:00:00.000Z", until: "2026-12-24T12:00:00.000Z", gaps: [], untrusted: { source: "your team" } });
-    expect(day.shelf).toEqual([{ app: APP, key: "a", title: "Board a", keptBy: "Ben", at: new Date(NEW).toISOString() }]);
+    expect(day.shelf).toEqual([{ app: APP, key: "a", title: "Board a", link: link("a"), keptBy: "Ben", at: new Date(NEW).toISOString() }]);
     expect((await run(p, { hours: 48 })).shelf.map((s: Out) => s.key)).toEqual(["a", "b"]);
     expect((await run(p, { since: "2026-12-24T16:30:00+05:30" })).shelf).toEqual([]);
     for (const input of [{ since: "yesterday" }, { since: "2027-01-01T00:00:00Z" }, { since: "2026-12-24T09:00:00Z", hours: 3 }]) expect((await failed(run(p, input))).code, JSON.stringify(input)).toBe("invalid_input");
@@ -45,8 +46,8 @@ describe("platform.team.recap", () => {
     p.channel(discussionTitle(APP, "b"), ["u_ben"]);
     const r = await run(p);
     expect(r.discussions).toEqual([
-      { app: APP, key: "a", title: "Board a", lastBy: "Ben", lastAt: new Date(NEW).toISOString(), messages: [{ seq: 2, from: "Ben", at: new Date(NEW).toISOString(), text: "The top row is @Asha's", via: "Claude" }] },
-      { app: APP, key: "b", title: "Board b", lastBy: "Ben", lastAt: new Date(NEW - 1).toISOString(), notOpened: true },
+      { app: APP, key: "a", title: "Board a", link: link("a"), lastBy: "Ben", lastAt: new Date(NEW).toISOString(), messages: [{ seq: 2, from: "Ben", at: new Date(NEW).toISOString(), text: "The top row is @Asha's", via: "Claude" }] },
+      { app: APP, key: "b", title: "Board b", link: link("b"), lastBy: "Ben", lastAt: new Date(NEW - 1).toISOString(), notOpened: true },
     ]);
     expect(p.sent, "looking changes nothing").toEqual([]);
   });

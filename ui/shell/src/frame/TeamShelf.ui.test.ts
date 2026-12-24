@@ -290,6 +290,17 @@ describe("who may, and when it does not go through", () => {
     expect(localStorage.getItem("mini.shelf.last.v1")).toBeNull();
   });
 
+  it("forgets the shelf of a workspace the person is no longer in, once the account is online to say so", async () => {
+    const kept = () => localStorage.getItem("mini.shelf.last.v1");
+    const without = (status: string) => ({ active: { workspace: "local:me" }, local: [{ id: "local:me", name: "Mine" }], accounts: [{ id: "acc", status, user: { id: "u_me", name: "Sara" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [] }] }] }) as never;
+    mate("a");
+    await show();
+    await act(async () => { contexts.value = without("offline"); });
+    expect(kept()).toContain('"a"');
+    await act(async () => { contexts.value = without("online"); });
+    expect(kept()).toBeNull();
+  });
+
   it("is not there in a personal workspace", async () => {
     mate("a");
     await show();

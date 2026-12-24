@@ -10,7 +10,7 @@ export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
   const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
   const channels: Channel[] = [];
@@ -33,6 +33,8 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const like = decodeURIComponent(q[1]).toLowerCase();
       return ok({ people: Object.entries(PEOPLE).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test` })).filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(like)) });
     }
+    const team = /^(workspaces\/w1|projects\/p1)\/members$/.exec(path);
+    if (team) return ok({ members: Object.entries(PEOPLE).filter(([id]) => (team[1] === "projects/p1") === ["u_asha", "u_ben"].includes(id)).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test`, role: userId === "u_vic" ? "viewer" : "member" })) });
     if (path === "projects/p1/board") return ok({ board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }] }, tasks: [], people: Object.entries(PEOPLE).map(([id, name]) => ({ id, name })), ...init.board });
     if (path === "orgs/o1/notifications") return ok({ notifications: init.notifications ?? [] });
     const f = /^orgs\/o1\/events\?since=(\d+)&limit=(\d+)$/.exec(path);
@@ -86,6 +88,8 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       actor: { kind: "agent", appId: "dev.mini.agent" }, context: { account: "acc", org: "o1", workspace: "acc/w1", project: "p1" }, settings: {}, log: () => {},
       invoke: async () => { throw new Error("unused"); },
       cap: async (capability: string, op: string, args: Args) => {
+        if (capability === "portal.api" && op === "peopleHere") { if (!init.here || init.here instanceof Error) throw init.here ?? new Error("portal.api has no operation peopleHere."); return init.here; }
+        if (capability === "portal.api" && op === "openItems") return init.open ?? { known: false, items: [] };
         if (capability !== "portal.api" || op !== "request" || args.account !== "acc") throw new Error(`unexpected ${capability}/${op}`);
         if (args.method === "GET") read.push(args.path); else sent.push(args);
         return answer(args);

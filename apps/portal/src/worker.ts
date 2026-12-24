@@ -1,7 +1,8 @@
 // Headless actions of the Portal app: the data of its widgets, and the organisation's documents for Notes (`kept.items` v1,
 // kept.ts), and publishing one of the person's notes as an organisation page (orgPages.ts). Runs in the host's QuickJS runtime.
 // It asks the portal with the app's own `portal.api` capability, and only with GET except for the two page actions, which
-// answer the Notes app acting for the person and nobody else.
+// answer the Notes app acting for the person and nobody else. Mini's launcher searches the organisation through it for the
+// person alone (launcher.ts).
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
@@ -9,6 +10,8 @@ import type { PortalWidget } from "./widgets";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
 import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
+import { asksAsPerson, findScreen, nothingScreen, type LauncherReads } from "./launcher";
+import type { LauncherAnswer } from "@mini/types";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type PortalActions = {
@@ -16,6 +19,7 @@ export type PortalActions = {
   "portal.widget.organisation.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "portal.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
+  "portal.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "portal.page.publish.v1": { input: PublishInput | undefined; output: Published };
   "portal.page.takeDown.v1": { input: { pageId: string } | undefined; output: { ok: true } };
 };
@@ -82,7 +86,26 @@ function knowledgeReads(ctx: WorkerCtx, org: string): KeptReads {
   };
 }
 
+/** What the launcher's search asks the portal. The same short memory as above, so typing on asks for little more than the new name. */
+function launcherReads(ctx: WorkerCtx, org: string): LauncherReads {
+  const read = (path: string) => get(ctx, path, KNOWLEDGE_MAX_AGE_MS);
+  return {
+    me: () => read("me"),
+    people: (q) => optional(read(`orgs/${enc(org)}/people?q=${enc(q)}&limit=50`)),
+    snapshots: () => optional(read(`orgs/${enc(org)}/snapshots?limit=100`)),
+    projects: (workspace) => optional(read(`workspaces/${enc(workspace)}/projects`)),
+  };
+}
+
 export default defineWorker<PortalActions>({
+  /** "Find in your organisation" in Mini's launcher. Anyone but the person is answered before the portal hears of it. */
+  async "portal.launcher.search.v1"(input, ctx) {
+    if (!asksAsPerson(ctx.actor, ctx.task)) return nothingScreen("notYou");
+    const w = where(ctx);
+    if (typeof w === "string") return nothingScreen(w === "account" ? "personal" : "none");
+    return findScreen(input, w.org, launcherReads(ctx, w.org));
+  },
+
   /** `kept.items` v1: the documents of the organisation, workspace and project Notes is in, for Notes alone (kept.ts). */
   async "portal.kept.list.v1"(input, ctx) {
     const at = keptWhere(ctx);

@@ -6,8 +6,9 @@ import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type 
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
-import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
+import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
+import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { countWord } from "./words";
@@ -22,6 +23,7 @@ export interface GroupSaved { group: GroupRow; message: string; spending?: strin
 export type Actions = {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
+  "sharedcosts.owed.v1": { input: Record<string, never>; output: OwedOut };
   "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
   "sharedcosts.explain.v1": { input: InGroup & { person?: string }; output: ExplainOut };
   "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
@@ -32,8 +34,8 @@ export type Actions = {
   "sharedcosts.payment.update.v1": { input: { id: string } & PaymentFields; output: Saved };
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string }; output: Saved };
-  "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean }; output: GroupSaved };
+  "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
@@ -68,6 +70,12 @@ function currencyFrom(given: unknown): string {
   const code = typeof given === "string" ? given.trim().toUpperCase() : "";
   if (!isCurrency(code)) throw refuse("The currency is a three-letter code in use today, like INR, EUR or USD.");
   return code;
+}
+/** Which trip a group's costs are for. An empty one takes the link away. */
+function tripFrom(given: unknown): string | undefined {
+  if (given === undefined || given === "") return undefined;
+  if (!isTripId(given)) throw refuse("trip is a trip's id, as trips.list.v1 gives it.");
+  return given;
 }
 function groupName(given: unknown): string {
   const name = typeof given === "string" ? oneLine(given) : "";
@@ -122,6 +130,12 @@ export default defineWorker<Actions>({
   async "sharedcosts.balances.v1"(input, ctx) {
     const d = await look(ctx, input?.group);
     return groupOut(d.group, d.entries);
+  },
+
+  async "sharedcosts.owed.v1"(_input, ctx) {
+    const groups: GroupOut[] = [];
+    for (const g of inOrder((await listGroups(ctx)).filter((g) => !g.archived && g.sums.payments > 0))) { const d = await open(ctx, g.id); groups.push(groupOut(d.group, d.entries)); }
+    return owed(groups);
   },
 
   async "sharedcosts.costs.list.v1"(input, ctx) {
@@ -237,7 +251,7 @@ export default defineWorker<Actions>({
     if (people.length > PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`);
     await sweep(ctx);
     const currency = input.currency === undefined ? (await listGroups(ctx))[0]?.currency ?? firstCurrency() : currencyFrom(input.currency);
-    const group: Group = { id: `g_${random()}`, name, currency, people, months: [], changed: Date.now(), sums: NO_SUMS };
+    const trip = tripFrom(input.trip), group: Group = { id: `g_${random()}`, name, currency, people, months: [], changed: Date.now(), sums: NO_SUMS, ...(trip ? { trip } : {}) };
     await create(ctx, group);
     return { group: groupRow(group), message: `Made ${name}, with ${countWord(people.length, "person", "people")}.`, undo: { action: "sharedcosts.group.delete.v1", input: { group: group.id }, title: `Delete ${name}` } };
   },
@@ -261,6 +275,11 @@ export default defineWorker<Actions>({
         before.archived = !!archived;
         d.group = input.archived ? { ...rest, archived: true } : rest;
         said = input.archived ? "Archived" : "Took out of the archive:";
+      }
+      if (input.trip !== undefined) {
+        const trip = tripFrom(input.trip), { trip: linked, ...rest } = d.group;
+        before.trip = linked ?? "";
+        d.group = trip ? { ...rest, trip } : rest;
       }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;

@@ -16,6 +16,9 @@ import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelP
 
 const SAMPLE = "This is how Mini will sound.";
 
+/** One cap per key, as every other shortcut in Settings is drawn; a Mac writes its keys as one run of signs. */
+const keyCaps = (label: string, platform: string) => (platform === "mac" ? [label] : label.split("+")).map((k) => <Kbd key={k}>{k}</Kbd>);
+
 /**
  * Records a shortcut: press the keys you want, then the key itself (the physical key, so it does not move with the layout). Flow
  * VOI-08 (settings.html#flow=VOI-08): the new chord is not kept on the key press; it shows how macOS, Windows and Linux say it, and
@@ -59,7 +62,7 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
   const reads = draft ? platformLabels(draft) : null;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>}
+      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <span style={{ display: "inline-flex", gap: "var(--sp-05)" }}>{keyCaps(shortcutLabel(draft ?? value, platform), platform)}</span>}
       {draft ? (
         <>
           <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()}>Save</Button>
