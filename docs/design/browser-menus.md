@@ -15,7 +15,7 @@ different rows: packs of pages and a site's layout were only in one of them.
 **At rest**, the same ten in both More menus, on a web page: New tab, New private tab, History, Bookmarks, Downloads, Zoom, Find in
 page, Send to…, Read page later, More….
 
-**Behind More…**, first a few rows that stand by themselves (Close tab, Reader mode, How Mini browses, Profile, Read later, Copy link,
+**Behind More…**, first a few rows that stand by themselves (Close tab, Reader mode, How Mini browses, Profile, Pin this place, Read later, Copy link,
 Reopen closed tab, Print), then the groups:
 
 | Group | What a person looks for there |

@@ -268,7 +268,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.tabId === null) closeTab.disabled = true;
   list.push(closeTab);
   if (i.place && i.web && i.place.label.trim()) {
-    const placeItem: ToolbarItem = { id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu" };
+    const placeItem: ToolbarItem = { id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu", ...(i.place.active ? {} : { rare: true }) };
     if (i.place.active) placeItem.active = true;
     list.push(placeItem);
   }
