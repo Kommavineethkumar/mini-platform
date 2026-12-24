@@ -17,8 +17,8 @@ export interface Settled {
   notice: boolean;
 }
 
-const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
-const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
+export const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
+export const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
 
 /** The page could not be read, or not be judged. Nothing it said is remembered, so nothing that happened meanwhile is lost. */
 export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number; retryAfter?: number }): Settled {
@@ -48,6 +48,7 @@ export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
   const diff = memory && memory.via === now.via ? diffLines(memory.lines, now.lines) : undefined;
+  if (w.rule.kind === "answer") return diff ? { diff } : {}; // what it says is read by pageAnswer/read.ts
   if (w.rule.kind !== "meaning") return { ...(diff ? { diff } : {}), verdict: judge(w.rule, now, diff) };
   // Nothing to ask about when nothing is different: the last answer still holds.
   if (w.met !== undefined && diff && !diff.added.length && !diff.gone.length) return { diff, verdict: { met: w.met } };

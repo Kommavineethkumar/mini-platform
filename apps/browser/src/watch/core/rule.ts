@@ -49,11 +49,13 @@ const plainWords = (s: string): boolean => s.length <= 60 && s.split(/\s+/).leng
 export function ruleWords(rule: Rule, ask = ""): string {
   if (rule.kind === "change") return "Tells you when something on the page changes. Dates and counters do not count.";
   if (rule.kind === "says") return rule.not ? `Tells you when the page no longer says “${rule.words}”.` : `Tells you when the page says “${rule.words}”.`;
+  if (rule.kind === "answer") return `Brings you “${cut(clean(ask), 120)}” from the page, ${rule.speak === "each" ? "every time" : "when it is different"}.`;
   return `Reads the page for “${cut(clean(ask), 120)}”, with your AI service.`;
 }
 
 export function readRule(raw: unknown): Rule | null {
-  const r = raw as { kind?: unknown; words?: unknown; not?: unknown } | null;
+  const r = raw as { kind?: unknown; words?: unknown; not?: unknown; speak?: unknown } | null;
+  if (r?.kind === "answer") return { kind: "answer", speak: r.speak === "each" ? "each" : "different" };
   if (r?.kind === "change" || r?.kind === "meaning") return { kind: r.kind };
   const words = r?.kind === "says" && typeof r.words === "string" ? cut(clean(r.words), 120) : "";
   return words ? { kind: "says", words, ...(r?.not === true ? { not: true as const } : {}) } : null;
@@ -141,7 +143,7 @@ export const told = (lines: readonly string[]): string[] => lines.slice(0, LINES
 export interface Verdict { met: boolean | null; fresh?: boolean; quote?: string }
 
 /** The rules that need no model. `diff` is absent at the first check. */
-export function judge(rule: Exclude<Rule, { kind: "meaning" }>, now: Reading, diff: Diff | undefined): Verdict {
+export function judge(rule: Extract<Rule, { kind: "change" | "says" }>, now: Reading, diff: Diff | undefined): Verdict {
   if (rule.kind === "change") return diff?.worth ? { met: true, fresh: true, ...(diff.quote ? { quote: diff.quote } : {}) } : { met: false };
   const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (now.title && lineWith([now.title], rule.words));
   if (rule.not) return line ? { met: false } : { met: true };

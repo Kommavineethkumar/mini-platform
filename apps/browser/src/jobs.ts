@@ -56,7 +56,7 @@ export function loadJobs(): Promise<void> {
 }
 
 /** Change the stored list, on top of what is stored now: another Browser view may have changed it since this one looked. */
-function changeJobs(fn: (list: Job[]) => Job[], ws = workspaceNow()): Promise<void> {
+export function changeJobs(fn: (list: Job[]) => Job[], ws = workspaceNow()): Promise<void> {
   return serial(async () => {
     const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, { ...args, expectedWorkspace: ws }), (key, value) => mini.kv.set(key, value, ws));
     const same = () => { if (workspaceNow() !== ws) throw new Error("The workspace changed."); };
@@ -75,9 +75,12 @@ function changeJobs(fn: (list: Job[]) => Job[], ws = workspaceNow()): Promise<vo
     throw new Error("The saved answers kept changing while saving.");
   });
 }
-const change = (id: string, fn: (j: Job) => Job) => changeJobs((list) => patchJob(list, id, fn));
+export const changeJob = (id: string, fn: (j: Job) => Job) => changeJobs((list) => patchJob(list, id, fn));
 
 // ---------------------------------------------------------------- which run is whose
+
+/** Work for the Agent that is under way. An answer from one page (`on`) has no run: ../pageAnswer/ask.ts looks after it. */
+const isRun = (j: Job): boolean => isWorking(j) && !j.on;
 
 /** Every run of a job, helpers it started included, by run id. */
 const runs = new Map<string, string>();
@@ -91,7 +94,7 @@ export const jobOfRun = (runId: string | undefined): Job | undefined => {
 
 /** Find the runs of the jobs under way in the Agent's list, by what started them. */
 async function learnRuns(): Promise<void> {
-  const working = jobs.peek().filter(isWorking);
+  const working = jobs.peek().filter(isRun);
   if (!working.length) return;
   const out = await mini.call<{ runs?: { id?: unknown; conversationId?: unknown; triggerSource?: unknown; parentRunId?: unknown }[] }>(RUNS, { limit: 50 });
   const list = Array.isArray(out?.runs) ? out.runs : [];
@@ -101,7 +104,7 @@ async function learnRuns(): Promise<void> {
     if (typeof run?.id !== "string") continue;
     const runId = run.id, chatId = typeof run.conversationId === "string" ? run.conversationId : undefined;
     runs.set(runId, job.id);
-    await change(job.id, (j) => ({ ...j, runId, ...(chatId ? { chatId } : {}) }));
+    await changeJob(job.id, (j) => ({ ...j, runId, ...(chatId ? { chatId } : {}) }));
   }
   for (const r of list) {
     const of = typeof r?.parentRunId === "string" ? runs.get(r.parentRunId) : undefined;
@@ -129,7 +132,7 @@ export async function startJob(words: string): Promise<boolean> {
   let full = false;
   try {
     await changeJobs((list) => {
-      full = list.filter(isWorking).length >= JOBS_AT_ONCE;
+      full = list.filter((j) => isWorking(j) && !j.on).length >= JOBS_AT_ONCE;
       return full ? list : addJob(list, job);
     });
   } catch { mini.ui.toastError("Couldn’t start that. Try again."); return false; }
@@ -176,7 +179,7 @@ async function settle(id: string, end: () => JobEnd, ids: { runId?: string; chat
   await flushHistory().catch(() => {});
   const result = end(), at = Date.now();
   let ended: Job | undefined;
-  await change(id, (j) => {
+  await changeJob(id, (j) => {
     const next = endJob(j, result, at, ids);
     ended = next === j ? undefined : next;
     return next;
@@ -228,11 +231,11 @@ async function follow(job: Job): Promise<boolean> {
 let looking = false;
 /** One look at every job under way. Nothing is asked when there is none. */
 export async function lookAtJobs(): Promise<void> {
-  if (looking || !jobs.peek().some(isWorking)) return;
+  if (looking || !jobs.peek().some(isRun)) return;
   looking = true;
   try {
     await learnRuns();
-    for (const job of jobs.peek().filter(isWorking)) {
+    for (const job of jobs.peek().filter(isRun)) {
       const late = Date.now() - job.startedAt > JOB_LOST_MS;
       if (!job.runId) {
         // No run, and no ask of this view: the view that asked was closed before the Agent took the job.
@@ -256,7 +259,7 @@ async function cancel(job: Job): Promise<void> {
 export async function stopJob(id: string): Promise<void> {
   const job = jobs.peek().find((j) => j.id === id);
   if (!job || !isWorking(job) || job.stopping) return;
-  try { await change(id, (j) => (isWorking(j) ? { ...j, stopping: true } : j)); } catch { mini.ui.toastError("Couldn’t stop that. Try again."); return; }
+  try { await changeJob(id, (j) => (isWorking(j) ? { ...j, stopping: true } : j)); } catch { mini.ui.toastError("Couldn’t stop that. Try again."); return; }
   asked.get(id)?.abort();
   if (!job.runId) await learnRuns().catch(() => {});
   const known = jobs.peek().find((j) => j.id === id);
@@ -284,7 +287,7 @@ export const jobTab = (job: Job): string | undefined => {
 
 const unsaved = () => mini.ui.toastError("Couldn’t save that. Try again.");
 /** Put the card away. The answer stays on the Answers page. */
-export const putAway = (id: string): Promise<void> => change(id, (j) => (isWorking(j) || j.seen ? j : { ...j, seen: true })).catch(unsaved);
+export const putAway = (id: string): Promise<void> => changeJob(id, (j) => (isWorking(j) || j.seen ? j : { ...j, seen: true })).catch(unsaved);
 export const forgetJob = (id: string): Promise<void> => changeJobs((list) => (list.some((j) => j.id === id && !isWorking(j)) ? removeJob(list, id) : list)).catch(unsaved);
 /** The same words again, as a new job. The old card goes. */
 export async function tryAgain(job: Job): Promise<void> { if (await startJob(job.ask)) await forgetJob(job.id); }

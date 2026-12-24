@@ -135,6 +135,7 @@ const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
+const LazyPageAnswerDialog = lazyModule(() => import("./PageAnswerDialog").then((m) => m.PageAnswerDialog));
 const LazyPageTablesDialog = lazyModule(() => import("./PageTablesDialog").then((m) => m.PageTablesDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
@@ -179,6 +180,7 @@ import { articleMenuOpened, canFollow, followSite } from "../articles";
 import { readPageAloud } from "../readAloud";
 import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../openPdf";
 import { PdfNote } from "./PdfNote";
+import { answerPanel, canAsk, endLost } from "../pageAnswer/ask";
 import { canTakeTables, tablesTab } from "../pageTables";
 import { allSitesFor, canAddSite, siteFor, siteMenuLabel, siteSearchPanel, startSiteSearches } from "../siteSearches";
 import { siteSuggestions, siteTarget } from "../core/siteSearch";
@@ -213,7 +215,7 @@ import { miniIsDark, watchDarkPages } from "../darkPagesLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
@@ -530,6 +532,7 @@ export function Main() {
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
+  const canAnswer = !stopped && !standalone && canAsk(tab, info);
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
@@ -674,7 +677,7 @@ export function Main() {
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     stops.push(startReadPages());
     stops.push(startReadLater());
-    if (!standalone) stops.push(startJobs()); // jobs given to Mini in the address field
+    if (!standalone) stops.push(startJobs(), mini.activeInterval(() => void endLost(), 60_000)); // jobs given to Mini in the address field, and answers from one page
     stops.push(startProjectTrail()); // Labs, Projects: which pages belong to the project the person is in
     stops.push(startTeamPages());
     stops.push(startTeamGroups());
@@ -1445,6 +1448,7 @@ export function Main() {
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     collect: canTake,
     tables: canTables,
+    pageAnswer: canAnswer,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
@@ -1597,6 +1601,7 @@ export function Main() {
         case "menu:markPage": if (tab) markUp(tab.id); break;
         case "menu:makeGuide": if (tab) makeGuide(tab.id); break;
         case "menu:collect": if (tab) collectFrom(tab.id); break;
+        case ANSWER_ITEM: if (tab && canAnswer) answerPanel.value = { url: tab.url, title: tab.title, tabId: tab.id }; break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
@@ -2079,6 +2084,7 @@ export function Main() {
             {tab && mode.value !== "iframe" && markupOn.value && canLassoRegion(tab) && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
             {tab && mode.value !== "iframe" && guideOn.value && canLassoRegion(tab) && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
             {tab && canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
+            {tab && canAnswer && <MenuItem icon="eye" onClick={() => { setMenu(null); answerPanel.value = { url: tab.url, title: tab.title, tabId: tab.id }; }}>{ANSWER_LABEL}</MenuItem>}
             {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
             {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
@@ -2154,6 +2160,7 @@ export function Main() {
       )}
       {pointedOut && <LazyDesignPickDialog />}
       {practised && <LazyPracticeDialog />}
+      {answerPanel.value && <LazyPageAnswerDialog />}
       {tablesTab.value && <LazyPageTablesDialog />}
       {siteSearchPanel.value && <LazySiteSearches />}
       {cardShown.value && <LazySiteCardDialog front={tab?.id} />}

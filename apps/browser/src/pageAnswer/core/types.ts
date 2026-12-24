@@ -20,6 +20,8 @@ export interface PageAnswer {
   by: "mini" | "model";
   /** With `none`: the page is longer than what was read of it. */
   partly?: true;
+  /** With `unsure`: the page was still filling in when its time was over. */
+  late?: true;
 }
 
 /** On a schedule: tell the person each time, or only when the answer is another one. */

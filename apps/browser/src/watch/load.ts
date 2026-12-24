@@ -44,7 +44,7 @@ async function fetched(ctx: LoadCtx, url: string): Promise<Loaded> {
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, enough: (r: Reading) => boolean = () => true): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const startedAt = Date.now();
   // One left over from a check that Mini's own end cut short.
@@ -69,7 +69,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
         if (r.ready && !readyAt) readyAt = now;
       }
       // Loaded, and its text has held still for a second; or it had its time to draw itself.
-      if (readyAt && (quiet >= 2 || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
+      if (readyAt && ((quiet >= 2 && last && enough(last)) || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
       if (over) break;
     }
   } finally {
@@ -81,15 +81,17 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
 }
 
 /**
+ * `enough`: whether a page whose text holds still has what the caller came for. One that says "Loading…" gets the rest of its time.
+ *
  * The page at `url`, or why it cannot be read. `via` is what worked last time. A page that has to be opened is still asked for plainly
  * first: only that answer says that the page is gone or the site is down.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number } } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean } = {}): Promise<Loaded> {
   const plain = await fetched(ctx, url);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
   if (plain.ok && !problem && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS);
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, o.enough);
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = readingProblem(page.reading, url);

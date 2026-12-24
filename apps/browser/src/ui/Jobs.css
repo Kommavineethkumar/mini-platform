@@ -11,6 +11,8 @@
 .job-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--ink); max-width: 80ch; }
 .job-strip .job-answer { max-height: min(30vh, 240px); overflow-y: auto; }
+.job-proof { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.job-proof q { color: var(--ink); overflow-wrap: anywhere; quotes: "“" "”"; }
 .job-problem { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .job-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
 .job-page { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; max-width: 220px; padding: 0 var(--sp-2) 0 var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; }

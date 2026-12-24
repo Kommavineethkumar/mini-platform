@@ -3,6 +3,8 @@
 //
 // The answer is the Agent's, and it read web pages to write it, so its words are shown as plain text and never as links. A page
 // stands under an answer only when the Browser saw this job open it: an address the answer merely names is not vouched for.
+import { readPageAnswer } from "../pageAnswer/core/answer";
+import type { PageAnswer, Speak } from "../pageAnswer/core/types";
 import { historyUrlKey } from "./history";
 import { isSearchPage, isSignInPage } from "./noteText";
 import type { HistoryEntry } from "./types";
@@ -28,6 +30,19 @@ export interface Job {
   cited?: true;
   /** The person pressed Stop and the run has not ended yet. */
   stopping?: true;
+  // ---- "Get one thing from a page" (pageAnswer/): no run of the Agent, the Browser reads that one page itself.
+  /** The page it is about. Its presence is what makes a row one of these. */
+  on?: JobPage;
+  /** What the page said, with the lines to check it by. `answer` has the same in words. */
+  said?: PageAnswer;
+  /** What it said before, when that was something else. */
+  was?: string;
+  /** Read by a visitor who is not signed in, not in the person's own tab. */
+  visitor?: true;
+  /** It comes again by itself: the page watch behind it (watch/). */
+  repeat?: { watch: string; when: string; speak: Speak };
+  /** It waits for the person's yes to have their AI service read the page. */
+  needs?: "model";
   /** The person put the card away. It stays on the Answers page. */
   seen?: true;
 }
@@ -132,8 +147,13 @@ function readJob(v: unknown): Job | undefined {
     return url && isWebUrl(url) ? [{ url, title: str(r?.title, 300) ?? displayUrl(url) }] : [];
   }).slice(0, PAGES_MAX);
   const runId = str(o.runId, 100), chatId = str(o.chatId, 200), answer = str(o.answer, ANSWER_MAX), problem = str(o.problem, 500);
+  const on = rec(o.on), onUrl = str(on?.url, 4_000), said = readPageAnswer(o.said), was = str(o.was, ANSWER_MAX), again = rec(o.repeat), watch = str(again?.watch, 80);
+  const page = onUrl && isWebUrl(onUrl) ? {
+    on: { url: onUrl, title: str(on?.title, 300) ?? displayUrl(onUrl) }, ...(said ? { said } : {}), ...(was ? { was } : {}), ...(o.visitor === true ? { visitor: true as const } : {}), ...(o.needs === "model" ? { needs: "model" as const } : {}),
+    ...(watch ? { repeat: { watch, when: str(again?.when, 80) ?? "", speak: again?.speak === "each" ? "each" as const : "different" as const } } : {}),
+  } : {};
   return {
-    id, ask, state: o.state as JobState, startedAt: o.startedAt,
+    ...page, id, ask, state: o.state as JobState, startedAt: o.startedAt,
     ...(typeof o.endedAt === "number" ? { endedAt: o.endedAt } : {}), ...(runId ? { runId } : {}), ...(chatId ? { chatId } : {}),
     ...(answer ? { answer } : {}), ...(problem ? { problem } : {}), ...(pages.length ? { pages } : {}),
     ...(o.cited === true ? { cited: true as const } : {}), ...(o.stopping === true ? { stopping: true as const } : {}), ...(o.seen === true ? { seen: true as const } : {}),

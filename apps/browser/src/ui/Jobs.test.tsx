@@ -118,7 +118,7 @@ describe("the Answers page", () => {
   it("offers no way to remove one under way", async () => {
     await seed(job("a"));
     await page();
-    expect(labels()).toEqual(["Stop"]);
+    expect(labels()).toEqual(["Get one thing from a page", "Stop"]);
     expect(jobs.value).toHaveLength(1);
   });
 });

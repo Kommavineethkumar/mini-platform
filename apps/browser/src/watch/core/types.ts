@@ -2,6 +2,7 @@
 // docs/design/page-watch.md is its documentation, and a change here is a change there. Types only, no code but the limits.
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
+import type { PageAnswer, Speak } from "../../pageAnswer/core/types";
 
 /** What a watch waits for, as Mini understood the person's words (core/rule.ts). */
 export type Rule =
@@ -10,7 +11,9 @@ export type Rule =
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
   /** Only a reader can tell: the person's own words go to their model, with the page's lines as data (core/meaning.ts). */
-  | { kind: "meaning" };
+  | { kind: "meaning" }
+  /** Not whether something happened, but what the page says: `ask` is the one thing wanted from it (docs/design/page-answers.md). */
+  | { kind: "answer"; speak: Speak };
 
 /** on: checked on its schedule. paused: by the person. done: it matched, and was to tell once. ended: its last day passed. */
 export type WatchStatus = "on" | "paused" | "done" | "ended";
@@ -92,6 +95,8 @@ export interface Watch {
   met?: boolean;
   matches: number;
   lastMatch?: { at: number; quote?: string };
+  /** With the rule `answer`: what the page said at the last good check. Its words are the page's. */
+  answer?: PageAnswer;
   /** What worked last time, so the next check starts there. */
   via?: Via;
   /** A finding that waits for a second look before it counts (core/step.ts). */
@@ -134,6 +139,9 @@ export interface WatchEvent {
   added?: string[];
   gone?: string[];
   problem?: ProblemCode;
+  /** With the rule `answer`: what the page says now, and what it said before when that was something else. Untrusted. */
+  answer?: PageAnswer;
+  was?: PageAnswer;
 }
 
 /** A page as one check read it. */

@@ -28,6 +28,7 @@ import { TEAM_PAGES_ROOM } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { answerActions } from "./pageAnswer/worker";
 import { watchActions } from "./watch/worker";
 
 interface Ctx {
@@ -199,6 +200,8 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActions,
+  /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
+  ...answerActions,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
