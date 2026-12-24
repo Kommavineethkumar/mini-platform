@@ -46,7 +46,7 @@ describe("works with and inside this app (AK5)", () => {
   });
   it("describes what is inside from the manifest", () => {
     const lines = insideApp({ views: [{ id: "a", title: "Board", slots: ["pane"] }, { id: "b", title: "Stats", slots: ["pane"] }] as never, actions: [{ id: "x" }] as never, entry: { worker: "w.js" } });
-    expect(lines).toEqual(["2 screens: Board, Stats", "1 action that people, agents and the CLI can call", "A background worker"]);
+    expect(lines).toEqual(["2 screens: Board, Stats", "1 thing it can do when you or an agent ask", "A part that works in the background"]);
   });
 });
 

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "sha256": "4cfeb33046451648986e40ba31cdcc7984906a54e956a18d295c61f7d85bdf8c",
     "size": 2461849,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.31.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15348,7 +15348,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
         },
         {
           "id": "host.webview",
@@ -15630,14 +15630,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.6.1",
+    "version": "1.7.0",
     "sha256": "e4982f2a3bf701e8505a4cc54a8a22c2c1906283208821c0036018ffda35b8a5",
     "size": 1122863,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.6.1",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50451,6 +50451,250 @@
     }
   },
   {
+    "packageId": "dev.mini.tables",
+    "version": "0.3.0",
+    "sha256": "7af5e2f13b1fe89037007120750a288135ab873b4eb7edef5f68a1f86b1d0647",
+    "size": 286994,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.tables",
+      "name": "Tables",
+      "version": "0.3.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Tables",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "tables.open.v1",
+          "title": "Open a table",
+          "description": "Shows a CSV or Excel file of the workspace to the person in Tables. It only opens the view: nothing that is in the file is answered.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Opens {path} in Tables; a table that is open now stays open behind it, with its changes"
+          },
+          "handler": "ui"
+        },
+        {
+          "id": "tables.choose.v1",
+          "title": "Choose a table to open",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.find.v1",
+          "title": "Find in the table",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.ask.v1",
+          "title": "Ask about the table",
+          "description": "Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.launcher.open.v1",
+          "title": "Table files in the launcher",
+          "description": "The table files opened lately and the ones found in the workspace, as a screen of Mini's launcher, for the person only.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.forget.v1",
+          "title": "Remove a table from the recent list",
+          "description": "Takes a file off the list of tables opened lately. The file itself is never touched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes {path} off the list of tables opened lately; the file itself is never touched"
+          },
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "open",
+            "title": "Open a table",
+            "subtitle": "Look through a CSV or Excel file, or ask it something",
+            "icon": "grid",
+            "keywords": [
+              "spreadsheet",
+              "excel",
+              "csv",
+              "xlsx",
+              "sheet",
+              "workbook",
+              "budget",
+              "total",
+              "add up",
+              "average",
+              "filter",
+              "ask"
+            ],
+            "mode": "screen",
+            "action": "tables.launcher.open.v1"
+          }
+        ]
+      },
+      "topbar": {
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open a table",
+            "icon": "folder",
+            "action": "tables.choose.v1"
+          },
+          {
+            "id": "ask",
+            "title": "Ask about the table",
+            "icon": "chat",
+            "action": "tables.ask.v1"
+          },
+          {
+            "id": "find",
+            "title": "Find in the table",
+            "icon": "search",
+            "action": "tables.find.v1"
+          }
+        ]
+      },
+      "intents": [
+        {
+          "intent": "open.file",
+          "title": "Open in Tables",
+          "view": "main",
+          "types": [
+            "text/csv",
+            "text/tab-separated-values",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ],
+          "extensions": [
+            "csv",
+            "tsv",
+            "xlsx"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "askModel",
+          "type": "boolean",
+          "title": "Use my model when a question is not clear",
+          "description": "Tables reads your questions on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+          "default": true
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "rw",
+          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change and the answers you keep"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember the tables you opened, where you were in them, and changes you have not saved yet, on this device"
+        },
+        {
+          "id": "model",
+          "reason": "Work out what you mean when a question about a table is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "Open a table",
+          "reason": "Show the tables you have open in Mini's sidebar",
+          "privacy": "private"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.teamboard",
     "version": "1.11.0",
     "sha256": "8bf1e9c074b83373210f44b53e2a84efbee1ecda30fd7425a580f6e1df4255e2",
@@ -56409,14 +56653,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "sha256": "0e0c6a61b001e670acf2b3e9ecfd4913cd3ef4b88ae2c47c253413b3e47ced92",
     "size": 289387,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.5.0",
+      "version": "2.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
