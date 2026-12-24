@@ -1860,9 +1860,6 @@ button.todo-strip:hover { background: var(--hover); }
 /* Labs: Live board (labsLiveBoard): the strip that says which board a task is drawn on, where it stands, and its controls. */
 .bd-strip { display: flex; flex-direction: column; gap: var(--sp-1); background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
 .bd-strip.ask { background: transparent; box-shadow: none; padding: 0 var(--sp-25); }
-/* A running task that is not on a board has nothing to report: one quiet line with its one offer, not a card over the message box. */
-.bd-strip.none { flex-flow: row wrap; align-items: center; justify-content: space-between; background: transparent; box-shadow: none; padding: 0 var(--sp-25); }
-.bd-strip.none .bd-line { color: var(--muted); font-size: var(--fs-sm); }
 .bd-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .bd-line { min-width: 0; color: var(--ink); font-size: var(--fs-body); }
 .bd-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hair2); }
