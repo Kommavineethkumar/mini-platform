@@ -666,7 +666,7 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
-        ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>
         : notes
         ? null
         : st?.state === "brought" || (results && admitted)

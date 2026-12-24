@@ -1,7 +1,8 @@
 // Rooms layout (docs/design/mini-vision/ROOMS-SPEC.md): the sidebar as a set of rooms, each a saved arrangement of panes
 // drawn as a tiny copy of the screen. The room you are in sits on top as a big miniature you can focus, resize and drop
 // on; the other rooms are rows with a small miniature, one click from being back on screen exactly as you left them.
-// Under the rooms: what the current room holds, then the hallway (tabs in no room). The model is state/rooms.ts, the
+// Under the rooms: what the current room holds, then the tabs in no room ("Not in a room"; the spec and the code call it
+// the hallway). The model is state/rooms.ts, the
 // store state/roomsStore.ts, the miniature Miniature.tsx. Styles: rooms.css.
 import "./rooms.css";
 import { Fragment } from "preact";
@@ -17,7 +18,7 @@ import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
   hiddenKinKeys, kinSeenNames, placeRooms, roomEntries, roomFromStack, roomLayoutEntries, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
-import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
+import { allTabs, NO_ROOM, NO_ROOM_NOW, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
 import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
@@ -158,8 +159,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     return () => el.removeEventListener("keydown", onKey);
   }, []);
 
-  // ---- the room you are in, or Loose
-  const loose = !cur && !empty ? roomFromArrangement(l, roomEntries.value, { maxCols, now: 0 }, { id: "rm_loose000", name: "Loose", origin: "save", focusedId: fid }) : null;
+  // ---- the room you are in, or the panes on screen that no room keeps (the spec's "Loose")
+  const loose = !cur && !empty ? roomFromArrangement(l, roomEntries.value, { maxCols, now: 0 }, { id: "rm_loose000", name: NO_ROOM_NOW, origin: "save", focusedId: fid }) : null;
   const top = cur ? (
     <section class="rm-here" aria-label={`In ${cur.name}`}>
       <header class="rm-head">
@@ -187,9 +188,9 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
     </section>
   ) : loose ? (
-    <section class="rm-here loose" aria-label="Loose">
+    <section class="rm-here loose" aria-label={NO_ROOM_NOW}>
       <header class="rm-head">
-        <span class="rm-name static">Loose</span>
+        <span class="rm-name static">{NO_ROOM_NOW}</span>
         <button type="button" class="rm-save" onClick={saveAndName}><Icon name="plus" size={12} />Save as room</button>
       </header>
       <Miniature room={loose} size="big" loose focusKey={focusKey} ring={ring} />
@@ -368,14 +369,14 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} more={threadMore} all={threadAll} here={cur} /> : null;
       })()}
 
-      <section class="rm-hall" aria-label="Hallway">
+      <section class="rm-hall" aria-label={NO_ROOM}>
         <div class="rm-hall-head" data-over={hallOver ? "" : undefined}
           onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (!hallOver) setHallOver(true); }}
           onDragLeave={() => setHallOver(false)}
           onDrop={(ev: DragEvent) => { const src = sbDrag.value; setHallOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToHallway(src); }}>
           <button type="button" class="t" aria-expanded={hallOpen} onClick={toggleHall}>
             <span class="sb-fstack">{hall.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-            Hallway <span class="sb-meta num">{hall.loose.length}</span>
+            {NO_ROOM} <span class="sb-meta num">{hall.loose.length}</span>
           </button>
         </div>
         {/* Kin (labs.kin): the loose tray's offer lines, the palette's sets in the tray's order, folded or not, as the tray's. */}
@@ -784,7 +785,7 @@ function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {rows.length ? rows.map((x) => (
         // Each row is its own list for Alt+arrow reorder: the order here is by time, not one an app keeps.
         <EntryRow key={keyOf(x.entry)} node={{ entry: x.entry, children: [] }} onMenu={onMenu} snooze sibs={`rooms:all:${keyOf(x.entry)}`}
-          meta={<span class="rm-where">{x.roomName}</span>} metaLabel={x.roomId ? `in ${x.roomName}` : "in the hallway"} />
+          meta={<span class="rm-where">{x.roomName}</span>} metaLabel={x.roomId ? `in ${x.roomName}` : "not in a room"} />
       )) : <p class="rm-flat-empty">No tabs open in any room.</p>}
     </section>
   );
