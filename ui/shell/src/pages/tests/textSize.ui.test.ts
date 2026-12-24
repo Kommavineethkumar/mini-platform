@@ -29,15 +29,15 @@ const selected = () => control()?.querySelector('[aria-checked="true"]')?.textCo
 const pick = (label: string) => act(() => [...control()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === label)!.click());
 
 describe("Settings › Appearance › Text size", () => {
-  it("offers Small, Default, Large and Larger beside Font, App icons and Density, Default first time", async () => {
+  it("offers Small, Default, Large and Larger with Theme and Accent colour, Default first time", async () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     expect([...control()!.querySelectorAll('[role="radio"]')].map((b) => b.textContent)).toEqual(["Small", "Default", "Large", "Larger"]);
     expect(selected()).toBe("Default");
-    // The page starts with Theme; the size heads the card of text, icons and spacing.
+    // The page starts with Theme; the size is in its card, over the drawn example that follows all three.
     const titles = (box: ParentNode | null | undefined) => [...(box?.querySelectorAll(".set-row") ?? [])].map((r) => r.querySelector(".ti")?.textContent?.replace(/\?$/, ""));
     expect(titles(root)[0]).toBe("Theme");
-    expect(titles(control()?.closest(".set-group"))).toEqual(["Text size", "Font", "App icons", "Density"]);
+    expect(titles(control()?.closest(".set-group"))).toEqual(["Theme", "Accent colour", "Text size"]);
   });
 
   it("scales Mini's text at once and keeps the choice on this device", async () => {
