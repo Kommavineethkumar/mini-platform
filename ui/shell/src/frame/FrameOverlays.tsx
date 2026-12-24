@@ -62,6 +62,7 @@ import { MoltMount } from "./Molt"; // An open app's new version changes in plac
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { widgetGlanceOpen } from "../state/widgetGlance";
 import { comingSheet } from "../state/comingStore";
+import { awaySheet, wireCover } from "../state/coverStore";
 import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
@@ -90,6 +91,7 @@ const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) =
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
+const AwayDialog = lazyComponent(() => import("./AwayDialog").then((m) => m.AwayDialog));
 const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.WrapUpDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
@@ -110,6 +112,7 @@ function DiscussionMount() {
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); }), []);
+  useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
@@ -152,6 +155,7 @@ export function Overlays() {
       {handSheet.value && <HandWorkDialog />}
       {wrapSheet.value && <WrapUpDialog />}
       {comingSheet.value && <ComingDialog />}
+      {awaySheet.value && <AwayDialog />}
       {helpSheet.value && <FirstDayDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}

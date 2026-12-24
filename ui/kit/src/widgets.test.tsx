@@ -517,3 +517,26 @@ describe("doing things in place", () => {
     expect(root.querySelector("form")).toBeNull();
   });
 });
+
+describe("rows held back", () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({ title: `Row ${i + 1}` }));
+  const shown = () => root.querySelectorAll(".wv-title").length;
+  const draw = (d: Partial<WgData>, open: boolean, toggle = vi.fn()) => { render(<WidgetBody data={{ kind: "list", items: rows, ...d }} rows={4} unfold={{ open, toggle }} />, root); return toggle; };
+
+  it("are a button that says how many, and stay in the same place to fold again", () => {
+    const toggle = draw({}, false), more = root.querySelector<HTMLButtonElement>("button.wv-more")!;
+    expect([shown(), more.textContent, more.getAttribute("aria-expanded")]).toEqual([4, "Show 2 more", "false"]);
+    more.click();
+    expect(toggle).toHaveBeenCalledTimes(1);
+    draw({}, true);
+    expect([shown(), root.querySelector("button.wv-more")]).toEqual([6, more]);
+    expect(more.textContent).toBe("Show fewer");
+  });
+
+  it("are counted in words where the app never sent them, and no button shows for nothing", () => {
+    draw({ value: 20 }, true);
+    expect([shown(), root.querySelector("div.wv-more")?.textContent]).toEqual([6, "+14 more"]);
+    draw({ items: rows.slice(0, 3) }, false);
+    expect(root.querySelector(".wv-more")).toBeNull();
+  });
+});

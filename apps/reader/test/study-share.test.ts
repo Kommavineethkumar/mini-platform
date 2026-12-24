@@ -1,7 +1,7 @@
 // Excerpts leave the Reader (study/share.ts): what Notes, the Agent and the clipboard are given, and what stays.
 import { describe, expect, it } from "vitest";
 import { addExcerpt, setNote, studyMap, type NewExcerpt, type Study } from "../src/study/model";
-import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsMarkdown, mapDoc, notesCapture, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsMarkdown, mapDoc, notesCapture, sessionSend, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
 import { citesOf } from "../../notes/src/sources/parse";
 import { must } from "./labs-kit";
 
@@ -14,6 +14,19 @@ const cells = (): ShareDoc => {
   return mapDoc(CELLS, studyMap(s, [{ title: "One", page: 1, level: 0 }, { title: "Two", page: 10, level: 0 }]));
 };
 const other = (): ShareDoc => shareDoc({ title: "Plants", path: "plants.pdf" }, study(n(7, "Leaves are green.")).excerpts);
+
+describe("Talk about these in a session", () => {
+  it("a card for each passage in order, with its PDF and page, and none of the person's own words", () => {
+    const got = must(sessionSend([cells(), other()]));
+    expect(got).toEqual({ from: "reader", title: "Excerpts from 2 PDFs", cards: [
+      { text: "Cells divide.", from: { kind: "document", path: "papers/cells.pdf", page: 3, title: "Cells [2nd ed.]", quote: "Cells divide." } },
+      { text: "Mitosis has four phases.", from: { kind: "document", path: "papers/cells.pdf", page: 12, title: "Cells [2nd ed.]", quote: "Mitosis has four phases." } },
+      { text: "Leaves are green.", from: { kind: "document", path: "plants.pdf", page: 7, title: "Plants", quote: "Leaves are green." } },
+    ] });
+    expect(sessionSend([other()])?.title).toBe("Plants");
+    expect(sessionSend([shareDoc(CELLS, [])])).toBeNull();
+  });
+});
 
 describe("Send to Notes", () => {
   it("one note: chapters in order, own words first, each quote with the source line Notes reads back", () => {

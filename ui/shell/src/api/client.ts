@@ -927,7 +927,8 @@ export const api = {
   declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
   /** Forgive a rewind of a step the line approved: the red tick becomes a ring and counts as clean. It never widens anything. */
   forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
-  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
+  /** `pending`: every one that waits (the host's most, 1,000), since the oldest are the first to run out. `all`: the host's newest 200. */
+  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status, limit: status === "pending" ? 1000 : undefined })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>

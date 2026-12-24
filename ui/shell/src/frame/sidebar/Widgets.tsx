@@ -50,6 +50,8 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const [detail, setDetail] = useState(false);
   const [opened, setExpanded] = useState(false);
   const expanded = opened || !!one;
+  // Every row of a list, until the card is folded. A line typed into the card's own box shows them too: what it added may be the last.
+  const [all, setAll] = useState(false);
   const ask = choiceAsk.value;
   const hold = !!menu || detail || (ask?.kind === "placed" && ask.id === w.id);
   useEffect(() => { one?.onHold(hold); return () => one?.onHold(false); }, [hold]);
@@ -104,7 +106,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       <header class="sw-h">
         <div class="sw-main">
           {one ? <div class="sw-title sw-title-one">{heading}</div> : (
-            <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); }} aria-expanded={expanded}>
+            <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); setAll(false); }} aria-expanded={expanded}>
               {heading}
               <Icon name={expanded ? "up" : "down"} size={12} />
             </button>
@@ -126,7 +128,8 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
         ) : f?.level === "redacted" && f.data ? (
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
-          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} />
+          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} unfold={{ open: all, toggle: () => setAll(!all) }}
+            onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}

@@ -6,6 +6,7 @@ import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type Not
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { sentKey, wayKey } from "./board/send";
+import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
@@ -17,6 +18,8 @@ import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from ".
 import { rewordIn, undoReword } from "./todos/move";
 import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, noteChoices, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
+import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
+import { MEETING_KEY } from "./meeting/record";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
 import { copiedText, copyAsk } from "./copyNote";
@@ -657,6 +660,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.add.v1": (input, ctx) => addToMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.undo.v1": (input, ctx) => undoAdd(input, ctx, meetingStore(ctx)),
+  "notes.board.source.v1": (input, ctx) => decisionOrigin(input, ctx, manyReader(ctx)),
   /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
   async "notes.todos.ticked.v1"(input, ctx) {
     const since = input?.since;
@@ -685,6 +689,14 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     const all: OpenTodo[] = [];
     await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...openTodos(liveIn(rows), ask, dayOf(new Date(now)))); });
     return openAnswer(all, ask.limit);
+  },
+  /** Open to-dos that name someone on an event, for the event's dialog in Schedule (todos/about.ts). The whole library, read only. */
+  async "notes.todos.about.v1"(input, ctx) {
+    if (!mayAskAbout(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Schedule and you can ask what is open with someone. Use notes.todos.open.v1."), { code: "forbidden" });
+    const { people, limit } = aboutAsk(input), all: AboutFound[] = [];
+    const days = meetingDays((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: MEETING_KEY }))?.value);
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...todosAbout(liveIn(rows), people, days)); });
+    return aboutAnswer(all, limit);
   },
   /**
    * Text added to a running note (append.ts), by its id or its title. Saved by the update and create actions themselves, so

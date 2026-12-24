@@ -24,7 +24,7 @@ import { changePrivate, privateKey, readPrivate } from "./privateWork";
 import type { LauncherAnswer, WidgetChoice } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, validState } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, savedBoard } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
@@ -168,6 +168,8 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
       if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
       return r.swapped;
     },
+    swapMany: async (key, expected, entries, deleteKeys) =>
+      (await ctx.cap<{ swapped?: unknown }>("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(expected) }, entries, deleteKeys }))?.swapped === true,
   };
 }
 
@@ -599,8 +601,8 @@ export default defineWorker<Actions>({
 
   /** What importing a file would do. Only reads: it never makes the first personal board. */
   async "teamboard.import.preview.v1"(input, ctx) {
-    const { store, ws } = importBoard(ctx), saved = await store.get<unknown>(personalKey(ws));
-    return previewImport(validState(saved) ? saved : { v: 1, seq: 0, createdAt: 0, tasks: [], comments: [] }, ws, input);
+    const { store, ws } = importBoard(ctx);
+    return previewImport((await savedBoard(store, ws)) ?? { v: 1, seq: 0, createdAt: 0, tasks: [], comments: [] }, ws, input);
   },
 
   async "teamboard.import.v1"(input, ctx) {

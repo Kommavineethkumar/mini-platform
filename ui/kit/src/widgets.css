@@ -289,6 +289,9 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wg[data-wsize="m"] .wg-hd, .wg[data-wsize="s"] .wg-hd { margin-bottom: var(--sp-15); }
 .wv-more { font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); padding: 5px 0 0; }
 .wv-more-li { border-bottom: 0; }
+.wv-more-b { border: 0; background: none; font-family: inherit; text-align: start; border-radius: var(--r-sm); padding: var(--sp-1) 0; }
+.wv-more-b:hover { color: var(--wv-ink); }
+.wv-more-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .wg[data-wsize="m"] .wv-more { padding-top: 1px; }
 /* One row tall, so its parts stand a little closer: with larger text that is a row more. */
 .wg[data-wsize="m"] .wv-acts, .wg[data-wsize="m"] .wv-main:has(.wv-list) + :is(.wv-foot, .wv-foot-line) { margin-top: var(--sp-05); }
