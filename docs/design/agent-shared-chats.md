@@ -71,7 +71,8 @@ A personal workspace has no teammates, so none of it is there. People who can on
 
 The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
 the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
-is on screen is what goes; the dialog says when that happened and asks the person to read the rest.
+is on screen is what goes; the dialog says when that happened and asks the person to read the rest. The words a person writes for the team (a name, a note, a suggestion, a prompt, a guideline, a question or an
+answer) are not sent when they seem to hold one, and the person is told.
 
 Refused, with the reason: a chat kept in a project when that project is not the one open, a chat that was private or kept in a Room, a
 bot's, a mail or a task's chat, and one with a part that is no longer saved, since Mini can't check what was in it. An answer still being

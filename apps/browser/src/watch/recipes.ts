@@ -35,7 +35,7 @@ export const watchChoices = {
   async "browser.watch.choices.v1"(_input: unknown, ctx: Caller) {
     const a = ctx.actor;
     if (ctx.task || !(a?.kind === "user" || (a?.kind === "app" && (a.appId === RECIPES || a.appId === BROWSER)))) throw Object.assign(new Error("Only Recipes' own screen can ask for this. Use browser.watch.list.v1."), { code: "forbidden" });
-    const watches = (await readWatches(ctx)).filter((w) => w.status === "on" || w.status === "paused");
+    const watches = (await readWatches(ctx)).filter((w) => w.tell !== "off" && (w.status === "on" || w.status === "paused"));
     return {
       watches: watches.sort((x, y) => y.createdAt - x.createdAt).map((w) => ({
         id: w.id, title: w.title || hostName(w.url), url: w.url, setBy: setBy(w), looksFor: ruleWords(w.rule, w.ask),

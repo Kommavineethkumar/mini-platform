@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
-import { countWord, paymentWords, questionWords } from "./words";
+import { foundWords, paymentWords, questionWords } from "./words";
 
 /** Entries drawn at first; a button draws the rest. */
 const FIRST = 120;
@@ -42,6 +42,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   const wanted = plain(query).split(/\s+/).filter(Boolean);
   const found = wanted.length ? rows.filter((r) => wanted.every((w) => r.words.includes(w))) : rows;
   const shown = all ? found : found.slice(0, FIRST);
+  const comesTo = wanted.length ? foundWords(found.map(({ e }) => ({ kind: e.kind, value: minorOf(e.value, g.currency), mine: minorOf(e.shares?.find((s) => s.person === mine)?.part ?? 0, g.currency) })), g.currency, say, !!mine) : "";
   const days = [...new Set(shown.map((r) => r.e.date))];
 
   // When the entry the keyboard was on is gone, the one that took its place is next.
@@ -69,7 +70,8 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
     <div ref={box} class="days" onKeyDown={onKeyDown}>
       {(rows.length >= SEARCH_FROM || query) && <Field ariaLabel="Search costs" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
-      <p class="sr-only" role="status">{wanted.length && found.length ? `${countWord(found.length, "entry", "entries")} found` : ""}</p>
+      {/* Always there, so that a screen reader hears it change. */}
+      <p class={comesTo ? "found muted" : "sr-only"} role="status">{comesTo}</p>
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
       {days.map((d) => (
         <section key={d}>

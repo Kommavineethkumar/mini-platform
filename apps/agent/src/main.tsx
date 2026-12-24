@@ -17,12 +17,14 @@ import { installLinkOpen } from "./ui/openLink";
 import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
+import { installPageWatch } from "./ui/pageafter/watch";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
 import { offerSelectionWords } from "./ui/selectionWords";
 import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPageDrops } from "./ui/pageDrop";
+import { watchFileDrops } from "./ui/fileDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { answerChanges } from "./changesLink";
@@ -108,6 +110,7 @@ async function boot() {
   // So does an item of the team, in its own app.
   installItemOpen(c);
   installToTerminal(c, runShown);
+  installPageWatch(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the
@@ -185,6 +188,8 @@ async function boot() {
   offerSelectionWords(mini);
   // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
   watchPageDrops(c, mini.pages);
+  // So does a file dragged out of Files, as a file picked by its path does.
+  watchFileDrops(c, mini.files);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.

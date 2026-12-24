@@ -20,10 +20,10 @@ import { sidebarCommand } from "./commands";
 import { useNearRow } from "./nearRows";
 import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
-import { repeatSaid } from "@mini/types/snoozeRepeat";
-import { actOnRows, closeRows, compareRows, mayRepeat, pickedWith, sharedActs, SNOOZE_STOP, snoozeRows } from "./pickedActs";
+import { latestAhead, repeatSaid } from "@mini/types/snoozeRepeat";
+import { actOnRows, closeRows, compareRows, mayRepeat, mayWait, pickedWith, sharedActs, SNOOZE_STOP, snoozeRows, snoozeRowsUntilChange } from "./pickedActs";
 import { Spark } from "./Spark";
-import { handPages, pageOfRow, takersFor } from "../../state/pageTakers";
+import { carriedBy, handOver, takersFor, takesCarried } from "../../state/pageTakers";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDragAll, sbDrop, sbKeyLift, startDrag } from "./dnd";
 import { mayHaveLiveCard } from "../../state/siteCard";
@@ -57,8 +57,8 @@ export function Moon({ size = 13 }: { size?: number }) {
 
 /** What a row under Later says on its right: when it comes back, with a mark when it does so again and again. */
 export const laterMeta = ({ entry, label }: { entry: SbEntry; label: string }): { metaLabel: string; meta: ComponentChildren } => ({
-  metaLabel: `Snoozed until ${label}${entry.snoozeRepeat ? `, comes back ${repeatSaid(entry.snoozeRepeat)}` : ""}`,
-  meta: <span class="sb-meta hx" title={entry.snoozeRepeat ? `Comes back ${repeatSaid(entry.snoozeRepeat)}` : undefined}>{entry.snoozeRepeat && <><Icon name="refresh" size={10} />{" "}</>}{label}</span>,
+  metaLabel: entry.snoozeChange ? `Snoozed until it changes${entry.snoozeChange.latest ? `, or ${label} at the latest` : ""}` : `Snoozed until ${label}${entry.snoozeRepeat ? `, comes back ${repeatSaid(entry.snoozeRepeat)}` : ""}`,
+  meta: entry.snoozeChange ? <span class="sb-meta hx" title={entry.snoozeChange.latest ? `Or ${label} at the latest` : undefined}>When it changes</span> : <span class="sb-meta hx" title={entry.snoozeRepeat ? `Comes back ${repeatSaid(entry.snoozeRepeat)}` : undefined}>{entry.snoozeRepeat && <><Icon name="refresh" size={10} />{" "}</>}{label}</span>,
 });
 
 /** What the glyph on a row that is on screen says, for assistive technology and the row's own label. */
@@ -400,6 +400,7 @@ export function SnoozeMenu({ e, many, x, y, onClose, onPick }: { e: SbEntry; man
       {choices.map((c) => (
         <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void snoozeRows(many ?? [e], c.until); }}>{c.label}</MenuItem>
       ))}
+      {(many ?? [e]).every(mayWait) && <MenuItem icon="eye" onClick={() => { onClose(); void snoozeRowsUntilChange(many ?? [e], latestAhead(now.value)); }}>When it changes</MenuItem>}
       {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>{(many ?? [e]).every(mayRepeat) ? "Pick a time or repeat…" : "Pick a time…"}</MenuItem></>}
       {!many && e.snoozeRepeat && mayRepeat(e) && <MenuItem icon="refresh" sub={`Comes back ${repeatSaid(e.snoozeRepeat)}`} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: SNOOZE_STOP }); }}>Stop repeating</MenuItem>}
     </Popover>
@@ -548,9 +549,9 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const hasDanger = canClose || dangerActs.length + runDangerActs.length > 0;
   const takerRows = takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
     // The row as it is now: one that turned private, closed or went elsewhere while the menu was open is not handed over.
-    const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), sent = now && now.url === e.url ? pageOfRow(now) : null;
+    const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), sent = now && now.kind === e.kind && now.url === e.url ? carriedBy(null, [now]) : null;
     onClose();
-    if (sent) void handPages(t.item, [sent], { source: e.ownerInstance });
+    if (sent && takesCarried(t.item.id, sent)) void handOver(t.item, sent, { source: e.ownerInstance });
   }}>{t.words}</MenuItem>);
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
