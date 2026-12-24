@@ -3,7 +3,7 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { cadenceWords, orderQuietFirst, readingTime } from "./core/cadence";
 import { watchedFirst } from "./core/chosen";
-import { openPost, openSaved } from "./core/open";
+import { openPost, openSaved, openSite } from "./core/open";
 import type { Post, SavedPage, Site } from "./core/types";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
@@ -46,6 +46,25 @@ export const savedScreen = (pages: readonly SavedPage[]): LauncherAnswer =>
 /** The ones a search found, best first. Each opens where the words stand. */
 export const foundPages = (found: readonly { page: SavedPage; line?: string }[], query: string): LauncherAnswer =>
   savedList(found.slice(0, LAUNCHER_ROWS).map(({ page, line }) => pageItem(page, line, oneLine(query, 200))), { title: "No saved pages match", text: "Every word has to be there. Try fewer words." });
+
+function siteItem(s: Site): LauncherItem {
+  return {
+    id: `site.${s.id}`, title: oneLine(s.title, 200) || "Untitled", subtitle: "Site you follow", icon: "reader",
+    actions: [{ do: "open", title: "Show its posts", icon: "reader", view: "main", params: openSite(s.id) }, ...siteActions(s.home)],
+  };
+}
+
+/** The most rows a launcher answer holds. */
+const FOUND_ROWS = 200;
+/** For the launcher's search: sites and saved pages, those named by the words first. Mini keeps the ones that fit. */
+export function findScreen(sites: readonly Site[], pages: readonly SavedPage[], query: string): LauncherAnswer {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean), named = (i: LauncherItem) => { const t = `${i.title} ${i.subtitle ?? ""}`.toLowerCase(); return words.every((w) => t.includes(w)); };
+  const all = [...sites.map(siteItem), ...pages.map((p) => pageItem(p))];
+  return {
+    screen: "list", placeholder: "Find a site or a saved page", items: (all.length > FOUND_ROWS ? [...all.filter(named), ...all.filter((i) => !named(i))] : all).slice(0, FOUND_ROWS),
+    empty: { title: "Nothing here yet", text: "Follow a site or save a page in Articles." },
+  };
+}
 
 function postItem(p: Post): LauncherItem {
   const time = readingTime(p.words), summary = oneLine(p.summary, 200);

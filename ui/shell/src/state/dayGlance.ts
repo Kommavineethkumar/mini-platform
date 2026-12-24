@@ -46,6 +46,8 @@ export interface Thing {
   link?: string;
   /** The found thing its row is, as a search would find it. A reminder has none: no app shows it. */
   hit?: CrossHit;
+  /** A reminder as its app gave it, for what can be done with it. */
+  row?: Record<string, unknown>;
 }
 export interface Span { start: number; end: number }
 
@@ -217,7 +219,7 @@ export function readReminders(out: unknown, appId: string, now: number): Known {
   const known = nothing();
   for (const r of rowsOf(out, "reminders")) {
     const at = num(r.nextAt), title = oneLine(r.text);
-    if (at !== null && at > now && str(r.id) && title) known.things.push({ kind: "reminder", ref: str(r.id), title, appId, day: startOfDay(at), at, end: null, late: false, over: false, who: "", where: "" });
+    if (at !== null && at > now && str(r.id) && title) known.things.push({ kind: "reminder", ref: str(r.id), title, appId, day: startOfDay(at), at, end: null, late: false, over: false, who: "", where: "", row: r });
   }
   return known;
 }
