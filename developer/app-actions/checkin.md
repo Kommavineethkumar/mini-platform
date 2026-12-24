@@ -2,11 +2,12 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release. Its id is `dev.mini.checkin`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release. Its id is `dev.mini.checkin`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
 | [Draft a check-in](#draft-a-check-in) | Drafts a check-in from your tasks: what was finished since your last check-in (or in the last 7 days), what is likely next, at most 7, and what is blocked. | Reads |
+| [Who has what while somebody is away](#who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
 | [Preview a recurring project check](#preview-a-recurring-project-check) | Shows what a weekly check of overdue test tasks and stale reviews would gather, who would read it and when it runs, without saving anything. | Reads |
 | [List recurring project checks](#list-recurring-project-checks) | Recurring checks with when they run next, what each run gathered, what failed and who saw the result. | Reads |
 | [Schedule a recurring project check](#schedule-a-recurring-project-check) | Saves and schedules the previewed check for the current project. | Changes |
@@ -32,6 +33,28 @@ const out = await ctx.invoke("checkin.draft.v1", {});
 It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Who has what while somebody is away
+
+`checkin.handovers.list.v1`
+
+What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. Goes by what this computer last saw, so `known` is false until Check-ins has been open here.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("checkin.handovers.list.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `known` | boolean |  |
+| `handovers` | list |  |
+| `untrusted` | object |  |
 
 ## Preview a recurring project check
 
@@ -124,7 +147,7 @@ const out = await ctx.invoke("checkin.check.pause.v1", { checkId: "<its id>", pa
 
 `checkin.days.remind.v1`
 
-Runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in or said Not today. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.
+Runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in, said Not today or are away by their own Schedule. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

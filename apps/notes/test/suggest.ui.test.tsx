@@ -246,7 +246,7 @@ describe("the card, once somebody decided", () => {
     expect(row()).toEqual(was);
     // What a press does then is said in its name.
     expect(buttons(priya)).toEqual(["Reply", "Reply and decline", "Reply and accept"]);
-    expect(card(priya).querySelector("textarea")?.placeholder).toContain("sends it too");
+    expect(card(priya).querySelector("textarea")?.placeholder).toContain("say why with Accept or Decline");
   });
 });
 
