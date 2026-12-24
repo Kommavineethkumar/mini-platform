@@ -30,6 +30,8 @@ other way round, except by saving files. This page says what a person can do now
 The copy is an app of its own, with its own id. Making it does not change the app it came from, and nothing is installed, shared or
 shown to a team.
 
+A whole project can be copied too, with the apps made for it: see [Copying a project to another workspace](projects.md#copying-a-project-to-another-workspace).
+
 ## What the two last had in common
 
 - A turn that takes in a version from another workspace says which one it was: the workspace, the app, the sha of the page there and
@@ -62,8 +64,9 @@ nothing: the part waits. When Builder itself is off there, there is no button, o
 - **Builder** does not learn which workspaces there are. The shell tells it yes or no (`labs.carry`), and it hands over one app
   (`mini.builder.carry`). The shell takes that only from Builder's own frame, and keeps only the fields it knows.
 - **The other workspace's Builder** keeps the copy with `builder.app.take.v1`, and says which copies it has with
-  `builder.app.copies.v1`. Both run in the worker, whether or not Builder is open there. Both refuse every caller but the person: an
-  app (Builder's own page too), an agent, another assistant or the system gets `forbidden`.
+  `builder.app.copies.v1`. For a whole project the shell reads each app here with `builder.app.parcel.v1`. All three run in the worker,
+  whether or not Builder is open. All three refuse every caller but the person: an app (Builder's own page too), an
+  agent, another assistant or the system gets `forbidden`.
 - An app there gets a next version only when it is a copy of the app that is sent, or the one that the sent app says it was copied from.
 - The page is cleaned and measured again there, and what it may use is read from the page, not from what was sent.
 - The app, its row in the list and the note of where a copy came from are written together or not at all.

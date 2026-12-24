@@ -2,31 +2,15 @@
 // workspaces the person has. It says what goes and what stays, and nothing leaves this workspace before the press here. The other
 // workspace's Builder keeps the copy (`builder.app.take.v1`), whether or not it is open.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Context } from "@mini/types";
-import { Button, Dialog, ErrorNote, Icon, Radio, Select } from "@mini/kit";
-import { api, explain, type ShellApp } from "../api/client";
+import { Button, Dialog, ErrorNote, Radio, Select } from "@mini/kit";
+import { explain, type ShellApp } from "../api/client";
 import { BUILDER_APP, builderCarryRequest, openAppIn, type CarryRequest } from "../state/builderHook";
-import { carryNotes, carryPlaces, comesWords, COPIES, copyChoices, goesWords, knownTo, missingApps, missingWords, readCopies, staysWords, TAKE, type CarryParcel, type CopyRow, type How } from "../state/carryApp";
+import { carryNotes, carryPlaces, comesWords, copyChoices, goesWords, knownTo, missingApps, missingWords, staysWords, type CopyRow, type How } from "../state/carryApp";
 import { loadOtherApps, otherApps } from "../state/otherWorkspace";
 import { addToProjectOf, projectsOf } from "../state/projectsStore";
 import { activeContext, appById, contexts, toast } from "../state/store";
 import { tellBuilderToLook } from "./carryBuilder";
-import "./carryApp.css";
-
-/** With more workspaces than this, the list scrolls. */
-const SCROLL_FROM = 6;
-
-/** Asks the Builder of a workspace. Throws what the host or Builder says. */
-async function ask(context: Context, action: string, input: Record<string, unknown>): Promise<unknown> {
-  const r = await api.invoke({ action, input, context });
-  if (r.status === "pending") throw new Error("Mini asks you about this first. Answer it under Requests, then look at the app before you try again.");
-  if (r.status !== "ok") throw new Error(r.error?.message ?? "Builder did not answer there.");
-  return r.output;
-}
-
-/** The app, as the Builder that takes it wants it: `from` says where it comes from, and `known` what it has of the other one. */
-const given = ({ project, name, about, icon, header, html, number, version }: CarryParcel, workspace: string, known: object): Record<string, unknown> =>
-  ({ from: { workspace, app: project, number, version }, name, about, ...(icon ? { icon } : {}), header, html, ...known });
+import { CarryNotes, CarryWhere, CarryWords, copiesThere, given, takeThere, takeWith } from "./carryParts";
 
 /** What is known of the chosen workspace, read when it is chosen. */
 type There = { apps: ShellApp[]; copies: CopyRow[] };
@@ -58,9 +42,7 @@ export function CarryApp({ request }: { request: CarryRequest }) {
       const known = otherApps(place.context);
       if (known.state !== "ready") throw new Error(`Mini couldn’t look at ${place.name}. Try again in a moment.`);
       const on = known.apps.some((a) => a.id === BUILDER_APP && a.enabled);
-      const copies = on ? readCopies(await ask(place.context, COPIES, {
-        workspace: from, app: parcel.project, version: parcel.version, header: parcel.header, html: parcel.html, ...knownTo(parcel, place.context.workspace), ...(parcel.origin?.workspace === place.context.workspace ? { origin: parcel.origin.app } : {}),
-      })) : [];
+      const copies = on ? await copiesThere(place, from, parcel, true) : [];
       if (asked.current === n) setThere({ apps: known.apps, copies });
     } catch (e) { if (asked.current === n) setError(explain(e)); }
   };
@@ -82,14 +64,9 @@ export function CarryApp({ request }: { request: CarryRequest }) {
       // The same action either way: the other workspace takes this app, or this one takes the app that is there.
       const here = activeContext.peek();
       if (newer && !here) throw new Error("Mini couldn’t read which workspace this is. Try again in a moment.");
-      const out = await (newer && here
-        ? ask(here, TAKE, { ...given(newer, place.context.workspace, knownTo(newer, from)), onto: parcel.project, origin: parcel.project, at: parcel.version })
-        : ask(place.context, TAKE, {
-          ...given(parcel, from, knownTo(parcel, place.context.workspace)),
-          ...(row ? { onto: row.project, ...(row.source ? { origin: row.project } : {}), ...(row.at ? { at: row.at } : {}), ...(how === "both" ? { both: true } : {}) } : {}),
-        })) as { project?: unknown; name?: unknown; number?: unknown } | null;
-      if (typeof out?.project !== "string") throw new Error("Builder did not answer there.");
-      const made = out.project, title = typeof out.name === "string" && out.name ? out.name : parcel.name, now = typeof out.number === "number" ? out.number : parcel.number;
+      const { project: made, title, number: now } = newer && here
+        ? await takeWith({ context: here }, parcel, { ...given(newer, place.context.workspace, knownTo(newer, from)), onto: parcel.project, origin: parcel.project, at: parcel.version })
+        : await takeThere(place, from, parcel, row, how === "both");
       const into = projects.find((p) => p.id === project);
       const put = !into || addToProjectOf(place.context.workspace, into.id, { appId: BUILDER_APP, id: `app:${made}`, kind: "item", title, addedAt: Date.now() });
       close();
@@ -113,16 +90,7 @@ export function CarryApp({ request }: { request: CarryRequest }) {
       </>}>
       <div class="cya">
         <div class="cya-app">{parcel.picture && <img src={parcel.picture} alt="" />}<span>{parcel.name}</span></div>
-        {places.length > 1 ? (
-          <fieldset class="cya-part" disabled={busy}>
-            <legend>Where</legend>
-            <div class={`cya-rows${places.length > SCROLL_FROM ? " long" : ""}`}>
-              {places.map((p) => <Radio key={p.context.workspace} name="carry-where" checked={p === place} disabled={busy} label={p.name} sub={p.whose} onChange={() => setPicked(p.context.workspace)} />)}
-            </div>
-          </fieldset>
-        ) : place ? (
-          <div><h3 class="cya-h">Where</h3><p>{place.name}<span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{place.whose}</span></p></div>
-        ) : <p>You have no other workspace now.</p>}
+        <CarryWhere places={places} place={place} busy={busy} onPick={setPicked} />
         {said && (
           <fieldset class="cya-part" disabled={busy}>
             <legend>{said}</legend>
@@ -135,16 +103,12 @@ export function CarryApp({ request }: { request: CarryRequest }) {
         )}
         {projects.length > 0 && <Select label="In a project" value={project} disabled={busy} options={[{ value: "", label: "None" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} onChange={setProject} />}
         <div class="cya-lists">
-          <Words title={newer ? "Comes here" : "Goes along"} icon="check" rows={newer ? comesWords(newer, place?.name ?? "") : goesWords(parcel)} />
-          <Words title="Stays here" icon="minus" rows={staysWords(parcel)} />
+          <CarryWords title={newer ? "Comes here" : "Goes along"} icon="check" rows={newer ? comesWords(newer, place?.name ?? "") : goesWords(parcel)} />
+          <CarryWords title="Stays here" icon="minus" rows={staysWords(parcel)} />
         </div>
-        {notes.length > 0 && <div class="cya-notes">{notes.map((n) => <p key={n}>{n}</p>)}</div>}
+        <CarryNotes notes={notes} />
         <ErrorNote error={error} />
       </div>
     </Dialog>
   );
-}
-
-function Words({ title, icon, rows }: { title: string; icon: string; rows: readonly string[] }) {
-  return <div><h3 class="cya-h">{title}</h3><ul>{rows.map((r) => <li key={r}><Icon name={icon} size={14} /><span>{r}</span></li>)}</ul></div>;
 }

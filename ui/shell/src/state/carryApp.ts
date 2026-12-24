@@ -99,7 +99,7 @@ export const comesWords = (p: Pick<CarryParcel, "number">, place: string): strin
 export const staysWords = (p: Pick<CarryParcel, "keeps" | "shown">): string[] =>
   [...(p.keeps ? ["What people put in it"] : []), "Your chat with Builder and earlier versions", ...(p.shown ? ["What the team said about it"] : [])];
 
-const listed = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+export const listed = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 type AppRow = Pick<ShellApp, "id" | "enabled" | "manifest">;
 /** The apps that this one reads from and that are off, or not there, in the other workspace. One that is not known here either is left out: nothing changes for it. */

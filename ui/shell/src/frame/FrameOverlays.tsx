@@ -56,6 +56,7 @@ import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.pr
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
 import { ProjectShareMount } from "./sidebar/ProjectShare";
+import { carrySheet } from "../state/projectsStore";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
@@ -83,6 +84,7 @@ const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Worksp
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
+const CarryProjectMount = lazyComponent(() => import("./CarryProject").then((m) => m.CarryProjectMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
@@ -177,6 +179,7 @@ export function Overlays() {
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />
+      {carrySheet.value && <CarryProjectMount />}
       <RenameTabMount />
       {setAsk.value && <WidgetSetDialogs />}
       {choiceAsk.value && <WidgetChoices />}

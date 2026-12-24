@@ -301,6 +301,37 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "builder.app.parcel.v1",
+      "title": "Read an app to copy it to another workspace",
+      "description": "For Mini's own window only, while the person copies a project to another workspace: any other caller is refused. It gives the app as it is now, with its name and icon. Never the chat, the earlier versions or what people put in it.",
+      "input": {
+        "type": "object",
+        "properties": { "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app here." } },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "about": { "type": "string" },
+          "picture": { "type": "string", "description": "The icon as an image address." },
+          "icon": { "type": "object" },
+          "header": { "type": "object" },
+          "html": { "type": "string" },
+          "number": { "type": "integer" },
+          "version": { "type": "string" },
+          "keeps": { "type": "boolean" },
+          "uses": { "type": "array", "items": { "type": "string" } },
+          "fromTeam": { "type": "boolean" },
+          "shown": { "type": "boolean" }
+        },
+        "required": ["project", "name", "header", "html", "number", "version"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [

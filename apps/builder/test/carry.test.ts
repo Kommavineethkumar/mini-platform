@@ -137,7 +137,7 @@ describe("builder.app.copies.v1", () => {
 });
 
 describe("who may call them", () => {
-  const run = (action: "builder.app.take.v1" | "builder.app.copies.v1", input: unknown, kv: KvAll, actor: unknown) => {
+  const run = (action: "builder.app.take.v1" | "builder.app.copies.v1" | "builder.app.parcel.v1", input: unknown, kv: KvAll, actor: unknown) => {
     const cap = async (_c: string, op: string, a: { key: string; entries: Record<string, unknown> }) => (op === "get" ? { value: await kv.get(a.key) } : kv.setAll(a.entries));
     return (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>)[action]?.(input, { cap, actor });
   };
@@ -152,6 +152,18 @@ describe("who may call them", () => {
     const out = await run("builder.app.take.v1", input, kv, { kind: "user" });
     expect(await run("builder.app.copies.v1", { workspace: "personal", app: "p1" }, kv, { kind: "user" })).toMatchObject({ copies: [{ project: (out as { project: string }).project }] });
     expect(kept.has(CARRIED_KEY)).toBe(true);
+  });
+  it("reads one of the apps here for the person alone, just as Builder hands it over", async () => {
+    const { kept, kv } = memory(), d = await made();
+    kept.set("builder:projects:v2", [{ id: "p1", name: "Tally", blueprint: "focus", updatedAt: 1 }, { id: "p2", name: "Not built", blueprint: "focus", updatedAt: 1 }]);
+    kept.set("project:p1", structuredClone(d)); kept.set("project:p2", { ...draftOf("focus"), projectId: "p2" }); kept.set("project:p3", structuredClone(d));
+    for (const actor of [{ kind: "app", appId: "dev.mini.builder" }, { kind: "agent", runId: "r", appId: "dev.mini.agent" }, { kind: "external", agentId: "x", name: "x" }, { kind: "system" }, undefined])
+      await expect(run("builder.app.parcel.v1", { app: "p1" }, kv, actor)).rejects.toMatchObject({ code: "forbidden" });
+    const got = await run("builder.app.parcel.v1", { app: "p1" }, kv, { kind: "user" });
+    expect(got).toEqual(await parcelOf(d));
+    for (const word of ["A tally, please", "Secret first idea", "my own note"]) expect(JSON.stringify(got)).not.toContain(word);
+    // Nothing built yet, not in the list any more, or no such app.
+    for (const app of ["p2", "p3", "nope", "", 3]) await expect(run("builder.app.parcel.v1", { app }, kv, { kind: "user" })).rejects.toMatchObject({ code: "not_found" });
   });
 });
 
