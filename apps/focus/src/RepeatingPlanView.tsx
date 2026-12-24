@@ -57,7 +57,7 @@ export function RepeatActs({ row, when, describedBy, onSay, onTakeBack, onSkip, 
       <MenuItem icon="edit" onClick={pick(onChange)}>{alone ? "Change it" : "Change it or hand it on"}</MenuItem>
       {/* Alone in it, "Not today" and "Take it back" are there already. */}
       {!(only && inIt) && <><MenuItem icon="cal" disabled={series.full} {...(series.full ? { sub: "No more days can be skipped for now" } : {})} onClick={pick(onSkip)}>Skip {day} for everyone</MenuItem>
-      <MenuItem icon="stop" danger onClick={pick(onStop)}>Stop for everyone</MenuItem></>}
+      <MenuItem icon="x" danger onClick={pick(onStop)}>Stop for everyone</MenuItem></>}
     </Popover>}
   </span>;
 }

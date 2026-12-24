@@ -80,7 +80,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
       {known && <p class="muted kt-known">{known}</p>}
       <p class="kt-state">{facts.length ? <Facts facts={facts} /> : "No talk noted yet"}{row.later ? <span class="muted">{` · not now, until ${dateText(row.later, today)}`}</span> : null}</p>
       <div class="kt-acts">
-        {row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked today</span> : <Button icon="check" onClick={() => onTalked(row)}>Talked today</Button>}
+        {row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked today</span> : <Button icon="chat" onClick={() => onTalked(row)}>Talked today</Button>}
         <Button haspopup="dialog" onClick={() => onAnotherDay(row)}>Another day</Button>
         <span class="kt-grow" />
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />

@@ -16,7 +16,7 @@ export function PersonMenu({ at: { x, y, row }, plans, onAsk, onClose }: { at: M
   const ask = (what: MenuAsk) => () => { onClose(); onAsk(what, row); };
   return (
     <Popover x={x} y={y} width={WIDTH} onClose={onClose} label={`More for ${row.name}`}>
-      {!row.talkedToday && <MenuItem icon="check" onClick={ask("today")}>Talked today</MenuItem>}
+      {!row.talkedToday && <MenuItem icon="chat" onClick={ask("today")}>Talked today</MenuItem>}
       <MenuItem icon="history" onClick={ask("another-day")}>Talked on another day…</MenuItem>
       {plans && <MenuItem icon="cal" onClick={ask("plan")}>Plan a time to talk…</MenuItem>}
       {row.hello && <><MenuItem icon="clock" onClick={ask("week")}>Not now, for a week</MenuItem><MenuItem icon="clock" onClick={ask("month")}>Not now, for a month</MenuItem></>}

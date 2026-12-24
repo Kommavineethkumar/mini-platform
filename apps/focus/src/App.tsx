@@ -824,7 +824,7 @@ export function App() {
     {breakUntil !== undefined
       ? <div class="done-row">
         <p class="done">On a break until {timeOfDay(breakUntil)}.</p>
-        <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="stop" size={14} />End break</button>
+        <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={14} />End break</button>
       </div>
       : completed && <div class="done-row">
         <p class="done">{doneWords(celebration || state?.lastDigest?.summary || "Block complete")}. Take a breath.</p>
@@ -890,7 +890,7 @@ export function App() {
       <div class="actions">
         <button type="button" class="btn primary cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} />{paused ? "Resume" : "Pause"}</button>
         <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={14} />Finish early</button>
-        <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="stop" size={14} />Cancel</button>
+        <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={14} />Cancel</button>
       </div>
       {handed && handed === title && <p class="handed">“{handed}” is ready for your next block.</p>}
       {blockTodos.running && draftWorkspace && <BlockTodosView key={blockTodos.running.startedAt} todos={blockTodos.running.todos} workspace={draftWorkspace} disabled={false} onTicked={blockTodos.ticked} />}
