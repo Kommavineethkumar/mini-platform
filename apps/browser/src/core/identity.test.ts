@@ -109,7 +109,7 @@ describe("reopening Mini and switching projects", () => {
     const r = switchDefault(open, { kind: "project", key: "prj-beta" });
     expect(r.default).toEqual({ kind: "project", key: "prj-beta" });
     expect(r.others).toEqual(["a", "b"]);
-    expect(open[1]!.profile).toBe("project-prj-acme");
+    expect(open[1].profile).toBe("project-prj-acme");
   });
 
   it("the tab list keeps a tab's profile, and private or agent tabs never take one", () => {
@@ -126,8 +126,8 @@ describe("reopening Mini and switching projects", () => {
   it("a closed tab reopens in the profile it was in", () => {
     const e = closedEntry({ url: "https://x.test/", title: "x", private: false, agent: false, pinned: false, profile: "project-prj-acme" }, [], undefined, 5)!;
     expect(e.profile).toBe("project-prj-acme");
-    expect(readClosed([e])[0]!.profile).toBe("project-prj-acme");
-    expect(readClosed([{ ...e, profile: "project-../../x" }])[0]!.profile).toBeUndefined();
+    expect(readClosed([e])[0].profile).toBe("project-prj-acme");
+    expect(readClosed([{ ...e, profile: "project-../../x" }])[0].profile).toBeUndefined();
   });
 });
 

@@ -971,20 +971,26 @@ export function App() {
     create(kind, { x: at.x - w / 2, y: at.y - h / 2, w, h });
   };
   /** A starter layout (starters.ts) in the middle of the view, or beside what is there already: one commit, so one undo step; then selected and brought into view. */
-  const startLayout = (id: StarterId) => {
-    if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return;
+  const startLayout = (id: StarterId): readonly ShapeId[] => {
+    if (readOnly || mode.current.kind !== "idle" || !fits(starterSize(id))) return [];
     const { doc, tree } = store.current;
     const taken = [...doc.keys()].flatMap((k) => { const b = isBox(doc.get(k)) ? store.current.bounds(k) : undefined; return b ? [b] : []; });
     const placed = starterOps(id, { doc, tree, anchor: clearMiddle(viewMiddle(), starterRoom(id), taken), nextId });
-    landLayout(placed);
+    return landLayout(placed);
   };
-  const landLayout = (placed: { ops: DocOp[]; top: ShapeId[]; bounds: Rect }) => {
-    if (!commit(placed.ops)) return;
+  const landLayout = (placed: { ops: DocOp[]; top: ShapeId[]; bounds: Rect }): readonly ShapeId[] => {
+    if (!commit(placed.ops)) return [];
     for (const t of placed.top) arrive(t);
     setTool("select");
     setSelection(placed.top);
     const s = stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     if (w && h) easeTo(fitViewport(placed.bounds, { width: w, height: h, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    return placed.top;
+  };
+  /** The same for someone who came here to start with it: the first empty note is open, so what they type goes in it. */
+  const startToType = (id: StarterId) => {
+    const note = startLayout(id).find((x) => { const s = store.current.doc.get(x); return s?.kind === "sticky" && !s.text; });
+    if (note) { setSelection([note]); dispatch({ type: "edit", id: note }); }
   };
   const [layoutPicker, setLayoutPicker] = useState(false);
   // The layouts kept in this workspace or project (teamLayouts.ts): read once somebody could want one, placed as the ones above are.
@@ -1000,7 +1006,7 @@ export function App() {
     openPicker: () => setLayoutPicker(true), onAsking: setSavingLayout, tell, done: tell, explain,
   });
   // "Start from a layout…" and one command per layout, in the command menu as long as the board can be changed.
-  const layoutAct = useRef(startLayout);
+  const layoutAct = useRef<(id: StarterId) => void>(startLayout);
   layoutAct.current = startLayout;
   useEffect(() => {
     const can = (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx);
@@ -2099,7 +2105,7 @@ export function App() {
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   useBoardViews({ room, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", vpRef, setViewport, fit });
-  startAsked.current = useStartWith({ ready: !!room && roomBoard === copyBoard && rs.status === "live" && !past.open, count, readOnly, start: startLayout });
+  startAsked.current = useStartWith({ ready: !!room && roomBoard === copyBoard && rs.status === "live" && !past.open, count, readOnly, start: startToType });
   const nav = useNavigation({
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
@@ -2113,7 +2119,7 @@ export function App() {
       : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
       : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
-    frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
+    frameName, toast: setToast, say, done: tell, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, walk, zoomBy, fit, overview: { on: overview.on, set: overview.set },
     peers: room?.presence() ?? [], present, speakerNotes: speakerNotes.notesFor, phone: mini.phone,
     panels: [

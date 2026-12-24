@@ -38,7 +38,8 @@ export function explain(e: unknown): string {
       case "request_expired": return "The request expired before anyone answered it.";
       case "capability_not_granted": case "capability_not_declared": return e.message || "This app is not allowed to do that.";
       case "timeout": return "That took too long and was stopped.";
-      case "upstream_error": return e.message || "The service on the other end did not answer properly.";
+      // What the network library said comes after the colon; it says nothing to a person.
+      case "upstream_error": return e.message.replace(/^(Could not reach the portal): .*$/s, "$1. Check your connection, then try again.") || "The service on the other end did not answer properly.";
       case "worker_error": return e.message ? `The app failed: ${e.message}` : "The app failed while running that.";
       default: return e.message || "Something went wrong.";
     }
@@ -55,15 +56,56 @@ let token = "";
 let relay: RelayRpc | undefined;
 
 const CORE_SETTINGS_TTL_MS = 10_000;
+const SELF_SAVE_ECHO_MS = 2_000;
 let coreSettingsGen = 0;
 let coreSettingsCache: { key: string; value: Record<string, unknown>; at: number } | null = null;
 let coreSettingsInFlight: { key: string; gen: number; promise: Promise<Record<string, unknown>> } | null = null;
+let lastSelfCoreSave: { at: number; keys: Set<string> } | null = null;
+
+const appSettingsGen = new Map<string, number>();
+const appSettingsCache = new Map<string, { key: string; value: Record<string, unknown>; at: number }>();
+const appSettingsInFlight = new Map<string, { key: string; gen: number; promise: Promise<Record<string, unknown>> }>();
+const lastSelfAppSave = new Map<string, number>();
+
+let enginesRawInFlight: { key: string; promise: Promise<unknown> } | null = null;
+let detectedInFlight: { key: string; promise: Promise<DetectedView> } | null = null;
 
 /** Drop the cached `GET /api/v1/settings` snapshot (called on `settings.changed`, saves, reconnects, and bootstrap). */
 export function invalidateCoreSettingsCache(): void {
   coreSettingsGen++;
   coreSettingsCache = null;
   coreSettingsInFlight = null;
+}
+
+/** True when a `settings.changed` WS event matches the exact keys this window just saved via `PUT /api/v1/settings`
+ *  (whose response already populated `coreSettingsCache`). */
+export function isSelfCoreSettingsEcho(keys: readonly unknown[] | undefined): boolean {
+  if (!lastSelfCoreSave || !coreSettingsCache || !keys?.length) return false;
+  if (Date.now() - lastSelfCoreSave.at > SELF_SAVE_ECHO_MS) { lastSelfCoreSave = null; return false; }
+  return keys.every((k) => typeof k === "string" && lastSelfCoreSave!.keys.has(k));
+}
+
+/** Drop cached `GET /api/v1/apps/{id}/settings` snapshots (for one app or all). */
+export function invalidateAppSettingsCache(appId?: string): void {
+  if (appId) {
+    appSettingsGen.set(appId, (appSettingsGen.get(appId) ?? 0) + 1);
+    appSettingsCache.delete(appId);
+    appSettingsInFlight.delete(appId);
+    return;
+  }
+  for (const id of appSettingsCache.keys()) appSettingsGen.set(id, (appSettingsGen.get(id) ?? 0) + 1);
+  for (const id of appSettingsInFlight.keys()) appSettingsGen.set(id, (appSettingsGen.get(id) ?? 0) + 1);
+  appSettingsCache.clear();
+  appSettingsInFlight.clear();
+  lastSelfAppSave.clear();
+}
+
+/** True when an `app.settings` WS event echoes a save this window just completed. */
+export function isSelfAppSettingsEcho(appId: string | undefined): boolean {
+  if (!appId || !appSettingsCache.has(appId)) return false;
+  const at = lastSelfAppSave.get(appId);
+  if (!at || Date.now() - at > SELF_SAVE_ECHO_MS) { lastSelfAppSave.delete(appId); return false; }
+  return true;
 }
 
 let entryUrls = false;
@@ -79,6 +121,10 @@ export function entryUrlMissing(): void { entryUrls = false; }
 /** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
 export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   invalidateCoreSettingsCache();
+  invalidateAppSettingsCache();
+  lastSelfCoreSave = null;
+  enginesRawInFlight = null;
+  detectedInFlight = null;
   entryUrls = false;
   const injected = (window as any).__MINI__ as { token: string; hostUrl: string } | undefined;
   if (injected?.token) {
@@ -362,6 +408,8 @@ export interface EngineInfo {
   staleDays?: number | null;
   warning?: string | null;
   minUpstream?: string | null;
+  /** The last day (`YYYY-MM-DD`) the host starts this version. */
+  startsUntil?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }
@@ -672,6 +720,8 @@ export const api = {
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
   setActive: (c: Context) => req<Context>("PUT", "/api/v1/contexts/active", c),
   createLocalWorkspace: (name: string, folder?: string, seedStarter?: boolean) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder, seedStarter }),
+  /** Where `seedWorkspace` would make the folder. Makes nothing. */
+  seedPlace: (id: string) => req<{ folder: string }>("GET", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`),
   seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
   /** The folder a team workspace has on this computer; null takes it away. */
   setTeamFolder: (context: Context, folder: string | null) => req<{ workspace: string; folder: string | null }>("PUT", "/api/v1/team/workspace-folder", { context, folder }),
@@ -808,8 +858,44 @@ export const api = {
   /** Running sessions (terminals) of the apps in the active context (CR F4). */
   sessions: () => req<SessionInfo[]>("GET", "/api/v1/sessions?context=current"),
   enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
-  settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
-  saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
+  settings: (id: string): Promise<Record<string, unknown>> => {
+    const key = `${base}\0${token}`;
+    const hit = appSettingsCache.get(id);
+    if (token && hit && hit.key === key && Date.now() - hit.at < CORE_SETTINGS_TTL_MS) {
+      return Promise.resolve(hit.value);
+    }
+    const inflight = appSettingsInFlight.get(id);
+    if (inflight && inflight.key === key) return inflight.promise;
+    const gen = appSettingsGen.get(id) ?? 0;
+    const promise = req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`).then((value) => {
+      if (token && (appSettingsGen.get(id) ?? 0) === gen) {
+        appSettingsCache.set(id, { key, value, at: Date.now() });
+      }
+      return value;
+    }).finally(() => {
+      if (appSettingsInFlight.get(id)?.promise === promise) appSettingsInFlight.delete(id);
+    });
+    appSettingsInFlight.set(id, { key, gen, promise });
+    return promise;
+  },
+  saveSettings: (id: string, s: Record<string, unknown>): Promise<any> => {
+    const key = `${base}\0${token}`;
+    const nextGen = (appSettingsGen.get(id) ?? 0) + 1;
+    appSettingsGen.set(id, nextGen);
+    appSettingsInFlight.delete(id);
+    return req<any>("PUT", `/api/v1/apps/${id}/settings`, s).then((value) => {
+      if (token && (appSettingsGen.get(id) ?? 0) === nextGen && value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0) {
+        appSettingsCache.set(id, { key, value: value as Record<string, unknown>, at: Date.now() });
+        lastSelfAppSave.set(id, Date.now());
+      } else {
+        invalidateAppSettingsCache(id);
+      }
+      return value;
+    }, (err) => {
+      invalidateAppSettingsCache(id);
+      throw err;
+    });
+  },
   /**
    * Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). A local host also
    * names where the app's entry is served under a fresh file grant (`entryUrl`, `/_grant/{grant}/apps/{id}/{selector}/{entry}`,
@@ -1022,9 +1108,22 @@ export const api = {
     coreSettingsInFlight = { key, gen, promise };
     return promise;
   },
-  saveCoreSettings: (s: Record<string, unknown>) => {
-    invalidateCoreSettingsCache();
-    return req("PUT", "/api/v1/settings", s).finally(() => invalidateCoreSettingsCache());
+  saveCoreSettings: (s: Record<string, unknown>): Promise<any> => {
+    const key = `${base}\0${token}`;
+    const nextGen = ++coreSettingsGen;
+    coreSettingsInFlight = null;
+    return req<any>("PUT", "/api/v1/settings", s).then((value) => {
+      if (token && coreSettingsGen === nextGen && value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0) {
+        coreSettingsCache = { key, value: value as Record<string, unknown>, at: Date.now() };
+        lastSelfCoreSave = { at: Date.now(), keys: new Set(Object.keys(s)) };
+      } else {
+        invalidateCoreSettingsCache();
+      }
+      return value;
+    }, (err) => {
+      invalidateCoreSettingsCache();
+      throw err;
+    });
   },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
@@ -1042,9 +1141,17 @@ export const api = {
   registerAcpRegistry: (id: string) => req<AcpRegistration>("POST", `/api/v1/models/acp/registry/${encodeURIComponent(id)}`),
   removeAcp: (id: string) => req("DELETE", `/api/v1/models/acp/${encodeURIComponent(id)}`),
   /** Coding agents found on this Mac and env-key providers. An older host (404): nothing detected. */
-  detected: async (): Promise<DetectedView> => {
-    try { return normalizeDetected(await req<unknown>("GET", "/api/v1/models/detected")); }
-    catch (e) { if ((e as { status?: number })?.status === 404) return { locked: false, agents: [], envProviders: [] }; throw e; }
+  detected: (): Promise<DetectedView> => {
+    const key = `${base}\0${token}`;
+    if (detectedInFlight && detectedInFlight.key === key) return detectedInFlight.promise;
+    const promise = (async () => {
+      try { return normalizeDetected(await req<unknown>("GET", "/api/v1/models/detected")); }
+      catch (e) { if ((e as { status?: number })?.status === 404) return { locked: false, agents: [], envProviders: [] }; throw e; }
+    })().finally(() => {
+      if (detectedInFlight?.promise === promise) detectedInFlight = null;
+    });
+    detectedInFlight = { key, promise };
+    return promise;
   },
   rescanDetected: async () => normalizeDetected(await req<unknown>("POST", "/api/v1/models/detected/rescan")),
   restoreDetected: async (id: string) => normalizeDetected(await req<unknown>("POST", `/api/v1/models/detected/${encodeURIComponent(id)}/restore`)),
@@ -1109,14 +1216,22 @@ export const api = {
 
   // browser engines (CONTRACT § 3.6)
   engines: async () => {
-    const body = await req<unknown>("GET", "/api/v1/engines");
+    const body = await api.enginesRaw();
     const list = normalizeEngines(body);
     if (hostListsCatalogEngines(body)) return list;
     const catalog = await req<unknown>("GET", `/api/v1/catalog${q({ context: "current" })}`).catch(() => []);
     return mergeCatalogEngines(list, catalog);
   },
   /** The raw body of `GET /api/v1/engines` (developer mode and running pages included). */
-  enginesRaw: () => req<unknown>("GET", "/api/v1/engines"),
+  enginesRaw: (): Promise<unknown> => {
+    const key = `${base}\0${token}`;
+    if (enginesRawInFlight && enginesRawInFlight.key === key) return enginesRawInFlight.promise;
+    const promise = req<unknown>("GET", "/api/v1/engines").finally(() => {
+      if (enginesRawInFlight?.promise === promise) enginesRawInFlight = null;
+    });
+    enginesRawInFlight = { key, promise };
+    return promise;
+  },
   /** Start or resume an engine pack's download. Progress arrives as `engine.progress` events. */
   downloadEngine: (id: string) => req<unknown>("POST", `/api/v1/engines/${encodeURIComponent(id)}/download`),
   /** Remove downloaded runtime files (the pack stays installed). */

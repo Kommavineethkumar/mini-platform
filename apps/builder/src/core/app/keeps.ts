@@ -24,6 +24,9 @@ const KIND: Record<FieldType, string> = {
 function fieldLoss(t: TableSpec, was: TableField, now: TableField | undefined): Loss | null {
   const name = was.label ?? words(was.name);
   const each = `The ${name} of each ${t.one}`;
+  // Nobody put it in, so nothing of theirs goes with it.
+  if (was.works) return null;
+  if (now?.works) return { what: `${each}: it is now worked out, and no longer what people put in`, keep: `Keep the field "${was.name}" of "${t.name}" as ${was.type}, and work the new value out in a field beside it.` };
   if (!now) return { what: each, keep: `Keep the field "${was.name}" of "${t.name}" in the tables as it was, and show it.` };
   if (now.type !== was.type && !FITS[was.type]?.includes(now.type)) {
     return {

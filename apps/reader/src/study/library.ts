@@ -56,7 +56,7 @@ export async function loadStudies(kv: Store, workspace: string): Promise<PdfExce
 const latest = (d: PdfExcerpts): number => {
   let n = 0;
   for (let i = 0; i < d.excerpts.length; i++) {
-    const at = d.excerpts[i]!.at;
+    const at = d.excerpts[i].at;
     if (at > n) n = at;
   }
   return n;
@@ -65,7 +65,7 @@ const newestFirst = (list: PdfExcerpts[]): PdfExcerpts[] => {
   if (list.length < 2) return list;
   const keyed = list.map((d) => ({ d, at: latest(d) }));
   keyed.sort((a, b) => b.at - a.at || a.d.title.localeCompare(b.d.title));
-  for (let i = 0; i < keyed.length; i++) list[i] = keyed[i]!.d;
+  for (let i = 0; i < keyed.length; i++) list[i] = keyed[i].d;
   return list;
 };
 
@@ -86,11 +86,11 @@ export function searchStudies(list: readonly PdfExcerpts[], query: string): PdfE
   if (!words.length) return [...list];
   const out: PdfExcerpts[] = [];
   for (let i = 0; i < list.length; i++) {
-    const d = list[i]!;
+    const d = list[i];
     const titleFolded = foldStudyText(d.title);
     const missingFromTitle: string[] = [];
     for (let w = 0; w < words.length; w++) {
-      if (!titleFolded.includes(words[w]!)) missingFromTitle.push(words[w]!);
+      if (!titleFolded.includes(words[w])) missingFromTitle.push(words[w]);
     }
     if (!missingFromTitle.length) {
       if (d.excerpts.length > 0) out.push({ ...d, excerpts: [...d.excerpts] });
@@ -98,11 +98,11 @@ export function searchStudies(list: readonly PdfExcerpts[], query: string): PdfE
     }
     const matched: Excerpt[] = [];
     for (let j = 0; j < d.excerpts.length; j++) {
-      const e = d.excerpts[j]!;
+      const e = d.excerpts[j];
       const hay = foldStudyText(`${e.quote} ${e.note} `) + titleFolded;
       let ok = true;
       for (let w = 0; w < missingFromTitle.length; w++) {
-        if (!hay.includes(missingFromTitle[w]!)) { ok = false; break; }
+        if (!hay.includes(missingFromTitle[w])) { ok = false; break; }
       }
       if (ok) matched.push(e);
     }

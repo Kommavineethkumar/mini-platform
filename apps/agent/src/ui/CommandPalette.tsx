@@ -41,7 +41,7 @@ export interface PaletteCommand {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 /** "mod+shift+b" as the person's keyboard writes it. */
 export function keyLabel(keys: string, mac = isMac()): string {
-  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0]!.toUpperCase() + k.slice(1))).join(mac ? "" : "+");
+  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+");
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
@@ -244,7 +244,7 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
   if (!words.length) return cmds;
   const hay = (x: PaletteCommand) => `${x.label} ${x.group} ${x.words ?? ""} ${x.sub ?? ""}`.toLowerCase();
   const hits = cmds.filter((x) => words.every((w) => hay(x).includes(w)));
-  const first = words[0]!;
+  const first = words[0];
   // A match at the start of the label comes first.
   return [...hits.filter((x) => x.label.toLowerCase().startsWith(first)), ...hits.filter((x) => !x.label.toLowerCase().startsWith(first))];
 }

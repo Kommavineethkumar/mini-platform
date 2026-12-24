@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 // Where reading goes on: in a project (Labs: Projects) its PDFs come first, whether their sidebar row is a pin or an open one.
 import { afterEach, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { parseProjectHere, setProjectHere } from "@mini/kit";
 import { Empty } from "../src/App";
 import { openRowId } from "../src/openPdfs";
 
+// The page is drawn without a running Mini, which would tell it when an app is added.
+vi.spyOn(mini, "on").mockReturnValue(() => {});
 const host = document.body.appendChild(document.createElement("div"));
 afterEach(() => { act(() => render(null, host)); setProjectHere(null); });
 type Recent = Parameters<typeof Empty>[0]["recent"];

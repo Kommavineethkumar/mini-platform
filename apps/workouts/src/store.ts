@@ -19,15 +19,20 @@ export const refuse = (message: string, code = "invalid_input"): Error => Object
 type Values = Record<string, unknown>;
 const isObj = (v: unknown): v is Values => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** `rest`: seconds, 0 for no rest timer. `decided`: the units were chosen, by the person or from their place. */
+/** `rest`: seconds, 0 for no rest timer. `decided`: the units are the person's own, chosen or typed. Until then they are a guess (kept
+ *  as one, `guess`, where the view knew better than the time zone), and the first unit typed takes its place. */
 export interface Setup { units: Units; rest: number; decided: boolean }
 export const REST_MAX = 900;
 
-function readSetup(v: unknown): Setup {
-  const s = isObj(v) ? v : {}, decided = (s.weight === "kg" || s.weight === "lb") && (s.distance === "km" || s.distance === "mi");
+function placeUnits(): Units {
   let zone: string | undefined;
   try { zone = new Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* no zone: the usual units */ }
-  return { units: decided ? { weight: s.weight as Units["weight"], distance: s.distance as Units["distance"] } : guessUnits([], zone), decided, rest: typeof s.rest === "number" && s.rest > 0 && s.rest <= REST_MAX ? Math.round(s.rest) : 0 };
+  return guessUnits([], zone);
+}
+
+function readSetup(v: unknown): Setup {
+  const s = isObj(v) ? v : {}, known = (s.weight === "kg" || s.weight === "lb") && (s.distance === "km" || s.distance === "mi");
+  return { units: known ? { weight: s.weight as Units["weight"], distance: s.distance as Units["distance"] } : placeUnits(), decided: known && s.guess !== true, rest: typeof s.rest === "number" && s.rest > 0 && s.rest <= REST_MAX ? Math.round(s.rest) : 0 };
 }
 
 /** month → exercise → its last day in that month */
@@ -137,7 +142,8 @@ export class Draft {
       if (none) { if (Object.hasOwn(this.before, key)) deleteKeys.push(key); } else if (JSON.stringify(this.before[key]) !== JSON.stringify(value)) entries[key] = value;
     };
     for (const key of [...SMALL, ...[...this.months.keys()].map((m) => MONTH + m)]) checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false };
-    set("setup", { v: 1, ...(this.setup.decided ? this.setup.units : {}), rest: this.setup.rest }, !this.setup.decided && !this.setup.rest);
+    const { units, rest, decided } = this.setup, place = placeUnits(), plain = !decided && units.weight === place.weight && units.distance === place.distance;
+    set("setup", { v: 1, ...(plain ? {} : units), ...(plain || decided ? {} : { guess: true }), rest }, plain && !rest);
     set("exercises", { v: 1, items: this.exercises }, !this.exercises.length);
     set("plans", { v: 1, items: this.plans.map(keepPlan) }, !this.plans.length);
     set("current", this.current && keepUnderWay(this.current), !this.current);

@@ -3,14 +3,15 @@ import { EmptyPanel, Field, IconButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { EntryList } from "./EntryList";
 import { entriesWord } from "./importPlan";
+import type { EntryOut } from "./answers";
 import { type Desk, messageOf, minorOf, spending } from "./shared";
 import type { Actions } from "./worker";
 
 const WAIT_MS = 160;
 const MOST = 300;
 
-/** `version` changes when the entries did, so what was found is looked up again. */
-export function SearchView({ desk, version, onClose }: { desk: Desk; version: number; onClose: () => void }) {
+/** `version` changes when the entries did, so what was found is looked up again. `shown`: the month that was on screen, which stays until there is something to find. */
+export function SearchView({ desk, version, shown, onClose }: { desk: Desk; version: number; shown: readonly EntryOut[]; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Actions["spending.search.v1"]["output"] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +35,8 @@ export function SearchView({ desk, version, onClose }: { desk: Desk; version: nu
         <Field icon="search" ariaLabel="Search all months" placeholder="Search all months" value={query} onInput={setQuery} />
         <IconButton icon="x" label="Close search" onClick={onClose} />
       </div>
-      <p class="found-line muted" role="status">{error ?? (q && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : "")}</p>
+      <p class="found-line muted" role="status">{error ?? (q && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : q ? "" : "Type a word, a category or an exact amount.")}</p>
+      {!found && !error && <EntryList desk={desk} entries={shown} />}
       {q && found && (found.count > 0
         ? <EntryList desk={desk} entries={found.entries} />
         : <EmptyPanel size="compact" icon="search" title={`Nothing found for “${q}”`} body="Try fewer words, a category or an exact amount." announce />)}

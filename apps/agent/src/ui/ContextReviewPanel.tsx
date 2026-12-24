@@ -106,7 +106,7 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
           <Pill kind="neutral">{KIND_LABEL[item.kind]}</Pill>
           <span style={{ fontWeight: "var(--fw-medium)", overflowWrap: "anywhere", textDecoration: removed ? "line-through" : undefined }}>{item.label}</span>
           {item.redactions > 0 && <Pill kind="private">{item.redactions} secret{item.redactions === 1 ? "" : "s"} redacted</Pill>}
-          {bad && <Pill kind={state === "new" ? "warn" : "danger"}>{STATE_LABEL[state!]}</Pill>}
+          {bad && <Pill kind={state === "new" ? "warn" : "danger"}>{STATE_LABEL[state]}</Pill>}
           {removed && <Pill kind="neutral">Removed</Pill>}
         </div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>

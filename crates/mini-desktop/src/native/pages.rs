@@ -154,8 +154,8 @@ impl Native {
 
     fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
         match cmd {
-            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold } => {
-                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold)?;
+            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out } => {
+                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold, stay_out, way_out)?;
                 Ok(json!({ "id": id }))
             }
             NativeCmd::Adopt { id, app_id, view_instance, fence } => {
@@ -433,7 +433,7 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String]) -> MiniResult<()> {
+    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String], stay_out: Option<StayOut>, way_out: Option<u16>) -> MiniResult<()> {
         // The capability removes the registry entry when it gave up waiting; then there is nothing to build.
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
@@ -478,8 +478,20 @@ impl Native {
             .with_focused(false)
             .with_accept_first_mouse(true)
             .with_back_forward_navigation_gestures(true)
-            .with_navigation_handler(move |url| fixture_origin.as_deref()
-                .map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url)))
+            .with_navigation_handler({
+                let (reg, id) = (reg.clone(), id.to_string());
+                move |url| {
+                    // Asked before a redirect and a frame's address too. The page stays on the document it has.
+                    if let Some(rule) = &stay_out {
+                        let why = rule.refuses(&url);
+                        reg.note_set_out(&id, crate::ops::host_of(&url), why);
+                        if why.is_some() {
+                            return false;
+                        }
+                    }
+                    fixture_origin.as_deref().map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url))
+                }
+            })
             .with_on_page_load_handler({
                 let (em, reg, active, id, load_t0) = (em.clone(), reg.clone(), active.clone(), id.to_string(), load_t0.clone());
                 let (keys, shared, window, notify) = (keys_event.is_some().then(|| keys.clone()), shared.clone(), win.to_string(), self.notify.clone());
@@ -536,6 +548,15 @@ impl Native {
                 }
             });
 
+        // A hidden page's private context is its own, so its way out is no other page's (`way_out.rs`).
+        #[cfg(target_os = "linux")]
+        let builder = match way_out {
+            Some(port) => builder.with_proxy_config(wry::ProxyConfig::Socks5(wry::ProxyEndpoint { host: "127.0.0.1".into(), port: port.to_string() })),
+            None => builder,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let _ = way_out;
+
         // macOS ends a background page's web content process to take its memory back (and one can crash). Without a
         // word the page stays a blank rectangle; `loadError` lets the Browser show its note with a way to reload.
         #[cfg(target_os = "macos")]
@@ -576,6 +597,7 @@ impl Native {
         let mut frame_hooks = automation::subframe_press_script(&nonce);
         if let Some(event) = &keys_event {
             let peek = include_str!("../../../../assets/automation/page-peek.js");
+            let peek = peek.replace("__MINI_BROWSER_KEYS__", if cfg!(target_os = "macos") { "false" } else { "true" });
             let peek = peek.replace("__MINI_NONCE__", &nonce).replace("__MINI_PAGE_KEYS__", &crate::scripts::page_keys_json(&keys));
             frame_hooks.push_str(&peek.replace("'__MINI_PAGE_KEYS_EVENT__'", &crate::scripts::js_string(event)));
         }

@@ -631,7 +631,7 @@ it("says where a file is only when it is not in the folder on screen, and lists 
   expect(where()?.hasAttribute("hidden")).toBe(true);
   expect(root.querySelector(".outline")).toBeNull();
   await enter("days.md");
-  expect(root.querySelectorAll(".outline span")).toHaveLength(2);
+  expect(root.querySelectorAll(".outline button")).toHaveLength(2);
   await press(buttonIn(root.querySelector("nav"), "Workspace"));
   await settle();
   const field = root.querySelector<HTMLInputElement>('[role="combobox"]');

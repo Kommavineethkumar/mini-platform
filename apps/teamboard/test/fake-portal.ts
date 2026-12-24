@@ -71,7 +71,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; mile
     const q = new URLSearchParams(query);
     for (const [part, status] of Object.entries(opts.fails ?? {})) if (path?.includes(part)) return err(status, status === 404 ? "not_found" : "internal", "The portal says no.");
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
-    if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path!)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
+    if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
     if (method === "GET" && /^orgs\/[^/]+\/collab\//.test(path ?? "")) return { status: 200, body: { v: 1, head: 1, entries: rooms.get(path ?? "") ?? {}, arrangement: {} } };
     if (method === "POST" && /^orgs\/[^/]+\/collab\/.*\/ops$/.test(path ?? "")) {
       // As mini-portal's collab service: a write is numbered, one that expected another state is turned down, and a viewer may not write.
@@ -88,7 +88,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; mile
       rooms.set(at, room);
       return { status: 200, body: { applied, rejected } };
     }
-    if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path!)) {
+    if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path)) {
       let list = tasks.slice();
       const a = q.get("assignee");
       if (a === "me") list = list.filter((t) => t.assignee === `user:${ME.id}`);
@@ -107,7 +107,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; mile
     if (method === "GET" && /^(workspaces|projects)\/[^/]+\/milestones$/.test(path ?? "")) return { status: 200, body: { milestones: opts.milestones ?? [] } };
     const mutating = method !== "GET";
     if (mutating && opts.canWrite === false) return err(403, "forbidden", "You don't have permission to do that here.");
-    if (method === "POST" && /^(workspaces|projects)\/[^/]+\/tasks$/.test(path!)) {
+    if (method === "POST" && /^(workspaces|projects)\/[^/]+\/tasks$/.test(path)) {
       if (!body?.title?.trim()) return err(400, "invalid_input", "A task title must be 1–200 characters.");
       const col = body.column ?? "todo";
       const t: Task = {
@@ -126,6 +126,8 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; mile
       const t = tasks.find((x) => x.id === m[1]);
       if (!t) return err(404, "not_found", "Task not found.");
       if (method === "PATCH") {
+        // As mini-portal's `check_base`: a field that is neither what the writer saw nor what they ask for was changed by a teammate.
+        for (const k of ["column", "due"] as const) if (body.base && k in body && k in body.base && t[k] !== body.base[k] && t[k] !== body[k]) return err(409, "conflict", `A teammate changed ${k}. Review the latest task before saving.`);
         for (const k of ["title", "notes", "column", "due", "labels", "milestoneId", "risk"] as const) if (k in body) (t as any)[k] = body[k];
         if ("assignee" in body) Object.assign(t, toAssignee(body.assignee, body.assigneeLabel));
         if (body.fields) { const bad = applyFields(t, body.fields, false); if (bad) return bad; }

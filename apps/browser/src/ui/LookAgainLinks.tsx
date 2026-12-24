@@ -1,4 +1,4 @@
-// Look again (Labs), the links on a page (browse.html#look-again: "every visited link … on any page"): when pages this page links
+// Look again, the links on a page (browse.html#look-again: "every visited link … on any page"): when pages this page links
 // to hold changes the person has not looked at, a chip by the address bar says "3 linked pages changed" (src/lookAgainLinks.ts finds
 // them). Pressing it opens a short list under the toolbar, a named region that takes focus: each row is the link's words and
 // "2 changes since Tue". Enter or a click opens that page here at the change (the diff and the marks, as from the address bar);

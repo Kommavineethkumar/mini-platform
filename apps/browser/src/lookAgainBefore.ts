@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again), "Show what it said before": the switch on the marks controls and what follows from it.
+// Look again (browse.html#look-again), "Show what it said before": the switch on the marks controls and what follows from it.
 // With it on, the controls (in the diff panel, or a strip under the address bar when the panel is closed) say what the current
 // mark's passage said when the person last looked (core/lookAgainBefore.ts). It is shown in Mini only: the page is never sent the
 // old text and is not changed. For an added paragraph that rewrote a removed one, the removed paragraph has then been on screen,

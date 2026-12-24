@@ -84,7 +84,7 @@ export interface TileRect { left: number; top: number; width: number; height: nu
  */
 export function pinIndexAt(tiles: readonly TileRect[], x: number, y: number, moving: boolean): number | null {
   for (let i = 0; i < tiles.length; i++) {
-    const r = tiles[i]!;
+    const r = tiles[i];
     if (x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) continue;
     return moving || x < r.left + r.width / 2 ? i : i + 1;
   }

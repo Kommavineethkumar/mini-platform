@@ -1,10 +1,11 @@
 // A widget's one-line box (`WidgetData.add`). What is typed is sent as it is, but for two everyday things it understands by itself:
-// a day in the words, where the widget has a place for one (`add.day`), and a list pasted into a box that adds. Both are shown before
+// a day in the words, or a time or a length, where the widget has a place for one (`add.day`, `add.when`, `add.minutes`), and a list pasted into a box that adds. Both are shown before
 // anything is sent. Text dropped on the widget fills the box and waits there: it may come from anyone.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
 import { focusFree } from "./focusPlace";
 import type { WgAction, WgActions, WgAdd } from "./widgets";
+import { afterColon, plainWhen, typedLength, typedWhen } from "./widgetWhen";
 import { BOX_MAX, dayLabel, dayWords, droppedText, fewOf, linesOf, MANY_MAX, notAdded, oneLine, takesDrop, typedDay } from "./widgetTyped";
 
 /** How long the box waits for the action before it lets go of the words, and how long it says so. */
@@ -14,6 +15,7 @@ const SHOW_NEXT_MS = 4000;
 /** Nothing has been dragged over the widget for this long: the drag ended somewhere else. */
 const DRAG_GONE_MS = 700;
 
+interface Read { key: string; title: string; label: string; /** After the line, in a list of several. */ more: string; /** After what the box says it did. */ after: string; input: Record<string, unknown>; guess?: boolean }
 /** Several lines that wait for a yes. `plain`: their days stay in the words. */
 interface Many { lines: string[]; plain?: boolean }
 interface Kept { text: string; off: string; ask: Many | null; note: string; lost: string | null }
@@ -145,17 +147,22 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
   }, [!run]);
 
   if (!run) return null;
-  const dayOf = (words: string) => (add.day ? typedDay(words) : null);
+  /** What was read out of the words: in the box's own field for it, and how it is said. `key` tells one reading from the next. */
+  const dayOf = (words: string): Read | null => {
+    if (add.when) { const w = typedWhen(words); return w && { key: w.label, title: w.title, label: w.label, more: w.label, after: `: ${afterColon(w.label)}`, input: { [add.when]: w.when }, guess: w.guess }; }
+    if (add.minutes) { const l = typedLength(words); return l && { key: String(l.minutes), title: l.title, label: l.label, more: l.label, after: `, ${l.label}`, input: { [add.minutes]: l.minutes } }; }
+    // The day says where to look for it: a task for next month is not in a list of this week.
+    const d = add.day ? typedDay(words) : null;
+    return d && add.day ? { key: d.day, title: d.title, label: dayLabel(d.day), more: dayWords(d.day), after: `, ${dayWords(d.day)}`, input: { [add.day]: d.day } } : null;
+  };
+  /** A box whose lines all have a time says one also when it was left in the words, or when they name none. */
+  const plainOf = (words: string): Read | null => { const w = add.when && words.trim() ? plainWhen(words) : null; return w && add.when ? { key: "", title: w.title, label: w.label, more: w.label, after: `: ${afterColon(w.label)}`, input: { [add.when]: w.when }, guess: true } : null; };
   /** What a press runs for one line: with its day in the widget's own field for it, or the words as they are. */
   const call = (words: string, plain?: boolean): WgAction => {
-    const d = plain ? null : dayOf(words);
-    return {
-      id: add.id, label: add.label, input: { ...add.input, [add.field]: d ? d.title : words, ...(d && add.day ? { [add.day]: d.day } : {}) },
-      // The day says where to look for it: a task for next month is not in a list of this week.
-      done: d && add.done ? `${add.done}, ${dayWords(d.day)}` : add.done,
-    };
+    const d = (plain ? null : dayOf(words)) ?? plainOf(words);
+    return { id: add.id, label: add.label, input: { ...add.input, [add.field]: d ? d.title : words, ...d?.input }, done: d && add.done ? `${add.done}${d.after}` : add.done };
   };
-  const day = ask ? null : dayOf(text), dated = day && day.day !== off ? day : null;
+  const day = ask ? null : dayOf(text), dated = day && day.key !== off ? day : null, shown = ask ? null : dated ?? plainOf(text);
 
   const send = async () => {
     const words = text.trim();
@@ -218,7 +225,7 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
     const total = ask.lines.length, n = Math.min(total, MANY_MAX), read = ask.lines.slice(0, n).map((l) => ({ l, d: dayOf(l) }));
     const days = read.filter((r) => r.d).length;
     const question = total > n ? `Add the first ${n} of ${total} to the list?` : `Add ${n} to the list?`;
-    const what = fewOf(read.map(({ l, d }) => (d && !ask.plain ? `${d.title} (${dayWords(d.day)})` : l)));
+    const what = fewOf(read.map(({ l, d }) => (d && !ask.plain ? `${d.title} (${d.more})` : l)));
     return (
       // biome-ignore lint/a11y/useSemanticElements: a question in a row of a widget; a fieldset would bring form chrome
       <div ref={root} class="wv-addbox" role="group" aria-label={question} onPointerDown={(e) => e.stopPropagation()}
@@ -230,7 +237,7 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
           <span class="wv-add-more">
             <button ref={yes} type="button" class="wv-act" data-wact={add.id} aria-disabled={busy || undefined} aria-label={question.replace("?", "")} onClick={() => void sendMany()}>{busy ? "Adding…" : `Add ${n}`}</button>
             {!busy && <button type="button" class="wv-act" onClick={asOne}>Keep as one</button>}
-            {days > 0 && !busy && <DayChip label={ask.plain ? "" : `${days} with a day`} off={() => { setAsk({ ...ask, plain: true }); yes.current?.focus(); }} />}
+            {days > 0 && !busy && <DayChip label={ask.plain ? "" : `${days} with a ${add.when ? "time" : add.minutes ? "length" : "day"}`} off={() => { setAsk({ ...ask, plain: true }); yes.current?.focus(); }} />}
           </span>
         </div>
         <span class="wv-add-note" role="status">{note}</span>
@@ -239,7 +246,7 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
   }
   return (
     <div ref={root} class="wv-addbox">
-      <form class="wv-add" data-day={dated ? "" : undefined} onSubmit={(e) => { e.preventDefault(); void send(); }} onPointerDown={(e) => e.stopPropagation()}>
+      <form class="wv-add" data-day={shown ? "" : undefined} onSubmit={(e) => { e.preventDefault(); void send(); }} onPointerDown={(e) => e.stopPropagation()}>
         <Icon name={gone ? "check" : "plus"} size={13} />
         <input ref={box} type="text" value={text} maxLength={BOX_MAX} placeholder={over ? "Drop it here" : gone ? "Sent. Working on it." : add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
           onInput={(e) => { const v = (e.target as HTMLInputElement).value; setText(v); setNote(""); if (!v.trim()) setOff(""); }}
@@ -257,10 +264,10 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
             if (plain && e.key !== "Tab" && (e.key !== "Escape" || !!text)) e.stopPropagation();
             if (clears) { e.preventDefault(); setText(""); setOff(""); }
           }} />
-        <span class="sr-only" aria-live="polite">{gone ? "Sent. It goes on in the background." : dated ? dayLabel(dated.day) : ""}</span>
+        <span class="sr-only" aria-live="polite">{gone ? "Sent. It goes on in the background." : shown?.label ?? ""}</span>
         {lost !== null && <button type="button" class="wv-act" title={`Not sent: ${lost}`} onClick={() => { setText(lost); setLost(text.trim() || null); box.current?.focus(); }}>Bring back</button>}
         {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
-        {dated && !busy && <span class="wv-add-more"><DayChip label={dayLabel(dated.day)} off={() => { setOff(dated.day); box.current?.focus(); }} /></span>}
+        {shown && !busy && <span class="wv-add-more">{shown.guess ? <span class="wv-day" data-guess="">{shown.label}</span> : <DayChip label={shown.label} what={add.when ? "time" : add.minutes ? "length" : "day"} off={() => { setOff(shown.key); box.current?.focus(); }} />}</span>}
       </form>
       <span class="wv-add-note" role="status">{note}</span>
     </div>
@@ -268,7 +275,7 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
 }
 
 /** The day that was read out of the words. A press takes it off again, and the words stay as they were typed. */
-function DayChip({ label, off }: { label: string; off: () => void }) {
+function DayChip({ label, off, what = "day" }: { label: string; off: () => void; what?: string }) {
   if (!label) return null;
-  return <button type="button" class="wv-day" title="Leave the day in the words" aria-label={`${label}. Leave the day in the words`} onClick={off}>{label}<Icon name="x" size={9} /></button>;
+  return <button type="button" class="wv-day" title={`Leave the ${what} in the words`} aria-label={`${label}. Leave the ${what} in the words`} onClick={off}>{label}<Icon name="x" size={9} /></button>;
 }

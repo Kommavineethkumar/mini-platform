@@ -5,6 +5,7 @@
 //   if (await readingTablesOn(mini)) row(START_TABLE, () => startReadingTable(mini, sources));
 //
 // Only the places and their titles go along, on the person's press. A private tab has no place: the app leaves it out first.
+import * as MINI from "@mini/types/appIds";
 import { parseSource, sourceKey, type DocumentSource, type PageSource, type SourceRef } from "./source";
 
 /** The row or button that starts one. */
@@ -52,6 +53,6 @@ export async function readingTablesOn(host: Pick<TableHost, "call">): Promise<bo
 export function startReadingTable(host: Pick<TableHost, "ui">, sources: readonly (SourceRef | null)[], pick = false, now = Date.now()): boolean {
   const start = parseTableStart({ sources, pick });
   if (!start) return false;
-  host.ui.openView({ app: "dev.mini.notes", view: "beside", slot: "pane", params: { table: { at: now, start } } });
+  host.ui.openView({ app: MINI.notes, view: "beside", slot: "pane", params: { table: { at: now, start } } });
   return true;
 }

@@ -10,14 +10,14 @@ import { openAbout } from "../../state/reminderOpen";
 import { eventTaps, toast } from "../../state/store";
 import { dateOrder } from "../../state/quickAdd";
 import { dateValue, parsePick, timeValue } from "../../state/snoozePick";
-import { REMINDERS_APP, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, remindersChanged, timerName } from "../../state/reminderTimersModel";
+import { REMINDERS_APP, REMINDER_LIST, REMINDER_REMOVE, REMINDER_RESTORE, REMINDER_SET, remindersChanged, timerName } from "../../state/reminderTimersModel";
 import { useApps } from "../common/data";
 import { plural } from "../common/format";
 import { useLoad, useNow, useRowMotion } from "../common/hooks";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
-import { EVERY, EXAMPLES, canSkip, counting, findIn, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { EVERY, EXAMPLES, canSkip, counting, findIn, groupOf, grouped, previewOf, putOffTimes, readLater, readReminders, readTyped, setInput, type LaterTimes, type Reminder } from "./logic";
 import { ShownEarlier } from "./Shown";
 import { StopwatchCard, TimerStarts } from "./Timers";
 import "./reminders.css";
@@ -32,7 +32,8 @@ const failed = (e: unknown) => toast(explain(e), { icon: "warn" });
 export function RemindersPage(props: PageProps) {
   const apps = useApps();
   const app = apps.data?.find((a) => a.id === REMINDERS_APP);
-  if (app?.enabled) return <RemindersList at={typeof props.params?.sub === "string" ? props.params.sub : ""} asked={props.params?.at} />;
+  if (app?.enabled) return <RemindersList at={typeof props.params?.sub === "string" ? props.params.sub : ""} asked={props.params?.at}
+    onTimes={() => props.navigate("library", { appId: REMINDERS_APP, section: "settings", row: "reminderEvening", at: Date.now() })} />;
   return <Page><Body max={720}>
     <PageHead icon="bell" title="Reminders" />
     {!apps.data ? <Loading rows={3} />
@@ -42,9 +43,9 @@ export function RemindersPage(props: PageProps) {
 }
 
 /** `at`: the reminder this page was opened at, from the launcher; `asked`: when, so the same one can be asked for again. */
-function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
-  const list = useLoad(() => call(REMINDER_LIST, {}).then(readReminders), [], { cacheKey: "reminders" });
-  const all = list.data ?? [];
+function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unknown; onTimes: () => void }) {
+  const list = useLoad(() => call(REMINDER_LIST, {}).then((out) => ({ all: readReminders(out), later: readLater(out) })), [], { cacheKey: "reminders2" });
+  const all = list.data?.all ?? [];
   const ticking = all.some((r) => counting(r, Date.now()));
   // Only what draws the page again: the clock itself is read each time, so a reminder that just came near starts on the right second.
   useNow(ticking ? 1_000 : 30_000);
@@ -75,7 +76,14 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
 
   const [editing, setEditing] = useState<string | null>(null);
   /** Says what was done to `r`, with Undo where Mini knows how it was set. */
-  const said = (text: string, icon: "check" | "clock", r: Reminder) => {
+  const said = (text: string, icon: "check" | "clock", r: Reminder, out?: unknown) => {
+    // The app's own way back is the whole record: also a time it was moved from, and a skip.
+    const kept = (out as { undo?: { action?: unknown; input?: Record<string, unknown> } | null } | null | undefined)?.undo;
+    if (kept?.action === REMINDER_RESTORE && kept.input) {
+      const input = kept.input;
+      toast(text, { icon, action: "Undo", undo: true, private: true, onAction: () => void call(REMINDER_RESTORE, input).then(() => list.reload(), failed) });
+      return;
+    }
     const back = setInput(r);
     if (!back) { toast(text, { icon }); return; }
     toast(text, { icon, action: "Undo", undo: true, private: true, onAction: () => {
@@ -84,12 +92,12 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
     } });
   };
   const take = async (r: Reminder) => {
-    try { await call(REMINDER_REMOVE, { id: r.id }); void list.reload(); said("Reminder taken off", "check", r); } catch (e) { failed(e); }
+    try { const out = await call(REMINDER_REMOVE, { id: r.id }); void list.reload(); said("Reminder taken off", "check", r, out); } catch (e) { failed(e); }
   };
   const putOff = async (r: Reminder, at: number) => {
     const next = setInput({ ...r, at });
     if (!next) return;
-    try { await call(REMINDER_SET, next); void list.reload(); said(`Put off until ${nextSaid(at, Date.now())}`, "clock", r); } catch (e) { failed(e); }
+    try { const out = await call(REMINDER_SET, next); void list.reload(); said(`Put off until ${nextSaid(at, Date.now())}`, "clock", r, out); } catch (e) { failed(e); }
   };
 
   /** Leaves out only the next time of one that repeats, or takes that back. How it repeats stays. */
@@ -97,9 +105,9 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
     const next = setInput({ ...r, skipped: !r.skipped });
     if (!next) return;
     try {
-      const to = (await call(REMINDER_SET, next) as { nextAt?: unknown } | null)?.nextAt;
+      const out = await call(REMINDER_SET, next), to = (out as { nextAt?: unknown } | null)?.nextAt;
       void list.reload();
-      said(`${r.skipped ? "Not skipped" : "Skipped once"}${typeof to === "number" ? `. Next: ${nextSaid(to, Date.now())}` : ""}`, r.skipped ? "check" : "clock", r);
+      said(`${r.skipped ? "Not skipped" : "Skipped once"}${typeof to === "number" ? `. Next: ${nextSaid(to, Date.now())}` : ""}`, r.skipped ? "check" : "clock", r, out);
     } catch (e) { failed(e); }
   };
 
@@ -159,13 +167,15 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
                       <li key={r.id} data-row={r.id} class="rem-row" tabIndex={r.id === at ? -1 : undefined} data-here={r.id === at ? "" : undefined} data-editing={editing === r.id ? "" : undefined}>
                         {editing === r.id
                           ? <EditRow r={r} onDone={(changed) => { setEditing(null); if (changed) void list.reload(); }} />
-                          : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onPutOff={(to) => void putOff(r, to)} onSkip={() => void skip(r)} />}
+                          : <Row r={r} now={now} later={list.data?.later} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onPutOff={(to) => void putOff(r, to)} onSkip={() => void skip(r)} />}
                       </li>
                     ))}
                   </ul>
                 </section>
               ))}
               <p class="muted rem-count">{find.trim() ? `${shown.length} of ${plural(all.length, "reminder")}` : plural(all.length, "reminder")}. One-time reminders also count down in the top bar in their last hour.</p>
+              {/* What putting one off means: two settings of the app that keeps them, in the Library. */}
+              <div><Button kind="ghost" size="sm" onClick={onTimes}>Evening and morning times</Button></div>
             </div>}
         {list.data && !find.trim() && <ShownEarlier now={now} />}
       </Body>
@@ -180,9 +190,9 @@ const nextSaid = (at: number, now: number): string => {
 };
 
 /** "Put off" on a row: a few later times, each with its clock time beside it. */
-function PutOff({ r, now, name, onPick }: { r: Reminder; now: number; name: string; onPick: (at: number) => void }) {
+function PutOff({ r, now, later, name, onPick }: { r: Reminder; now: number; later?: LaterTimes; name: string; onPick: (at: number) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const times = putOffTimes(r, now), width = 240;
+  const times = putOffTimes(r, now, later), width = 240;
   if (!times.length) return null;
   return <>
     <IconButton icon="clock" label={`Put off ${name}`} title="Put off" haspopup="menu" expanded={!!at}
@@ -208,18 +218,18 @@ function More({ r, now, name, onSkip }: { r: Reminder; now: number; name: string
   </>;
 }
 
-function Row({ r, now, onEdit, onTake, onPutOff, onSkip }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void; onPutOff: (at: number) => void; onSkip: () => void }) {
+function Row({ r, now, later, onEdit, onTake, onPutOff, onSkip }: { r: Reminder; now: number; later?: LaterTimes; onEdit: () => void; onTake: () => void; onPutOff: (at: number) => void; onSkip: () => void }) {
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own, with the day it comes next. A yearly one says its day already.
-  const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.at, timeSaid) : null;
-  const when = said && r.at ? `${said}${r.repeats !== "year" ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.movedFrom ?? r.at, timeSaid) : null;
+  const when = r.leftMs !== undefined ? `Paused, ${formatRemaining(r.leftMs)} left` : said && r.movedFrom && r.at ? `${said}, next ${nextSaid(r.at, now)}` : said && r.at ? `${said}${r.repeats !== "year" ? `, next ${daySaid(r.at, now).split(",")[0].replace(/^T(?=oday|omorrow)/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
     <span class="rem-text"><span class="rem-name">{name}</span><span class="muted rem-when">{when}</span></span>
     <span class="rem-acts">
       {r.about && <IconButton icon="right" label={`Open what ${name} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
-      <PutOff r={r} now={now} name={name} onPick={onPutOff} />
+      <PutOff r={r} now={now} later={later} name={name} onPick={onPutOff} />
       <More r={r} now={now} name={name} onSkip={onSkip} />
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />

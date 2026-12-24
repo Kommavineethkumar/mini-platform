@@ -28,6 +28,43 @@ const fire = (name: string, prop: "clipboardData" | "dataTransfer", value: unkno
 const paste = (text: string) => fire("paste", "clipboardData", transfer({ "text/plain": text }), input());
 const note = () => root.querySelector(".wv-add-note")?.textContent;
 
+describe("a time in the words", () => {
+  const REMIND: WgAdd = { id: "t.remind.v1", label: "Add a reminder", field: "text", when: "when", done: "Reminder set" };
+  const TIMER: WgAdd = { id: "t.timer.v1", label: "Add a timer", field: "name", minutes: "minutes", done: "Timer started" };
+  const chip = () => root.querySelector(".wv-day")?.textContent?.replace(/\s/g, " ");
+  it("says what will happen before Enter, and sends the time and the repeat in their own field", async () => {
+    const run = vi.fn(async (_: WgAction) => true);
+    await show({ run }, REMIND);
+    await type("Water plants every Thursday");
+    expect(chip()).toBe("Every Thursday at 9:00 AM");
+    await enter();
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ input: { text: "Water plants", when: { daily: "09:00", days: [4] } }, done: expect.stringMatching(/^Reminder set: every Thursday at 9:00.AM$/) });
+  });
+  it("words with no time get the next full hour, which stands there as a guess; a time taken off does too", async () => {
+    const run = vi.fn(async (_: WgAction) => true);
+    await show({ run }, REMIND);
+    await type("Call mum");
+    expect([chip(), root.querySelector("button.wv-day")]).toEqual(["Today, 11:00 AM", null]);
+    await type("Call mum at 6");
+    expect(chip()).toBe("Today, 6:00 PM");
+    await press(root.querySelector(".wv-day") as HTMLElement);
+    expect(chip()).toBe("Today, 11:00 AM");
+    await enter();
+    expect(run.mock.calls[0]?.[0].input).toMatchObject({ text: "Call mum at 6", when: { at: expect.stringContaining("T11:00") } });
+  });
+  it("a timer is sent as its name and its minutes, and one with no length as it was typed", async () => {
+    const run = vi.fn(async (_: WgAction) => true);
+    await show({ run }, TIMER);
+    await type("Pasta 9 min");
+    expect(chip()).toBe("9 min, until 10:09 AM");
+    await enter();
+    await type("stopwatch");
+    expect(chip()).toBeUndefined();
+    await enter();
+    expect(run.mock.calls.map((c) => c[0].input)).toEqual([{ name: "Pasta", minutes: 9 }, { name: "stopwatch" }]);
+  });
+});
+
 describe("a day in the words", () => {
   it("shows the day under the words and sends it in the field for it, with the words without it", async () => {
     const run = vi.fn(async () => true);

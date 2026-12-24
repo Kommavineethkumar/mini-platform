@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Empty, Field, IconButton, PageHead, SettingRow, Toggle, ago, useDelayed, useListMotion } from "@mini/kit";
 import { QUIET_FROM, QUIET_TO, SUMMARY_AT, isClock, isQuietClock, summaryClock, type UpdatePrefs } from "../core/updateSummary";
 import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveUpdatePrefs, setRightAway, updatePrefs, type PageUpdate } from "../pageUpdates";
+import { newWords } from "../watch/posts/words";
+import { openWatchHistory } from "../watchPages";
 import { SiteTile, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import "./PageUpdates.css";
@@ -20,8 +22,20 @@ export function timesWords(p: UpdatePrefs): string {
 /** What the page says now, and what it said before when that is one short line too. The page's own words. */
 function Words({ u }: { u: PageUpdate }) {
   const now = u.quote ?? u.added?.[0], before = u.gone?.length === 1 && u.added?.length === 1 ? u.gone[0] : undefined;
+  if (u.posts) return <span class="pu-now" dir="auto">{u.posts.n > 1 ? newWords(u.posts, u.ask) : u.now}</span>;
   if (!now) return <span class="pu-now">{u.gone?.[0] ? <>No longer says “<span dir="auto">{u.gone[0]}</span>”</> : "Changed"}</span>;
   return <><span class="pu-now" dir="auto">{now}</span>{before && <span class="pu-was">Before: <span dir="auto">{before}</span></span>}</>;
+}
+
+/** Several new posts, each a press away. Reading one leaves the others here. */
+function Posts({ u, onOpen }: { u: PageUpdate; onOpen(u: PageUpdate): void }) {
+  const list = u.posts?.list.filter((p) => p.url) ?? [], more = (u.posts?.n ?? 0) - list.length;
+  return (
+    <ul class="pu-posts" aria-label={`New on ${u.title}`}>
+      {list.map((p) => { const { quote: _q, ...rest } = u; return <li key={p.url}><button type="button" dir="auto" onClick={() => onOpen({ ...rest, url: p.url ?? u.url, title: p.title })}>{p.title}</button></li>; })}
+      {more > 0 && <li class="muted">and {more} more</li>}
+    </ul>
+  );
 }
 
 export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
@@ -54,11 +68,13 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
               <button type="button" class="lnk" onClick={() => { onOpen(u); void run(() => markSeen([u.id]), "The page is open, but it couldn’t be marked as seen."); }}>
                 <span class="ti" dir="auto">{u.title}</span>
                 <Words u={u} />
-                <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), u.times > 1 && `changed ${u.times} times`, u.rightAway && u.goesOn && "tells you right away"].filter(Boolean).join(" · ")}</span>
+                <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`, u.rightAway && u.goesOn && "tells you right away"].filter(Boolean).join(" · ")}</span>
               </button>
+              {!u.posts && u.times > 1 && <IconButton icon="history" size={14} label={`See each change of ${u.title}`} title="See each change" onClick={() => void openWatchHistory(u.id)} />}
               {u.goesOn && <IconButton icon="bell" size={14} pressed={u.rightAway} active={u.rightAway} label={`Tell me right away when ${u.title} changes`} title={u.rightAway ? "Tells you right away. Press to wait for the summary instead" : "Tell me right away next time"}
                 onClick={() => void run(() => setRightAway(u.id, !u.rightAway), "Couldn’t save that. Try again.")} />}
               <IconButton icon="check" size={14} label={`Mark ${u.title} as seen`} title="Mark as seen" onClick={() => void seen([u], `Marked “${u.title}” as seen.`)} />
+              {u.posts && u.posts.n > 1 && <Posts u={u} onOpen={onOpen} />}
             </li>
           ))}
         </ul>

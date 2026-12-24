@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const APP = "dev.mini.browser", SCENE = `/api/v1/dev/apps/${APP}`, t = await setup();
 const sample = (name) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../apps/browser/src/pageAnswer/samples", name), "utf8");
@@ -15,7 +15,7 @@ const api = async (method, path, body) => {
 const site = (body, more = {}) => ({ "net.fetch/request": { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, url: "https://baths.example/prices", size: body.length, body }, "schedule/list": { schedules: [] }, "schedule/set": {}, "schedule/remove": {}, "notify/toast": { ok: true }, "model/models": { models: [] }, ...more });
 const scene = (answers) => api("PUT", SCENE, { answers });
 const kv = async () => (await api("GET", SCENE)).kv;
-const openAnswers = async (frame) => { await frame.getByRole("button", { name: "More", exact: true }).click(); const more = frame.getByRole("menuitem", { name: "More…" }); if (await more.count()) await more.click(); await frame.getByRole("menuitem", { name: "Answers", exact: true }).click(); };
+const openAnswers = async (frame) => { await frame.getByRole("button", { name: "More", exact: true }).click(); await (await browserMenuRow(frame, "Answers")).click(); };
 const ask = async (frame, what, url) => { await frame.getByLabel("What do you want?").fill(what); if (url) await frame.getByLabel("From which page?").fill(url); };
 const row = (over) => ({ id: "p_seed", ask: "seed", state: "done", startedAt: Date.now() - 9e6, endedAt: Date.now() - 9e6, seen: true, on: { url: "https://baths.example/", title: "Baths" }, answer: "Seed", said: { says: "found", by: "mini", parts: [{ text: "Seed", line: "Seed" }] }, ...over });
 

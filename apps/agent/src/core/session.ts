@@ -407,7 +407,7 @@ export class AgentSession {
   }
 
   /** Continue an interrupted run under the same session and slot as a normal turn. */
-  resumeInterrupted(runId: string): Promise<void> {
+  resumeInterrupted(runId: string, byItself = false): Promise<void> {
     if (this.state.running || this.drainP) return Promise.reject(new Error("This chat already has a run in progress."));
     this.controller = new AbortController();
     const signal = this.controller.signal;
@@ -431,7 +431,7 @@ export class AgentSession {
       this.set({ waiting: false });
       let saved = false;
       try {
-        const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl, ownerView: this.options().ownerView }, signal, onRun: (run, conv) => {
+        const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl, ownerView: this.options().ownerView }, signal, byItself, onRun: (run, conv) => {
           this.runningInteractionMode = run.interactionMode ?? "act";
           this.set({ runId: run.id, conversationId: conv.id });
         } });
@@ -544,7 +544,7 @@ export class AgentSession {
     while (first || this.state.queue.length) {
       const editing = first;
       first = undefined;
-      const next = editing?.message ?? this.state.queue[0]!;
+      const next = editing?.message ?? this.state.queue[0];
       const rest = editing ? this.state.queue : this.state.queue.slice(1);
       this.runningInteractionMode = next.interactionMode;
       this.controller = new AbortController();

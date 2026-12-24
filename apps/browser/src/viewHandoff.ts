@@ -215,11 +215,12 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     await (open ? activate(open.id) : openTab("mini://updates"));
     return;
   }
-  // The Team pages widget: the team's side of Read later.
-  if (params.team === "pages" && params.tabId === undefined && params.url === undefined) {
+  // The Team pages widget: the team's side of Read later. The notice that a few saved pages are ready (laterReadyRun.ts): the person's own.
+  if ((params.team === "pages" || params.readLater === true) && params.tabId === undefined && params.url === undefined) {
     if (opts.resume) return;
-    (await import("./teamPages")).laterSide.value = "team";
+    (await import("./teamPages")).laterSide.value = params.readLater === true ? "mine" : "team";
     const has = tabs.value.tabs.find((t) => t.url === READ_LATER && !t.private && !t.snoozedUntil);
+    if (has && params.readLater === true) (await import("./readLater")).setLaterReading(has.id, null);
     if (has) await activate(has.id); else await openToolTab(READ_LATER);
     return;
   }

@@ -12,7 +12,7 @@ export function useRowStops(ref: RefObject<HTMLElement>): void {
     if (!box) return;
     const last = new WeakMap<Element, Element>();
     const set = () => {
-      for (const list of box.querySelectorAll("ul")) {
+      for (const list of box.querySelectorAll("ul, ol")) {
         const rows = [...list.children].filter((li) => li.querySelector("[data-col]"));
         const was = last.get(list), stop = was && rows.includes(was) ? was : rows[0];
         for (const li of rows) for (const b of li.querySelectorAll<HTMLElement>("button, input")) { const to = li === stop && !("off" in b.dataset) ? 0 : -1; if (b.tabIndex !== to) b.tabIndex = to; }
@@ -30,6 +30,10 @@ export function useRowStops(ref: RefObject<HTMLElement>): void {
   }, []);
 }
 
+/** For focus that a key moved: WebKit draws no ring by itself when the last press in the list was with the pointer. (`focusVisible` is
+ *  newer than TypeScript's DOM types; a browser without it ignores the option.) */
+export const BY_KEY = { focusVisible: true } as FocusOptions;
+
 /** Up and Down go to the same control of the row above or below, Home and End to the first and last row. */
 export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
@@ -40,5 +44,5 @@ export function moveRows(e: KeyboardEvent): void {
   if (!to || to === row) return;
   const target = to.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? to.querySelector<HTMLElement>("[data-col]");
   e.preventDefault();
-  (target?.matches("button") ? target : target?.querySelector<HTMLElement>("button"))?.focus();
+  (target?.matches("button") ? target : target?.querySelector<HTMLElement>("button"))?.focus(BY_KEY);
 }

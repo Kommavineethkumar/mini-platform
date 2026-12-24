@@ -1,0 +1,116 @@
+// @vitest-environment happy-dom
+// Adding a task from a column: words that were being written come back after Escape, Enter says what still has to be filled in,
+// and Enter in a milestone's title saves it.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { Board } from "../src/Board";
+import type { Task } from "../src/core";
+
+const must = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`${what} is not on the page`); return v; };
+const request = vi.hoisted(() => vi.fn());
+vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  view: { id: "main" }, kv: { get: async () => undefined, set: async () => {} }, ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() },
+  on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request }, request: async () => ({ comments: [] }),
+} }));
+vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
+vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
+document.hasFocus = () => true;
+
+const mk = (id: string, title: string, column: string): Task => ({
+  id, title, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column, notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+  createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+});
+const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
+const customer = { id: "customer", name: "Customer", type: "text", required: true };
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(async () => { await act(() => render(null, root)); request.mockReset(); });
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+const button = (name: string) => must([...document.querySelectorAll<HTMLButtonElement>("button,[role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name), name);
+const press = async (name: string) => { const b = button(name); await act(async () => { b.focus(); b.click(); }); await settle(); };
+const key = async (k: string) => { await act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+const line = (column: string) => root.querySelector<HTMLInputElement>(`input[aria-label="New task in ${column}"]`);
+const type = async (el: HTMLInputElement, value: string) => { await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+const posts = (to: string) => request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith(to)).map(([, , , body]) => body as { title: string });
+
+async function mount(fields: object[] = []) {
+  const tasks = [mk("a", "Task a", "todo")], milestones: object[] = [];
+  request.mockImplementation(async (_account: string, method: string, path: string, body?: Record<string, unknown>) => {
+    if (method === "GET" && path.endsWith("/board")) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns, fields }, tasks: structuredClone(tasks), people: [], can: { write: true, columns: true, delete: true } };
+    if (method === "POST" && path.endsWith("/milestones")) { const m = { id: "m1", status: "open", dueDate: null, description: "", ...body }; milestones.push(m); return { milestone: m }; }
+    if (method === "GET" && path.includes("/milestones")) return { milestones };
+    if (method === "POST" && path.endsWith("/tasks")) { const t = mk(`n${tasks.length}`, String(body?.title), String(body?.column)); tasks.push(t); return { task: t }; }
+    return { comments: [], notifications: [] };
+  });
+  await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(1));
+}
+
+it("brings back what was typed when the form is opened again, and only until it is added", async () => {
+  await mount();
+  await press("Add a task to To do");
+  await type(must(line("To do")), "Call the printer");
+  await key("Escape");
+  expect(line("To do")).toBeNull();
+  // Another column is another task.
+  await press("Add a task to Doing");
+  expect(line("Doing")?.value).toBe("");
+  await key("Escape");
+  await press("Add a task to To do");
+  const again = must(line("To do"));
+  expect(again.value).toBe("Call the printer");
+  expect(document.activeElement).toBe(again);
+  // Selected, so typing something else starts over.
+  expect([again.selectionStart, again.selectionEnd]).toEqual([0, "Call the printer".length]);
+  await key("Enter");
+  expect(posts("/tasks").map((b) => b.title)).toEqual(["Call the printer"]);
+  await key("Escape");
+  await press("Add a task to To do");
+  expect(line("To do")?.value).toBe("");
+});
+
+it("starts empty after words that were rubbed out", async () => {
+  await mount();
+  await press("Add a task to To do");
+  await type(must(line("To do")), "Call the printer");
+  await key("Escape");
+  await press("Add a task to To do");
+  await type(must(line("To do")), "");
+  await key("Escape");
+  await press("Add a task to To do");
+  expect(line("To do")?.value).toBe("");
+});
+
+it("goes to the field that has to be filled in when Enter is pressed without it", async () => {
+  await mount([customer]);
+  await press("Add a task to To do");
+  await type(must(line("To do")), "Call the printer");
+  await key("Enter");
+  expect(posts("/tasks")).toHaveLength(0);
+  const field = must(document.getElementById("qa-To_do-customer")) as HTMLInputElement;
+  expect(document.activeElement).toBe(field);
+  expect(root.querySelector(".quick")?.textContent).toContain("Fill in Customer first.");
+  await type(field, "Acme");
+  expect(root.querySelector(".quick")?.textContent).not.toContain("Fill in Customer first.");
+  await type(must(line("To do")), "Call the printer");
+  await key("Enter");
+  expect(posts("/tasks")).toHaveLength(1);
+});
+
+it("adds a milestone with Enter in its title", async () => {
+  await mount();
+  await press("More");
+  await press("Milestones");
+  await press("New milestone");
+  const title = must(document.querySelector<HTMLInputElement>("#ms-title"));
+  title.focus();
+  await key("Enter");
+  expect(posts("/milestones")).toHaveLength(0);
+  await type(title, "Release 1.4");
+  await key("Enter");
+  expect(posts("/milestones").map((b) => b.title)).toEqual(["Release 1.4"]);
+  expect(document.querySelector("#ms-title")).toBeNull();
+  expect(document.activeElement?.textContent).toContain("Release 1.4");
+});
