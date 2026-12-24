@@ -467,7 +467,8 @@ body { overflow: hidden; }
 
 /* Chat view: the pane's agent session as a conversation. Warm paper surface, one centred column, a rounded composer. */
 .term .viewswitch { display: inline-flex; margin-right: var(--sp-1); padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); }
-.term .viewswitch button { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--ink2); font: var(--fw-medium, 500) var(--fs-sm)/1.5 inherit; font-family: inherit; cursor: pointer; }
+.term .viewswitch button { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/1.5 var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
+.term .viewswitch button:hover { color: var(--ink); }
 .term .viewswitch button[aria-pressed="true"] { background: var(--pill); color: var(--ink); box-shadow: var(--pill-shadow); }
 .term .viewswitch button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .term .chatview { position: absolute; z-index: 3; /* style-ok: over the terminal screen it covers, level with the split divider and the find bar (3), under the history list (4) */ display: flex; flex-direction: column; min-height: 0; background: var(--term-bg); color: var(--ink); font: var(--fs-title)/1.6 var(--sans, system-ui, sans-serif); }
