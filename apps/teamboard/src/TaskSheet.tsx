@@ -26,7 +26,7 @@ import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
 import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps } from "./steps";
-import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
+import { CommentWriters, NotesTaken, TaskPeople, useSayWriting } from "./presence";
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
@@ -925,7 +925,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
         </span>}
-        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
+        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} /></span>}
         footer={
           discard ? (
             <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
@@ -950,7 +950,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
           <FinishedNote task={task} data={data} comments={comments} />
           <ReadyNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
-          <TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />
+          <NotesTaken room={presenceRoom} taskId={task.id} meId={meId} />
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
