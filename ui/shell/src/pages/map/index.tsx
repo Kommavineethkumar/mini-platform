@@ -13,6 +13,7 @@ import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useState } from "preact/hooks";
 import { framesOf, layoutSummary, slotWord, tilesOf, type Frame } from "./logic";
+import "./map.css";
 
 export function MapPage(props: PageProps) {
   const tree = useContexts();
@@ -43,7 +44,7 @@ export function MapPage(props: PageProps) {
 
   return (
     <Page>
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+      <div class="map-fit"><div class="map-split">
         <div style={{ flex: 1, minWidth: 0, overflow: "auto" }} class="dotbg">
           <div style={{ padding: "22px var(--sp-6) var(--sp-8)", display: "flex", flexDirection: "column", gap: 22 }}>
             <PageHead icon="map" title="Map" sub="Every workspace at once. Click one to open it." />
@@ -61,10 +62,10 @@ export function MapPage(props: PageProps) {
           </div>
         </div>
         {current && (
-          <aside aria-label="Selected workspace" style={{ width: 290, flex: "none", borderLeft: "1px solid var(--hair)", padding: "var(--sp-5) 18px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", overflow: "auto", background: "var(--ground)" }}>
+          <aside aria-label="Selected workspace" class="map-side" style={{ padding: "var(--sp-5) 18px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", overflow: "auto", background: "var(--ground)" }}>
             <div>
               <div class="cap">Selected workspace</div>
-              <h2 style={{ fontSize: "var(--fs-head)", fontWeight: 650, margin: "var(--sp-1) 0 0" }}>{current.name}</h2>
+              <h2 style={{ fontSize: "var(--fs-head)", fontWeight: 650, margin: "var(--sp-1) 0 0", overflowWrap: "anywhere" }}>{current.name}</h2>
               <div class="muted" style={{ fontSize: textPx(12.5) }}>{current.group}</div>
             </div>
             <div style={{ display: "flex", gap: 22 }}>
@@ -86,7 +87,7 @@ export function MapPage(props: PageProps) {
             <Button kind="primary" disabled={current.active} onClick={() => void open(current)}>{current.active ? "Already open" : "Open workspace"}</Button>
           </aside>
         )}
-      </div>
+      </div></div>
     </Page>
   );
 }
@@ -96,12 +97,12 @@ function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Fr
   const inside = loading ? "" : tiles.length ? `. ${plural(tiles.length, "view")}: ${tiles.map((t) => (t.title && t.title !== t.app ? `${t.app}, ${t.title}` : t.app)).join("; ")}` : ". Empty workspace";
   const projects = frame.projects.length ? `. ${plural(frame.projects.length, "project")}: ${frame.projects.map((p) => p.name).join(", ")}` : "";
   return (
-    <div role="button" tabIndex={0} aria-label={`${frame.active ? `Show ${frame.name}, open now` : `Open ${frame.name}`}${inside}${projects}`} aria-current={frame.active ? "true" : undefined}
+    <div role="button" tabIndex={0} class="map-card" aria-label={`${frame.active ? `Show ${frame.name}, open now` : `Open ${frame.name}`}${inside}${projects}`} aria-current={frame.active ? "true" : undefined}
       onClick={() => onOpen()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
-      style={{ width: 360, maxWidth: "100%", borderRadius: "var(--r-2xl)", background: "var(--ground)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", boxShadow: frame.active ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : selected ? "0 0 0 1.5px var(--hair3), var(--card-shadow)" : "var(--card-shadow)", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
+      style={{ width: 360, maxWidth: "100%", borderRadius: "var(--r-2xl)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", boxShadow: frame.active ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : selected ? "0 0 0 1.5px var(--hair3), var(--card-shadow)" : "var(--card-shadow)", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)" }}>
-        <b style={{ fontWeight: 650, fontSize: textPx(13.5) }}>{frame.name}</b>
-        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{plural(tiles.length, "view")}</span>
+        <b style={{ fontWeight: 650, fontSize: textPx(13.5), minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{frame.name}</b>
+        <span class="muted num" style={{ flex: "none", fontSize: "var(--fs-sm)" }}>{plural(tiles.length, "view")}</span>
         <span style={{ flex: 1 }} />
         {frame.active && <Pill kind="ok" dot>Open</Pill>}
       </div>
