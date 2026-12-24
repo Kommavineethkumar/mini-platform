@@ -7,7 +7,7 @@ import { EditorView } from "@codemirror/view";
 import type { LastRun } from "@mini/sdk/last-run";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
-import { PASSED_MS } from "../src/runerrors/RunStatus";
+import { PASSED_MS } from "../src/runerrors/LastRunStatus";
 
 const m = vi.hoisted(() => ({
   stat: vi.fn(), read: vi.fn(), list: vi.fn(), write: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(),
@@ -44,8 +44,8 @@ const open = async (name: string) => {
   await front(name); await settle();
 };
 const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"), v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor"); return v; };
-const marks = () => [...root.querySelectorAll(".cm-run-mark")].map((e) => e.textContent);
-const item = () => root.querySelector<HTMLElement>(".ed-run");
+const marks = () => [...root.querySelectorAll(".cm-lastrun-mark")].map((e) => e.textContent);
+const item = () => root.querySelector<HTMLElement>(".ed-lastrun");
 const said = () => root.querySelector(".ed-problem p")?.textContent;
 const caret = () => { const v = editor(); return v.state.doc.lineAt(v.state.selection.main.head).number; };
 const press = async (el: Element | null | undefined) => { if (!el) throw new Error("nothing to press"); await act(async () => { (el as HTMLElement).click(); }); await settle(); };
@@ -83,7 +83,7 @@ it("off: Terminal is not asked; switched on it is, and switched off everything g
 it("marks the lines, and a press or F8 goes from one to the next, on into the next file and round", async () => {
   await mount(); await open("cart.ts"); await tell(run("a"));
   expect(marks()).toEqual(["n", "totl"]);
-  expect(root.querySelectorAll(".cm-lineNumbers .cm-run-error")).toHaveLength(2);
+  expect(root.querySelectorAll(".cm-lineNumbers .cm-lastrun-error")).toHaveLength(2);
   expect(item()?.textContent).toBe("Last run: 3 errors");
   expect(m.toast).not.toHaveBeenCalled();
   await press(item()?.querySelector("button"));
@@ -117,7 +117,7 @@ it("a mark moves with its line, goes when the line itself is edited, and the lis
   await act(async () => { v.dispatch({ changes: { from: v.state.doc.line(13).to, insert: " // ok" } }); });
   expect(marks()).toEqual(["totl"]);
   expect(item()?.textContent).toBe("Last run: 3 errors"); // what the run said is still what it said
-  await press(root.querySelector(".ed-run-more"));
+  await press(root.querySelector(".ed-lastrun-more"));
   expect(row("Type 'string'")?.textContent).toContain("Changed since the run");
   expect(row("totl")?.textContent).toContain("Line 17");
 }, 20_000);
@@ -143,20 +143,20 @@ it("does not mark lines it cannot be sure of: a file written since, or a line ed
   mtime = Date.now() + 5000;
   await open("cart.ts");
   expect(marks()).toEqual([]);
-  await press(root.querySelector(".ed-run-more"));
+  await press(root.querySelector(".ed-lastrun-more"));
   expect(row("Type 'string'")?.textContent).toContain("Changed since the run");
 }, 20_000);
 
 it("the list: run it again hands Terminal only the run's id, and Ask the Agent takes the errors and the code, both on a press", async () => {
   await mount(); await open("cart.ts"); await tell(run("a"));
-  await press(root.querySelector(".ed-run-more"));
+  await press(root.querySelector(".ed-lastrun-more"));
   expect(document.querySelector(".mini-menu")?.textContent).toContain("npm run typecheck");
   expect(m.call).not.toHaveBeenCalled();
   m.call.mockResolvedValueOnce({ ok: false, say: "A program is still running in this terminal. Nothing was run" });
   await press(row("Run it again"));
   expect(m.call).toHaveBeenCalledWith("again", { id: "a" });
   expect(m.toast).toHaveBeenCalledWith("A program is still running in this terminal. Nothing was run");
-  await press(root.querySelector(".ed-run-more")); await press(row("Ask the Agent"));
+  await press(root.querySelector(".ed-lastrun-more")); await press(row("Ask the Agent"));
   await vi.waitFor(() => expect(m.send).toHaveBeenCalled());
   const sent = m.send.mock.lastCall?.[0] as { intent: string; data: { prompt: string; attachments: { title: string }[] } };
   expect(sent.intent).toBe("ask.agent");
@@ -168,7 +168,7 @@ it("a run in another folder says nothing here, and a watch mode offers no second
   await tell(run("x", { folder: "/srv/other", files: [{ path: "/srv/other/a.ts", problems: [{ line: 1, words: "no" }] }] }));
   expect(item()).toBeNull();
   await tell(run("w", { watching: true }));
-  await press(root.querySelector(".ed-run-more"));
+  await press(root.querySelector(".ed-lastrun-more"));
   expect(row("Run it again")).toBeUndefined();
   expect(document.querySelector(".mini-menu")?.textContent).toContain("It checks again by itself when a file is saved.");
 }, 20_000);

@@ -1,7 +1,7 @@
 // Errors from your last run, in the code (Labs, `labsRunErrors`): what Terminal said of the last command (`coding.lastrun`), as
 // places in the files of the workspace folder; which one comes next; the words; and the hand-off to the Agent. Plain data in and
 // out. A run is a fact of the moment it ran: a line edited since is never called wrong, it is "changed since the run".
-import type { LastRun } from "@mini/sdk/last-run";
+import { LAST_RUN_LIMITS, type LastRun } from "@mini/sdk/last-run";
 import { insideWorkspace, type FolderStat } from "@mini/kit/src/workspacePath";
 import { fenced, MAX_ASK_CHARS } from "../ask";
 import { maySecret } from "../gitchanges/secrets";
@@ -35,6 +35,12 @@ export function errorsIn(run: LastRun, root: string | null): RunError[] {
 /** Whether the run is about this folder: it named files in it, or it ran in it (and named none, or passed). */
 export const aboutHere = (run: LastRun, root: string | null, errors: readonly RunError[]): boolean =>
   errors.length > 0 || (!!root && !run.files.length && `${run.folder.replace(/\/+$/, "")}/`.startsWith(root));
+
+/** Whether the run is this command, as Terminal names it: its first line, cut when it is very long. */
+export const sameCommand = (run: LastRun, command: string): boolean => {
+  const line = command.trim().split("\n")[0] ?? "", said = run.command ?? "";
+  return !!said && (said === line || (said.endsWith("…") && said.length === LAST_RUN_LIMITS.command && line.startsWith(said.slice(0, -1))));
+};
 
 /** What the count counts, and so what a press goes to: the errors, or the warnings when there are only those. */
 export const counted = (errors: readonly RunError[], i: number): boolean => { const e = errors[i]; return !!e && (!e.warning || errors.every((x) => x.warning)); };

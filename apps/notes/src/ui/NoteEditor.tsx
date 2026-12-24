@@ -40,6 +40,7 @@ import { TableBar } from "../tables/TableBar";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
+import { useModeSettle } from "./motion";
 import { EditorMore, StartFromMenu } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { KindMenu } from "./KindMenu";
@@ -158,6 +159,7 @@ export function NoteEditor({
   if (drawn.current.mode !== mode) drawn.current = { mode, visit, top: drawn.current.visit === visit ? topLine(taRef.current, previewRef.current) : 0 };
   else drawn.current.visit = visit;
   useLayoutEffect(() => { if (drawn.current.top) scrollToTopLine(drawn.current.top, taRef.current, previewRef.current); }, [mode]);
+  useModeSettle(mode, taRef, previewRef);
   const saveWords = useSaveWords(key, save, failCard ? "" : checkSavedNote ? saveErr ?? "" : `Not saved: ${saveErr}`);
   const quickInsert = useLabSwitch("labsQuickInsert");
   const related = useLabSwitch("labsRelated");

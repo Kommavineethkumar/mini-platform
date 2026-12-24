@@ -317,7 +317,7 @@
     {
       "id": "focus.session.digest.v1",
       "title": "Session Digest",
-      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1.",
+      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
       "input": {
         "type": "object",
         "properties": {
@@ -333,7 +333,22 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "totals": {
+            "type": "object",
+            "description": "{completed, focusedMinutes, averageMinutes}"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "{date, completed, focusedMinutes} for every day"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"

@@ -13,7 +13,7 @@ import { loadedEditorCore } from "../editorCoreLazy";
 import { fsx } from "../files";
 import { lineNow } from "../gitchanges/model";
 import { useLabSwitch } from "../labSwitch";
-import { aboutHere, askFiles, counted, errorsIn, nextError, rootOf, runAsk, type RunError } from "./model";
+import { aboutHere, askFiles, counted, errorsIn, nextError, rootOf, runAsk, type RunError, sameCommand } from "./model";
 import type { RunCallbacks, RunMark } from "./runErrorsField";
 
 interface OpenFile { path: string; mtime: number; kind: string; draft?: boolean; external?: boolean; unavailable?: boolean }
@@ -22,6 +22,8 @@ export interface RunErrorsDeps {
   active: RefObject<string | null>;
   front: string | null;
   files: readonly OpenFile[];
+  /** Run and fix (../run), when it is in use: what it started it marks itself. */
+  desk: { state(): { what: { command: string } | null }; subscribe(fn: () => void): () => void } | null;
   /** The text of an open file as it is on disk, as far as the Editor knows. */
   saved(path: string): Text | undefined;
   docOf(path: string): Text | undefined;
@@ -52,15 +54,23 @@ export interface RunErrors {
 
 export function useRunErrors(d: RunErrorsDeps): RunErrors {
   const on = useLabSwitch("labsRunErrors");
-  const [known, setKnown] = useState<Known | null>(null);
+  const [told, setKnown] = useState<Known | null>(null);
+  const [theirs, setTheirs] = useState<string | null>(null), desk = d.desk;
+  useEffect(() => {
+    if (!on || !desk) { setTheirs(null); return; }
+    const look = () => setTheirs(desk.state().what?.command ?? null);
+    look();
+    return desk.subscribe(look);
+  }, [on, desk]);
+  const known = told && theirs !== null && sameCommand(told.run, theirs) ? null : told;
   const [gone, setGone] = useState<{ run: string; which: ReadonlySet<number> }>({ run: "", which: NONE });
   const [said, setSaid] = useState<string | null>(null);
   const [up, setUp] = useState(false);
   const link = useRef<LinkConsumer | null>(null), root = useRef<string | null>(null), last = useRef(-1);
   /** The one being gone to, until its file is in front with its marks. */
   const going = useRef<number | null>(null);
-  const now = useRef({ d, known, on });
-  now.current = { d, known, on };
+  const now = useRef({ d, known, told, on });
+  now.current = { d, known, told, on };
   const goneNow = useRef(gone);
   goneNow.current = gone;
 
@@ -76,7 +86,7 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
       if (dead || mine !== turn) return;
       const errors = run ? errorsIn(run, root.current) : [];
       const next = run && aboutHere(run, root.current, errors) ? { run, errors } : null;
-      if (now.current.known?.run.id !== next?.run.id) { last.current = -1; going.current = null; }
+      if (now.current.told?.run.id !== next?.run.id) { last.current = -1; going.current = null; }
       setKnown(next);
     };
     let heard: LastRun | null = null;

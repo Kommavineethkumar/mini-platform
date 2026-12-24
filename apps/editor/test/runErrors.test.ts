@@ -2,7 +2,7 @@
 import { expect, it, vi } from "vitest";
 import type { LastRun } from "@mini/sdk/last-run";
 import { fitLastRun, parseLastRun } from "@mini/sdk/last-run";
-import { aboutHere, askFiles, errorsIn, listNote, nextError, rootOf, runAsk, runWords, type RunError } from "../src/runerrors/model";
+import { aboutHere, askFiles, errorsIn, listNote, nextError, rootOf, runAsk, runWords, sameCommand, type RunError } from "../src/runerrors/model";
 
 const run = (o: Partial<LastRun> = {}): LastRun => ({
   id: "r-1", command: "npm run typecheck", folder: "/home/pat/shop", endedAt: 10_000, took: 1000, exit: 2, errors: 2, warnings: 0, left: null, tries: 1, running: false,
@@ -42,6 +42,14 @@ it("steps over warnings and edited lines, and round at the end", () => {
   expect(nextError(list, new Set([0, 2, 3]), 0, 1)).toBe(2); // only edited ones are left: still a way there
   expect(nextError([e("a", true), e("b", true)], new Set(), 0, 1)).toBe(1); // warnings only
   expect(nextError([], new Set(), 0, 1)).toBeNull();
+});
+
+it("knows a command Run and fix started, so it is marked once", () => {
+  expect(sameCommand(run(), " npm run typecheck ")).toBe(true);
+  expect(sameCommand(run(), "npm test")).toBe(false);
+  expect(sameCommand(run({ command: null }), "")).toBe(false);
+  const long = `npx tsc ${"--strict ".repeat(60)}`;
+  expect(sameCommand(fitLastRun(run({ command: long })).run as LastRun, long)).toBe(true);
 });
 
 it("says how the run stands", () => {

@@ -23,8 +23,8 @@ const put = StateEffect.define<{ run: string; list: readonly Placed[] }>();
 const opened = StateEffect.define<Placed | null>();
 
 class Dot extends GutterMarker { constructor(override readonly elementClass: string) { super(); } override eq(o: Dot): boolean { return o.elementClass === this.elementClass; } }
-const DOT = new Dot("cm-run-error"), QUIET = new Dot("cm-run-error cm-run-warning");
-const LINE = Decoration.mark({ class: "cm-run-mark" }), SOFT = Decoration.mark({ class: "cm-run-mark cm-run-warning" });
+const DOT = new Dot("cm-lastrun-error"), QUIET = new Dot("cm-lastrun-error cm-lastrun-warning");
+const LINE = Decoration.mark({ class: "cm-lastrun-mark" }), SOFT = Decoration.mark({ class: "cm-lastrun-mark cm-lastrun-warning" });
 
 /** Under the word the column points at; under the whole line when there is no column, or it is past the end. */
 function placeIn(doc: Text, m: RunMark): Placed | null {
@@ -49,7 +49,7 @@ function card(p: Placed): HTMLElement {
   el.className = "ed-problem";
   const words = el.appendChild(document.createElement("p")), from = el.appendChild(document.createElement("p"));
   words.textContent = p.words;
-  from.className = "ed-run-from";
+  from.className = "ed-lastrun-from";
   from.textContent = p.warning ? "A warning from your last run" : "From your last run";
   return el;
 }
