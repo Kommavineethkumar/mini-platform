@@ -243,6 +243,13 @@
       "default": false
     },
     {
+      "key": "labsFilesTable",
+      "type": "boolean",
+      "title": "Labs: Make a table from these files",
+      "description": "Adds “Make a table from these files…” to a folder's More menu and to picked files. Files reads each invoice, receipt, letter or order on this device and fills one row for it: date, who, number, total, tax, or columns you name. Press a cell to see the place in the file it came from. Cells it is not certain of are marked and offered to check, and an empty one stays empty. It points out the same invoice twice and sums that do not come out. Save it as an Excel or CSV file beside the others; your corrections are kept for the next time. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",

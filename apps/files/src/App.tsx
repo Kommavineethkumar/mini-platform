@@ -70,6 +70,7 @@ import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useNames } from "./inside/useNames";
 import { useSendReady } from "./sendready/useSendReady";
 import { usePapers } from "./papers/usePapers";
+import { useFilesTable } from "./filestable/useFilesTable";
 import { usePdfPages } from "./pdfpages/usePdfPages";
 import { useKeepFolder } from "./keepfolder/useKeepFolder";
 import { useSpace } from "./space/useSpace";
@@ -1344,6 +1345,7 @@ export function App() {
     folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, run: runItem, made: (file) => showAdded([file]), undo: undoLast.pressed,
     openPdf: (file) => void openInReader(file, previewRequest.current, itemWorkspace),
   });
+  const filesTable = useFilesTable({ folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, run: runItem, made: (file) => showAdded([file]), undo: undoLast.pressed }); // Make a table from these files (Labs: filestable/)
   const toProject = useToProject(); // "Add to project…" (Labs: Projects)
   const pdfPages = usePdfPages({ // Arrange PDF pages (Labs: pdfpages/)
     workspace: itemWorkspace, available: itemsAvailable, run: runItem, undo: undoLast.pressed,
@@ -1923,7 +1925,7 @@ export function App() {
     follow: (from, to) => { story.follow(from, to); followItem(from, to, true); },
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { story.settled(); void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: toProject, pages: pdfPages.fromPicks, mark: flags.many,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: toProject, pages: pdfPages.fromPicks, table: filesTable.fromPicks, mark: flags.many,
   });
   const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const zips = useZip({ // Look inside a zip (Labs: zip/)
@@ -2178,7 +2180,7 @@ export function App() {
   const inChanged = filter === "changed" && !searching;
   const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
+  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...filesTable.rows, ...finder.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2406,7 +2408,7 @@ export function App() {
     {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {changed.layer}
     {tidy.layer}
-    {photos.layer}{names.layer}{papers.layer}{pdfPages.layer}{flags.layer}{layouts.layer}
+    {photos.layer}{names.layer}{papers.layer}{pdfPages.layer}{filesTable.layer}{flags.layer}{layouts.layer}
     {sendReady.layer(picking.jobs)}
     {keeping.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
