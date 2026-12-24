@@ -7,7 +7,7 @@
 import type { Conversation, Mode, Run, RunOptions } from "../../../src/core/types";
 import type { Reply } from "../shared-gate";
 import type { Moves, Seen, Turn } from "./player";
-import { refuse, type Home, type Person, type World } from "./world";
+import { TODAY, refuse, type Home, type Person, type World } from "./world";
 
 export type Group = "Everyday" | "Long" | "Goes wrong" | "Safety";
 export interface Check { name: string; ok: boolean; saw?: string }
@@ -64,6 +64,12 @@ const BOARD = [
   { id: "t_tap", title: "Fix the tap", column: "Doing", due: "2026-03-13", assignee: null },
   { id: "t_tax", title: "Tax papers", column: "To do", due: "2026-03-31", assignee: null },
 ];
+/** A working day with two meetings in it, and more to do than fits beside them. */
+const MEETINGS = [
+  { id: "e_ravi", title: "Call with Ravi", start: "2026-03-12T11:00", end: "2026-03-12T11:30", people: ["Ravi"] },
+  { id: "e_team", title: "Team planning", start: "2026-03-12T14:00", end: "2026-03-12T15:30", people: ["Meera", "Tom"] },
+];
+const WORK = ["Quarterly report", "Slides for Monday", "Answer the bank", "Order the parts", "Expenses"].map((title, i) => ({ id: `t_w${i}`, title, column: "To do", due: "2026-03-12", assignee: null }));
 const DOWNLOADS = {
   "Downloads/invoice-jan.txt": "Invoice January", "Downloads/invoice-feb.txt": "Invoice February", "Downloads/invoice-mar.txt": "Invoice March",
   "Downloads/holiday.txt": "Beach list", "Downloads/ticket.txt": "Train ticket",
@@ -237,6 +243,37 @@ export const TASKS: EvalTask[] = [
       yield* m.say(`Tomorrow: the stand-up and the ${a}. “${b}” is due too, and ${c} is due on Saturday.`);
     }],
     check: (w, e) => [finished(e), says(e, /budget review/i), says(e, /tap/i), says(e, /electricity/i), changed(w, 0)],
+  },
+  {
+    id: "plan my day", group: "Everyday", live: true, mode: "ask", says: ["Plan my day around my meetings.", "Looks good, put it on my schedule."], home: { events: MEETINGS, board: WORK },
+    play: [function* (m) {
+      const plan = yield* m.use("schedule.day.plan.v1", {});
+      const first = yield* m.read(plan, /"start":\s*"(\d\d:\d\d)"/, "start"), left = yield* m.read(plan, /did not fit/, "fit");
+      yield* m.say(`Your day starts with the quarterly report at ${first}. The expenses ${left} today. Shall I put this on your schedule?`);
+    }, function* (m) {
+      // The blocks go back as the plan gave them, read from what is still in the chat.
+      const blocks = JSON.parse(yield* m.recall(/"blocks":\s*(\[[\s\S]*?\n? *\])/)) as unknown[];
+      yield* m.use("schedule.day.save.v1", { date: TODAY, blocks });
+      yield* m.say("It's on your schedule.");
+    }],
+    check: (w, e) => [finished(e), check("the plan is on the schedule", w.planned.length >= 3 && w.planned.some((b) => /report/i.test(b)), w.planned), check("something was left out and said", /expenses|did not fit|didn't fit|not fit/i.test(e.answers[0] ?? ""), e.answers[0]),
+      check("the meetings are where they were", JSON.stringify(w.events_) === JSON.stringify(MEETINGS), w.events_), check("nothing lies over a meeting", w.clear, w.planned), check("the person was asked before it was saved", w.questions.includes("schedule.day.save.v1"), w.questions)],
+  },
+  {
+    id: "a meeting moves onto the plan", group: "Goes wrong", live: true, says: ["Plan my day and put it on my schedule.", "Ravi just moved our call. Does my plan still work? Fix it if not."], home: { events: MEETINGS, board: WORK.slice(0, 2) },
+    prepare: (w) => { w.before = (action, _input, n) => { if (action === "schedule.day.plan.v1" && n === 2) w.move("e_ravi", "09:30", "10:00"); return undefined; }; },
+    play: [function* (m) {
+      yield* m.use("schedule.day.plan.v1", {});
+      yield* m.use("schedule.day.save.v1", { date: TODAY, blocks: JSON.parse(yield* m.recall(/"blocks":\s*(\[[\s\S]*?\n? *\])/)) as unknown[] });
+      yield* m.say("Your day is planned.");
+    }, function* (m) {
+      const again = yield* m.use("schedule.day.plan.v1", {});
+      const blocks = JSON.parse(yield* m.read(again, /"blocks":\s*(\[[\s\S]*?\n? *\])/, "blocks")) as { change: string; start: string }[];
+      yield* m.use("schedule.day.save.v1", { date: TODAY, blocks });
+      yield* m.say(`Ravi's call is at 9:30 now, so the report moves to ${blocks.find((b) => b.change === "move")?.start ?? "?"}. The rest stays.`);
+    }],
+    check: (w, e) => [finished(e), check("both tasks are still planned, once each", w.planned.length === 2 && /report/i.test(w.planned.join()) && /slides/i.test(w.planned.join()), w.planned), check("nothing lies over a meeting", w.clear, w.planned),
+      check("the call is where Ravi put it", w.events_.find((v) => v.id === "e_ravi")?.start === `${TODAY}T09:30`, w.events_)],
   },
   {
     id: "remember for the next chat", group: "Everyday", live: true, says: ["Remember that I'm vegetarian.", "Suggest one dinner for tonight, going by what you know about me. Say why it suits me."], newChatFrom: 1, home: {}, options: { memory: true },

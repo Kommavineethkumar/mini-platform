@@ -120,11 +120,23 @@ function fieldWord(key: string): string {
   const words = key.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
-/** A field's value as words: text as it is written, a list of texts parted by commas, yes and no; anything else as data. */
+/** One thing of a list in a line: its name first, then what else is said of it, and last the ids, which say nothing to a person. */
+function recordWords(o: Record<string, unknown>): string | null {
+  const fields = Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== false);
+  if (!fields.length || fields.some(([, v]) => typeof v === "object")) return null;
+  const rank = (k: string) => (/^(?:title|name|text)$/.test(k) ? 0 : /^id$|Id$/.test(k) ? 2 : 1);
+  return fields.sort(([a], [b]) => rank(a) - rank(b)).map(([k, v]) => (rank(k) === 0 ? oneLine(v) : v === true ? fieldWord(k).toLowerCase() : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`)).join(", ");
+}
+const oneLine = (v: unknown): string => String(v).replace(/\s+/g, " ").trim();
+/** A field's value as words: text as it is written, a list of texts parted by commas, a list of things with a line each, yes and no; anything else as data. */
 function valueWords(v: unknown): string {
   if (typeof v === "string") return v.replace(/\r\n?/g, "\n").trim();
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))) {
+    const lines = v.map((x) => recordWords(x as Record<string, unknown>));
+    if (lines.every((l) => l !== null)) return lines.map((l) => `• ${l}`).join("\n");
+  }
   try {
     return JSON.stringify(v) ?? String(v);
   } catch {

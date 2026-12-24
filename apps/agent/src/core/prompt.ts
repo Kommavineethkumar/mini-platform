@@ -131,7 +131,22 @@ export function toolGuides(loaded: readonly string[], offered: readonly ActionIn
     has("browser.") ? browserGuide(offered).join("\n").trim() : "",
     ...backed.filter((b) => b.tools.some((t) => loaded.some((id) => guideToolMatches(t, id)))).map((b) => b.line),
     has("platform.launcher.") ? launcherRules(ids).join("\n") : "",
+    has("schedule.day.") ? dayPlanGuide(offered).join("\n").trim() : "",
   ].filter(Boolean);
+}
+
+/** How a day is planned: Schedule finds the times, the person decides, and a second plan says only what is different. */
+function dayPlanGuide(actions: readonly ActionInfo[]): string[] {
+  if (!actions.some((a) => a.id === "schedule.day.plan.v1")) return [];
+  const [plan, save, focus] = ["schedule.day.plan.v1", "schedule.day.save.v1", "focus.session.start.v1"].map((id) => (actions.some((a) => a.id === id) ? sanitizeToolName(id) : ""));
+  return [
+    "",
+    "Planning a day:",
+    `- ${plan} finds the times and keeps room between them. Do not work times out yourself, and do not squeeze in what it left out.`,
+    `- Show the plan as a short list with times. Then say what did not fit, why, and when it could be done, and ask about anything in passed.${save ? ` Call ${save} once the person agrees, or at once when they already said to put it on their schedule.` : ""}`,
+    "- When something moved, took longer, got done or is not for today, plan again with that and say only what changes. A meeting or another event is never yours to move.",
+    ...(focus ? [`- To start on it, call ${focus} with what the plan gave as focus.`] : []),
+  ];
 }
 
 /** How the browser's tools behave, and the questions a page asks. */
@@ -203,7 +218,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     );
   }
   // With more tools than are loaded at the start, what is only true of some of them comes along when they do (`toolGuides`).
-  if (!extras.later) lines.push(...browserGuide(actions));
+  if (!extras.later) lines.push(...browserGuide(actions), ...dayPlanGuide(actions));
   // Not for a sub-agent, nor where nobody is there to see the card.
   const recipes = extras.sub || !extras.tools?.ask ? [] : recipePrompt(actions, sanitizeToolName);
   if (recipes.length) lines.push("", ...recipes);
