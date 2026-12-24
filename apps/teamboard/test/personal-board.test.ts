@@ -263,6 +263,27 @@ describe("worker actions in a local workspace", () => {
     }
   });
 
+  it("Undo puts a task back in its own place, and a card that is out of date moves nothing", async () => {
+    const { ctx } = localCtx();
+    type Input = Parameters<typeof update>[0];
+    for (const title of ["One", "Two", "Three"]) await create({ title }, ctx);
+    const titles = async () => (await list({ column: "todo" }, ctx)).tasks.map((t) => t.title);
+    const row = async (title: string) => (await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.find((i) => i.title === title);
+    const before = await titles(), two = await row("Two");
+    await update(two?.action?.input as Input, ctx);
+    expect(await titles()).not.toContain("Two");
+    // A second press finds it done: nothing changed, so there is nothing to take back.
+    expect((await update(two?.action?.input as Input, ctx)).undo).toBeNull();
+    await update(two?.action?.undo.input as Input, ctx);
+    expect(await titles()).toEqual(before);
+    // Begun again elsewhere since it was ticked: the old Undo does not take it from there, nor does the old card's button.
+    const id = (two?.action?.input as { id: string }).id;
+    await update({ id, column: "doing" }, ctx);
+    await expect(update(two?.action?.undo.input as Input, ctx)).rejects.toThrow("changed since you read it");
+    await expect(update(two?.action?.input as Input, ctx)).rejects.toThrow("changed since you read it");
+    expect((await list({ column: "doing" }, ctx)).tasks.map((t) => t.title)).toContain("Two");
+  });
+
   it("My open tasks on a personal board: a task that names nobody is mine, a bot's is not, and a new board's own cards wait until they are touched", async () => {
     const { ctx } = localCtx();
     const mine = async () => (await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.map((i) => i.title) ?? [];

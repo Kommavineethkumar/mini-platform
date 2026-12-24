@@ -345,7 +345,7 @@ function unlessChanged(cur: Task, p: TaskPatch): void {
   const { base } = p;
   if (!base) return;
   for (const field of ["title", "notes", "column", "due", "assignee"] as const) {
-    if (p[field] === undefined || !(field in base) || base[field] === cur[field]) continue;
+    if (p[field] === undefined || !(field in base) || base[field] === cur[field] || p[field] === cur[field]) continue;
     throw Object.assign(new Error("This task was changed since you read it. Nothing was saved."), { code: "conflict", detail: { reason: "field_conflict", field, current: cur[field] } });
   }
 }

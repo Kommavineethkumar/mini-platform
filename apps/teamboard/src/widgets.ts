@@ -19,10 +19,11 @@ const CREATE = "teamboard.task.create.v1";
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 /** Ticks a picked to-do in its note, through the worker, which has its line. */
 export const TICK_TODO = "teamboard.today.todo.tick.v1";
-interface Move { id: string; column: string; project?: string }
+/** `base`: what the card said it was. The board refuses the change when it is something else by now, so a press on an old card, or an Undo after another change, moves nothing. */
+interface Move { id: string; column: string; base: { column: string }; /** Where it stood in its column. */ index?: number; project?: string }
 type TickInput = Move | { id: string; done: boolean };
 interface TickAction { id: string; label: string; icon: "check"; input: TickInput; done: string; undo: { id: string; input: TickInput } }
-type Change = ({ id: string; due: string | null } | { id: string; column: string }) & { project?: string };
+type Change = Move | { id: string; due: string | null; base: { due: string | null }; project?: string };
 /** An entry of a row's "More" menu. */
 interface RowAction { id: string; label: string; hint?: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
 export interface TaskWidget {
@@ -68,20 +69,29 @@ export function labelChoices(data: BoardData, chosen?: string): { value: string;
 }
 
 const tintOf = (tone: string | undefined): Tint | undefined => (tone === "overdue" ? "danger" : tone === "today" ? "warn" : tone === "soon" ? "accent" : undefined);
-const DAY = 86_400_000;
 const clampInt = (v: unknown, def: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : def);
 
 /** This person's or nobody's. A task somebody else is on is theirs to finish, so it gets no tick box here. */
 const isMineOrFree = (t: Task, meId: string): boolean => !assigneeKind(t) || (!!meId && assignedUserId(t) === meId);
 
+/** To another column, and back to its own place there. */
+function toColumn(t: Task, column: string, data: BoardData, at: At): { input: Move; undo: { id: string; input: Move } } {
+  const on = at.project ? { project: at.project } : {}, whole = at.whole ?? data;
+  // Only a personal board is always read whole here; on a shared one the portal puts it at the end of the column.
+  const index = whole.board.personal ? { index: whole.tasks.reduce((n, x) => n + Number(x.column === t.column && x.order < t.order), 0) } : {};
+  return { input: { id: t.id, column, base: { column: t.column }, ...on }, undo: { id: UPDATE, input: { id: t.id, column: t.column, base: { column }, ...index, ...on } } };
+}
+/** `whole`: the board before a label was chosen, to know where a task stands in its column. */
+interface At { project?: string; whole?: BoardData }
+
 /**
  * The tick box that finishes a task, with the way back to the column it was in. None when the board would not take the move as it
  * is: a task that needs a review or waits for unfinished work is finished on its own card, where the board says why.
  */
-function tick(t: Task, data: BoardData, at: { project?: string }): TickAction | undefined {
+function tick(t: Task, data: BoardData, at: At): TickAction | undefined {
   const done = boardDoneColumn(data.board);
   if (!done || t.column === done || !data.can.write || data.board.reviewWorkflow || blockedByServer(t)) return undefined;
-  return { id: UPDATE, label: "Mark done", icon: "check", input: { id: t.id, column: done, ...at }, done: "Marked done", undo: { id: UPDATE, input: { id: t.id, column: t.column, ...at } } };
+  return { id: UPDATE, label: "Mark done", icon: "check", done: "Marked done", ...toColumn(t, done, data, at) };
 }
 
 /**
@@ -89,11 +99,12 @@ function tick(t: Task, data: BoardData, at: { project?: string }): TickAction | 
  * nobody has begun is started. A day it has already, or is past, is not offered. The days are written out, so a card drawn before
  * midnight does what it says. Starting obeys what the tick box obeys; a date is free to change even where moves are reviewed.
  */
-function moreFor(t: Task, data: BoardData, today: string, at: { project?: string }): RowAction[] {
+function moreFor(t: Task, data: BoardData, today: string, at: At): RowAction[] {
   if (!data.can.write) return [];
+  const on = at.project ? { project: at.project } : {}, was = t.due ?? null;
   const tomorrow = addDays(today, 1), monday = addDays(weekStart(today), 7);
   const to = (due: string, words: string): RowAction[] => (t.due && t.due >= due ? [] : [{
-    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, hint: dayWords(due), icon: "cal", input: { id: t.id, due, ...at }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null, ...at } },
+    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, hint: dayWords(due), icon: "cal", input: { id: t.id, due, base: { due: was }, ...on }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: was, base: { due }, ...on } },
   }]);
   const done = boardDoneColumn(data.board), waits = waitingColumns(data.board.columns, done);
   const begin = data.board.reviewWorkflow || blockedByServer(t) || !waits.has(t.column) ? undefined : data.board.columns.find((c) => !waits.has(c.id) && c.id !== done);
@@ -101,7 +112,7 @@ function moreFor(t: Task, data: BoardData, today: string, at: { project?: string
     // A task due later this week is not pulled forward to tomorrow by "not now".
     ...(t.due && t.due > tomorrow ? [] : to(tomorrow, "tomorrow")),
     ...(monday === tomorrow ? [] : to(monday, "next week")),
-    ...(begin ? [{ id: UPDATE, label: "Start", icon: "play", input: { id: t.id, column: begin.id, ...at }, done: "Started", undo: { id: UPDATE, input: { id: t.id, column: t.column, ...at } } }] : []),
+    ...(begin ? [{ id: UPDATE, label: "Start", icon: "play", done: "Started", ...toColumn(t, begin.id, data, at) }] : []),
   ];
 }
 
@@ -115,15 +126,14 @@ function addLine(data: BoardData, label: string, input: Record<string, string>, 
  * One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. The
  * first column, where every task starts, goes without saying.
  */
-function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean; project?: string }) {
+function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean } & At) {
   const d = dueInfo(t.due, today);
   const tint = tintOf(d?.tone);
   const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
-  const on = o.project ? { project: o.project } : {};
   // The board says "Due Jan 8"; here the day comes first, as in the other widgets.
   const due = d?.label.replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
   const sub = [due, o.who || column].filter(Boolean).join(" · ");
-  const action = o.tick ? tick(t, data, on) : undefined, more = o.tick ? moreFor(t, data, today, on) : [];
+  const action = o.tick ? tick(t, data, o) : undefined, more = o.tick ? moreFor(t, data, today, o) : [];
   return {
     id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(tint ? { tint } : {}), icon: "kanban",
     open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}), ...(more.length ? { more } : {}),
@@ -139,14 +149,14 @@ export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?:
   const days = clampInt(input?.days, 7, 1, 60), limit = clampInt(input?.limit, 6, 1, 20);
   const c = input ?? {}, data = chosenTasks(whole, c);
   const today = dayString(new Date(now));
-  const until = dayString(new Date(now + days * DAY));
+  const until = addDays(today, days);
   const due = data.tasks.filter((t) => t.due && !isDone(t, data) && t.due <= until).sort(byDue);
   const add = addLine(data, "Add a task for today", { due: "today" }, c);
   const base = { title: "Due soon", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.`, icon: "check" } };
   const words = counted("due", due.filter((t) => t.due && t.due < today).length);
   return {
-    ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId), project: c.project })),
+    ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId), project: c.project, whole })),
     glance: { text: `${due.length} ${words}`, icon: "flag" },
   };
 }
@@ -162,7 +172,7 @@ export function myOpenWidget(whole: BoardData, input: ({ limit?: number } & Chos
   if (!open.length) return { ...base, kind: "empty", empty: { text: data.board.personal ? "Nothing open. Add a task when one comes up." : "Nothing assigned to you is open.", icon: "check" } };
   const words = counted("open", open.filter((t) => t.due && t.due < today).length);
   return {
-    ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true, project: c.project })),
+    ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true, project: c.project, whole })),
     glance: { text: `${open.length} ${words}`, icon: "kanban" },
   };
 }
