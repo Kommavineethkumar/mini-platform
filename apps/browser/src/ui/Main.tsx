@@ -49,6 +49,7 @@ import { startCollections } from "../collections";
 import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { startWatchesPages, watchesPages } from "../watchesPages";
+import { laterReadyAsk, startLaterReady } from "../laterReady";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { WATCHED_LABEL, canWatch, openWatched, startWatched, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
 import { signedAsk, startSigned } from "../signedWatch";
@@ -162,6 +163,7 @@ const LazyTeamWantDialog = lazyModule(() => import("./TeamWantDialog").then((m) 
 const LazyTeamFindDialog = lazyModule(() => import("./TeamWantDialog").then((m) => m.TeamFindDialog));
 const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
+const LazyLaterReadyDialog = lazyModule(() => import("./LaterReadyDialog").then((m) => m.LaterReadyDialog));
 const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) => m.PageSetDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
@@ -778,7 +780,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     stops.push(startReadPages());
-    stops.push(startReadLater());
+    stops.push(startReadLater(), startLaterReady(() => openInternal("readlater")));
     stops.push(startWatched());
     if (!standalone) stops.push(startSigned());
     stops.push(startWatchesPages());
@@ -2210,6 +2212,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamTakeAsk.value && <LazyTeamTakeDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {pageSetAsk.value && <LazyPageSetDialog />}
+      {laterReadyAsk.value && <LazyLaterReadyDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
