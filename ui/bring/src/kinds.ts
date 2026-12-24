@@ -11,7 +11,7 @@ export const APPS = {
   notes: "dev.mini.notes", board: "dev.mini.teamboard", vault: "dev.mini.vault", schedule: "dev.mini.schedule", spending: "dev.mini.spending",
   people: "dev.mini.keepintouch", browser: "dev.mini.browser", flashcards: "dev.mini.flashcards", cookbook: "dev.mini.cookbook",
   belongings: "dev.mini.belongings", bills: "dev.mini.bills", trips: "dev.mini.trips", sharedcosts: "dev.mini.sharedcosts", habits: "dev.mini.habits",
-  chores: "dev.mini.chores", reader: "dev.mini.reader", workouts: "dev.mini.workouts", watchread: "dev.mini.watchread", files: "dev.mini.files",
+  chores: "dev.mini.chores", reader: "dev.mini.reader", workouts: "dev.mini.workouts", watchread: "dev.mini.watchread", vehicles: "dev.mini.vehicles", files: "dev.mini.files",
 } as const;
 /** An app by its short name here, or "restore": a backup of Mini itself, which Settings opens. */
 export type Taker = keyof typeof APPS | "restore";
@@ -170,6 +170,10 @@ function kindOfTable(rows: string[][]): Kind | null {
   // The last row of what Habits exports, for what only it needs.
   if (keys[0] === "date" && rows[rows.length - 1]?.[0] === "Kept by Mini") return kind("Habits", "habits", { amount: word(keys.length - 1, "habit") });
   if (all("date", "amountspent", "category")) return kind("Entries from Spending", "spending", rowsOf("entry", "entries"));
+  // Fuelio and Drivvo write several tables, each under a line with its name.
+  if (/^#{1,3}\s*\p{L}/u.test(rows[0]?.[0] ?? "") && rows.slice(0, 40).some((r) => r.some((c) => /^odo(?:meter)?\b/i.test(c)))) return kind("Fill-ups", "vehicles");
+  if (all("entry", "fulltank")) return kind("Fill-ups and work", "vehicles", rowsOf("entry", "entries"));
+  if (starts("odometer", "odo") && starts("litres", "liters", "gallons", "volume", "fuel", "kwh")) return kind("Fill-ups", "vehicles", rowsOf("row"));
   if (all("exercise", "workoutnumber")) return kind("Workouts", "workouts", rowsOf("set"));
   if (all("exercisename", "setorder")) return kind("Workouts from Strong", "workouts", rowsOf("set"));
   if (all("exercisetitle", "starttime")) return kind("Workouts from Hevy", "workouts", rowsOf("set"));

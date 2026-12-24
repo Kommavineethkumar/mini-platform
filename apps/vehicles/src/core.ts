@@ -23,7 +23,7 @@ export const NOTE_MAX = 1000;
 export const VEHICLES_MAX = 30;
 /** One read of the storage brings this many. */
 export const ENTRIES_MAX = 2000;
-const NUMBER_MAX = 10_000_000;
+export const NUMBER_MAX = 10_000_000;
 const SOON_DAYS = 30;
 const SOON_DISTANCE = 1000;
 

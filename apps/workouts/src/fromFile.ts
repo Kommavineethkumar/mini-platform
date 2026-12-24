@@ -75,23 +75,23 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
   const byKey = new Map<string, FileWorkout>(), notes = new Map<FileWorkout, string[]>();
   let effort = false, rest = false;
 
-  data.forEach((row, i) => {
+  for (const [i, row] of data.entries()) {
     const line = dataLines[i] ?? 0, name = oneLine(cell(row, "exercise"), NAME_MAX), mark = cell(row, "set").toLowerCase();
     // Strong writes the rest between sets, and notes, as rows of their own.
-    if (/^rest ?timer$/.test(mark)) { rest = true; return; }
-    if (mark === "note") return;
+    if (/^rest ?timer$/.test(mark)) { rest = true; continue; }
+    if (mark === "note") continue;
     const drop = (reason: LeftReason, about = name): void => { out.left.push({ line, reason, text: oneLine(about, 60) }); };
     const date = days.days[i] ?? null;
-    if (!date) return drop("date", cell(row, "date") || name);
-    if (date > today) return drop("future", `${cell(row, "date")} ${name}`);
-    if (!name) return drop("name", cell(row, "workout"));
+    if (!date) { drop("date", cell(row, "date") || name); continue; }
+    if (date > today) { drop("future", `${cell(row, "date")} ${name}`); continue; }
+    if (!name) { drop("name", cell(row, "workout")); continue; }
 
     const given: Record<string, unknown> = {};
     let odd = false;
     const number = (c: Column): number => { const t = cell(row, c); if (!t) return 0; const n = readNumber(t); if (n === null) odd = true; return n ?? 0; };
     const weight = number("weight"), reps = number("reps"), distance = number("distance");
     const inTable = cell(row, "seconds") ? number("seconds") : cell(row, "time") ? readTime(cell(row, "time"), 1) ?? Number.NaN : 0;
-    if (odd || Number.isNaN(inTable)) return drop("numbers");
+    if (odd || Number.isNaN(inTable)) { drop("numbers"); continue; }
     if (weight) {
       const unit = weightHead ?? unitIn(WEIGHTS, cell(row, "weightUnit"));
       if (!unit) out.asksWeight = true;
@@ -105,8 +105,8 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
     }
     if (inTable >= 1) given.seconds = inTable;
     const set = checkSet(given, units);
-    if (typeof set === "string") return drop("numbers");
-    if (isBlank(set)) return drop("empty");
+    if (typeof set === "string") { drop("numbers"); continue; }
+    if (isBlank(set)) { drop("empty"); continue; }
 
     const title = oneLine(cell(row, "workout"), TITLE_MAX), key = JSON.stringify(own ? [date, cell(row, "number")] : col.workout >= 0 ? [cell(row, "date"), title] : [date]);
     let w = byKey.get(key);
@@ -120,11 +120,11 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
     // This app keeps an exercise done twice as two; the others mean one, also when its sets alternate with another's.
     let item = own ? (last && nameKey(last.name) === same && cell(row, "set") !== "1" ? last : undefined) : w.items.find((x) => nameKey(x.name) === same);
     if (!item) {
-      if (w.items.length >= ITEMS_MAX) return drop("many");
+      if (w.items.length >= ITEMS_MAX) { drop("many"); continue; }
       item = { name, sets: [], lines: [] };
       w.items.push(item);
     }
-    if (item.sets.length >= SETS_MAX) return drop("many");
+    if (item.sets.length >= SETS_MAX) { drop("many"); continue; }
     item.sets.push(set);
     item.lines.push(line);
     if (mark === "w" || /^warm/i.test(cell(row, "type"))) out.warmUps++;
@@ -132,7 +132,7 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
     const said = notes.get(w) ?? [], about = cell(row, "note"), here = cell(row, "setNote");
     if (about && !said.includes(about)) said.unshift(about);
     if (here && !said.includes(`${name}: ${here}`)) said.push(`${name}: ${here}`);
-  });
+  }
   for (const [w, said] of notes) w.note = said.join("\n").replace(/[^\S\n]+/g, " ").trim().slice(0, NOTE_MAX);
   if (effort) out.behind.push("effort");
   if (rest) out.behind.push("rest");

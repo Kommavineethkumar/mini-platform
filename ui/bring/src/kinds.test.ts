@@ -50,6 +50,8 @@ describe("tables", () => {
       [csv("title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe", "A,1 Dec 2026,,,Squat,,,0,normal,5,5,,,"), "Workouts from Hevy, 1 set -> workouts"],
       [csv("Date,Exercise,Category,Weight (kgs),Reps,Distance,Distance Unit,Time", "2026-12-01,Squat,Legs,5,5,,,"), "Workouts, 1 set -> workouts"],
       [csv("Book Id,Title,Author,My Rating,Date Read,Date Added,Bookshelves,Exclusive Shelf", "1,Dune,F,5,2026/12/01,2026/11/01,,read"), "Books from Goodreads, 1 book -> watchread"],
+      ['"## Vehicle"\n"Name","DistUnit","FuelUnit"\n"Swift","0","0"\n"## Log"\n"Data","Odo (km)","Fuel (litres)","Full"\n"2026-12-01","1","2","1"\n', "Fill-ups -> vehicles"],
+      [csv("Date,Odometer (km),Litres,Cost", "2026-12-01,1,2,3"), "Fill-ups, 1 row -> vehicles"],
       [csv("Date,Name,Year,Letterboxd URI", "2026-12-01,Alien,1979,https://boxd.it/x"), "Films from Letterboxd, 1 film -> watchread"],
     ];
     for (const [text, want] of cases) expect(says(kindOfText("x.csv", text))).toBe(want);
