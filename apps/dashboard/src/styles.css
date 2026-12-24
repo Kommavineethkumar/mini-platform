@@ -93,14 +93,14 @@ body { overflow: hidden; background: var(--ground); }
 .grid.is-dragging .w:not(.dragging) { pointer-events: none; }
 .wc { transition: opacity var(--dash-hover) ease; }
 .wc { position: absolute; top: 7px; right: 8px; z-index: 6; display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); cursor: default; } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
-/* Edit and Remove can always be seen while editing; the sizes wait for the pointer or the keyboard. */
-.grid.editing .w:not(:hover):not(:focus-within) .wc { box-shadow: var(--pill-shadow); color: var(--muted); }
-.grid.editing .w:not(:hover):not(:focus-within) .sizes { display: none; }
 .wc .ib { width: 24px; height: 24px; border-radius: var(--r-sm); }
 .sizes { display: inline-flex; gap: 1px; padding: 1px; border-radius: var(--c-seg-r, var(--r-sm)); background: var(--c-seg-c, var(--fill2)); margin-right: var(--sp-05); }
 .sz { height: 22px; min-width: 24px; padding: 0 5px; border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); transition: background-color var(--dash-hover) ease, color var(--dash-hover) ease; }
 .sz:hover { color: var(--ink); }
 .sz[aria-pressed="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+/* Edit and Remove can always be seen while editing; the sizes wait for the pointer or the keyboard. */
+.grid.editing .w:not(:hover):not(:focus-within) .wc { box-shadow: var(--pill-shadow); color: var(--muted); }
+.grid.editing .w:not(:hover):not(:focus-within) .sizes { display: none; }
 .rz { position: absolute; right: 4px; bottom: 4px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; color: var(--faint); cursor: nwse-resize; z-index: 6; border-radius: var(--r-sm); touch-action: none; }
 .rz:hover { color: var(--ink); background: var(--hover); }
 
@@ -261,7 +261,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
   .w[data-size="xl"] .greet { gap: var(--sp-15); }
   .g-head { flex-direction: column; align-items: stretch; }
   .w[data-size="xl"] .g-top { flex-wrap: nowrap; white-space: nowrap; }
-  .w[data-size="xl"] .g-hello { flex: none; font-size: calc(18px * var(--text-scale)); line-height: 22px; white-space: nowrap; }
+  .w[data-size="xl"] .g-hello { flex: none; font-size: var(--fs-lg); line-height: 22px; white-space: nowrap; }
   .w[data-size="xl"] .g-date { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .w[data-size="xl"] .greet .composer:not([data-blank]) { gap: var(--sp-05); padding: var(--sp-1) var(--sp-25); }
   .w[data-size="xl"] .greet .cap-in { max-height: calc(1.4em + var(--sp-2)); }
