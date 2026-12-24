@@ -11,7 +11,7 @@ const html = (inner: string, title = "Hall") => `<html><head><title>${title}</ti
 const URL_ = "https://hall.example/spring", SAYS = "when it says “Book now”";
 
 let kv: Map<string, unknown>, site: { status?: number; body?: string; url?: string }, toasts: string[], models: unknown[], reads: string[], clock: number;
-const cap = async (capability: string, op: string, a: any = {}): Promise<any> => {
+const cap = async (capability: string, op: string, a: any = {}): Promise<unknown> => {
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
   switch (`${capability}/${op}`) {
     case "storage.kv/get": return { value: structuredClone(kv.get(a.key)) ?? null };
@@ -37,7 +37,7 @@ const person = (): Ctx => ({ cap, actor: { kind: "user" } });
 const watches = (): Watch[] => (kv.get(WATCH_KV.list) as { watches: Watch[] } | undefined)?.watches ?? [];
 const code = async (p: Promise<unknown>): Promise<string> => { try { await p; } catch (e) { return (e as { code?: string }).code ?? String(e); } return "no error"; };
 const asked = { unattended: false };
-const create = (input: object, c = ctx()) => act["browser.watch.create.v1"](input as never, c) as Promise<any>;
+const create = (input: object, c = ctx()) => act["browser.watch.create.v1"](input as never, c) as Promise<unknown>;
 const plan = async (input: object, c = ctx()) => ((await act["browser.watch.plan.v1"](input as never, c)) as unknown as { note: string }).note;
 const setUp = async (more: { url?: string; title?: string; ask?: string } = {}) => {
   const ask = more.ask ?? SAYS;

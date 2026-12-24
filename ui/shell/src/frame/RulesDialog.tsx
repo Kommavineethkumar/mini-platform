@@ -6,9 +6,10 @@ import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow,
 import type { CollabScope } from "@mini/types";
 import { RULES_MAX, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type Run, type When } from "@mini/types/teamRules";
 import { openItemOf } from "../state/itemDiscussions";
-import { EACH, appChoices, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, labelChoices, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, labelChoices, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placesNear } from "../state/ruleElsewhere";
 import { openLooks } from "../state/lookBackStore";
+import { openPolls } from "../state/pollsStore";
 import { placeName, placeWord } from "../state/starters";
 import { toast } from "../state/store";
 import { closeRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
@@ -17,6 +18,7 @@ import { undoRun } from "../state/teamRulesRun";
 import { TEAMBOARD_APP } from "../state/inboxLogic";
 import { focusFrontView } from "./focusReturn";
 import { LookOnly } from "./LookOnly";
+import { AnswerFields } from "./QuestionAnswers";
 import { RulesTake } from "./RulesTake";
 import "./rules.css";
 
@@ -139,9 +141,10 @@ function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rul
 
 /** What can be done about a run: see the task it added and the look back it started, and take it all back. */
 function Acts({ run, scope, children }: { run: Run; scope: CollabScope; children: ComponentChildren }) {
-  const made = (kind: "look" | "task") => (run.state === "undone" ? undefined : run.steps.map((s) => s.back).find((b) => b?.kind === kind) as { id: string } | undefined)?.id, look = made("look"), task = made("task");
-  return look || task || children ? <div class="rules-acts">
+  const made = (kind: "look" | "task" | "ask") => (run.state === "undone" ? undefined : run.steps.map((s) => s.back).find((b) => b?.kind === kind) as { id: string } | undefined)?.id, look = made("look"), task = made("task"), ask = made("ask");
+  return look || task || ask || children ? <div class="rules-acts">
     {look && <Button size="sm" kind="ghost" onClick={() => { closeRules(); openLooks(scope, { at: look }); }}>Open the look back</Button>}
+    {ask && <Button size="sm" kind="ghost" onClick={() => { closeRules(); openPolls(scope, { at: ask }); }}>Open the question</Button>}
     {task && <Button size="sm" kind="ghost" onClick={() => openOr({ app: TEAMBOARD_APP, key: task }, "The task", scope)}>Open the task</Button>}
     {children}
   </div> : null;
@@ -179,7 +182,7 @@ const WHEN: { value: On; label: string }[] = [
   { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" },
 ];
 const THEN: { value: Do; label: string }[] = [
-  { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "due", label: "Make it due" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" }, { value: "look", label: "Start a look back" },
+  { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "due", label: "Make it due" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" }, { value: "look", label: "Start a look back" }, { value: "ask", label: "Ask everybody a question" },
   { value: "note", label: "Start a note" }, { value: "event", label: "Put a time on the Schedule" },
 ];
 type Option = { value: string; label: string };
@@ -249,6 +252,12 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
                 <p class="rules-hint">A task that has a day keeps it.</p>
               </>}
               {s.do === "look" && <p class="rules-hint">Everybody here is asked what went well, what was hard, and what to change.</p>}
+              {s.do === "ask" && <>
+                <Field ariaLabel={`The question${n}`} placeholder="How did this week go?" value={s.text} disabled={busy} onInput={(v) => step(s.key, { text: typedQuestion(v) })} />
+                <AnswerFields answers={s.answers} readOnly={busy} onChange={(answers) => step(s.key, { answers })} />
+                <Select ariaLabel={`How long it takes answers${n}`} value={askDays(s.days)} options={askChoices(s.days)} disabled={busy} onChange={(days) => step(s.key, { days })} />
+                <p class="rules-hint">{askWrong(s) || "Everybody here sees it on Home and in their inbox, and who picked what."}</p>
+              </>}
               {s.do === "note" && <Field ariaLabel={`Name of the note${n}`} placeholder="Notes on" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />}
               {s.do === "event" && <>
                 <Field ariaLabel={`Name of the event${n}`} placeholder="Look at it together" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />
