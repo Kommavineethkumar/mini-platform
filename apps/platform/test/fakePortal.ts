@@ -10,7 +10,7 @@ export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
   const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
   const channels: Channel[] = [];
@@ -32,6 +32,15 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
     if (q) {
       const like = decodeURIComponent(q[1]).toLowerCase();
       return ok({ people: Object.entries(PEOPLE).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test` })).filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(like)) });
+    }
+    if (path === "projects/p1/board") return ok({ board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }] }, tasks: [], people: Object.entries(PEOPLE).map(([id, name]) => ({ id, name })), ...init.board });
+    if (path === "orgs/o1/notifications") return ok({ notifications: init.notifications ?? [] });
+    const f = /^orgs\/o1\/events\?since=(\d+)&limit=(\d+)$/.exec(path);
+    if (f) {
+      const gone = init.dropped ?? 0, all = (init.events ?? []).map((e, i) => ({ seq: gone + i + 1, scope: { kind: "project", projectId: "p1", workspaceId: "w1" }, ...e })), head = gone + all.length, from = Number(f[1]);
+      if (from < gone) return ok({ events: [], cursor: head, epoch: init.epoch ?? 0, resync: true, hasMore: false });
+      const next = all.filter((e) => e.seq > from), events = next.slice(0, Number(f[2]));
+      return ok({ events, cursor: events.at(-1)?.seq ?? head, epoch: init.epoch ?? 0, resync: false, hasMore: next.length > events.length });
     }
     const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/w1)\/core\/(\w+)(\/ops)?$/.exec(path);
     if (r) {

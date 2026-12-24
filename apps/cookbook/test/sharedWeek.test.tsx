@@ -172,10 +172,10 @@ describe("changing the shared week", () => {
     const list = team.all("shopping").filter((e) => e.id.startsWith("l:")).map((e) => e.value);
     expect(list.map((l) => l.name).sort()).toEqual(["Lentils", "Onion"].map((n) => expect.stringContaining(n.slice(0, 5))));
     expect(list[0].parts[0]).toMatchObject({ n: 100, src: "meal:a1", dish: "Dal", day: TODAY, who: { name: "Ben" } });
-    expect(meals()[0]).toBe("Thursday: Dal, for 2, On the list");
+    expect(meals()[0]).toBe("Thursday: Dal, for 2, Added to shopping");
     expect((await run<{ left: number }>("cookbook.shopping.list.v1", {})).left).toBe(0);
     await press("Add this week to shopping");
-    expect(text()).toContain("Everything planned here is on the shared list already.");
+    expect(text()).toContain("Everything planned here was added to the shared list already.");
     await press("Close");
     await press("Undo");
     expect(team.all("shopping")).toEqual([]); expect(ids()).not.toContain(shoppedKey("a1"));
@@ -186,7 +186,7 @@ describe("changing the shared week", () => {
     await press("Add this week to shopping"); await press("Add 1 dish");
     await press("More for Dal"); await press("Change servings"); await write("For how many", "4"); await press("Save");
     await press("Add this week to shopping");
-    expect(text()).toContain("Already on the shared list for 2");
+    expect(text()).toContain("Added to the shared list already, for 2");
     await press("Dal"); await press("Add 1 dish again");
     expect(team.all("shopping").filter((e) => e.id.startsWith("l:")).flatMap((e) => e.value.parts.map((p: { n: number }) => p.n)).sort()).toEqual([2, 200]);
   });

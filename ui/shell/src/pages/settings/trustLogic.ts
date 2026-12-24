@@ -407,6 +407,7 @@ export function endText(l: TrustLine, now: number): string {
   if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return l.session ? "Ends with the MCP session" : "Ends with the task";
   // An ask line the earned leash knows: it has no end because it asks every time.
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return LEASH_LEVEL_LABEL[1];
+  if (l.expiresAt === null && l.endsWith === "revoke") return "Until you take it back";
   if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
   const date = dayMonth(l.expiresAt);
   if (l.expiresAt <= now) return `Ended ${date}. It asks again.`;
@@ -433,13 +434,14 @@ export function endTone(l: TrustLine): string {
   // A guest's connection lasts until it is disconnected: that is its end, not a missing one.
   if (isConnectionLine(l)) return l.status === "expired" ? l.status : "active";
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return "active";
+  if (l.expiresAt === null && l.endsWith === "revoke") return "active";
   if (l.expiresAt === null && !l.locked) return "never";
   return l.status;
 }
 
 /** A line with no end that the person should look at: a legacy yes, or one whose end Mini can't read (older host). */
 export const showsNoEnd = (l: TrustLine): boolean =>
-  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task" && !isHarnessLine(l) && !isConnectionLine(l);
+  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task" && l.endsWith !== "revoke" && !isHarnessLine(l) && !isConnectionLine(l);
 
 /**
  * A guest's connection (TRUST-HOST.md Part 5, `agent:<id>`): the external agent's token, lasting until the person disconnects it.
