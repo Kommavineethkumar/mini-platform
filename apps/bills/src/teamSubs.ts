@@ -12,7 +12,7 @@ import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dateText, dayOfMonth, daysBetween, isDay, monthsBetween, monthsOn, rhythmText, type Unit, whenText } from "./days";
 import type { Limit } from "./limit";
 import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
-import { type Cash, MAX_WHOLE } from "./money";
+import { type Cash, MAX_WHOLE } from "@mini/sdk/money";
 
 export const ROOM = "subscriptions";
 export const NAME_MAX = 80;

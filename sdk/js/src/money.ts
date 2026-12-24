@@ -50,7 +50,7 @@ export function plainMoney(minor: number, cash: Cash, decimals = decimalsToShow(
 
 // ------------------------------------------------------------------ reading
 
-type AmountProblem = "unclear" | "decimals" | "zero" | "big";
+export type AmountProblem = "unclear" | "decimals" | "zero" | "big";
 
 /**
  * Digits with separators as a kept amount. How a separator is read:
@@ -62,7 +62,7 @@ type AmountProblem = "unclear" | "decimals" | "zero" | "big";
  *   the comma groups thousands. `0.250` is never thousands.
  * Apostrophes group thousands (1'234.50). Anything else is not read at all.
  */
-function readDigits(text: string, cash: Cash): { minor: number } | { problem: AmountProblem } {
+export function readDigits(text: string, cash: Cash): { minor: number } | { problem: AmountProblem } {
   const own = decimalsOf(cash);
   const t = text.replace(/’/g, "'");
   if (!/^\d[\d.,']*$|^[.,]\d+$/.test(t) || /[.,']$/.test(t)) return { problem: "unclear" };
@@ -91,7 +91,7 @@ function readDigits(text: string, cash: Cash): { minor: number } | { problem: Am
 }
 
 /** What to tell the person about an amount that was not read. */
-function amountHelp(problem: AmountProblem, cash: Cash): string {
+export function amountHelp(problem: AmountProblem, cash: Cash): string {
   const { name, digits } = currencyOf(cash.code);
   if (problem === "zero") return "Type an amount above 0.";
   if (problem === "big") return "That amount is too large to keep. Type one below 10 billion.";
@@ -100,7 +100,7 @@ function amountHelp(problem: AmountProblem, cash: Cash): string {
 }
 
 /** An amount to show as an example, in the way the currency is written. */
-const example = (cash: Cash): string => (decimalsOf(cash) === 0 ? "1200" : decimalsOf(cash) === 3 ? "12.500" : "12.50");
+export const example = (cash: Cash): string => (decimalsOf(cash) === 0 ? "1200" : decimalsOf(cash) === 3 ? "12.500" : "12.50");
 
 /** What else people write beside an amount in some currencies. */
 const ALSO: Record<string, string> = { INR: "rs. rs /-", PKR: "rs. /-", LKR: "rs. /-", NPR: "rs.", MUR: "rs.", CHF: "fr.", KES: "sh", TZS: "sh", UGX: "sh", EUR: "euros euro", AED: "dhs dh", CNY: "元", JPY: "円" };
