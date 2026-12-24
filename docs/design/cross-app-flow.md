@@ -1026,6 +1026,19 @@ on the event (the person included) has it: "Asha: …", "Asha and Ben: …", "@A
 | `OpenWithLine.tsx`, "Bring up" and Undo | one press; the line under the rows says before it that it goes in the person's own notes | `notes.meeting.add.v1` and `notes.meeting.undo.v1` with the keys above ("bring it up in a meeting"). From Notes `text` is "Asha: Send the slides" and `params` `{ noteId }`; a task is sent word for word as Board sends it, so one brought up from both is on the list once | Notes (this device; nothing is shared or sent) | as above | `open-with.ui.test.tsx`, `apps/notes/test/meeting-bring.test.ts` |
 
 
+## Schedule and Board: how a next step of a meeting stands
+
+"Make it a task" beside a next step puts it on the project's board, and the step's button then says how that task stands, for everyone who
+can open the meeting: "On the Board: Doing", or "Done on the Board" with the step struck through. A finished task counts as a done step
+everywhere steps are listed (Next steps, Getting ready, Earlier times, the meeting's text, a follow-up), so nobody has to tick it off
+twice. The day shown is the task's own once it is known. Nothing is written to the meeting: how a task stands is read, not copied. When
+the Board is not here or does not answer, the step reads as it did when the task was made. On for everyone, no Labs switch: it is one
+line that was there already.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/stepStands.ts` `useStands`, `teamboard.tasks.list.v1` | something that lists steps is on screen (an open event, Next steps, Catch up, Getting ready, the meeting beside), and at least one step here is a task; then every two minutes while the window is in sight | `{ limit: 500 }`. Kept from the answer, in memory: each task's id, column, whether that is the last one, and due day | Board, a read | titles, notes, people, labels and comments are dropped; nothing about the meeting is sent | `apps/schedule/test/step-stands.test.ts`, `came-of-it.ui.test.tsx`, `two-people.integration.test.tsx` |
+
 ## Schedule and Canvas: a board for a meeting
 
 "Open its board" on an event, beside "Take notes", opens the board of the same workspace or project at a frame for that meeting.
