@@ -69,6 +69,8 @@ import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
 import { TalkAbout, useTalk } from "./TalkView";
+import { useSharePoint } from "./useSharePoint";
+import { seesSaid } from "./nextMeetings";
 import { YOU_LEAD } from "./turns";
 import { TurnsAbout } from "./TurnsView";
 import { LOST, useTurns } from "./useTurns";
@@ -654,14 +656,14 @@ export function App() {
   useEffect(() => {
     const self = room?.scope.self;
     if (!room || !self || room.scope.kind === "personal") return;
-    const key = personKey(room.scope.key), person = { id: self.id, name: self.name };
+    const key = personKey(room.scope.key), person = { id: self.id, name: self.name, ...(rs.readOnly ? { viewer: true as const } : {}) };
     void mini.cap<{ value?: unknown }>("storage.kv", "get", { key })
       .then((got) => {
         const was = readPerson(got?.value);
-        return was?.id === person.id && was.name === person.name ? undefined : mini.cap("storage.kv", "set", { key, value: person });
+        return was?.id === person.id && was.name === person.name && was.viewer === person.viewer ? undefined : mini.cap("storage.kv", "set", { key, value: person });
       })
       .catch(() => { /* not remembered: every event here then counts as taking their time */ });
-  }, [selfId, scopeKey]);
+  }, [selfId, scopeKey, rs.readOnly]);
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
@@ -881,6 +883,7 @@ export function App() {
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
   // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
   const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom });
+  const share = useSharePoint(talk, room !== null);
   /** When this person last closed "Catch up on meetings" (Labs), for this schedule. */
   const [seen, setSeen] = useState<number | null>(null);
   const seenKey = labs.catchUp && room ? caughtKey(room.scope.key) : null;
@@ -2301,7 +2304,8 @@ export function App() {
     return use ? {
       use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
-      openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current } : null,
+      openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current,
+        everyone: s.private || !team || talk.state !== "ready" || talk.readOnly ? null : { sees: seesSaid(s.value, me), ...share } } : null,
     } : null;
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */

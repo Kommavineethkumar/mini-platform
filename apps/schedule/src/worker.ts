@@ -15,7 +15,7 @@ import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPri
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
 import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
-import type { Occurrence, Person, Stored } from "./model";
+import type { Occurrence, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { isTurnsId, readTurns, turnsId, type Turns } from "./turns";
@@ -281,7 +281,7 @@ async function readLeads(ctx: WorkerCtx, keys: string[], events: Stored[], now: 
 }
 
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
-async function personHere(ctx: WorkerCtx): Promise<Person | null> {
+async function personHere(ctx: WorkerCtx): Promise<ReturnType<typeof readPerson>> {
   const { account, org, workspace, project } = ctx.context;
   return readPerson(await readKv(ctx, personKey(collabScopeKey(project ? "project" : "workspace", {
     ...(account ? { account } : {}), ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),

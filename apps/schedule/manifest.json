@@ -807,7 +807,7 @@
     {
       "id": "schedule.meetings.next.v1",
       "title": "List your next meetings",
-      "description": "The person's next five meetings, those with other people first: title, start, end and the key Notes knows each by. For the list Board and Check-ins show when you press Bring up in a meeting. Titles of Only me events are in it, so it is answered only to those two apps and to the person.",
+      "description": "The person's next five meetings, those with other people first: title, start, end and the key Notes knows each by, and for a team event whose shared list the person may add to, the first names of who else sees that list. For the list Board and Check-ins show when you press Bring up in a meeting. Titles of Only me events are in it, so it is answered only to those two apps and to the person.",
       "input": {
         "type": "object",
         "properties": {}
@@ -825,7 +825,8 @@
                 "title": {"type": "string"},
                 "start": {"type": "number", "description": "ms time"},
                 "end": {"type": "number", "description": "ms time"},
-                "others": {"type": "boolean", "description": "true when other people are on it"}
+                "others": {"type": "boolean", "description": "true when other people are on it"},
+                "sees": {"type": "string", "description": "who else sees its shared list, in words. Left out where there is none, or the person's role only looks"}
               }
             }
           }
@@ -836,6 +837,112 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "schedule.meeting.point.add.v1",
+      "title": "Add a point to a meeting's shared list",
+      "description": "Puts one line, in the person's own name, on What to talk about of one time of a team event that is not over. Everyone on the event sees it. For the press on Everyone in the meeting under Bring up in a meeting, in Board and Check-ins, and for the person: refused to every other app and to an assistant. The meeting is named as schedule.meetings.next.v1 names it. The same words are added once. Needs Schedule to be open; Mini opens it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "series": {
+            "type": "string",
+            "description": "The repeating event. Leave it out for an event that happens once"
+          },
+          "start": {
+            "type": "number",
+            "description": "ms time. When that time of it starts: refused when the event was moved since"
+          },
+          "text": {
+            "type": "string",
+            "description": "What to talk about, on one line, cut to 200 characters"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "key",
+          "start",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "description": "The point. With added false: it was on the list already"
+          },
+          "version": {
+            "type": "number",
+            "description": "For schedule.meeting.point.undo.v1"
+          },
+          "waits": {
+            "type": "boolean",
+            "description": "true while this computer is offline: it goes out later"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why nothing was added, or that it waits"
+          }
+        },
+        "required": [
+          "added"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.meeting.point.undo.v1",
+      "title": "Take a point off a meeting's shared list",
+      "description": "Takes back the line that schedule.meeting.point.add.v1 added, only while it is as it was added and nobody has ticked it off. Only the person's own line, and only for Board, Check-ins and the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The point's id, from the answer that added it"
+          },
+          "version": {
+            "type": "number",
+            "description": "The version from the same answer"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why it stays, when it does"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "ui"
     },
     {
       "id": "schedule.hours.read.v1",
