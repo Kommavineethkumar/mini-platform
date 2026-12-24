@@ -949,7 +949,7 @@ export function App() {
     library: () => mini.ui.openView(libraryTarget()),
   });
   const find = useFindInFile({
-    file: selection, readable: !!preview && !edit && ["text", "markdown", "code", "json", "csv", "html"].includes(preview.kind), shown: (!narrow || showPreview) && !changed.covers, text: preview, body: previewBody,
+    file: selection, readable: !!preview && !edit && ["text", "markdown", "code", "json", "csv", "html"].includes(preview.kind) && !changed.covers, shown: !narrow || showPreview, text: preview, body: previewBody,
     back: () => (previewBody.current?.querySelector<HTMLElement>('[tabindex="0"]') ?? previewPane.current)?.focus({ preventScroll: true }),
   });
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }, focusPreview = false) => {

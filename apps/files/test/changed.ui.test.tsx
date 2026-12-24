@@ -127,6 +127,8 @@ it("lists what changed, the last to change first, with deleted files, and opens 
   expect(root.querySelector(".cmp-count")?.textContent).toBe("2 of 2");
   // The Editor opens at the change on screen.
   await openMore(root, "file");
+  // Find looks through the file, which is not what is on screen.
+  expect(menuItem("Find in this file")).toBeNull();
   await press(menuItem("Open in Editor"));
   expect(m.send).toHaveBeenCalledWith(expect.objectContaining({ intent: "open.file", data: expect.objectContaining({ page: { line: 35 } }) }));
 });
