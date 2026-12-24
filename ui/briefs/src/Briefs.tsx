@@ -136,7 +136,7 @@ export function NothingWaits({ rows, theirs, onOpen, onTheirs }: {
       {next.length > 0 && <ul aria-label="Comes back later">
         {next.map(({ c, title, back }) => (
           <li key={c.id}><button type="button" class="brief-soon" onClick={(e) => onOpen(c.id, e)}>
-            <Icon name="clock" size={14} /><span class="ell">{c.kind === "channel" ? `# ${title}` : title}</span><span class="brief-first-sub num">{back}</span>
+            <Icon name="clock" size={14} /><span class="ell">{c.kind === "channel" && !c.open ? `# ${title}` : title}</span><span class="brief-first-sub num">{back}</span>
           </button></li>
         ))}
       </ul>}
@@ -165,7 +165,7 @@ export function WaitingFirst({ rows, names, me, onOpen, bot }: {
               <Face from={ask.from} names={names} me={me} size={32} />
               <span class="brief-first-main">
                 <span class="brief-first-ask">{short(previewText(ask.text, names, 200), 140)}</span>
-                <span class="brief-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
+                <span class="brief-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" && !c.open ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
               </span>
               {has?.is ?? (!has?.offer && <Icon name="right" size={14} />)}
             </button>

@@ -38,9 +38,12 @@ import { CANT, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
+import { endBefore, fromDate } from "./laterDates";
+import { TalkAbout, useTalk } from "./TalkView";
+import type { Meeting } from "./talk";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
-import { UndoStack, backSaid, deletedSaid, movedSaid, oneChangedSaid, takeBack, type Undoable } from "./undo";
+import { UndoStack, backSaid, deletedSaid, laterChangedSaid, movedSaid, oneChangedSaid, takeBack, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
@@ -66,6 +69,7 @@ import { meetingFacts, meetingId } from "./meetingNotes";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
+import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
@@ -120,19 +124,6 @@ const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }
 const explain = (e: unknown): string =>
   e instanceof CollabConflictError ? "Someone else changed this event a moment ago. Look at it again, then make your change." : e instanceof Error ? e.message : String(e);
 
-/** Whether this person's clock reads 1–12 with AM and PM. */
-function localeHour12(): boolean {
-  try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; }
-}
-
-/** Sunday where this person's week starts on Sunday, Monday everywhere else (and where the browser cannot say). */
-function localeWeekStart(): WeekStart {
-  try {
-    const locale = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay === 7 ? 0 : 1;
-  } catch { return 1; }
-}
-
 function dayWord(ts: number, now: number): string {
   const days = Math.round((startOfDay(ts) - startOfDay(now)) / DAY_MS);
   if (days === 0) return "Today";
@@ -140,9 +131,11 @@ function dayWord(ts: number, now: number): string {
   return new Date(ts).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
-function rangeTitle(days: number[]): string {
+/** The days on screen, in words. One day of this year goes without the year: with it the line is too long for the bar beside it. */
+function rangeTitle(days: number[], now: number): string {
   const [first, last] = [days[0]!, days[days.length - 1]!];
-  if (first === last) return new Date(first).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  if (first === last) return new Date(first).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric",
+    ...(new Date(first).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
   const format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
   return format.formatRange(new Date(first), new Date(last));
 }
@@ -176,12 +169,14 @@ function SearchSaid({ query, count, elsewhere }: { query: string; count: number;
   return <p class="sr-only" role="status">{said}</p>;
 }
 
-function Marks({ occ, who, now }: { occ: Occurrence; who: Turnout | undefined; now: number }) {
+/** `talk`: how many points are still to be talked about there (talk.ts); said only while the event is ahead or going on. */
+function Marks({ occ, who, talk, now }: { occ: Occurrence; who: Turnout | undefined; talk: number; now: number }) {
   const repeat = repeatSaid(occ.value);
   const asks = !!who?.asks && occ.value.end > now;
   const cant = who?.mine?.answer === "no";
   const coming = who && who.coming !== null && hasOthers(who) ? who.coming : null;
-  if (!repeat && !occ.private && !occ.value.live && !asks && !cant && coming === null) return null;
+  const points = occ.value.end > now ? talk : 0;
+  if (!repeat && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0) return null;
   return (
     <span class="marks-text">
       {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
@@ -190,6 +185,7 @@ function Marks({ occ, who, now }: { occ: Occurrence; who: Turnout | undefined; n
       {asks && who && <span class="mark ask"><Icon name="mail" size={11} />{askWords(who)}</span>}
       {cant && <span class="mark">{CANT}</span>}
       {coming !== null && <span class="mark"><Icon name="users" size={11} />{coming} coming</span>}
+      {points > 0 && <span class="mark"><Icon name="list" size={11} />{points} to talk about</span>}
     </span>
   );
 }
@@ -724,6 +720,9 @@ export function App() {
   // Who is coming (replies.ts): a room beside the shared schedule. An event missing from a schedule that was fully read is gone.
   const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom, carried: which.carried });
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
+  // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
+  const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom });
+  const talkOf = (o: Occurrence) => { const on = askedOf(o); return on.private ? 0 : talk.open(on.eventId, on.day); };
   // Share when I'm busy (busy.ts): the times of the Only me events beside this schedule, once this person turns it on here.
   const busy = useBusy({ room, onlyMe: privateRoom, changed: ps.entries, known, now, owns: ownsOverlayRoom });
 
@@ -1012,12 +1011,17 @@ export function App() {
   const onlyThisNow = onlyThis && roomFor(onlyThis.private) === onlyThis.room && !onlyThis.room.readOnly &&
     (onlyThis.private ? ps : rs).entries.some((e) => e.id === onlyThis.id && e.seq === onlyThis.seq) ? onlyThis : null;
   /** One date of a series becomes an event by itself, and the message about it can take both back. */
-  const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent }) => {
+  const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
     const newId = crypto.randomUUID();
-    const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: o.value, newId });
-    if (done.queued) throw new Error("The change to this date is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
-    const said = oneChangedSaid(o.at, Date.now());
+    // What is to be talked about that day, and with every later date on those too.
+    const points = !o.private && (o.rest ? talk.from(o.id, dayKey(o.at)) : talk.points({ event: o.id, day: dayKey(o.at) }).length > 0);
+    const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: o.value, newId, ...(o.rest ? { rest: o.rest } : {}) });
+    if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+    const said = (o.rest ? laterChangedSaid : oneChangedSaid)(o.at, Date.now());
     offerUndo({ room: o.room, private: o.private, id: o.id, value: o.series, before: o.before, after: done.seq, made: { id: newId, seq: done.made }, day: o.at }, said, `${said}.`);
+    // It goes along. The dates are changed either way.
+    if (points) await talk.follow({ event: o.id, start: o.at, of: o.series.start, ...(o.rest ? { onwards: true as const } : {}) }, newId)
+      .catch(() => { if (o.room === roomFor(o.private)) setInfo(`What to talk about ${o.rest ? "on those days" : "that day"} stayed behind. Undo the change to see it again.`); });
   };
   /** "Change only Tue, Feb 6", after a drag moved every time: the series goes back, without that date. */
   const keepOnlyThis = (o: OnlyThis) => {
@@ -1032,6 +1036,14 @@ export function App() {
     // Nothing was changed: the date stays part of the series.
     if (eventFingerprint(value) === eventFingerprint(oneOf(s.value, at))) return;
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value });
+  };
+  /** Save in the form with "This and later" chosen: the series ends before this date, and another goes on from it. */
+  const saveLater = async (s: Stored, seq: number, at: Span, value: ScheduleEvent) => {
+    const source = reviewedRoom(s, seq);
+    const [rest, from] = [endBefore(s.value, dayKey(at.start)), fromDate(s.value, at)];
+    if (!rest || !from) throw new Error("This date cannot be changed together with the later ones. Change every time instead.");
+    if (eventFingerprint(value) === eventFingerprint(from)) return;
+    await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, rest });
   };
   /** A new form like the one that is open, which closes without saving. */
   const duplicate = (s: Stored, at: Span) => (draft: Draft) => setOpen({
@@ -1116,7 +1128,7 @@ export function App() {
     setSpoken(`Saved “${value.title}”.`);
   };
 
-  const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
+  const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string) => {
     const source = reviewedRoom(s, seq);
     const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
     const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: dayFromKey(day) ?? s.value.start };
@@ -1126,6 +1138,13 @@ export function App() {
       const saved = await source.update(s.id, skipped, { ifSeq: seq });
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day }, Date.now()), "Event deleted on this date.");
+      return;
+    }
+    const rest = which === "later" && series ? endBefore(s.value, day) : null;
+    if (rest) {
+      const saved = await source.update(s.id, rest, { ifSeq: seq });
+      if (saved?.pending) throw new Error("The deletion of these dates is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day, later: true }, Date.now()), "Event deleted from this date on.");
       return;
     }
     let removed = false;
@@ -1487,6 +1506,11 @@ export function App() {
     : askingWho && <WhoIsComing turnout={askingWho} day={editing && !oneOff(editing.value) ? occurrenceDay : undefined} readOnly={replies.readOnly}
       over={asking.end <= now} offline={replies.offline} onAnswer={(answer, note) => replies.answer(asking.on, answer, note)} />;
 
+  // What to talk about, below it: the same time of the same event. It comes with the answers, so nothing moves down under a press.
+  const meeting: Meeting | null = asking && { event: asking.on.eventId, day: asking.on.day, start: asking.on.start, end: asking.end };
+  const toTalkAbout = whoIsComing && meeting && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
+    day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
+
   // Ask which time suits (WhichTimeView.tsx).
   const openQuestion = (id: string) => { setNotice(null); offerOnly(null); setOpen({ mode: "which", id }); };
   const busyThen = (people: Person[], span: Span) => inTheWay({ stored, people, me, span, shared: busy.shared });
@@ -1511,7 +1535,7 @@ export function App() {
           <IconButton icon="right" label={`Next ${period}`} shortcut="ArrowRight" onClick={() => stepBy(1)} />
           {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
-        <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
+        <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)}</h1>
         {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
@@ -1596,7 +1620,7 @@ export function App() {
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} who={whoOf(o)} now={now} />
+                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} now={now} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
@@ -1672,9 +1696,9 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} now={now} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} now={now} /></span>
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
-                        <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
+                        {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
                       {status === "live" && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
                       {o.id === agendaNextId && g.day === startOfDay(v.start) && <Pill kind="progress">{startsIn(v.start - now)}</Pill>}
@@ -1737,6 +1761,7 @@ export function App() {
             loads={loadsNow()}
             turnout={whoOf}
             readOnly={!canCreate}
+            solo={scope.kind === "personal"}
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
@@ -1814,11 +1839,13 @@ export function App() {
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
           occurrenceAt={open.at}
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}
+          onSaveLater={(value) => saveLater(editing, open.seq, open.at, value)}
           onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
+          talk={toTalkAbout}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}

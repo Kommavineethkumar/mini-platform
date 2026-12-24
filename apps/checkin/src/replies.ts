@@ -32,8 +32,8 @@ export function talkProblem(id: string, value: unknown): string | null {
   return v.state === "making" || (v.state === "made" && text(v.task, ID_MAX) && text(v.title, TITLE_MAX)) ? null : "a task needs its title";
 }
 
-/** 53 bits of a string, enough to tell the blockers of one check-in apart. */
-function hash(s: string): string {
+/** 53 bits of a string, enough to tell the blockers of one project apart. */
+export function hash(s: string): string {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);

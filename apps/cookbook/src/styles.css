@@ -18,6 +18,8 @@ body { background: var(--ground); color: var(--ink); }
 
 /* One centred column. Parts are laid out by the room it has, not the window: Cookbook also lives in a narrow panel. */
 .column { container-type: inline-size; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-4); }
+/* What stands under the tabs: it settles as one (motion.ts). */
+.panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .waiting { display: grid; gap: var(--sp-3); }
 .first { display: flex; flex-direction: column; justify-content: center; min-height: calc(70 * var(--dvh)); }
 .starters, .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -98,7 +100,7 @@ body { background: var(--ground); color: var(--ink); }
 .day + .day { border-top: var(--bw) solid var(--hair-0); }
 .day h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
 .day h2 .muted { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
-.day[data-today] h2 > span:first-child { color: var(--accent-ink); }
+.day[data-today] h2 > span:first-child { color: var(--accent-text); }
 .day[data-past] h2 > span:first-child { color: var(--muted); }
 .day-meals { display: grid; justify-items: start; gap: var(--sp-05); min-width: 0; margin-inline-start: calc(-1 * var(--sp-2)); }
 .meals { width: 100%; }
@@ -131,6 +133,8 @@ body { background: var(--ground); color: var(--ink); }
 .items > li[data-ticked] .item-text > * { color: var(--muted); text-decoration: line-through; }
 .item-open { color: var(--muted); }
 .item-more { display: grid; gap: var(--sp-2); padding: 0 0 var(--sp-3) calc(var(--sp-4) + var(--sp-2)); color: var(--ink2); }
+/* What a thing is for fades in once the things under it have made room (useListMotion). */
+.item-more { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-fast) backwards; }
 
 @container (min-width: 420px) { .wide { display: inline; } }
 @container (min-width: 560px) {

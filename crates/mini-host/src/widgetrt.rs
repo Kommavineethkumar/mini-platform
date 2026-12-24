@@ -294,14 +294,15 @@ impl Hub {
     }
 
     /// An action of `app_id` that changes something succeeded: what its widgets on screen say may be old. They are read again soon
-    /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen is read when it is shown.
+    /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen costs nothing now, but is due,
+    /// so it is read when it is shown rather than showing what was true before the change.
     pub fn touched(&self, app_id: &str) {
         let sooner = {
             let mut inner = self.lock();
             let now = self.now();
             let Inner { entries, holders, .. } = &mut *inner;
             let shown: HashSet<&String> = holders.values().flatten().collect();
-            entries.iter_mut().filter(|(k, e)| e.app_id == app_id && shown.contains(k)).fold(false, |any, (_, e)| e.touch(now) || any)
+            entries.iter_mut().filter(|(_, e)| e.app_id == app_id).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
         };
         if sooner {
             self.poke();
@@ -1234,6 +1235,18 @@ mod tests {
         hub.skew(400_000);
         hub.touched("b");
         assert!(hub.due_keys().is_empty(), "nothing on screen, nothing read");
+        // Shown again after a change it did not see: read at once, not at its next period.
+        let now = hub.now();
+        for e in hub.lock().entries.values_mut() {
+            e.throttled = false;
+            e.apply(now, 300, ok(), 0.0);
+        }
+        hub.skew(20_000);
+        hub.touched("a");
+        hub.watch("menubar", &ctx, &[("a".into(), "w".into(), json!({})), ("b".into(), "w".into(), json!({}))]);
+        let due = hub.due_keys();
+        assert_eq!(due.len(), 1, "only the app that changed while its widget was hidden");
+        assert!(due[0].contains("#a/w/"));
     }
 
     #[tokio::test]

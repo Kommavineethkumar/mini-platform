@@ -9,6 +9,14 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 /* The views scroll in their own strip when large text makes them wider than the page, so the page never slides sideways. */
 .viewbar > .mini-seg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); }
+/* The column's gap is the space between its parts: the browser's own margins doubled it, and drew an h3 larger than the h2 above it. */
+:where(.stack, .entry-head) > p, :where(.stack) > h3 { margin: 0; }
+:where(.stack) > h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+:where(.stack) > h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+:where(.stack) > ul { margin: 0; padding-inline-start: var(--sp-4); }
+.stack .mini-disc-body > p { margin: 0 0 var(--sp-3); }
+/* A button or the readiness pill keeps its own width instead of stretching across the column. */
+.stack > .btn, .stack > h2 + span { align-self: flex-start; }
 .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
 
 .composer {
@@ -24,6 +32,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .composer-foot { justify-content: space-between; }
 /* The word count and the key hint sit on the button's middle, not on its bottom edge. */
 .composer-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
+.composer-foot > .mini-check { margin-block-end: max(0px, (var(--hit) - 1lh) / 2); }
 
 .entry {
   border: 0;
@@ -42,6 +51,16 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .body h3:first-child { margin-top: 0; }
 .body p { margin: 0; }
 .body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
+/* The digest of a weekly check is prose people will read, not code. */
+pre.body { font-family: inherit; }
+
+/* One run of a weekly check: Mini's chevron, not the browser's triangle, and what it opens spaced like the rest of the card. */
+details.entry > summary { position: relative; list-style: none; padding-inline-start: var(--sp-5); border-radius: var(--r-xs); }
+details.entry > summary::-webkit-details-marker { display: none; }
+details.entry > summary::before { content: ""; position: absolute; inset-block-start: calc(.5lh - 3px); inset-inline-start: var(--sp-05); width: 5px; height: 5px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+details.entry[open] > summary::before { transform: rotate(45deg); }
+details.entry > summary:hover::before { border-color: var(--ink); }
+details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* Blockers of your own latest check-in: the words, and "Make a task" at the end of their row. */
 .blocker-lines { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
@@ -247,6 +266,12 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 @media (forced-colors: active) { .signs-own { border-color: CanvasText; } }
 /* The menu is the only way to rename or remove a line, so it shows at rest. */
 .signoff .sign-more .ib { opacity: 1; }
+/* What is in the way: the words and who is helping, then one thing to press. It drops under the words in a narrow pane. */
+.way { overflow-wrap: anywhere; }
+.way-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
+.way-words { flex: 1 1 calc(200px * var(--text-scale)); }
+.way-help { color: var(--ink2, var(--ink)); }
+.way-acts, .way-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; }
 /* Going round the check-ins together: a quiet line at the top of the feed, and one person at a time over the whole page. */
 .round-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); overflow-wrap: anywhere; }
 .round-problem { flex: 1 1 100%; min-width: 0; }

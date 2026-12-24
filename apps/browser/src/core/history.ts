@@ -1,6 +1,6 @@
 // History: capped list, private tabs never recorded.
 import { HISTORY_CAP, type HistoryEntry } from "./types";
-import { isWebUrl, parseUrl } from "./url";
+import { displayUrl, hostOf, isWebUrl, parseUrl } from "./url";
 
 export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: number; run?: string; runName?: string; /** `project-<key>`; absent = personal. */ profile?: string }
 
@@ -64,6 +64,29 @@ export const historyTitle = (title: string) => title.length <= 300 ? title : Arr
 export const historyScope = (v: Pick<HistoryEntry, "by" | "profile" | "run">) =>
   JSON.stringify([v.by, v.by === "agent" ? v.run : v.profile]);
 
+/** The page's own name, or "" when the title says nothing the address does not already say (empty, the site, or the address). */
+export function ownTitle(title: string | undefined, url: string): string {
+  const t = title?.trim() ?? "";
+  return t && t !== url && t !== hostOf(url) && t !== displayUrl(url) ? t : "";
+}
+
+const withoutFragment = (url: string) => { const at = url.indexOf("#"); return at < 0 ? url : url.slice(0, at); };
+
+/**
+ * The last good name the list has for this address, by the same party in the same profile, or "". A page that is opened again
+ * and has not said its title yet is listed under this instead of its bare site name.
+ */
+export function lastTitle(list: readonly HistoryEntry[], url: string, who: Pick<HistoryEntry, "by" | "profile">): string {
+  const address = withoutFragment(url);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const h = list[i];
+    if (!h || h.by !== who.by || h.profile !== who.profile || withoutFragment(h.url) !== address) continue;
+    const title = ownTitle(h.title, h.url);
+    if (title) return title;
+  }
+  return "";
+}
+
 /**
  * Returns the new list (oldest first). The input list is not mutated.
  * Skipped: private tabs, non-web URLs, empty URLs.
@@ -77,11 +100,12 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   while (at > 0 && list[at - 1]!.visitedAt > e.at) at--;
   const last = list[at - 1];
   const next = list.slice();
+  const title = ownTitle(e.title, e.url) || lastTitle(list, e.url, { by, profile: by === "you" ? opts.profile : undefined }) || e.title || "";
   // Consecutive visits of the same page, by the same party and scope, can be merged within the window.
   if (last && historyUrlKey(last.url) === historyUrlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
-    next[at - 1] = { ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
+    next[at - 1] = { ...last, url: e.url, title: title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
   } else {
-    next.splice(at, 0, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
+    next.splice(at, 0, { url: e.url, title, visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
   }
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
@@ -93,7 +117,8 @@ export function updateTitle(list: HistoryEntry[], url: string, title: string, sc
   for (let i = list.length - 1; i >= Math.max(0, list.length - 20); i--) {
     const row = list[i];
     if (row && historyUrlKey(row.url) === key && (scope === undefined || historyScope(row) === scope)) {
-      if (row.title === title) return list;
+      // A page that only gives its site's name keeps the better name it already has.
+      if (row.title === title || (!ownTitle(title, url) && ownTitle(row.title, row.url))) return list;
       const next = list.slice();
       next[i] = { ...row, title };
       return next;
@@ -127,6 +152,30 @@ export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: 
 
 export function removeHistory(list: HistoryEntry[], pred: (h: HistoryEntry) => boolean): HistoryEntry[] {
   return list.filter((h) => !pred(h));
+}
+
+/** The site a visit belongs to, for "More from this site": its host without www. Empty for an address with none. */
+export const historySite = (url: string): string => hostOf(url).toLowerCase().replace(/^www\./, "");
+
+/** The days that hold visits, newest first, named as the list's headings name them. `day` is its first moment, `end` its last. */
+export function historyDays(list: readonly HistoryEntry[], now = Date.now()): { day: number; end: number; label: string }[] {
+  const newest = new Map<number, HistoryEntry>();
+  let start = 0, next = 0; // most visits share the day of the one before them
+  for (const h of list) {
+    if (h.visitedAt < start || h.visitedAt >= next) {
+      const d = new Date(h.visitedAt);
+      d.setHours(0, 0, 0, 0);
+      start = d.getTime();
+      d.setDate(d.getDate() + 1);
+      next = d.getTime();
+    }
+    if (!newest.has(start)) newest.set(start, h);
+  }
+  return groupByDay([...newest].sort((a, b) => b[0] - a[0]).map(([, h]) => h), now).map(({ day, label }) => {
+    const end = new Date(day);
+    end.setDate(end.getDate() + 1);
+    return { day, end: end.getTime() - 1, label };
+  });
 }
 
 /** Group newest-first entries by local calendar day label. */

@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing or leave someone a note.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -293,6 +293,36 @@
       "handler": "worker"
     },
     {
+      "id": "focus.session.rename.v1",
+      "title": "Say what a focus block is about",
+      "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the block is about, on one line."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "focus.session.alarm.v1",
       "title": "Session Alarm",
       "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
@@ -568,7 +598,7 @@
     {
       "id": "active",
       "title": "Focus",
-      "description": "Private focus timer",
+      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today.",
       "action": "focus.widget.active.v1",
       "sizes": [
         "s",
@@ -586,8 +616,29 @@
         "dashboard"
       ],
       "preview": {
-        "kind": "markdown",
+        "kind": "progress",
         "title": "Focus",
+        "subtitle": "12 min left",
+        "progress": {
+          "value": 13,
+          "max": 25,
+          "label": "12 min left"
+        },
+        "actions": [
+          {
+            "id": "focus.session.pause.v1",
+            "label": "Pause",
+            "icon": "pause"
+          },
+          {
+            "id": "focus.session.extend.v1",
+            "label": "Add 5 min"
+          },
+          {
+            "id": "focus.session.complete.v1",
+            "label": "Finish"
+          }
+        ],
         "glance": {
           "text": "12 min left",
           "icon": "clock"
