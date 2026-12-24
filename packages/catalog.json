@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.43.0",
+    "version": "1.44.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.43.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14173,8 +14173,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.38.1",
-    "sha256": "5f99c13eb0916e4d5e4cf01b77aa722515bf723a6c4e6480ee90da93cdec0611",
-    "size": 1231750,
+    "sha256": "1d0d0bded5968e1de5c2775bc23289461dc0cd03ddc2ee05d5df103b5c3441c9",
+    "size": 1231762,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -52286,8 +52286,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.19.0",
-    "sha256": "6d778634128e5450f7fece6ce176190dbc59cbc78b3e1599f7e856f215e20e72",
-    "size": 451564,
+    "sha256": "90fa228ff24a89600d77a013802619660c07c35a5b90fdb1d3a22e9b4244598c",
+    "size": 451614,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -54887,14 +54887,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.30.0",
+    "version": "0.31.0",
     "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
     "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
