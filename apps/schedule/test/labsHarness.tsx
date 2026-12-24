@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { vi } from "vitest";
 import type { ScheduleEvent } from "../src/model";
 
-type Row = { id: string; value: unknown; seq: number; pending?: true };
+type Row = { id: string; value: unknown; seq: number; by?: string; pending?: true };
 type Listener = () => void;
 
 export class FakeRoom {
@@ -31,6 +31,17 @@ export class FakeRoom {
   close = () => {};
 }
 
+/** The answers' room: entries carry who wrote them, as the Portal records it, and a batch writes. */
+export class RepliesFake extends FakeRoom {
+  entries = () => this.rows;
+  write = (ops: { op: "set" | "del"; id: string; value?: unknown }[], by = "u1") => {
+    for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by }] : [])];
+    this.tell();
+  };
+  batch = vi.fn(async (ops?: Parameters<RepliesFake["write"]>[0]) => { this.write(ops ?? []); });
+  close = vi.fn();
+}
+
 export const me = { id: "u1", name: "Rico" };
 export const asha = { id: "u2", name: "Asha" };
 export const ben = { id: "u3", name: "Ben" };
@@ -43,9 +54,17 @@ export const lab = {
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string }[],
   openView: vi.fn(),
+  /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
+  toast: undefined as ((text: string, action?: string) => void) | undefined,
+  onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
+  replies: new RepliesFake({}),
+  /** Set to refuse the answers' room. */
+  repliesError: undefined as Error | undefined,
+  /** The rooms the page opened, by name. */
+  opened: [] as string[],
   /** Set to refuse the Only me room, as when it cannot be opened. */
   privateError: undefined as Error | undefined,
   kv: new Map<string, unknown>(),
@@ -66,6 +85,7 @@ export const sdkMock = (real: object) => ({
     get settings() { return lab.settings; },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
       if (name === "visibility") { lab.onVisibility = cb as unknown as (v: boolean) => void; return () => { lab.onVisibility = undefined; }; }
+      if (name === "command") { lab.onCommand = cb as unknown as (c: { name: string; args?: unknown }) => void; return () => { lab.onCommand = undefined; }; }
       if (name !== "settings") return () => {};
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
@@ -73,14 +93,19 @@ export const sdkMock = (real: object) => ({
     onViewParams: () => () => {},
     collab: {
       room: async (name: string) => {
+        lab.opened.push(name);
         if (name === "schedule") return lab.shared;
+        if (name === "schedule-replies") {
+          if (lab.repliesError) throw lab.repliesError;
+          return lab.replies;
+        }
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
       },
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    ui: { setTitle: () => {}, openView: lab.openView },
+    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast } : {}) }; },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
@@ -119,6 +144,9 @@ export function setUp(now: number, width = 1200) {
   lab.kind = "workspace";
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
+  lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.repliesError = undefined;
+  lab.opened = [];
   lab.privateError = undefined;
   lab.kv.clear();
   lab.kvFails = false;
@@ -126,6 +154,7 @@ export function setUp(now: number, width = 1200) {
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
   lab.openView.mockReset();
+  lab.toast = undefined;
   root = document.createElement("div");
   document.body.append(root);
 }

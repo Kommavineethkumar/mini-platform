@@ -21,6 +21,8 @@ import { Ideas } from "./Ideas";
 import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
+import { nextRunOf, skipping } from "../skip";
+import { SkipRuns } from "./SkipRuns";
 import { isNewRecipe, lastRunLine } from "./fresh";
 
 type Tab = "recipes" | "routines";
@@ -343,7 +345,7 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
+        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} routines={routinesByRecipe.get(panel.id)} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
@@ -386,7 +388,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, tabIndex, onOp
       {r.description && <div class="desc">{r.description}</div>}
       {/* The whole card opens the recipe, where it can be tried or set to run. The meta says only what is worth knowing. */}
       <div class="meta" id={`recipe-${r.id}-meta`}>
-        {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
+        {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(nextRunOf(active, Date.now()) ?? active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
         {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
         {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
@@ -411,6 +413,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [asking, setAsking] = useState<RoutineRow | null>(null);
+  const [skipFor, setSkipFor] = useState<RoutineRow | null>(null);
   const deleting = useRef<string>();
   const toggling = useRef(new Set<string>());
   const [togglePending, setTogglePending] = useState<ReadonlySet<string>>(() => new Set());
@@ -463,9 +466,15 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
     toggling.current.add(r.id);
     setTogglePending(new Set(toggling.current));
     setErr(null);
-    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); }
+    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined, skipUntil: undefined } : {}), updatedAt: Date.now() }); await refresh(); }
     catch (e) { setErr(explain(e)); }
     finally { toggling.current.delete(r.id); setTogglePending(new Set(toggling.current)); }
+  };
+
+  const stopSkipping = async (r: RoutineRow) => {
+    setErr(null);
+    try { await api.skipRuns(r.id); mini.ui.toast(`“${r.label}” runs on its schedule again`); await refresh(); }
+    catch (e) { setErr(explain(e)); }
   };
 
   const otherBusy = busy;
@@ -480,6 +489,8 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
         const recipe = hb || note ? undefined : recipes.find((x) => x.id === r.recipeId);
         const editable = hb || !!recipe || !!note;
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
+        const skipped = skipping(r, Date.now());
+        const next = nextRunOf(r, Date.now());
         const expanded = open === r.id;
         const last = r.history[0];
         const lastStatus = last?.status ?? r.host?.lastStatus;
@@ -497,7 +508,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                    <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
+                    <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next ${formatWhen(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                       : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
@@ -519,6 +530,8 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>
                 <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
+                {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
+                  : r.enabled && next ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
                 <MenuItem icon={note ? "note" : "edit"} disabled={!editable} onClick={() => { setMenu(null); onEdit(r); }}>{note ? "Open the note" : "Edit"}</MenuItem>
                 <MenuSep />
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
@@ -554,6 +567,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
           </Card>
         );
       })}
+      {skipFor && <SkipRuns routine={skipFor} onClose={() => setSkipFor(null)} onSkipped={() => void refresh()} />}
       {asking && (
         <Dialog title={`Delete “${asking.label}”?`} width={420} onClose={() => { if (!deleting.current) setAsking(null); }}
           sub="It stops running and its history is removed. Its recipe stays. You can undo this from the message that follows."

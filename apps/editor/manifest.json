@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -568,7 +568,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Find in files and compare with checkpoints through the Files app, and ask the agent about selected code"
+      "reason": "Find in files, rename and compare with checkpoints through the Files app, and ask the agent about selected code"
     },
     {
       "id": "storage.kv",

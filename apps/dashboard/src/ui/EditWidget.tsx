@@ -30,7 +30,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const fields = useMemo(() => fieldsOf(schema), [inst.id]);
   const custom = store.custom(inst);
   const links = spec?.settings === "links";
-  const say = (t: string) => store.say(`${title}: ${t}.`);
+  const say = (t: string) => store.did(`${title}: ${t}.`);
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
     <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} onClose={onClose}>

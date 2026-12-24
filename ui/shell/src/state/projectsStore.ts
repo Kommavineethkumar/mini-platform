@@ -160,30 +160,36 @@ effect(() => {
 
 // ---------------------------------------------------------------- things made from inside a project
 
-interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string }
+interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string; seen?: boolean }
 let making: Making[] = [];
-/** The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked. */
-export function expectMade(project: string, appId: string) {
-  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS }];
+/**
+ * The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked.
+ * With `id`, that very thing, once the app answered with it.
+ */
+export function expectMade(project: string, appId: string, id?: string) {
+  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS, ...(id ? { row: keyOf({ appId, id }) } : {}) }];
+  if (id) takeMade(entries.peek()); // it may be listed already
 }
-effect(() => {
-  if (!labProjects.value) return; // with the lab off nothing here reads the sidebar, not even at start
-  const rows = entries.value;
+function takeMade(rows: readonly SbEntry[]) {
   if (!making.length) return;
   const now = Date.now();
   const left: Making[] = [];
   for (const m of making) {
     if (now > m.until) continue;
     const row = rows.find((e) => e.appId === m.appId && (m.row ? keyOf(e) === m.row : !m.before.has(keyOf(e)) && e.kind !== "run"));
-    if (!row) { if (!m.row) left.push(m); continue; } // it went away again
+    if (!row) { if (!m.seen) left.push(m); continue; } // seen and gone: it was closed again
     if (row.private || row.redacted) continue;
     // A new tab has no page yet: wait for the one the person goes to.
-    if (!canHold(row)) { left.push({ ...m, row: keyOf(row) }); continue; }
+    if (!canHold(row)) { left.push({ ...m, row: keyOf(row), seen: true }); continue; }
     const s = projectsState.peek();
     const r = addRows(s, m.project, [row], now);
     if (r.added.length) commit(r.state);
   }
   making = left;
+}
+effect(() => {
+  if (!labProjects.value) return; // with the lab off nothing here reads the sidebar, not even at start
+  takeMade(entries.value);
 });
 
 // ---------------------------------------------------------------- actions

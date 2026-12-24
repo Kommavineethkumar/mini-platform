@@ -102,7 +102,7 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
               {sent === "sending" ? "Applying…" : "Apply to Mini"}
             </button>
             <span class="grow" />
-            <button type="button" class="btn link small" onClick={saveFile}>Save as file</button>
+            <button type="button" class="btn ghost" onClick={saveFile}>Save as file</button>
           </div>
           {sent === "applied" && <p class="muted small" role="status">Applied. You'll find it in Settings › Appearance with your other themes.</p>}
           {sent === "error" && note && <Banner class="note" tone="warn" role="alert">{note}</Banner>}

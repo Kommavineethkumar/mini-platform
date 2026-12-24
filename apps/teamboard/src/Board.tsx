@@ -32,8 +32,8 @@ import type { Quick } from "./triage";
 import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
 import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { useBoardMotion } from "./boardMotion";
-import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
-import type { UndoMove } from "./undo";
+import { UNDO_DELETE_MS, UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
+import type { UndoDelete, UndoDue, UndoStep } from "./undo";
 import type { ListItem, UnsureItem } from "./TasksFromList";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
@@ -49,6 +49,7 @@ import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
+import { olderDone, olderLabel } from "./doneFold";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
@@ -264,9 +265,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
   const currentViewPrefs = useRef<ViewPrefs>(DEFAULT_PREFS);
-  const [undo, paintUndo] = useState<UndoMove | null>(null);
-  const activeUndo = useRef<UndoMove | null>(null);
-  const setUndo = (next: UndoMove | null) => { activeUndo.current = next; paintUndo(next); };
+  const [undo, paintUndo] = useState<UndoStep | null>(null);
+  const activeUndo = useRef<UndoStep | null>(null);
+  const setUndo = (next: UndoStep | null) => { activeUndo.current = next; paintUndo(next); };
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -764,8 +765,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     () => new Map(milestones.map((m) => [m.id, milestoneProgress(m, tasks, doneColumn)])),
     [milestones, tasks, doneColumn],
   );
-  const { groups, heads } = useMemo(() => {
+  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!effMs;
+  const filtering = filteringBy || !!due.only;
+  // What was finished a while ago waits behind one row of the Done column. Never while something is looked for, or grouped.
+  const [olderOpen, setOlderOpen] = useState(false);
+  const foldDone = view === "board" && columns.length > 1 && !filtering && !groupDef;
+  const { groups, heads, older } = useMemo(() => {
     const g = groupByColumn(columns, shown);
+    const past = foldDone && doneColumn ? olderDone(g[doneColumn] ?? [], today) : null;
+    if (past?.size && !olderOpen && doneColumn) g[doneColumn] = (g[doneColumn] ?? []).filter((t) => !past.has(t.id));
     const h = new Map<string, TaskGroup>();
     if (groupDef) {
       for (const c of columns) {
@@ -774,10 +782,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         for (const x of gs) if (x.tasks[0]) h.set(x.tasks[0].id, x);
       }
     }
-    return { groups: g, heads: h };
-  }, [columns, shown, groupDef, people]);
-  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!effMs;
-  const filtering = filteringBy || !!due.only;
+    return { groups: g, heads: h, older: past?.size ?? 0 };
+  }, [columns, shown, groupDef, people, foldDone, olderOpen, doneColumn, today]);
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
@@ -849,7 +855,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   };
   /** A timeline bar dragged to another day: the task's due date moves there. */
-  const reschedule = async (t: Task, due: string) => {
+  const reschedule = async (t: Task, due: string | null, undoing?: UndoDue) => {
     if (!data || t.due === due || liveBoardApi.current !== api) return;
     const shared = !data.board.personal;
     if (shared && reschedulingSharedCards.has(t.id)) {
@@ -872,7 +878,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       since.own(t, { ...t, due: fresh.due });
       replaceTask(fresh, { keepNewer: shared });
-      say(`${current?.title ?? t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
+      if (undoing || !due) { if (undoing) say(undoAnnouncement(undoing)); return; }
+      const title = current?.title ?? t.title;
+      // Several days one after another (the arrow keys) are one change: undo goes back to the day it started from.
+      const last = activeUndo.current;
+      const from = last?.kind === "due" && last.id === t.id && last.to === t.due ? last.from : t.due;
+      setUndo(from === due ? null : { kind: "due", id: t.id, title, from, to: due, expires: Date.now() + UNDO_MS });
+      say(`${title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
     } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
     finally { if (shared) reschedulingSharedCards.delete(t.id); }
   };
@@ -1287,11 +1299,41 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     await applyMove(id, column, at);
   };
-  const undoMove = () => {
+  const cameBack = useRef<string | null>(null);
+  useEffect(() => {
+    const id = cameBack.current;
+    if (!id || !tasks.some((t) => t.id === id)) return;
+    cameBack.current = null;
+    const card = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
+    if (!card || openIdNow.current || isTyping(document.activeElement as HTMLElement | null)) return;
+    card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    card.focus({ preventScroll: true });
+  }, [data]);
+  /** A task deleted from the personal board comes back where it was, and has the keyboard. */
+  const undoDelete = async (u: UndoDelete) => {
+    const restoreTask = local?.api.restoreTask;
+    if (!restoreTask) return;
+    const back = await write(() => restoreTask(u.deleted));
+    if (liveBoardApi.current !== api) return;
+    if (!back) { if (activeUndo.current === null) setUndo({ ...u, expires: Date.now() + UNDO_DELETE_MS }); return; }
+    since.own(undefined, back);
+    setData((d) => d && !d.tasks.some((t) => t.id === back.id) ? { ...d, tasks: moveLocal([...d.tasks, back], back.id, back.column, u.deleted.index) } : d);
+    void load(true); // what waits on it says so again, and milestones count it
+    say(undoAnnouncement(u));
+    cameBack.current = back.id;
+  };
+  const undoLast = () => {
     const u = undo;
     if (!u || activeUndo.current !== u) return;
     setUndo(null);
     if (!undoLive(u, Date.now())) return;
+    if (u.kind === "delete") { void undoDelete(u); return; }
+    if (u.kind === "due") {
+      const now = tasks.find((t) => t.id === u.id);
+      if (now?.due !== u.to) mini.ui.toast("This task has a newer date. The earlier change was not undone.");
+      else void reschedule(now, u.from, u);
+      return;
+    }
     // A refresh already showed that the task has left the column this move put it in.
     if (tasks.find((t) => t.id === u.id)?.column !== u.toColumn) {
       mini.ui.toast("This task has moved again. The earlier move was not undone.");
@@ -1299,7 +1341,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     void applyMove(u.id, u.fromColumn, u.fromIndex, false, false, undefined, () => say(undoAnnouncement(u)));
   };
-  // the undo bar goes by itself after eight seconds
+  // the undo bar goes by itself
   useEffect(() => {
     if (!undo) return;
     const t = window.setTimeout(() => { if (activeUndo.current === undo) setUndo(null); }, Math.max(0, undo.expires - Date.now()));
@@ -1434,7 +1476,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (intent === "create") startAdding(firstAddColumn);
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "filters") setFiltersOpen((o) => !o);
-    else if (intent === "undo") { if (undo) undoMove(); else void several.undo(); }
+    else if (intent === "undo") { if (undo) undoLast(); else void several.undo(); }
     else if (intent === "clear") several.clear();
     else if (intent === "select" || intent === "select-to") {
       const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
@@ -1553,7 +1595,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   if (since.asking) notices.push({ key: "since", node: <SinceNotice key="since" since={since} onShow={() => { showAllTasks(); since.show(); if (view === "timeline") chooseView("board"); }} /> });
   const closeMore = () => setMoreMenu(null);
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
-  const undoOver = undo && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
+  const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   // a task sheet or a dialog above a Labs view has the keyboard
   const labCovered = !!open || !!held || !!completion || !!recoveredTaskDraft;
 
@@ -1722,7 +1764,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly} several={several}
+            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly} several={several}
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
@@ -1769,7 +1811,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
-          onDeleted={(id) => { focusBeside(id); setOpenId(null); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
+          onDeleted={(id, was) => {
+            focusBeside(id); setOpenId(null); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
+            // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
+            const linkedElsewhere = !!surface.linkOf(id), words = surface.deleted(id);
+            if (was && local?.api.restoreTask) { setUndo({ kind: "delete", id, title: was.task.title, deleted: was, expires: Date.now() + UNDO_DELETE_MS }); say(`${words.replace(/\.$/, "")}. Press Z to undo.`); }
+            else if (activeUndo.current?.id === id) setUndo(null);
+            if (!was || !local?.api.restoreTask || linkedElsewhere) mini.ui.toast(words);
+            void sync(true);
+          }} />
       )}
       {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
@@ -1948,10 +1998,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && <SelectBar several={several} board={data.board} people={people} meId={meId} personal={personal} />}
       {undo && (
-        <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires} data-undo={undo.id}>
+        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : "Undo move"} key={undo.expires} data-undo={undo.id}>
           <span class="tb-undo-msg">{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}<span class="muted"> · {undo.title}</span></span>
-          <button type="button" class="tb-undo-btn" onClick={undoMove} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
-          <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
+          <button type="button" class="tb-undo-btn" onClick={undoLast} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
+          <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${undoFor(undo)}ms` }} />
         </div>
       )}
       {surface.picker}
@@ -1961,7 +2011,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 }
 
 function ColumnView(p: {
-  column: Column; completed: boolean; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
+  column: Column; completed: boolean; /** Done cards from a while ago (doneFold.ts), and whether they show. */ older: number; olderOpen: boolean; onOlder: () => void; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn: (taskId: string) => string;
@@ -2013,6 +2063,9 @@ function ColumnView(p: {
           : (p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length} of ${p.total}` : <RollingNumber value={p.total} />}</span>}
       </div>
       <div class="col-body" ref={body} onScroll={cue}>
+        {p.older > 0 && <button type="button" class="col-older" data-flip-key={`older:${p.column.id}`} aria-expanded={p.olderOpen} onClick={p.onOlder}>
+          <Icon name={p.olderOpen ? "down" : "right"} size={12} /> {olderLabel(p.older, p.olderOpen)}
+        </button>}
         {items.length > 0 && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
           <ul class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</ul>
