@@ -54,7 +54,7 @@ import { RoutineOffers, StartsFold } from "./RoutineOffers";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
 import { SetUpRow, SetUpWeek } from "./SetUpWeek";
-import { typesForWeek } from "../setUpWeek";
+import { SET_UP_TITLE, typesForWeek } from "../setUpWeek";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
 import { useOnlyOne } from "./onlyOne";
@@ -371,7 +371,7 @@ export function App() {
 
   // What a search found, said once the typing rests.
   const [found, setFound] = useState("");
-  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}${near.length ? `. ${near.length === 1 ? "One comes" : `${near.length} come`} close` : ""}`) : "";
+  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (typesForWeek(q) ? `“${SET_UP_TITLE}”${shown.length ? ` and ${plural(shown.length, "recipe")}` : ""} found` : shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}${near.length ? `. ${near.length === 1 ? "One comes" : `${near.length} come`} close` : ""}`) : "";
   useEffect(() => {
     if (!foundNow) { setFound(""); return; }
     const t = setTimeout(() => setFound(foundNow), 500);
@@ -399,7 +399,7 @@ export function App() {
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
-              {tab === "routines" && <MenuItem icon="cal" onClick={() => { setHeadMenu(null); setPanel({ kind: "week" }); }}>Set up my week…</MenuItem>}
+              {tab === "routines" && <MenuItem icon="cal" onClick={() => { setHeadMenu(null); setPanel({ kind: "week" }); }}>{SET_UP_TITLE}…</MenuItem>}
               {anyDeleted && <MenuItem icon="clock" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
@@ -502,7 +502,7 @@ export function App() {
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
-      {panel.kind === "week" && d.recipes && d.routines && d.catalogue !== "pending" && (
+      {panel.kind === "week" && d.recipes && d.routines && (d.actions.length > 0 || d.catalogue !== "pending") && (
         <SetUpWeek recipes={d.recipes} routines={d.routines} actions={d.actions} starts={starts} onHeld={onHeld} onChanged={() => void d.refresh()} onClose={close} onOther={() => setPanel({ kind: "choose" })} onDone={() => { close(); setTab("routines"); }} />
       )}
       {team && sharingNow && <ShareResultDialog key={sharingNow.run.id} team={team} recipe={sharingNow.recipe} run={sharingNow.run} onDone={() => setSharing(null)} />}
@@ -774,7 +774,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "pick": return `Run a recipe on ${panel.thing.title}`;
     case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
     case "start": return panel.start.title;
-    case "week": return "Set up my week";
+    case "week": return SET_UP_TITLE;
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
     case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
     case "shared": case "result": return shared ?? TAB_TITLE.shared;
