@@ -126,7 +126,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
         </div>
       )}
       {mode === "new" && !state && (
-        <div class="canvas-diagram-row"><Segmented label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
+        <div class="canvas-diagram-row"><Segmented kind="choice" label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
       {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{pathNote(p.path, p.under ?? null)}</p>}
       {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}

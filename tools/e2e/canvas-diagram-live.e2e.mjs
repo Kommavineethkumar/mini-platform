@@ -230,7 +230,7 @@ try {
     const dialog = frame.getByRole("dialog", { name: TITLE[a.mode] });
     await dialog.waitFor();
     if (a.mode === "children") return dialog;
-    if (a.want && a.want !== "Auto") await dialog.getByRole("tab", { name: a.want, exact: true }).click();
+    if (a.want && a.want !== "Auto") await dialog.getByRole("radio", { name: a.want, exact: true }).click();
     await dialog.getByRole("textbox", { name: a.mode === "new" ? "Describe the diagram" : "What to change" }).fill(a.ask);
     await dialog.getByRole("button", { name: a.mode === "new" ? "Generate" : "Refine", exact: true }).click();
     return dialog;
