@@ -72,7 +72,7 @@ async function readBack(d: LookDeps, by: "createdAt" | "updatedAt", since: numbe
   return { rows, shared };
 }
 
-const valueOf = (v: unknown): string => (v === true ? YES : v === false ? NO : typeof v === "string" ? v : "");
+const heldBy = (v: unknown): string => (v === true ? YES : v === false ? NO : typeof v === "string" ? v : "");
 export const dayAt = (ms: number, tz: number): string => new Date(ms + tz * 60_000).toISOString().slice(0, 10);
 const dayPlus = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 /**
@@ -114,13 +114,13 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
     // Days Mini was closed for are made up, for dates that are still to come.
     const last = dayPlus(today, days), floor = dayPlus(today, Math.min(0, days));
     const missed = before.day && before.day < today ? dayPlus(before.day, days + 1) : last;
-    const from = missed < floor ? floor : missed > last ? last : missed;
+    const late = missed < last ? missed : last, from = late > floor ? late : floor;
     const told = new Set(before.known.filter((k) => k.slice(-10) >= floor));
     for (let page = 0; page < PAGES; page++) {
       const got = await read(d, { [`${field}From`]: from, [`${field}To`]: last, sort: field }, page * PAGE);
       for (const r of got.rows) {
         const key = `${r.id} ${String(r[field]).slice(0, 10)}`;
-        if (told.has(key) || (s.but && valueOf(r[s.but.field]) === s.but.value)) continue;
+        if (told.has(key) || (s.but && heldBy(r[s.but.field]) === s.but.value)) continue;
         told.add(key);
         fresh.push(r);
       }
@@ -138,7 +138,7 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
     for (const r of rows.reverse()) {
       if (s.kind === "added") {
         if (!known.has(r.id) && !byRecipe(r, s, d.own)) fresh.push(r);
-      } else if (valueOf(r[String(s.field)]) === s.value) {
+      } else if (heldBy(r[String(s.field)]) === s.value) {
         if (!known.has(r.id) && !byRecipe(r, s, d.own)) fresh.push(r);
         known.add(r.id);
       } else known.delete(r.id);

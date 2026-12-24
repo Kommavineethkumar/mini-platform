@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+// biome-ignore-all lint/style/noNonNullAssertion: what is missing fails the test there
+// biome-ignore-all lint/suspicious/noExplicitAny: Builder's code and stand-ins, read without their types
 // "When something happens in an app you made" in the routine sheet, the ideas for such an app, and its steps in the editor.
 import { render } from "preact";
 import { act } from "preact/test-utils";

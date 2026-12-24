@@ -64,7 +64,7 @@ export async function lookAndRun(ctx: WorkerCtx, r: Routine, d: RecordDeps, fire
     await fire.pause(why);
     return quiet(why);
   }
-  let last: RunRecord | undefined, runs = 0;
+  let last: RunRecord | undefined;
   // What time runs out for stays in `waiting` for the next look.
   while ((ctx.deadlineAt ?? now + 300_000) - Date.now() > 60_000) {
     const next = nextRun(state, d.tz, Date.now());
@@ -73,7 +73,6 @@ export async function lookAndRun(ctx: WorkerCtx, r: Routine, d: RecordDeps, fire
     state = next.state;
     await d.kv.set(ctx, key, state);
     last = await fire.run(next.payload, start);
-    runs++;
     // Switched off, changed or deleted while it ran: what is left does not run.
     const kept = await d.kv.get<LookState & { off?: true }>(ctx, key);
     if (!kept || kept.off || !sameWatch(kept.start, start)) break;

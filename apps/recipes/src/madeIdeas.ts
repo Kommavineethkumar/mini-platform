@@ -23,7 +23,7 @@ export function ideasFor(t: MadeTable, has: (action: string) => boolean): MadeId
   const one = upper(t.one), who = input("name", one), title = { name: t.title };
 
   const becomes = recordStart(t, "becomes");
-  if (becomes && becomes.value && has(TASK) && t.fields.some((f) => f.name === becomes.field && f.type === "choice")) {
+  if (becomes?.value && has(TASK) && t.fields.some((f) => f.name === becomes.field && f.type === "choice")) {
     add("follow", `When ${recordWhen(becomes)}, add a task to Board to follow up.`, recipeOf({
       title: `Follow up with ${an(t.one)}`, description: `Adds a task to Board for ${an(t.one)} in ${t.app}.`, icon: "kanban", apps: [t.appId, BOARD],
       inputs: [input("task", "Task", { default: "Follow up" }), who],

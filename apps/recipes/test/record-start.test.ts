@@ -1,3 +1,5 @@
+// biome-ignore-all lint/style/noNonNullAssertion: what is missing fails the test there
+// biome-ignore-all lint/suspicious/noExplicitAny: Builder's code and stand-ins, read without their types
 // "When something happens in an app you made": the real declaration and the real worker actions of such an app (Builder's own code),
 // over a store in memory, and Recipes' worker looking at it.
 import { afterEach, expect, it, vi } from "vitest";

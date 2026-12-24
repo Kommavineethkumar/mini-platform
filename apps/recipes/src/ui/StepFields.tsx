@@ -127,7 +127,7 @@ function DayField({ f, value, place, offers, hint, error, onChange }: { f: StepF
   ];
   return (
     <>
-      <Select label={f.required ? `${f.label} (required)` : f.label} value={day ? KEPT : value === undefined ? NONE : text && paths.includes(text) ? text : "+"} options={options} hint={hint} invalid={!!error}
+      <Select label={f.required ? `${f.label} (required)` : f.label} value={day ? KEPT : value === undefined ? NONE : text && paths.includes(text) ? text : "+"} options={options} hint={hint && /YYYY-MM-DD/.test(hint) ? undefined : hint} invalid={!!error}
         onChange={(v) => { if (v === "+") return; setOwn(v === KEPT); onChange(v === NONE || v === KEPT ? undefined : `{{${v}}}`); }} />
       {day && <DateField ariaLabel={`${f.label}, the day`} value={value && !value.includes("{{") ? value : ""} onInput={(v) => onChange(v || undefined)} />}
       {error && <div class="hint rc-err">{error}</div>}
