@@ -16,6 +16,7 @@ import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
 import { ProjectPickMount } from "./ProjectPanels";
 import { sbDrag, sbDragAll } from "./dnd";
+import { api } from "../../api/client";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null), sidebarCreate: vi.fn() }));
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -203,4 +204,57 @@ it("the palette opens a project by name and leaves it", () => {
   expect(paletteCommands().find((c) => c.name === "projects.leave")?.title).toBe("Leave Trip");
   act(() => { runCommand("projects.leave"); });
   expect(currentProject.value).toBeNull();
+});
+
+describe("a project's pages, the Agent, and things that are not open", () => {
+  const more = () => { press($('.pj-title button[aria-haspopup="menu"]') ?? $('.pj-title [aria-label^="More"]')); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
+
+  it("closes its open pages together and keeps them in it, but not a pinned one", async () => {
+    newProject([tab("a"), tab("b"), tab("c", { pinned: true }), note("n")], { name: "Trip", enter: true });
+    sidebarEntries.value = [tab("a"), tab("b"), tab("c", { pinned: true }), note("n")];
+    draw();
+    const item = more().find((e) => e.textContent?.includes("Close its 2 pages"));
+    press(item);
+    await act(async () => { await Promise.resolve(); });
+    expect(vi.mocked(sidebarCommand).mock.calls.filter((c) => c[1] === "close").map((c) => c[0].id).sort()).toEqual(["a", "b"]);
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "b", "c", "n"]);
+  });
+
+  it("offers its closed pages back in one press", () => {
+    newProject([tab("a"), tab("b")], { name: "Trip", enter: true });
+    sidebarEntries.value = [tab("b")];
+    draw();
+    expect(more().some((e) => e.textContent?.includes("Open its closed page"))).toBe(true);
+  });
+
+  it("offers the Agent only while nobody else may be looking", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    const ask = () => { const on = more().some((e) => e.textContent?.includes("Ask the Agent")); act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); return on; };
+    expect(ask()).toBe(false); // no Agent here
+    act(() => { apps.value = [app(B, "Browser"), app(N, "Notes"), app("dev.mini.agent", "Agent")]; });
+    expect(ask()).toBe(true);
+    act(() => { presenting.value = true; });
+    expect(ask()).toBe(false);
+  });
+
+  it("finds a note that is not open, adds it, and takes it out again", async () => {
+    vi.spyOn(api, "actions").mockResolvedValue([]);
+    const search = await import("../../state/crossSearch");
+    const spy = vi.spyOn(search, "searchWorkspace").mockResolvedValue({ hits: [{ id: "note:z", kind: "note", title: "Ferry times", sub: "Notes", appId: N, ref: "z", hay: "" }], failed: [] } as never);
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    press($('.pj-title button[aria-label^="Add"]'));
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, chat or app"]');
+    if (!field) throw new Error("no field");
+    act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const hit = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].find((e) => e.textContent?.includes("Ferry times"));
+    await vi.waitFor(() => { expect(hit()).toBeTruthy(); });
+    press(hit());
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "z"]);
+    expect(hit()?.getAttribute("aria-pressed")).toBe("true");
+    press(hit());
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
+    spy.mockRestore();
+  });
 });

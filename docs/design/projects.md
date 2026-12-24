@@ -1,6 +1,6 @@
 # Projects
 
-Date: 2026-12-24. Status: first stage built, a Labs switch (`labs.projects`), off by default. Decision D155 in
+Date: 2026-12-24. Status: two stages built, a Labs switch (`labs.projects`), off by default. Decision D155 in
 [DECISIONS](../DECISIONS.md), on top of the workspace model in [workspaces.md](workspaces.md) (D86).
 
 A project is a **named group inside one workspace that points at things from any app**: pages, notes, chats, boards, files,
@@ -31,7 +31,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | Who else sees it? | Nobody. See Privacy below. |
 
 Code: `ui/shell/src/state/projects.ts` (pure), `state/projectsStore.ts` (storage and actions), `frame/sidebar/Projects.tsx` and
-`ProjectPanels.tsx` (drawing), `frame/projectsCommands.ts` (palette).
+`ProjectPanels.tsx` (drawing), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
 
 ## Privacy
 
@@ -57,14 +57,20 @@ project with a team, and the Agent reading a project by itself.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
 * **Adding.** Drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
-  The plus in a project lists what is open and the apps. "New note" inside a project puts the note in it.
+  The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
+  and visited pages that are not open, with the search the palette uses. "New note" inside a project puts the note in it.
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
   press to add it. It is never put in by itself.
+* **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again (twelve at most
+  at once). They stay in the project either way, and a pinned page is left open.
+* **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a chip in its composer: its name, what it is
+  for, and the names and addresses of up to 60 things in it. It is only made on that press, the person sees it before anything is
+  sent, and it says nothing of what is inside a thing: the Agent asks for that as it always does, under each app's own rules. It is
+  not offered while presenting, locked, or with someone beside the person.
 * **Keyboard.** The arrows walk the project as they do the list. Delete takes out a thing that is not open. The palette has "New
   project", "Add … to a project…", "Open project: …" and "Leave …".
 
 ## Next
 
-1. A project's own words given to the Agent when the person asks from inside it, as a chip they can see; putting a project's pages
-   away and bringing them back; the pane arrangement of a project; adding things that are not open, by search.
-2. Each app showing the project's things first while the person is in it.
+1. The pane arrangement of a project, kept and brought back with it.
+2. Each app showing the project's things first while the person is in it. An app is told only its own ids.

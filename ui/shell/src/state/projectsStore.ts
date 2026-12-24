@@ -13,13 +13,13 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addProject, addRows, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, MAX_PROJECTS, newProjectId, nextColor,
+  addItems, addProject, addRows, briefOf, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, MAX_PROJECTS, newProjectId, nextColor,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
 import { appName, entries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
-import { activeContext, activeWorkspaceId, appById, contextFor, contexts, switchContext, toast } from "./store";
+import { activeContext, activeWorkspaceId, appById, contextFor, contexts, openView, switchContext, toast } from "./store";
 
 export const PROJECTS_KEY = "mini.projects.v1";
 export const CURRENT_PROJECT_KEY = "mini.projects.cur";
@@ -246,6 +246,19 @@ export function addToProject(id: string, rows: readonly SbEntry[], o: { quiet?: 
   return true;
 }
 
+/** Put things found by search in a project. They need not be open. */
+export function addFound(id: string, found: readonly ProjectItem[]): boolean {
+  const target = own(id);
+  if (!target) return false;
+  const r = addItems(projectsState.peek(), target, found);
+  if (r.full) toast(`${find(target)?.name ?? "This project"} is full.`, { icon: "warn" });
+  if (!r.added.length || !commit(r.state)) return false;
+  announce(`Added ${r.added.length === 1 ? r.added[0]?.title : things(r.added.length)}`);
+  return true;
+}
+/** The project in words for the Agent, or null while someone else may be looking. */
+export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(p, appName) : null);
+
 /** Take things out of a project. They stay open, and stay in their app. */
 export function removeFromProject(id: string, keys: ReadonlySet<string>) {
   const p = find(id);
@@ -303,6 +316,8 @@ export function openTeamSpace(p: Project) {
 export async function openKept(id: string, i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>): Promise<void> {
   if (!appById.peek().get(i.appId)?.enabled) { toast(`${appName(i.appId)} is not in this workspace now.`, { icon: "warn" }); return; }
   if (i.kind === "tab" && i.url) { openUrl(i.url, i.appId); return; }
+  // The Editor opens a file by its path, whether or not it was open today.
+  if (i.appId === "dev.mini.editor") { openView({ appId: i.appId, params: { path: i.id } }); return; }
   const answer = await activate({ appId: i.appId, id: i.id, kind: i.kind, title: i.title } as SbEntry) as { opened?: unknown; shown?: unknown; found?: unknown } | null;
   if (answer && typeof answer === "object" && (answer.opened === false || answer.shown === false || answer.found === false)) {
     toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: "Take it out", onAction: () => removeFromProject(id, new Set([itemKey(i)])) });
