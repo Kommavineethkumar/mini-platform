@@ -144,8 +144,11 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
   }
 }
 
+/** The Agent has nothing to answer with: the words are fine, and can still become a note, a task or an event. */
+export const NO_MODEL: VoiceError = { kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Models, or keep your words as something else." };
+export const needsModel = (e: { message: string }): boolean => e.message === NO_MODEL.message;
 /** A failed hand-off to the Agent. */
-export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
+export const explainSend = (e: unknown): VoiceError => (/no models? (?:configured|provider)|add a model|no model is set up/i.test(msg(e)) ? NO_MODEL : { kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
 /** Ask more, about a request whose chat was deleted since. */
 export const CHAT_GONE: VoiceError = { kind: "send", message: "That chat was deleted in Agent. Send again to ask in a new one." };
 /** A voice message that could not be kept. */

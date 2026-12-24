@@ -213,3 +213,90 @@ describe("after a planned block", () => {
     expect(host.state.opened).toEqual([{ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_3" }, context: team }]);
   });
 });
+
+describe("after a block for to-dos in Notes", () => {
+  const DATED = "notes.todos.dated.v1", SET = "notes.todo.set.v1";
+  type Line = { noteId: string; line: number; text: string; done?: boolean };
+  let lines: Line[];
+  const notes = () => {
+    host.state.actions.set(DATED, () => ({ todos: lines.filter((l) => !l.done).map((l) => ({ noteId: l.noteId, text: l.text, due: DAY, open: `${l.line}:${l.text} 3 Jun` })), more: false }));
+    host.state.actions.set(SET, (i) => {
+      const l = lines.find((x) => x.noteId === i.id && `${x.text} 3 Jun` === i.text && !!x.done !== i.done);
+      if (!l) throw new Error("That to-do changed in its note since.");
+      l.done = i.done === true;
+      return { note: {} };
+    });
+  };
+  const todosBlock = (title: string, texts: string[]) => ({ id: "q", title, start: at(10), end: at(10, 45), day: DAY, todos: texts.map((text) => ({ noteId: "n1", text })) });
+  const after = () => root.querySelector(".task-after");
+  beforeEach(() => {
+    provide(); notes();
+    lines = [{ noteId: "n1", line: 3, text: "Call the florist" }, { noteId: "n1", line: 4, text: "Pay the deposit" }];
+    blocks = [todosBlock("Call the florist", ["Call the florist"])];
+  });
+
+  it("starts it by its title, asks Notes nothing before it ends, then ticks it with a way back", async () => {
+    await mount();
+    expect(card()).toMatch(/Call the florist$/);
+    await press("Start 35 min");
+    expect(starts()).toEqual([{ title: "Call the florist", minutes: 35, expectedWorkspace: "local:one" }]);
+    expect(host.callsTo(DATED)).toEqual([]);
+    // Closed and opened again meanwhile, and the line moved.
+    act(() => render(null, root)); await mount();
+    for (const l of lines) l.line += 7;
+    await press("Finish early");
+    // One thing asks at a time: what is next waits.
+    expect(card()).toBeUndefined();
+    expect(button("Mark done on Board")).toBeUndefined();
+    await press("Open note");
+    expect(host.state.opened.at(-1)).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "10:Call the florist 3 Jun" } });
+    await press("Tick it off");
+    expect(host.callsTo(SET).map((c) => c.input)).toEqual([{ id: "n1", line: 10, text: "Call the florist 3 Jun", done: true, expectedWorkspace: "local:one" }]);
+    expect(after()?.textContent).toContain("Ticked in its note.");
+    expect(button("Tick it off")).toBeUndefined();
+    expect(card()).toMatch(/Review the budget$/);
+    await press("Undo");
+    expect(lines[0]?.done).toBe(false);
+    expect(button("Tick it off")).toBeTruthy();
+  });
+
+  it("lists each of several while it runs and after, and one Notes does not know any more only opens its note", async () => {
+    blocks = [todosBlock("3 quick things", ["Call the florist", "Pay the deposit", "Reworded since"])];
+    await mount(); await press("Start 35 min");
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".block-todos li")].map((l) => l.textContent);
+    expect(rows()).toEqual(["Call the floristTick it offOpen note", "Pay the depositTick it offOpen note", "Reworded sinceOpen note"]);
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="Tick off Pay the deposit"]')?.click(); }); await flush();
+    expect(rows()[1]).toBe("Pay the depositTicked in its noteUndoOpen note");
+    expect(lines.map((l) => !!l.done)).toEqual([false, true]);
+    // The list is there while the block runs, and what was ticked is still said, with its way back, once it has ended.
+    expect(button("Pause")).toBeTruthy();
+    act(() => render(null, root)); await mount();
+    await press("Finish early");
+    expect(rows()[1]).toBe("Pay the depositTicked in its noteUndoOpen note");
+    // Opened again in its note, it is open here too.
+    if (lines[1]) lines[1].done = false;
+    await act(async () => host.emit("visibility", true)); await flush();
+    expect(rows()[1]).toBe("Pay the depositTick it offOpen note");
+  });
+
+  it("says why Notes did not tick it, and is gone with the next block", async () => {
+    await mount(); await press("Start 35 min"); await press("Finish early");
+    if (lines[0]) lines[0].text = "Call another florist";
+    await press("Tick it off");
+    expect(after()?.querySelector("[role=alert]")?.textContent).toBe("It was not ticked. That to-do changed in its note since.");
+    vi.setSystemTime(at(11));
+    await press("Start another"); await press("Finish early");
+    expect(after()).toBeNull();
+    expect(host.store().get("focus.noteTodos")).toBeUndefined();
+  });
+
+  it("with the switch off, or without Notes, offers nothing it cannot do", async () => {
+    await mount(); await press("Start 35 min"); await press("Finish early");
+    host.state.actions.delete(SET); host.state.actions.delete(DATED);
+    act(() => render(null, root)); await mount();
+    expect(button("Tick it off")).toBeUndefined();
+    expect(button("Open note")).toBeTruthy();
+    await act(async () => host.setLab("labsPlannedNext", false)); await flush();
+    expect(after()).toBeNull();
+  });
+});

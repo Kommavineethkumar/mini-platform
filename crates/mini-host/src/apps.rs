@@ -791,6 +791,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "model" => "Use your AI models".into(),
         "condense" => "Shorten or translate text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
+        "web.pdf" => "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
         "portal.api" => "Act on your organization's portal".into(),
         "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),

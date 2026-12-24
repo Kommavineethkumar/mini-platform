@@ -1001,7 +1001,26 @@ pub async fn proxy(
     if write {
         forget_reads(state, account_id);
     }
+    // Reading a conversation reads its inbox rows on the portal, which sends no event for it: tell the shell to count again.
+    if write && reads_a_conversation(path) && r.as_ref().is_ok_and(|r| r.status < 300) {
+        state.emit(Event::new("inbox.read", json!({ "account": account_id })));
+    }
     r
+}
+
+/// `…/conversations/{id}/read`, for a person or for an org.
+fn reads_a_conversation(path: &str) -> bool {
+    let mut parts = path.trim_matches('/').rsplit('/');
+    parts.next() == Some("read") && parts.next().is_some() && parts.next() == Some("conversations")
+}
+
+#[cfg(test)]
+#[test]
+fn only_reading_a_conversation_tells_the_inbox() {
+    assert!(reads_a_conversation("orgs/org_1/conversations/conv_1/read"));
+    for p in ["orgs/org_1/notifications/n_1/read", "orgs/org_1/conversations/conv_1/messages", "conversations/read"] {
+        assert!(!reads_a_conversation(p), "{p}");
+    }
 }
 
 /// Drop every `portal.api` read kept for an account (portal_reads.rs).
@@ -1228,10 +1247,27 @@ fn people_here(state: &S, c: &mini_contract::Context) -> MiniResult<CapOutput> {
     })))
 }
 
+/// `portal.api` `openItems`: the items Mini's own window shows now that are in the workspace or project the call works in, the one the
+/// person was in last first. The window says so itself (`PUT /remote/shell-state`), and says nothing while it is locked. A window on a
+/// phone is another one, and is not asked. `known` is false when no window has said anything lately.
+fn open_items(state: &S, c: &mini_contract::Context) -> MiniResult<CapOutput> {
+    let (Some(account), Some(org)) = (c.account.as_deref(), c.org.as_deref()) else {
+        return Err(MiniError::invalid("This is a personal workspace, so there is no team here."));
+    };
+    let shown = state.remote.shared_on_show(now_ms());
+    let here = |v: &&Value| v["account"] == account && v["org"] == org && v["workspace"] == c.workspace.as_str() && v["project"].as_str() == c.project.as_deref();
+    let items: Vec<Value> = shown.iter().flatten().filter(here)
+        .map(|v| json!({ "app": v["app"], "view": v["view"], "key": v["key"], "title": v["title"], "front": v["front"] == true })).collect();
+    Ok(CapOutput::Json(json!({ "known": shown.is_some(), "items": items })))
+}
+
 /// `portal.api/request {account?, method?, path, query?, body?}` → `{status, body}`.
 pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     if call.op == "peopleHere" {
         return people_here(state, &call.context);
+    }
+    if call.op == "openItems" {
+        return open_items(state, &call.context);
     }
     if call.op != "request" {
         return Err(MiniError::not_found(format!(
@@ -3195,13 +3231,14 @@ pub async fn poll_org_events(
     Ok(out)
 }
 
-/// First-party apps that follow the org live (Team Board, Portal, Dashboard). An app token only receives events tagged with its own id
+/// First-party apps that follow the org live (Team Board, Portal, Dashboard, Check-ins). An app token only receives events tagged with its own id
 /// (ws.rs `visible`), so each installed one gets its own tagged copy of the `portal.*` events; the shell gets the untagged one (and, being
 /// the shell, sees the copies too: it should use the event that has no `app_id`).
 pub const LIVE_APPS: &[&str] = &[
     "dev.mini.teamboard",
     "dev.mini.portal",
     "dev.mini.dashboard",
+    "dev.mini.checkin",
 ];
 
 fn live_apps(state: &S) -> Vec<String> {
@@ -3934,6 +3971,31 @@ mod tests {
         assert_eq!(ask(at("ws_1", Some("prj_2"))).unwrap()["windows"], json!([]));
         let own = mini_contract::Context { account: None, org: None, workspace: "local:ws".into(), project: None };
         assert!(ask(own).is_err());
+    }
+
+    #[test]
+    fn what_is_on_screen_is_told_only_for_the_place_the_caller_is_in_and_while_it_is_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        let at = |project: Option<&str>| mini_contract::Context {
+            account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: project.map(Into::into),
+        };
+        let ask = |c: mini_contract::Context| open_items(s, &c).map(|out| match out { CapOutput::Json(v) => v, CapOutput::Stream(_) => Value::Null });
+        assert_eq!(ask(at(None)).unwrap(), json!({ "known": false, "items": [] }));
+        let item = |key: &str, project: Option<&str>, front: bool| {
+            let mut v = json!({ "app": "dev.mini.canvas", "view": "main", "key": key, "title": key, "account": "acc_1", "org": "org_1", "workspace": "acc_1/ws_1" });
+            if let Some(p) = project { v["project"] = json!(p); }
+            if front { v["front"] = json!(true); }
+            v
+        };
+        let shows = |at: i64| s.remote.show_for_test(vec![item("a", Some("prj_1"), true), item("b", None, false), item("c", Some("prj_2"), false)], at);
+        shows(now_ms());
+        assert_eq!(ask(at(Some("prj_1"))).unwrap(), json!({ "known": true, "items": [{ "app": "dev.mini.canvas", "view": "main", "key": "a", "title": "a", "front": true }] }));
+        assert_eq!(ask(at(None)).unwrap()["items"].as_array().unwrap().iter().map(|i| i["key"].clone()).collect::<Vec<_>>(), vec![json!("b")]);
+        shows(now_ms() - crate::remote::SHELL_MIRROR_STALE_MS - 1);
+        assert_eq!(ask(at(None)).unwrap()["known"], false);
+        assert!(ask(mini_contract::Context { account: None, org: None, workspace: "local:ws".into(), project: None }).is_err());
     }
 
     #[test]

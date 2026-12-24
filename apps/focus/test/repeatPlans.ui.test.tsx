@@ -183,7 +183,7 @@ it("its planner skips a day for everyone, puts it back, and stops it, with Undo"
   await mount();
   const button = more();
   await press(button);
-  expect([...document.querySelectorAll("[role=menuitem]")].map((m) => m.textContent)).toEqual(["Skip tomorrow for everyone", "Stop for everyone"]);
+  expect([...document.querySelectorAll("[role=menuitem]")].map((m) => m.textContent)).toEqual(["Change it or hand it on", "Skip tomorrow for everyone", "Stop for everyone"]);
   await press(item("Skip tomorrow"));
   expect(entries().find((e) => e.id === "every.p1:me1")?.skip).toEqual(["2026-06-04"]);
   expect(lines()[0]).toBe(`${FRIDAY} at ${T}, every weekday, 45 min | You and Bo are in | Skipped for everyone: tomorrow. Put tomorrow back`);

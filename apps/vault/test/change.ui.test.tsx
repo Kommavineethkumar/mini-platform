@@ -565,3 +565,35 @@ it("opens Mini's own Vault page to edit an item", async () => {
   await press("Read or edit in Settings");
   expect(mock.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
 });
+
+/** As browsers do: a control that is turned off loses the keyboard (happy-dom keeps it there). */
+const offLosesFocus = () => {
+  const watch = new MutationObserver(() => {
+    const at = document.activeElement as HTMLButtonElement;
+    if (!at.disabled) return;
+    Object.defineProperty(at, "disabled", { value: false, configurable: true });
+    at.blur();
+    Reflect.deleteProperty(at, "disabled");
+  });
+  watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  return () => watch.disconnect();
+};
+
+it("keeps the keyboard on Save when Mini says no, and goes on to Done once an earlier copy is deleted", async () => {
+  mock.items = [...mock.items, { id: "old", kind: "note", name: KEPT, hasTotp: false, updatedAt: Date.now() - 1000 }];
+  await copied();
+  const stop = offLosesFocus();
+  try {
+    let answer = () => {};
+    mock.cap.mockImplementationOnce(() => new Promise((_, no) => { answer = () => no(denied()); }));
+    await press("Save new password");
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+    await act(async () => { answer(); }); await flush();
+    expect(document.activeElement).toBe(find("Save new password"));
+    await press("Save new password");
+    await press("Delete the earlier one");
+    await flush();
+    expect(find("Delete the earlier one")).toBeUndefined();
+    expect(document.activeElement).toBe(find("Done"));
+  } finally { stop(); }
+});

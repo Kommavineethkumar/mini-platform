@@ -1,19 +1,24 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, Pill, Select, Sheet, Table, ago } from "@mini/kit";
+import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, LinkButton, Pill, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, QuietSelect, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets, plural } from "../util";
-import { auditAbout, auditBeyond, auditPackage, auditRuns, auditWords, byDay, dayWords, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
-import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget, type AuditGroup } from "../auditFilter";
+import { auditAbout, auditBeyond, auditPackage, auditPerson, auditRuns, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
+import { AUDIT_GROUPS, auditGroup, auditGroupCounts, eventMatches, portalTerms, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
 import "./admin.css";
 
 const RANGES = [{ value: "1h", label: "Last hour", ms: 3_600_000 }, { value: "24h", label: "Last 24 hours", ms: 86_400_000 }, { value: "7d", label: "Last 7 days", ms: 7 * 86_400_000 }, { value: "30d", label: "Last 30 days", ms: 30 * 86_400_000 }, { value: "all", label: "All time", ms: 0 }];
+const START_RANGE = "24h";
+/** The time as the sentence over the log says it: "in the last 24 hours". */
+const rangeWords = (label: string, value: string): string => value === "all" ? "at any time" : `in the ${label.toLowerCase()}`;
+/** What a link opened the log for, in words: the thing's own name is in the rows. */
+const linkWords = (action = ""): string => `about one ${isAuditNoun(action) ? action.replace(/_/g, " ") : "thing"}`;
 
 /** The recorded target ("task tsk_01a2…"), for the tooltip and Technical details: the table itself says names, not ids. */
 const targetText = (r: AuditRow): string => [r.targetKind, r.targetId].filter(Boolean).join(" ");
@@ -22,6 +27,8 @@ const targetText = (r: AuditRow): string => [r.targetKind, r.targetId].filter(Bo
 type Line = AuditRun & { within?: boolean };
 /** Under this width "What" has no column of its own and goes under "Did". */
 const NARROW = 600;
+/** Under this width the time has no column either and goes under the name. */
+const SLIM = 480;
 
 export function Audit() {
   const s = useSession();
@@ -38,19 +45,22 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     return () => { active.current = false; };
   }, []);
   const [actor, setActor] = useState("");
-  const [action, setAction] = useState(() => linked.action ?? "");
-  const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? "24h");
-  const [target, setTarget] = useState(() => linked.target ?? "");
+  // The name that was pressed: someone who left is not in the list of people, but the log still names them.
+  const [pressed, setPressed] = useState("");
+  const [text, setText] = useState("");
+  const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? START_RANGE);
+  // What a link asked for, in the portal's own terms. The sentence says it, and Clear drops it.
+  const [link, setLink] = useState(() => (linked.action || linked.target ? { action: linked.action, target: linked.target } : null));
   const [group, setGroup] = useState<AuditGroup>("all");
   const [open, setOpen] = useState<AuditRow | null>(null);
-  const dAction = useDebounced(action, 300);
-  const dTarget = useDebounced(target, 200);
+  const typed = useDebounced(text, 300);
   const ms = RANGES.find((r) => r.value === range)!.ms;
   const [exporting, wrapExport] = useBusy();
   const exportInFlight = useRef(false);
   // The portal filters by its own terms; words, names and emails are looked for here, in as many events as it will send at once.
-  const askAction = serverAction(dAction, linked.action), askTarget = serverTarget(dTarget, linked.target);
-  const searching = (!!dAction.trim() && !askAction) || (!!dTarget.trim() && !askTarget);
+  const terms = portalTerms(typed);
+  const askAction = link?.action || terms.action, askTarget = link?.target || terms.target;
+  const searching = !!typed.trim() && !(terms.action && terms.action === askAction) && !(terms.target && terms.target === askTarget);
   const limit = searching ? AUDIT_MAX : AUDIT_LIMIT;
   const filter = () => ({ actor: actor || undefined, action: askAction, target: askTarget, since: ms ? Date.now() - ms : undefined });
   const queryKey = JSON.stringify([actor, askAction, askTarget, range, limit]);
@@ -61,7 +71,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     set(value);
   };
   const audit = useResource(async () => ({ queryKey, rows: await api.audit(org, { ...filter(), limit }) }), [org, queryKey]);
-  const settling = action !== dAction || target !== dTarget;
+  const settling = text !== typed;
   const res = {
     ...audit,
     reload: () => {
@@ -86,6 +96,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   };
   const about = (r: AuditRow) => auditAbout(r, appName, known);
   const whoWords = (r: AuditRow) => r.actorKind === "agent" ? "Agent" : r.actorKind === "user" && r.actorUserId ? r.actor?.name ?? s.nameOf(r.actorUserId) : "System";
+  const emailOf = (r: AuditRow) => (r.actorUserId && s.people.find((p) => p.userId === r.actorUserId)?.email) || "";
   const beyond = (r: AuditRow) => auditBeyond(r, appName, known);
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
   const toggleRun = (key: string) => setOpenRuns((was) => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
@@ -94,8 +105,16 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const lineAbout = (l: Line) => runAbout(l.rows.map(beyond));
   const press = (l: Line) => (l.rows.length > 1 ? toggleRun(l.key) : setOpen(l.first));
   const [log, logWidth] = useWidth<HTMLDivElement>();
-  const narrow = logWidth > 0 && logWidth <= NARROW;
-  const lineWhat = (l: Line, cls: string) => { const what = lineAbout(l); return what && <span class={cls} title={l.rows.length > 1 ? what : `${what} · ${targetText(l.first)}`}>{what}</span>; };
+  const narrow = logWidth > 0 && logWidth <= NARROW, slim = narrow && logWidth <= SLIM;
+  const when = (l: Line, cls: string) => <span class={`num muted ${cls}${l.within ? " adm-run-in" : ""}`} title={fmtTime(l.first.at)}>{timeWords(l.first.at)}</span>;
+  /** A name in the log: pressing it leaves only what that person did. */
+  const person = (id: string, name: string, size: number, sub?: ComponentChildren) => (bare(id) === bare(actor) ? <Who name={name} size={size} sub={sub} />
+    : <button type="button" class="adm-person" title={`Show only what ${name} did`} aria-label={`Show only what ${name} did`} onClick={(e) => { e.stopPropagation(); setPressed(name); changeFilter(setActor)(id); }}><Who name={name} size={size} sub={sub} /></button>);
+  const lineWhat = (l: Line, cls: string) => {
+    const who = l.rows.length === 1 ? auditPerson(l.first, known) : undefined;
+    if (who) return <span class={cls} title={targetText(l.first)}>{person(who.id, who.name, 18)}{who.also && ` · ${who.also}`}</span>;
+    const what = lineAbout(l); return what && <span class={cls} title={l.rows.length > 1 ? what : `${what} · ${targetText(l.first)}`}>{what}</span>;
+  };
   const lineOpener = (l: Line) => {
     const isOpen = openRuns.has(l.key);
     return l.rows.length > 1
@@ -103,18 +122,20 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       : <IconButton icon="right" label={`Details of ${auditWords(l.first.action)} at ${fmtTime(l.first.at)}`} onClick={(e) => { e.stopPropagation(); press(l); }} />;
   };
   const columns: { key: string; title: ComponentChildren; width?: number; render: (l: Line) => ComponentChildren }[] = [
-    { key: "t", title: "Time", width: narrow ? 92 : 130, render: (l) => <span class={`num muted${l.within ? " adm-run-in" : ""}`} title={fmtTime(l.first.at)}>{timeWords(l.first.at)}</span> },
-    { key: "a", title: "Who", width: narrow ? Math.round(logWidth * 0.32) : 190, render: ({ first: r, within }) => {
+    ...(slim ? [] : [{ key: "t", title: "Time", width: narrow ? 92 : 130, render: (l: Line) => when(l, "") }]),
+    { key: "a", title: slim ? "Who and when" : "Who", width: slim ? Math.round(logWidth * 0.36) : narrow ? Math.round(logWidth * 0.32) : 190, render: (l) => {
+      const r = l.first;
+      const under = slim && when(l, "adm-when");
       // Under an open run the person is on its line; the name stays for a screen reader.
-      if (within) return <span class="sr-only">{whoWords(r)}</span>;
-      return r.actorKind === "user" && r.actorUserId ? <Who name={whoWords(r)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{whoWords(r)}</Pill>;
+      if (l.within) return <><span class="sr-only">{whoWords(r)}</span>{under}</>;
+      return r.actorKind === "user" && r.actorUserId ? person(r.actorUserId, whoWords(r), 22, under || undefined) : <><Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{whoWords(r)}</Pill>{under}</>;
     } },
     { key: "d", title: "Did", render: (l) => <><span title={l.first.action}>{runWords(l)}</span>{narrow && lineWhat(l, "muted adm-about")}</> },
     ...(narrow ? [] : [{ key: "w", title: "What", render: (l: Line) => lineWhat(l, "muted") }]),
     { key: "o", title: <span class="sr-only">Details</span>, width: 44, render: lineOpener },
   ];
   // Older portals ignore `target`, so the rows are always checked against it here as well.
-  const matched = loaded.filter((r) => (!!askAction || matchesAction(r.action, dAction)) && auditMatchesTarget(r, dTarget, dTarget.trim() ? about(r) : ""));
+  const matched = loaded.filter((r) => (!link?.target || auditMatchesTarget(r, link.target)) && (!searching || eventMatches(r, typed, `${about(r)} ${whoWords(r)} ${emailOf(r)}`)) && (!terms.target || auditMatchesTarget(r, terms.target)));
   // The chips keep their last counts while a changed filter loads, so the row under the pointer does not jump away.
   const counts = useRef(auditGroupCounts([]));
   if (res.data !== undefined) counts.current = auditGroupCounts(matched);
@@ -122,8 +143,10 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const rows = group === "all" ? matched : matched.filter((r) => auditGroup(r.action) === group);
   const pickGroup = (next: AuditGroup) => { filterRevision.current++; setGroup(next); };
   const cutOff = loaded.length >= limit;
-  const filtered = !!actor || !!action.trim() || !!target.trim() || group !== "all";
-  const clearFilters = () => { filterRevision.current++; setActor(""); setAction(""); setTarget(""); setGroup("all"); };
+  const filtered = !!actor || !!link || !!text.trim() || group !== "all";
+  const clearFilters = () => { filterRevision.current++; setActor(""); setLink(null); setText(""); setGroup("all"); };
+  /** The sentence alone, back to how it starts. */
+  const clearSentence = () => { filterRevision.current++; setActor(""); setLink(null); setRange(START_RANGE); };
   const clearButton = filtered ? <Button onClick={clearFilters}>Clear filters</Button> : undefined;
 
   /** The portal can apply neither a search for words nor a kind chip, so then the export is what the page shows. */
@@ -156,6 +179,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const peakHour = new Date(Date.now() - (23 - peakAt) * 3_600_000);
 
   const actorOptions = [{ value: "", label: "Anyone" }, ...s.people.map((p) => ({ value: p.userId, label: p.name || p.email }))];
+  if (actor && !actorOptions.some((o) => o.value === actor)) actorOptions.push({ value: actor, label: pressed });
 
   return (
     <Page>
@@ -163,15 +187,18 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         right={<><IconButton icon="refresh" label="Refresh" onClick={() => res.reload()} />
           <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={shownOnly ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
-        <Select ariaLabel="Who" width={150} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
-        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" page />
-        <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Filter by name or email" />
-        <Select ariaLabel="Time range" width={140} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
+        <SearchBox value={text} onInput={changeFilter(setText)} placeholder="Search by person, email or action" page />
       </div>
       {/* One kind of activity needs no choice between kinds. */}
       {(chips.length > 2 || group !== "all") && <ChipGroup label="Kind of activity">
         {chips.map((g) => <Chip key={g.value} pressed={group === g.value} count={counts.current[g.value]} onClick={() => pickGroup(g.value)}>{g.label}</Chip>)}
       </ChipGroup>}
+      <fieldset class="portal-sentence" aria-label="Whose activity, and when">
+        <QuietSelect label="Who" value={actor} set={!!actor} words={(name) => (link ? name : `${name},`)} options={actorOptions} onChange={changeFilter(setActor)} />
+        {link && <span>{linkWords(link.action)},</span>}
+        <QuietSelect label="Time range" value={range} set={range !== START_RANGE} words={rangeWords} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
+        {(!!actor || !!link || range !== START_RANGE) && <LinkButton tone="muted" onClick={clearSentence}>Clear</LinkButton>}
+      </fieldset>
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
@@ -182,9 +209,9 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         : <>Showing the latest <span class="num">{limit}</span> events. Older ones match too: narrow the time range or the filters to reach them.</>}</Note>}
       <Steady busy={res.data === undefined}><Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
         {() => rows.length === 0 && matched.length > 0 ? <EmptyState icon="filter" title="No events of this kind" sub="The time range and filters above still match events of other kinds." action={<Button onClick={() => pickGroup("all")}>Show all kinds</Button>} />
-          : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${[dAction, dTarget].map((t) => t.trim()).filter(Boolean).join("” and “")}”.`} action={clearButton} /> : (
+          : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${typed.trim()}”.`} action={clearButton} /> : (
           <div ref={log} class={`portal-table portal-audit${narrow ? " narrow" : ""}`}>
-          <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
+          <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{typed.trim() ? ` with “${typed.trim()}”` : ""}. Select a row for its details.</div>
           {byDay(rows).map((d, i) => <section key={d.day} class="adm-day" aria-label={dayWords(d.day)}>
           <h2 class="adm-day-head">{dayWords(d.day)} <span class="num muted">{plural(d.rows.length, "event")}</span></h2>
           {/* The first table names the columns; the others line up under it and keep theirs for a screen reader. */}

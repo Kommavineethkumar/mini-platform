@@ -47,7 +47,7 @@ export default async function stainDrop(t) {
     return { text: "STAINDROP finished" };
   });
 
-  const review = () => agent.getByRole("button", { name: "Review", exact: true });
+  const review = () => agent.getByRole("button", { name: "Review to allow or deny", exact: true });
   /** A new chat whose run reads the notice and then waits on the send to the page's address. */
   const waitingSend = async () => {
     await openAgent();

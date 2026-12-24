@@ -1,12 +1,14 @@
 // The home page's model: what the first empty pane (frame/Home.tsx) shows besides the apps. Pure: no signals, no DOM, no
 // storage. Everything on the page is something Mini already lists elsewhere, so nothing here is made up or fetched for it:
-//   Right now     requests waiting for an answer, rows that wait on the person, runs that stopped early, chats and sessions
-//                 that finished and were not looked at since, then runs, sessions and items at work
+//   Right now     requests waiting for an answer, rows that wait on the person, rows whose time is now or about to be (a live
+//                 session), runs that stopped early, chats and sessions that finished and were not looked at since, then
+//                 runs, sessions and items at work
 //   Pick up …     the tabs, chats, notes and sessions the sidebar lists, most recent first, then views closed lately
 // Private and redacted rows are never read. A section with nothing in it is not drawn.
 import type { ApprovalRequest } from "@mini/types";
 import { attentionOf, EMPTY_LEDGER, requestRowKeys } from "./attention";
 import type { EmptyRecent } from "./resumeModel";
+import { rowSubtitle, rowWhen, timesOf } from "./rowTime";
 import { dayPart, domainOf, isSnoozed, keyOf, timeOf, type SbEntry } from "./sidebarModel";
 
 /** "Good morning". Night counts as evening: nobody is greeted with "Good night" on the way in. */
@@ -25,9 +27,14 @@ export function greetingLine(t: number, name?: string | null): string {
 
 /** `stopped`: a run that ended before it was done, which its app keeps to be resumed or dropped. */
 export type EntryRowKind = "needs" | "stopped" | "done" | "working";
+/** `live`: its time is now. `soon`: it is about to start (`SOON_MS`). */
+export type TimedRowKind = "live" | "soon";
+/** `at`: when it ends if it is on, when it starts if it is not. `words`: "12 min left", "In 5 min". */
+export interface TimedRow { kind: TimedRowKind; key: string; entry: SbEntry; at: number; words: string }
 export type NowRow =
   | { kind: "request"; key: string; request: ApprovalRequest; at: number }
-  | { kind: EntryRowKind; key: string; entry: SbEntry; at: number };
+  | { kind: EntryRowKind; key: string; entry: SbEntry; at: number }
+  | TimedRow;
 
 /** Rows of "Right now" in sight before "Show more". */
 export const NOW_SHOWN = 4;
@@ -52,18 +59,38 @@ function rowKind(e: SbEntry, asked: ReadonlySet<string>): EntryRowKind | null {
   return e.kind === "run" ? "stopped" : e.kind === "chat" || e.kind === "session" ? "done" : null;
 }
 
+/** The row of something with a set time that is on or about to start. Null for any other, and while it is snoozed: put off is put off. */
+function timedRow(e: SbEntry, now: number): TimedRow | null {
+  const when = rowWhen(e, now), t = timesOf(e);
+  if (!when || !t || isSnoozed(e, now)) return null;
+  if (when.phase === "now") return { kind: "live", key: keyOf(e), entry: e, at: t.end, words: when.left ?? when.words };
+  return when.phase === "soon" ? { kind: "soon", key: keyOf(e), entry: e, at: t.start, words: when.words } : null;
+}
+
 /**
  * What is going on: every request still waiting (longest first), then the rows that wait on the person without a request of
- * their own, what stopped early, what finished unseen and what is at work, each newest first. A run stands for the chat it belongs to, so one piece of work is one row.
+ * their own, what is on now (the first to end on top) and what is about to start (the first to start on top), then what
+ * stopped early, what finished unseen and what is at work, each newest first. A run stands for the chat it belongs to, so one
+ * piece of work is one row. `onScreen`: the apps with a view on screen.
  */
-export function nowRows(entries: readonly SbEntry[], requests: readonly ApprovalRequest[], now: number): NowList {
+export function nowRows(entries: readonly SbEntry[], requests: readonly ApprovalRequest[], now: number, onScreen: ReadonlySet<string> = new Set()): NowList {
   const open = requests.filter((r) => r.status === "pending" && !(r.expiresAt && r.expiresAt <= now));
   const asked = requestRowKeys(open, entries, now);
   const part: Record<EntryRowKind, NowRow[]> = { needs: [], stopped: [], done: [], working: [] };
+  const timed: Record<TimedRowKind, TimedRow[]> = { live: [], soon: [] };
   const parents = new Set<string>(), covers = new Set<string>();
   for (const e of entries) {
     if (e.private || e.redacted) continue;
     const kind = rowKind(e, asked);
+    const when = kind === "needs" ? null : timedRow(e, now);
+    if (when) {
+      covers.add(when.key);
+      // Open in the pane beside this page, the person is in it already: "Join" would be no news, and a second way to what they
+      // see. It is covered all the same, so it does not turn up lower on the page instead. An app that closed may have left its
+      // `active` mark behind, so the app has to be on screen too.
+      if (!(e.state?.active && onScreen.has(e.appId))) timed[when.kind].push(when);
+      continue;
+    }
     if (!kind) continue;
     if (e.parentId) parents.add(keyOf({ appId: e.appId, id: e.parentId }));
     const key = keyOf(e);
@@ -75,15 +102,17 @@ export function nowRows(entries: readonly SbEntry[], requests: readonly Approval
   const newest = (a: NowRow, b: NowRow) => b.at - a.at;
   const rows = [
     ...open.map((r): NowRow => ({ kind: "request", key: `request/${r.id}`, request: r, at: r.createdAt })).sort((a, b) => a.at - b.at),
-    ...[part.needs, part.stopped, part.done, part.working].flatMap((rows) => rows.filter(own).sort(newest)),
+    ...part.needs.filter(own).sort(newest),
+    ...[timed.live, timed.soon].flatMap((rows) => rows.sort((a, b) => a.at - b.at)),
+    ...[part.stopped, part.done, part.working].flatMap((rows) => rows.filter(own).sort(newest)),
   ];
   for (const p of parents) covers.add(p);
   return { rows, covers };
 }
 
 /** What a row says it is doing, when it says more than its state already does: a run's step ("Reading 3 pages"), "Building". */
-export function entryDoing(e: SbEntry): string {
-  const words = (e.kind === "run" ? e.title : e.subtitle ?? "").trim();
+export function entryDoing(e: SbEntry, clock: { readonly value: number } = { value: Date.now() }): string {
+  const words = (e.kind === "run" ? e.title : rowSubtitle(e, clock)).trim();
   return e.kind === "run" && !e.subtitle?.trim() ? "" : words.replace(/(…|\.\.\.)$/, "") === "Working" ? "" : words;
 }
 
@@ -99,8 +128,11 @@ export const RECENT_MAX = 6;
 /** One app takes at most this many of them while another has something to show. */
 export const RECENT_PER_APP = 3;
 
+/** The Browser's empty new tab: nothing was left off there. */
+const blankTab = (e: SbEntry): boolean => e.kind === "tab" && /^mini:\/\/newtab\b/.test(e.url ?? "");
+
 /**
- * What to go back to: the sidebar's rows, most recent first, leaving out what "Right now" stands for (`skip`), snoozed rows and
+ * What to go back to: the sidebar's rows, most recent first, leaving out what "Right now" stands for (`skip`), snoozed rows, new tabs and
  * runs (a run is work, not a place). A busy app keeps `RECENT_PER_APP` places until the others have had theirs. Views closed
  * lately, of apps not in the list already, come after the rows that have a time.
  */
@@ -109,7 +141,7 @@ export function recentRows(
   appName: (appId: string) => string, max = RECENT_MAX,
 ): RecentRow[] {
   const rows = entries
-    .filter((e) => e.kind !== "run" && !e.private && !e.redacted && !!e.title.trim() && timeOf(e) !== undefined && !isSnoozed(e, now) && !skip.has(keyOf(e)))
+    .filter((e) => e.kind !== "run" && !e.private && !e.redacted && !blankTab(e) && !!e.title.trim() && timeOf(e) !== undefined && !isSnoozed(e, now) && !skip.has(keyOf(e)))
     .sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
   const count = new Map<string, number>();
   const first: SbEntry[] = [], rest: SbEntry[] = [];

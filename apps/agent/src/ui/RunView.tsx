@@ -9,9 +9,11 @@ import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, Lin
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
+import { whoTried } from "../core/guard";
 import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo, Step } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
+import { stepTitleWords } from "../core/virtual-names";
 import { reviewRequest } from "./askBridge";
 import { BotFace, BotFaceOf } from "./BotFace";
 import { runStartedBy, type RunStarterContext } from "./bot";
@@ -38,6 +40,10 @@ import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
 import { CostWaterfall, useCostSplit } from "./CostSplit";
 import { AwayRecapCard, useAwayRecap } from "./AwayRecap";
 import { PlanTodoList, usePlanActual } from "./PlanActual";
+import { lazyModule } from "./lazy";
+
+const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
+const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -59,6 +65,11 @@ function recordedName(step: Step | undefined): string | undefined {
 export function traceActionName(c: Pick<Controller, "state">, id: string): string {
   const a = c.state.actions.find((x) => x.id === id);
   return a ? actionName(a) : id.replace(/\.v\d+$/, "");
+}
+/** A step as the trace names it: its action's own name, else the step's title. An id or a tool's name is never its label. */
+function traceStepName(c: Pick<Controller, "state">, step: Step): string {
+  const known = step.action && c.state.actions.some((a) => a.id === step.action);
+  return known ? traceActionName(c, step.action ?? "") : recordedName({ ...step, title: stepTitleWords(step) }) || traceActionName(c, step.action ?? "");
 }
 function Trace({ c, run }: { c: Controller; run: Run }) {
   // Replay (labs): a tool step's row opens to "See the world here" and "Rewind to here", like a step of the run view.
@@ -90,7 +101,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
         const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
         const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
-        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceStepName(c, s)}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
@@ -680,7 +691,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
           <Banner tone="warn" role="alert" icon="shield">
-            {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+            {whoTried(run.guard.source)} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
           </Banner>
         )}
         {run.todo && run.todo.length > 0 && (planOn ? <PlanTodoList run={run} /> : <TodoList items={run.todo} expanded />)}
@@ -780,6 +791,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         <SaveRecipe key={run.id} c={c} run={run} live={live} />
         <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
       </aside>
-    </div></div>
+    </div>
+      {s.diagnose && <LazyDiagnose c={c} s={s} />}
+      {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
+    </div>
   );
 }

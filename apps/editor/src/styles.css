@@ -251,9 +251,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 @media (max-width: 560px) {
   .ed .cm-editor .cm-panel.cm-search > .cm-textfield { max-width: none; }
+}
+/* The three choices keep together on a row of their own, rather than one or two of them falling off the end. It is the text's own
+   width that decides: beside the file list it is this narrow in a window of 800. */
+.ed .cm-editor .cm-panels-top { container-type: inline-size; }
+@container (max-width: 600px) {
   .ed .cm-editor .cm-panel.cm-search label { order: 1; }
   .ed .cm-editor .cm-panel.cm-search .cm-button + label { margin-left: 0; }
-  /* The three choices keep together on a row of their own, rather than one of them falling off the end. */
   .ed .cm-editor .cm-panel.cm-search::before { content: ""; flex-basis: 100%; height: 0; order: 1; }
 }
 /* In a narrow window a notice's buttons go under its words, which they had squeezed into a thin column. */
@@ -725,14 +729,22 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
+.ed .welcome-other { color: var(--muted); }
 .ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 
 /* Review and commit (Labs, commit/): the branch in the status bar and the words on changed files in the list. The view's own
    styles come with it (commit/commit.css). */
-.ed .status .sb.ed-branch { flex: 0 1 auto; gap: 0; min-width: 0; white-space: pre; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .status .sb.ed-branch { flex: none; gap: 0; min-width: 0; white-space: pre; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ed .ed-branch > svg { flex: none; margin-right: var(--sp-1); }
 .ed .ed-branch-n { max-width: 24ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .ed-branch-c { flex: none; }
+.ed .status .sb.ed-branch:has(.ed-branch-n) { min-width: 7ch; }
+.ed .status .sb.ed-branch-more { flex: none; margin-left: calc(-1 * var(--sp-2)); }
+.ed .status .ed-branch-more > svg { margin: 0; }
+.ed .status .sb.ed-branch-one { flex: 0 1 auto; min-width: 0; }
+.ed .ed-branch-n + svg { margin: 0 0 0 var(--sp-1); }
+.ed .ed-branch-run { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: var(--r-xs); }
+.ed .ed-branch-run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed .ed-branch:hover { color: var(--ink); }
 .ed .ed-branch:hover > span { text-decoration: underline; }
 .ed .ed-branch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
@@ -740,6 +752,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .trow .gmark.new { color: var(--ok-ink); }
 .ed .trow .gmark.changed { color: var(--warn-ink); }
 .ed .trow .gmark.conflict { color: var(--danger-ink); }
-/* A narrow status bar: the branch and the place in the file stay, what the file says for itself goes. */
-.ed.compact .status:has(.ed-branch) :is(.sb.lang, .sb.lines) { display: none; }
-.ed.compact .ed-branch-n { max-width: 12ch; }
+/* The bar with the coding items in it, by its own width (the file list beside it takes some of the pane's): no word is cut. What the
+   file says for itself gives way first: how many lines, the language, how lines are indented. Then the place, then that all is saved. */
+.ed .status { container-type: inline-size; }
+@container (max-width: 58em) { .ed .status:has(.ed-branch, .ed-lastrun, .ed-run[data-phase]) > .sb.lines { display: none; } }
+@container (max-width: 50em) { .ed .status:has(.ed-branch, .ed-lastrun, .ed-run[data-phase]) > .sb.lang { display: none; } .ed .ed-branch-n { max-width: 12ch; } }
+@container (max-width: 42em) { .ed .status:has(.ed-branch, .ed-lastrun, .ed-run[data-phase]) :is(.sb.pick, .sb.unsaved .kbd) { display: none; } }
+@container (max-width: 36em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.num { display: none; } }
+@container (max-width: 30em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.saved { display: none; } }

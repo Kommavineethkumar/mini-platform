@@ -1,7 +1,7 @@
 /* Map: every workspace as a small picture of its screen, and the open one's views in a column beside them. */
 .map { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
 .map-board { flex: 1; min-width: 0; overflow: auto; }
-.map-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 320px)); gap: var(--sp-4); align-items: start; }
+.map-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); align-items: start; }
 .map-frame, .map-new { border: 0; color: var(--ink); font: inherit; text-align: start; cursor: default; }
 .map-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; padding: var(--sp-2); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pill-shadow); transition: background var(--dur-fast) var(--ease); }
 .map-card { position: relative; min-width: 0; }

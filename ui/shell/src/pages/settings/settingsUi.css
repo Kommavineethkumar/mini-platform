@@ -34,6 +34,13 @@
 .set-tip-wrap { position: relative; display: inline-flex; flex: none; }
 .set-tip { position: absolute; top: calc(100% + var(--sp-15)); left: -6px; z-index: 30; /* style-ok: the tip floats over the rows below it, under the page's dialogs */ box-sizing: border-box; width: max-content; max-width: min(340px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-regular); line-height: var(--lh); overflow-wrap: break-word; white-space: normal; }
 @media (forced-colors: active) { .set-tip { border: 1px solid ButtonText; } }
+/* A row that is not how Mini came: a small quiet dot after its title, and Put back at the foot of its "?" bubble. The strip over the
+   bubble bridges the gap to the "?", so the pointer can go down into it. */
+.set-changed { flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--muted); }
+.set-tip[data-change] { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.set-tip[data-change]::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--sp-15); }
+.set-tip-help { display: block; margin-bottom: var(--sp-2); }
+@media (forced-colors: active) { .set-changed { background: CanvasText; } }
 /* Labs: a switch the installed app is too old for says so, with the update beside the words. */
 .lab-update { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); color: var(--ink2); }
 /* Labs (Labs.tsx): the find field with its one filter beside it, then the groups. A group is one row of its card; open, its name
@@ -52,6 +59,9 @@
 .lab-group[open] > summary::after { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: under the name, inside the summary only */ background: var(--c-group-c, var(--raised)); }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 :root[data-material="liquid"] .lab-group[open] > summary::after { content: none; }
+.lab-set-t { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.lab-set-t > svg { flex: none; color: var(--muted); }
+.lab-set-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
@@ -186,11 +196,7 @@
 .set-wide { border-top: 1px solid var(--hair); }
 .set-wide .set-row > .tx { flex-basis: 100%; }
 .set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
-/* The accent's list is the kit's own (it can draw a colour per row), its field is a field among the selects beside it: the
-   same chevron, in the same place. */
-.set-layout .mini-listbox { position: relative; }
-.set-layout .mini-listbox-caret { width: var(--sp-25); height: 6px; margin-right: calc(-1 * var(--sp-05)); background: linear-gradient(45deg, transparent 38%, currentColor 38% 62%, transparent 62%) 0 50% / 6px 6px no-repeat, linear-gradient(135deg, transparent 38%, currentColor 38% 62%, transparent 62%) 4px 50% / 6px 6px no-repeat; } /* style-ok: the kit select's chevron (controls.css), drawn in px there too */
-.set-layout .mini-listbox-caret > svg { display: none; }
+/* The accent's list is the kit's own, and its chevron already matches the selects beside it; it only wakes on hover as theirs does. */
 .set-layout .mini-listbox:hover:not(:disabled) .mini-listbox-caret { color: var(--ink); }
 /* The side list's "Apps" heading starts where its icons do, and an app's page wears the app's icon: the kit list draws a line
    glyph and a trailing slot, so the slot's own box goes and what is in it leads the row in the glyph's place. */

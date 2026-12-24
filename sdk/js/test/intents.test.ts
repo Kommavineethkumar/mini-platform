@@ -173,5 +173,7 @@ describe("mini.widgets", () => {
     expect(checkWidgetData({ kind: "empty", empty: { text: "None" } })).toBeNull();
     expect(checkWidgetData({ kind: "progress", progress: { value: 1 } })).toMatch(/max/);
     expect(checkWidgetData({ kind: "pie" })).toMatch(/kind/);
+    expect(checkWidgetData({ kind: "metric", value: 1, endsAt: 1_766_570_400_000 })).toBeNull();
+    for (const endsAt of ["10:00", 0, -1, 1.5, 9e15]) expect(checkWidgetData({ kind: "metric", value: 1, endsAt })).toBe("endsAt must be a time in milliseconds");
   });
 });

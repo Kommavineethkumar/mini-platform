@@ -1,12 +1,12 @@
 // The packing list in its groups, under what the person's team brings for everyone. A tick is one press anywhere on the line; the rest of a thing (how many, its group) is behind "More".
 import { Button, Checkbox, Chip, EmptyPanel, Field, IconButton, MenuItem, Popover, RollingTally, useKeepFocus, useListMotion } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BringList, useBringTicks } from "./ForEveryone";
 import type { PackItem } from "./core";
 import { PackForm, StartPacking } from "./PackingForms";
 import { groupsOf, progressText, type PackGroup } from "./packs";
 import { useLineOpens } from "./motion";
-import { AddSection } from "./parts";
+import { AddSection, useTicks } from "./parts";
 import { useRowStops } from "./rowStops";
 import { attempt, bring, moveRows, trips, under, type Desk } from "./shared";
 import type { TripOut } from "./worker";
@@ -27,22 +27,11 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
   /** A group of the person's own that has nothing in it yet. */
   const [fresh, setFresh] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const ticks = useTicks<PackItem>(data, desk, (i) => i.packed, (i, packed) => trips.call("trips.packing.tick.v1", { trip: trip.id, items: [i.id], packed }));
   const box = useRef<HTMLDivElement>(null), whole = useRef<HTMLDivElement>(null);
   useKeepFocus(whole);
   useRowStops(whole);
-  const going = useRef(new Set<string>());
-  // A tick shows at once. A read made after it was kept takes over; one made while it is on its way must not turn it back.
-  useEffect(() => setTicks((t) => new Map([...t].filter(([id]) => going.current.has(id)))), [data]);
 
-  const tick = (i: PackItem, packed: boolean) => {
-    if (going.current.has(i.id)) return;
-    going.current.add(i.id);
-    setTicks((t) => new Map(t).set(i.id, packed));
-    void attempt(desk, async () => {
-      try { await trips.call("trips.packing.tick.v1", { trip: trip.id, items: [i.id], packed }); } finally { going.current.delete(i.id); await desk.reload(); }
-    });
-  };
   const add = (group: string) => async (text: string) => {
     const r = await trips.call("trips.packing.add.v1", { trip: trip.id, item: text, group });
     if (r.there.length) throw new Error(`“${r.there[0]}” is on the list already.`);
@@ -73,20 +62,21 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     if (!name || there) requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(there ? `[aria-label="${CSS.escape(`Add to ${there.name}`)}"]` : "[data-new-group] button")?.focus());
   };
   const row = (i: PackItem) => {
-    const packed = ticks.get(i.id) ?? i.packed;
+    const packed = ticks.on(i);
     return (
       <li key={i.id} data-flip-key={i.id} data-packed={packed ? "" : undefined}>
-        <span data-col="tick" class="tr-grow"><Checkbox checked={packed} onChange={(v) => tick(i, v)} label={<>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, </span>× {i.amount}</span>}</>} /></span>
+        <span data-col="tick" class="tr-grow"><Checkbox checked={packed} onChange={(v) => ticks.tick(i, v)} label={<>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, {i.amount}</span><span aria-hidden="true">× {i.amount}</span></span>}</>} /></span>
         <span data-col="menu"><IconButton icon="more" label={`More for ${i.name}`} haspopup="menu" onClick={(e) => setMenu({ ...under(e, MENU), item: i })} /></span>
       </li>
     );
   };
   const part = (g: PackGroup, full: PackGroup | undefined) => {
-    const items = full?.items ?? [], done = items.filter((i) => ticks.get(i.id) ?? i.packed).length;
+    const items = full?.items ?? [], done = items.filter(ticks.on).length;
     return (
       <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
-        aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /></span>}>
-        {g.items.length > 0 && <ul class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
+        aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /><span class="sr-only"> packed</span></span>}>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {g.items.length > 0 && <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
       </AddSection>
     );
   };
@@ -106,12 +96,14 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     </Popover>}
   </>;
 
-  const total = all.length + mine.length, packed = all.filter((i) => ticks.get(i.id) ?? i.packed).length + mine.filter(forAll.on).length;
+  const total = all.length + mine.length, packed = all.filter(ticks.on).length + mine.filter(forAll.on).length;
   const progress = total > 0 && <div class="tr-progress">
     <div class="tr-bar">
-      <p class="tr-grow tr-count num" aria-live="polite">{packed === total ? progressText({ packed, total }) : <><RollingTally value={packed} /> of <RollingTally value={total} /> packed</>}</p>
+      {/* The digits roll one by one, so what is said stands beside them, whole. */}
+      <p class="tr-grow tr-count num" aria-hidden="true">{packed === total ? progressText({ packed, total }) : <><RollingTally value={packed} /> of <RollingTally value={total} /> packed</>}</p>
+      <span class="sr-only" role="status">{progressText({ packed, total })}</span>
       {packed === total ? all.length > 0 && <Button size="sm" onClick={() => void untickAll(data, desk)}>Untick all</Button>
-        : (away || all.some((i) => ticks.get(i.id) ?? i.packed)) && <Chip pressed={!!away} onClick={() => setAway(away ? null : new Set(all.filter((i) => i.packed).map((i) => i.id)))}>Left to pack first</Chip>}
+        : (away || all.some(ticks.on)) && <Chip pressed={!!away} onClick={() => setAway(away ? null : new Set(all.filter((i) => i.packed).map((i) => i.id)))}>Left to pack first</Chip>}
     </div>
     <span class="tr-track" aria-hidden="true"><span style={{ width: `${(packed / total) * 100}%` }} /></span>
   </div>;
@@ -133,7 +125,8 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     {progress}{forEveryone}
     <div ref={box} class="tr-parts">
       {shown.map((g) => part(g, groups.get(g.name)))}
-      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h3>Already packed</h3></header><ul class="tr-card tr-pack" onKeyDown={moveRows}>{back.map(row)}</ul></section>}
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h2>Already packed</h2></header><ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{back.map(row)}</ul></section>}
       {naming === null ? <div data-new-group=""><Button size="sm" kind="ghost" icon="plus" onClick={() => setNaming("")}>Add a group</Button></div> : (
         <fieldset class="tr-add" aria-label="New group" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); named(""); } }}>
           <div class="tr-grow"><Field ariaLabel="Name of the group" placeholder="Snorkelling" value={naming} onInput={setNaming} autoFocus onEnter={() => named(naming.trim())} /></div>

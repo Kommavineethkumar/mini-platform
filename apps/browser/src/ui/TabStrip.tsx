@@ -117,7 +117,7 @@ export const TabStrip = memo(function TabStrip() {
   }, []);
   useLayoutEffect(() => () => { activeMenu.current = null; }, []);
   // "Rename tab…" asks for the name here, then sends it as one sidebar action; the title is only the field's starting text.
-  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean; returnFocus?: () => void } | null>(null);
+  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean; returnFocus?: () => void; sameTab?: () => boolean } | null>(null);
   const returnAfterRename = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     if (renameAsk) return;
@@ -210,16 +210,16 @@ export const TabStrip = memo(function TabStrip() {
     if (t && !t.private && !t.agent) {
       const opener = keyboardOpener;
       const { account, org, workspace, project } = mini.context ?? {};
-      const returnFocus = opener && (() => {
+      // The chip is reused for whatever tab stands there next, and the account or project may have changed under the prompt.
+      const sameTab = opener && (() => {
         const now = mini.context;
         const here = currentStripTab(t.id);
-        const doc = opener.ownerDocument;
-        if (!here || here.private || here.agent || opener.dataset.tabId !== t.id || !stripRef.current?.contains(opener) ||
-            opener.closest("[hidden], [inert]") || now?.account !== account || now?.org !== org ||
-            now?.workspace !== workspace || now?.project !== project) return;
-        if (doc.activeElement === doc.body) opener.focus({ preventScroll: true });
+        return !!here && !here.private && !here.agent && opener.dataset.tabId === t.id && !!stripRef.current?.contains(opener) &&
+          !opener.closest("[hidden], [inert]") && now?.account === account && now?.org === org &&
+          now?.workspace === workspace && now?.project === project;
       });
-      setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus });
+      const returnFocus = opener && (() => { if (sameTab?.() && opener.ownerDocument.activeElement === opener.ownerDocument.body) opener.focus({ preventScroll: true }); });
+      setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus, sameTab });
     }
   };
   const runMenuAction = (menu: StripMenu, action: string) => {
@@ -359,7 +359,7 @@ export const TabStrip = memo(function TabStrip() {
         </Popup>
       )}
       {renameAsk && renaming && (
-        <RenameTabDialog current={renameAsk.current} url={renaming.url} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
+        <RenameTabDialog current={renameAsk.current} url={renaming.url} hasName={renameAsk.hasName} mayRestore={renameAsk.sameTab} onSave={(name) => sendRename(renameAsk.id, name)}
           onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)}
           onDismissWithFocus={renameAsk.returnFocus && (() => {
             returnAfterRename.current = renameAsk.returnFocus;

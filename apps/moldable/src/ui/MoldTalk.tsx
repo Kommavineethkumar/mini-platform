@@ -5,71 +5,11 @@
 // The rules are local (core/molds.ts): no network, no model, and no change to anything but this one tool.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Field } from "@mini/kit";
-import { acceptChange, changePreview, cleanChanges, groupRuns, groupSize, propose, replacedBy, suggestions, undoChange, understands, type Change, type NotUnderstood, type Question, type Still } from "../core/molds";
+import { acceptChange, changePreview, cleanChanges, propose, replacedBy, suggestions, undoChange, understands, type Change, type NotUnderstood, type Question } from "../core/molds";
 import type { Session, Tool } from "../core/session";
-import type { Tone, ViewSpec } from "../core/views";
-import { Cell, GroupHead, RowNote } from "./BasicViews";
-import { ChartView } from "./ChartViews";
+import type { ViewSpec } from "../core/views";
 import { useFocusAfter, useKeptText } from "./hooks";
-
-type Table = Extract<ViewSpec, { kind: "table" }>;
-type TableRow = Table["rows"][number];
-
-const toneClass = (tone?: Tone): string | undefined => (tone ? `mo-tone mo-tone-${tone}` : undefined);
-const nothing = () => {};
-
-/** A small, still table for a before or after: no sorting, no keyboard stops, nothing to inspect. Groups keep their headers. */
-function StillTable({ spec, caption }: { spec: Table; caption: string }) {
-  const line = (row: TableRow) => (
-    <tr class={toneClass(row.tone)}>
-      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={spec} column={spec.columns[k] ?? ""} cell={cell} /></td>)}
-    </tr>
-  );
-  const groupBy = spec.groupBy;
-  return (
-    <div class="mo-scroll">
-      <table class="tbl mo-table sf-still">
-        <caption>{caption}</caption>
-        <thead><tr>{spec.columns.map((c) => <th scope="col">{c}</th>)}</tr></thead>
-        {groupBy === undefined ? <tbody>{spec.rows.map(line)}</tbody> : groupRuns(spec.rows).map((run) => (
-          <tbody class="mo-group">
-            <GroupHead columns={spec.columns.length} groupBy={groupBy} name={run.key} size={groupSize(spec, run.key, run.rows.length)} />
-            {run.rows.map(line)}
-          </tbody>
-        ))}
-      </table>
-    </div>
-  );
-}
-
-/** A still before or after of a list, a bar chart or a tree's lines, with a caption. Nothing in it can be focused or pressed. */
-function StillView({ still, caption }: { still: Still; caption: string }) {
-  if (still.kind === "table") return <StillTable spec={still} caption={caption} />;
-  return (
-    <figure class="sf-still sf-still-fig">
-      <figcaption>{caption}</figcaption>
-      {still.kind === "bars" ? <ChartView spec={still} onInspect={nothing} />
-        : still.kind === "list" ? (
-          <ul class="sf-still-lines">
-            {still.rows.map((r) => (
-              <li class={`mo-row${r.tone ? ` mo-tone mo-tone-${r.tone}` : ""}`}>
-                {r.note && <RowNote tone={r.tone} note={r.note} />}<span class="mo-cell">{r.label}</span>{r.detail && <span class="mo-detail">{r.detail}</span>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul class="sf-still-lines">
-            {still.lines.map((l) => (
-              <li class={`mo-row${l.tone ? ` mo-tone mo-tone-${l.tone}` : ""}`} style={`--level:${l.level - 1}`}>
-                <span class="mo-cell sf-still-indent">{l.note && <RowNote tone={l.tone} note={l.note} />}{l.label}</span>{l.detail && <span class="mo-detail">{l.detail}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      {(still.kind === "list" ? still.rows.length : still.kind === "bars" ? still.items.length : still.lines.length) === 0 && <p class="sf-muted">Nothing shown.</p>}
-    </figure>
-  );
-}
+import { StillView } from "./StillView";
 
 const PLACEHOLDERS: Partial<Record<ViewSpec["kind"], string>> = {
   table: "Put the due date first and make overdue rows red",

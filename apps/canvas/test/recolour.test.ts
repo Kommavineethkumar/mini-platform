@@ -32,9 +32,18 @@ describe("placing the colour bar", () => {
   });
 
   it("stays inside the stage when the selection fills it from top to bottom", () => {
-    const at = placeBar({ x: 100, y: 0, w: 200, h: 600 }, bar, stage);
-    expect(at.below).toBe(true);
-    expect(at.y).toBe(stage.h - bar.h - BAR_MARGIN);
+    // Beside it where there is room, level with the part that shows, so nothing of it is covered.
+    expect(placeBar({ x: 100, y: 0, w: 200, h: 600 }, bar, stage)).toEqual({ x: 300 + BAR_GAP, y: 300 - bar.h / 2, below: false });
+    expect(placeBar({ x: 500, y: -900, w: 280, h: 1300 }, bar, stage)).toEqual({ x: 640 - 93, y: 400 + BAR_GAP, below: true });
+    expect(placeBar({ x: 500, y: -900, w: 280, h: 3000 }, bar, stage).x).toBe(500 - BAR_GAP - bar.w);
+    // Past every edge: at the foot, in sight.
+    expect(placeBar({ x: -50, y: -50, w: 1200, h: 900 }, bar, stage)).toMatchObject({ y: stage.h - bar.h - BAR_MARGIN, below: true });
+  });
+
+  it("near the top edge it goes below, and beside when that would cover the next shape", () => {
+    const sel = { x: 300, y: 20, w: 200, h: 100 };
+    expect(placeBar(sel, bar, stage, () => true)).toMatchObject({ y: 120 + BAR_GAP, below: true });
+    expect(placeBar(sel, bar, stage, (r) => r.y < 120)).toMatchObject({ x: 500 + BAR_GAP, below: false });
   });
 
   it("flips below the selection when the place above would cover the shape just above it, and room is there", () => {

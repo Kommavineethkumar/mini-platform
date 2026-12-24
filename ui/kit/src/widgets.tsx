@@ -18,7 +18,9 @@ import { Icon } from "./components";
 import { useKeepFocus } from "./focusPlace";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
+import { useCountdown } from "./widgetCountdown";
 import { planRows, type RowForm, type RowPlan } from "./widgetRoom";
+import { useRowMenu } from "./widgetRowMenu";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
@@ -26,9 +28,11 @@ export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
 export interface WgAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; private?: boolean }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
+  /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
+  endsAt?: number;
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   items?: WgItem[]; series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
   columns?: string[]; rows?: (string | number)[][]; markdown?: string;
@@ -141,8 +145,11 @@ export function plainLines(md: string, max: number): string[] {
 /**
  * A manifest's static preview with its times moved to today: the sample's own `updatedAt` is now, or else its newest row; a timeline
  * starts as many minutes from now as its figure says. A gallery card then reads "8 min to go" beside a time that is 8 minutes away.
+ * A sample stands still, so it has no end to count down to.
  */
-export function sampleNow(d: WgData, now = Date.now()): WgData {
+export function sampleNow(sample: WgData, now = Date.now()): WgData {
+  const { endsAt, ...still } = sample;
+  const d = endsAt === undefined ? sample : still;
   const times = (d.items ?? []).flatMap((it) => (typeof it.time === "number" ? [it.time] : []));
   if (!times.length) return d;
   const lead = d.kind === "timeline" ? (typeof d.value === "number" ? d.value : 10) * 60_000 : 0;
@@ -343,6 +350,19 @@ function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; n
     : <div class="wv-row">{body}</div>;
 }
 
+/** One line of a list: the tick box, the row, its button, and the menu with whatever else can be done with it. */
+function ListRow({ it, act, now, timeline, hot }: { it: WgItem; act?: WgActions; now: number; timeline: boolean; hot: boolean }) {
+  const { row, menu } = useRowMenu(it.more, it.title, act?.run);
+  return (
+    <li class="wv-li" data-now={hot ? "1" : undefined} {...row}>
+      {isTick(it.action) && <TickBtn a={it.action} title={it.title} act={act} />}
+      <Row it={it} act={act} now={now} timeline={timeline} isNow={hot} />
+      {it.action && !isTick(it.action) && <ActionBtn a={it.action} act={act} />}
+      {menu}
+    </li>
+  );
+}
+
 /** Words after the figure that say it measures something ("25 min left", "8 min to go"), so it is no count of the rows. */
 const MEASURES = /\b(min|mins|minutes?|hours?|days?|left|to go)\b/i;
 /** The figure of a list or a timeline when it counts the rows: an app that sends only the first rows gives the whole count there. */
@@ -352,30 +372,34 @@ const wholeCount = (d: WgData): number => Math.max(d.items?.length ?? 0, (d.kind
 /** "+3 more": rows a card had no room for are counted, never silently dropped. */
 function More({ n }: { n: number }) { return n > 0 ? <div class="wv-more num">+{wgNumber(n)} more</div> : null; }
 
+/** The rows a card holds back, one press away. The caller keeps whether they are shown. */
+export interface WgUnfold { open: boolean; toggle: () => void }
+
 /** `form` is how the rows share a card's room (widgetRoom.ts); `count` false leaves "+3 more" to the card's footer or its headline. */
-function ListView({ d, act, max, now, form, count = true }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; count?: boolean }) {
+function ListView({ d, act, max: room, now, form, count = true, unfold }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; count?: boolean; unfold?: WgUnfold }) {
   const all = d.items ?? [];
+  const max = unfold?.open ? all.length : room;
   // A timeline with no room for all starts late enough to show what is on now or next.
   const from = d.kind === "timeline" ? Math.max(0, Math.min(nowIndex(all, now) - max + 1, all.length - max)) : 0;
   const items = all.slice(from, from + max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
-  const more = count ? wholeCount(d) - items.length : 0;
+  const held = unfold ? all.length - Math.min(room, all.length) : 0;
+  // Rows the app did not send cannot be shown, so they stay a count beside the button.
+  const more = count ? wholeCount(d) - (held ? all.length : items.length) : 0;
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
   return (
     <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list" data-rows={form}>
-      {items.map((it, i) => (
-        <li class="wv-li" key={it.id ?? `${i}-${it.title}`} data-now={i === hot ? "1" : undefined}>
-          {isTick(it.action) && <TickBtn a={it.action} title={it.title} act={act} />}
-          <Row it={it} act={act} now={now} timeline={timeline} isNow={i === hot} />
-          {it.action && !isTick(it.action) && <ActionBtn a={it.action} act={act} />}
-        </li>
-      ))}
-      {more > 0 && <li class="wv-li wv-more-li"><More n={more} /></li>}
+      {items.map((it, i) => <ListRow key={it.id ?? `${i}-${it.title}`} it={it} act={act} now={now} timeline={timeline} hot={i === hot} />)}
+      {held > 0 && <li key="held" class="wv-li wv-more-li"><button type="button" class="wv-more wv-more-b num" aria-expanded={unfold!.open} onClick={(e) => { e.stopPropagation(); unfold!.toggle(); }}>{unfold!.open ? "Show fewer" : `Show ${wgNumber(held)} more`}</button></li>}
+      {more > 0 && <li key="more" class="wv-li wv-more-li"><More n={more} /></li>}
     </Tag>
   );
 }
+
+/** For a surface that puts something between a widget's rows and its buttons (the menu bar window): the parts of `WidgetBody`, and how many rows there are in all. */
+export { ListView as WidgetRows, Acts as WidgetActs, wholeCount as widgetCount };
 
 function MetricView({ d, big }: { d: WgData; big?: boolean }) {
   return (
@@ -501,23 +525,25 @@ export interface WidgetBodyProps {
   act?: WgActions;
   slots?: WgSlots;
   now?: number;
+  /** Makes "+3 more" under a list a button that shows them. */
+  unfold?: WgUnfold;
 }
 
 /** One pane with the whole widget. At size `s` it is the compact form (the headline and one line). */
 export function WidgetBody(p: WidgetBodyProps) {
-  const d = p.data;
+  const d = useCountdown(p.data);
   const now = p.now ?? Date.now();
-  if (p.size === "s") return <SmallBody {...p} now={now} />;
+  if (p.size === "s") return <SmallBody {...p} data={d} now={now} />;
   const max = p.rows ?? (p.size ? SIZE_ROWS[p.size] : 100);
   let body: ComponentChildren;
   switch (d.kind) {
     case "metric": body = <MetricView d={d} big={p.size === "l" || p.size === "xl"} />; break;
-    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
+    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} unfold={p.unfold} />; break;
     case "chart": body = <ChartView d={d} slots={p.slots} tall={!!p.size && p.size !== "m"} />; break;
     case "table": body = <TableView d={d} max={max} />; break;
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} slots={p.slots} max={max} />; break;
     // What the ring counts is listed under it, as the solid pane of a split card does, so its tick boxes are there too.
-    case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} />}</>; break;
+    case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} unfold={p.unfold} />}</>; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
   }
   return (
@@ -768,7 +794,7 @@ export interface WidgetCardProps {
 /** The slab: frosted glass with a rim, a pill header chip, and at m/l/xl the glass summary beside the solid detail pane. */
 export function WidgetCard(p: WidgetCardProps) {
   const theme = widgetThemeAttrs(p.style, p.preset);
-  const d = p.body === undefined ? p.data ?? null : null;
+  const d = useCountdown(p.body === undefined ? p.data ?? null : null);
   // A caller's rich Markdown reader draws the whole text: it is not cut into a headline and the rest.
   const split = !!d && splitFor(d, p.size, p.style) && !(d.kind === "markdown" && p.slots?.markdown);
   const now = p.now ?? Date.now();

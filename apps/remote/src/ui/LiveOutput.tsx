@@ -1,7 +1,9 @@
 import { Chip, Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { AGENT_APP_ID, isObj } from "../model";
+import { AGENT_APP_ID, actionProvided, isObj } from "../model";
+import { PICTURE_KEEP } from "../photo";
 import { TERM_KEYS, keyInput, type TermKey } from "../termkeys";
+import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
 import type { RemoteCtl } from "./state";
 
 /** Whether a prompt sent from here makes the desktop show (and keep showing) its chat. A per-device convenience. */
@@ -44,6 +46,9 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   // On the computer Remote controls there is no other desktop to send to, so the words leave it out.
   const here = ctl.via === "mini" && ctl.target?.source !== "relay";
   const terminal = chosen?.kind === "terminal";
+  // A photo goes from a phone to Pictures on the computer; there is nothing to send across on the computer itself.
+  const photo = usePhotoSend(ctl);
+  const photos = ctl.via !== "mini" && ctl.snapshot.apps.length > 0 && actionProvided(ctl.snapshot, PICTURE_KEEP);
   // The chat this view keeps talking to: the one picked, or the one the last prompt started (not listed yet).
   const conversationId = terminal ? undefined : chosen?.id ?? (target || undefined);
   // The "Send to" picker only shows when there is a choice; with none, prompts start a new agent chat.
@@ -165,6 +170,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         >
           Paste clipboard
         </button>
+        {photos && <PhotoButton photo={photo} disabled={ctl.snapshot.hostOnline === false} />}
         <button
           type="button"
           class="big-btn"
@@ -194,6 +200,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       <p role="status">
         {(busy && LIFECYCLE_WORDS[ctl.commandLifecycle]) || status}
       </p>
+      {photos && <PhotoSaid ctl={ctl} photo={photo} />}
     </section>
   );
 }

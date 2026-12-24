@@ -24,16 +24,17 @@ export function BurstLine({ event, cooldown }: { event: string; cooldown: string
 }
 
 /** The recipe's inputs; under one the event can answer, the choice to take it from there instead of writing it here. */
-export function EventInputs({ recipe, event, fill, onFill, values, onChange, onComposition }: {
+export function EventInputs({ recipe, event, fill, onFill, values, onChange, onComposition, gives }: {
+  /** What the event carries, when it is less than it could (../chain.ts). */ gives?: readonly string[];
   recipe: Recipe; event: string; fill: Record<string, string>; onFill: (fill: Record<string, string>) => void;
   values: Record<string, string>; onChange: (v: Record<string, string>) => void; onComposition?: (name: string, composing: boolean) => void;
 }) {
   const set = (name: string, key: string) => { const { [name]: _was, ...rest } = fill; onFill(key ? { ...rest, [name]: key } : rest); };
-  const now = fillFor(event, recipe.inputs, fill);
+  const now = fillFor(event, recipe.inputs, fill, gives);
   return (
     <>
       {recipe.inputs.map((i) => {
-        const things = thingsFor(event, i);
+        const things = thingsFor(event, i, gives);
         const key = now[i.name] ?? "";
         const first = things[0];
         const label = `${i.label}${i.required ? "" : " (optional)"}`;

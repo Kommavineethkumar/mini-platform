@@ -141,7 +141,10 @@ export function installKeepPlace(root: HTMLElement): () => void {
       // Preact draws what replaces a node before it takes the old one out: a new node just before this one stands in its place.
       spots.set(el, { boxes, swap: prev && added.has(prev) ? prev : null, after: next, before: prev });
     }
-    if (nobody()) place();
+    // While Tab goes from one control to the next, nothing has focus for a moment, and what a control draws as it loses focus (its
+    // tip goes away) lands in that moment. Only a change that took the control out, or turned it off or on, is the page losing its place.
+    const touched = (el: HTMLElement | null) => !!el && (!root.contains(el) || records.some((r) => (r.type === "attributes" ? r.target.contains(el) : [...r.removedNodes].some((n) => n.contains(el)))));
+    if (nobody() && (touched(last) || touched(ground))) place();
   });
 
   document.addEventListener("focusin", onFocusIn);

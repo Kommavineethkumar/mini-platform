@@ -799,6 +799,8 @@ pub struct Native {
     /// The popover is off the screen while the system takes a picture for it or shows the file dialog: one at a time, and its page (the
     /// words in the box) is kept meanwhile.
     aside: bool,
+    /// Pictures of the screen are turned on in Labs (`labs.winpicture`); only Windows asks (crate::screen_picture::offered).
+    picture_lab: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
     /// The live card's own window (`livecard`): exists only while it is on screen.
@@ -1133,6 +1135,7 @@ impl Native {
             menubar_state: auxiliary::Menubar::default(),
             unfold: crate::unfold_dock::Pref::load(profile),
             aside: false,
+            picture_lab: false,
             island: None,
             island_on: false,
             island_expanded: false,

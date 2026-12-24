@@ -101,7 +101,7 @@ describe("ready-made sets", () => {
     await open();
     await press(set(), "Add 3 widgets");
     expect(set().textContent).toContain("Added");
-    expect(set().querySelectorAll("button")).toHaveLength(0);
+    expect(set().querySelectorAll(".wset-actions button")).toHaveLength(0);
   });
 
   it("offers no press while the sidebar is full, and says so", async () => {
@@ -158,7 +158,8 @@ describe("finding a widget", () => {
     const card = () => must(root.querySelector<HTMLElement>('.wg-card[data-widget="dev.mini.schedule/next"]'));
     expect(card().querySelector(".wg-does")?.textContent).toContain("Tick off");
     expect(card().textContent).not.toContain("In your sidebar");
-    await press(card(), "Add to sidebar");
+    await act(async () => { must(card().querySelector<HTMLButtonElement>('button[aria-label="Add Up next"]')).click(); });
+    await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Add to sidebar")).click(); });
     expect(card().textContent).toContain("In your sidebar");
     expect(button(card(), "Add to sidebar")).toBeUndefined();
     await press(card(), "Remove from sidebar");

@@ -2,7 +2,7 @@
 // who has the camera. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { addDays, dateText, fullDate } from "./days";
-import { type Booking, booked, bookedOn, has, type Me, type Row, rowsOf, rowText, search, spanText, stateText, sumText, type Value, wants } from "./equipment";
+import { type Booking, booked, bookedOn, faultText, has, type Me, type Row, rowsOf, rowText, search, spanText, stateText, sumText, type Value, wants } from "./equipment";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
 
 const APP = "dev.mini.belongings";
@@ -11,17 +11,17 @@ const NEAR_DAYS = 7;
 export type TeamCopy = Copy<Value>;
 
 const meOf = (c: TeamCopy): Me => ({ id: c.me, name: "", manages: false });
-const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `, as of ${dateText(c.day, today)}`);
+const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as of ${dateText(c.day, today)}`);
 const who = (p: { id: string; name: string } | undefined, me: Me): string => (!p ? "" : p.id === me.id ? "You" : p.name);
 const spans = (all: readonly Booking[], me: Me, today: string): string => all.slice(0, 5).map((b) => `${who(b, me)}, ${spanText(b, today)}`).join("; ");
 
 function item(row: Row, me: Me, today: string): LauncherItem {
   const { item: i } = row;
   const facts = [
-    ["Now", stateText(i, me, today)], ["Kept in", i.place], ["Looked after by", who(i.owner, me)], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Booked by", spans(booked(i, today), me, today)],
+    ["Now", stateText(i, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Looked after by", who(i.owner, me)], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Booked by", spans(booked(i, today), me, today)],
   ] as const;
   return {
-    id: `team:${row.key}`, title: i.name, subtitle: rowText(row, me, today), icon: i.holder ? "users" : "box",
+    id: `team:${row.key}`, title: i.name, subtitle: rowText(row, me, today), icon: i.fault ? "warn" : i.holder ? "users" : "box",
     detail: { ...(i.about ? { text: i.about } : {}), facts: facts.flatMap(([label, value]) => (value ? [{ label, value }] : [])) },
     actions: [{ do: "open", title: "Open in Belongings", icon: "right", view: "main", params: { shared: row.key } }],
   };
@@ -29,7 +29,7 @@ function item(row: Row, me: Me, today: string): LauncherItem {
 /** Beside the person's own things in the launcher. */
 export function teamSection(c: TeamCopy, query: string, today: string, max: number): LauncherSection {
   const me = meOf(c);
-  return { title: `Shared in ${c.name}${asOf(c, today)}`.slice(0, 60), items: search(rowsOf(c.entries, c.me), query).slice(0, max).map((r) => item(r, me, today)) };
+  return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: search(rowsOf(c.entries, c.me), query).slice(0, max).map((r) => item(r, me, today)) };
 }
 
 /** What this person has to do something about within a week: bring back what they have, or take what they booked. The first day first. */
@@ -44,11 +44,11 @@ export function teamComing(c: TeamCopy, today: string): WidgetItem[] {
     }
     const mine = bookedOn(i, today)?.id === me.id ? bookedOn(i, today) : booked(i, today).find((b) => b.id === me.id);
     return mine && mine.from <= last ? [{ row, day: mine.from, line: `You booked it ${spanText(mine, today)}` }] : [];
-  }).sort((a, b) => a.day.localeCompare(b.day)).map(({ row, line }) => ({ id: `team:${row.key}`, title: row.item.name, subtitle: line, icon: "users", open: { app: APP, view: "main", params: { shared: row.key } } }));
+  }).sort((a, b) => a.day.localeCompare(b.day)).map(({ row, line }) => ({ id: `team:${row.key}`, title: row.item.name, subtitle: [line, asOf(c, today)].filter(Boolean).join(" · "), icon: "users", open: { app: APP, view: "main", params: { shared: row.key } } }));
 }
 
 export interface SharedThing {
-  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; keptIn?: string; about?: string; lookedAfterBy: string; askFirst: boolean;
+  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; wrong?: string; keptIn?: string; about?: string; lookedAfterBy: string; askFirst: boolean;
   booked?: { by: string; from: string; to: string }[]; askedForBy?: string[];
 }
 export interface SharedList { summary: string; place?: string; readOn?: string; things: SharedThing[]; count: number; untrusted?: typeof TEAM_WORDS }
@@ -61,7 +61,7 @@ export function sharedList(c: TeamCopy | "none" | null, query: string, today: st
     const next = booked(i, today);
     return {
       key, name: i.name, now: stateText(i, me, today), ...(i.holder ? { hasIt: who(i.holder, me), since: i.holder.since, ...(i.holder.back ? { backBy: i.holder.back } : {}) } : {}),
-      ...(i.place ? { keptIn: i.place } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), askFirst: !!i.ask,
+      ...(i.fault ? { wrong: faultText(i, me, today) } : {}), ...(i.place ? { keptIn: i.place } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), askFirst: !!i.ask,
       ...(next.length ? { booked: next.map((b) => ({ by: who(b, me), from: b.from, to: b.to })) } : {}), ...(asks.length ? { askedForBy: asks.map((a) => who(a, me)) } : {}),
     };
   });

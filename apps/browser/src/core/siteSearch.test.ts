@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, } from "vitest";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import { BUILT_IN_SITES, LEARN_AFTER, SITE_LIMITS, dropSite, freeWord, learnSites, putSite, readSiteSearches, restoreSite, siteForTab, siteHome, siteProblems, siteRows, siteSearchUrl, siteSuggestions, siteTarget, siteTemplate, startingList, templateFromResults, templateFromTyped, withLearned, wordsOfVisit, type SiteSearch } from "./siteSearch";
 import type { HistoryEntry } from "./types";

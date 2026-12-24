@@ -14,7 +14,7 @@ const PLACEHOLDER = "gh pr list --json number -q 'length > 0' | grep -q true";
 /** Time of day for a result from today, the date as well for an older one. */
 function checkedAt(ms: number): string {
   const at = new Date(ms);
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
 }
 

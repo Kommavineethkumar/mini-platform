@@ -91,6 +91,7 @@ pub mod release;
 pub mod channels;
 pub mod relay;
 pub mod remote;
+pub mod restore; // Bringing a backup back: preview, restore, undo (docs/design/data-protection.md § 9)
 pub mod retention;
 pub mod schedule;
 pub mod service;
@@ -427,6 +428,7 @@ impl HostBuilder {
             links: links::Inbox::default(),
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
+            watching: schedule::Watching::default(),
             proactive: proactive::Hub::default(),
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
@@ -618,6 +620,7 @@ impl Host {
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
             .merge(bgwork::router(state.clone()))
@@ -890,6 +893,11 @@ impl RunningHost {
             let _ = r.await;
         }
         n
+    }
+    /// For tests: how long a file must keep its size before it counts as arrived, for schedules set from now on.
+    #[doc(hidden)]
+    pub fn set_arrival_settle(&self, ms: i64) {
+        self.state.watching.set_settle(ms)
     }
     /// Fire the background triggers due at `now_ms` right away (as the host's own loop does) and wait for those runs. Returns how many ran.
     /// For tests and tools.

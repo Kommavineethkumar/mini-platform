@@ -1,6 +1,6 @@
 // Putting a file's bytes into a shared room, getting them back, and clearing them away. The room is handed in, so this runs in
 // tests with a plain object. Order is everything here: bytes first, the list last; and on the way out the list first, bytes last.
-import { checkPiece, joinPieces, pieceId, splitPieces, type Row, type SharedFile } from "./shelf";
+import { checkPiece, joinPieces, pieceId, splitPieces, type Row, type Whole } from "./shelf";
 
 /** The part of `mini.collab.room` used here. */
 export interface CopyRoom {
@@ -17,7 +17,7 @@ export type OpenRoom = (name: string, check: (id: string, value: unknown) => str
 
 /** A reason in plain words, meant for the person as it is. */
 export class ShelfProblem extends Error {}
-export const OFFLINE = "You're offline, so nothing changed. Try again when you're connected.";
+export const OFFLINE = "You are offline, so nothing changed. Try again when you are back online.";
 const LEFT = "The workspace changed, so this stopped.";
 
 /** 8 pieces of 30,000 characters: about a quarter of a megabyte in one request. */
@@ -25,7 +25,7 @@ const AT_ONCE = 8;
 const WAIT_MS = 20_000;
 
 /** Wait until `ready` says so, looking again each time the room changes. */
-function settle(room: CopyRoom, ready: () => boolean, ms: number, signal?: AbortSignal): Promise<boolean> {
+export function settle(room: Pick<CopyRoom, "status" | "subscribe">, ready: () => boolean, ms: number, signal?: AbortSignal): Promise<boolean> {
   if (ready()) return Promise.resolve(true);
   return new Promise((resolve) => {
     const done = (value: boolean) => { clearTimeout(timer); offs.forEach((off) => { off(); }); signal?.removeEventListener("abort", stop); resolve(value); };
@@ -38,8 +38,8 @@ function settle(room: CopyRoom, ready: () => boolean, ms: number, signal?: Abort
   });
 }
 
-async function withRoom<T>(open: OpenRoom, name: string, scopeKey: string, work: (room: CopyRoom) => Promise<T>): Promise<T> {
-  const room = await open(name, checkPiece);
+export async function withRoom<T>(open: OpenRoom, name: string, scopeKey: string, work: (room: CopyRoom) => Promise<T>, check: Parameters<OpenRoom>[1] = checkPiece): Promise<T> {
+  const room = await open(name, check);
   try {
     if (room.scope.key !== scopeKey) throw new ShelfProblem(LEFT);
     return await work(room);
@@ -63,14 +63,14 @@ export function sendCopy(open: OpenRoom, name: string, scopeKey: string, bytes: 
 }
 
 /** Read a copy and check it is byte for byte what the sharer sent. */
-export function fetchCopy(open: OpenRoom, name: string, scopeKey: string, file: SharedFile, signal?: AbortSignal, wait = WAIT_MS): Promise<Uint8Array<ArrayBuffer>> {
+export function fetchCopy(open: OpenRoom, name: string, scopeKey: string, file: Whole, signal?: AbortSignal, wait = WAIT_MS): Promise<Uint8Array<ArrayBuffer>> {
   return withRoom(open, name, scopeKey, async (room) => {
     const all = () => { for (let i = 0; i < file.pieces; i++) if (!room.get(pieceId(i))) return false; return true; };
     // Offline there is nothing to wait for: say so at once instead of after the whole wait.
     await settle(room, () => all() || room.status === "offline", wait, signal);
     if (signal?.aborted) throw new ShelfProblem(LEFT);
     const out = await joinPieces(file, (id) => room.get(id)?.value);
-    if (out === "waiting") throw new ShelfProblem(room.status === "live" ? "Part of this copy is missing. Ask for it to be shared again." : "You're offline. This copy can be opened when you're connected.");
+    if (out === "waiting") throw new ShelfProblem(room.status === "live" ? "Part of this copy is missing. Ask for it to be shared again." : "You are offline. This copy can be opened when you are back online.");
     if (out === "broken") throw new ShelfProblem("This copy doesn't match what was shared, so Files won't open it. Ask for it to be shared again.");
     return out;
   });

@@ -1,13 +1,14 @@
 import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Avatar, EmptyState, Note, Page, RiskPill, StatusPill, useResource, PageHead } from "../kitx";
+import { Async, Avatar, EmptyState, LoadingRows, Note, Page, RiskPill, StatusPill, useResource, PageHead } from "../kitx";
 import { Fold, ShowMore } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { ComponentChildren } from "preact";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
-import { healthRow, waitingRow } from "../overviewRows";
+import { healthRow, waitingRow, type HealthRow } from "../overviewRows";
+import { readWaiting, waitingTotal } from "../waitingApprovals";
 import "./admin.css";
 import { Panel } from "../moves";
 
@@ -69,22 +70,31 @@ function OverviewNumbers() {
   const s = useSession();
   const org = bare(s.org.id);
   const ov = useResource(() => api.overview(org), [org]);
-  const agent = useResource(() => api.agentRequests(org, "pending"), [org]);
-  const listings = useResource(() => api.pendingListings(org), [org]);
+  const waits = useResource(() => readWaiting(org, s.account, s.role), [org, s.account, s.role], false, ["catalog", "members"]);
 
   // The server's own health report: only a server operator may read it, so no one else makes the call or sees the row.
   const health = useResource(() => api.adminHealth(), [], !s.isOperator);
 
   const week = (ov.data?.activity ?? []).slice(-7).reduce((a, b) => a + b, 0);
-  const known = !agent.error && !listings.error && !agent.loading && !listings.loading && agent.data !== undefined && listings.data !== undefined;
-  const catalogWaiting = !listings.loading && !listings.error ? listings.data?.length ?? 0 : 0;
-  const waitingTotal = known ? agent.data!.length + listings.data!.length : agent.error || listings.error ? "Unknown" : "…";
-  const waitRow = known ? waitingRow(agent.data!, listings.data!, Date.now()) : null;
+  // The same count as the side nav, Home and Approvals. Without the two main kinds it would be too low, so it is not said.
+  const w = waits.loading && !waits.data ? undefined : waits.data;
+  const missing = !!w && (w.failed.includes("agent") || w.failed.includes("listings"));
+  const waitingNow = w ? (missing ? "Unknown" : waitingTotal(w)) : "…";
+  const oldest = w ? waitingRow([...w.agent, ...w.devices, ...w.project], w.listings, Date.now())?.oldest : undefined;
   const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
+  // A new organisation has one person, no invitation and no app: three first steps say more than a row of zeros.
+  const looksNew = isAdminRole(s.role) && !!ov.data && ov.data.members <= 1 && ov.data.invited === 0 && !Object.values(ov.data.listings).some((n) => n > 0);
 
-  const catalogRow = catalogWaiting > 0
-    ? <ListRow key="catalog" icon="box" title={plural(catalogWaiting, "catalog request")} trail={<Pill kind="progress">Catalog</Pill>} onClick={() => s.go("catalog", { tab: "review" })} />
-    : null;
+  /** The kinds that are decided on a page of their own: one row each, which opens that page. */
+  const others = w ? [
+    w.listings.length > 0 && <ListRow key="catalog" icon="box" title={plural(w.listings.length, "catalog request")} trail={<Pill kind="progress">Catalog</Pill>} onClick={() => s.go("catalog", { tab: "review" })} />,
+    w.devices.length > 0 && <ListRow key="devices" icon="laptop" title={`${plural(w.devices.length, "device")} waiting to sign in`} onClick={() => s.go("devices")} />,
+    w.project.length > 0 && <ListRow key="project" icon="folder" title={plural(w.project.length, "request to rejoin a project", "requests to rejoin a project")} onClick={() => s.go("approvals")} />,
+    w.joint.length > 0 && <ListRow key="joint" icon="layers" title={plural(w.joint.length, "run with partners", "runs with partners")} onClick={() => s.go("jointruns")} />,
+  ].filter(Boolean) : [];
+
+  if (looksNew && !w) return <LoadingRows rows={3} />;
+  if (looksNew && waitingNow === 0) return <><FirstSteps />{hRow && <HealthCard row={hRow} />}</>;
 
   return (
     <>
@@ -100,9 +110,9 @@ function OverviewNumbers() {
               </StatCard>
             ),
             week > 0 && <StatCard key="week" label="Activity this week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
-            waitingTotal !== 0 && <StatCard key="approvals" label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={waitingTotal === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
-            ((d.listings.approved ?? 0) > 0 || (d.listings.pending ?? 0) > 0) && (
-              <StatCard key="catalog" label="Catalog" onClick={() => s.go("catalog")}>
+            waitingNow !== 0 && <StatCard key="approvals" label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
+            (d.listings.approved ?? 0) > 0 && (
+              <StatCard key="catalog" label="Catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>
                 <Stat size={20} n={d.listings.approved ?? 0} label={(d.listings.approved ?? 0) === 1 ? "app in the catalog" : "apps in the catalog"} />
               </StatCard>
             ),
@@ -111,69 +121,37 @@ function OverviewNumbers() {
         }}
       </Async>
 
-      {(waitRow || hRow) && (
-        <Card style={{ padding: "var(--sp-1) var(--sp-3)" }}>
-          <ul class="portal-list" aria-label="What waits and how the server is" data-testid="overview-rows">
-            {waitRow && (
-              <li class="portal-row">
-                <button type="button" class="portal-rowbtn" onClick={() => s.go("approvals")} aria-label={`${waitRow.line} waiting. ${waitRow.oldest ?? ""}. Open approvals`}>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{waitRow.line}</span>
-                    {waitRow.oldest && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{waitRow.oldest}</span>}
-                  </span>
-                  <Pill kind="warn">Needs approvers</Pill>
-                </button>
-              </li>
-            )}
-            {hRow && (
-              <li class="portal-row">
-                <button type="button" class="portal-rowbtn" onClick={() => s.go("server")} aria-label={`${hRow.title}: ${hRow.line}. ${hRow.pill}. Open server health`}>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{hRow.title}</span>
-                    <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{hRow.line}</span>
-                  </span>
-                  <Pill kind={hRow.healthy ? "ok" : "warn"}>{hRow.pill}</Pill>
-                </button>
-              </li>
-            )}
-          </ul>
-        </Card>
-      )}
+      {hRow && <HealthCard row={hRow} />}
 
-      <Section title="Waiting for an admin" right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
-        {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
-          <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
+      <Section title="Waiting for an admin" sub={oldest ?? undefined} right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
+        {w?.failed.includes("agent") && <Note icon="warn">Could not check agent requests.{" "}
+          <Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry agent requests</Button>
         </Note>}
-        <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
-          {(rows) => (
+        {w?.failed.includes("listings") && <Note icon="warn">Could not check catalog approvals.{" "}
+          <Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry catalog approvals</Button>
+        </Note>}
+        <Async res={{ ...waits, data: w }} rows={2}>
+          {(now) => now.agent.length + others.length === 0
+            ? (missing ? null : <EmptyState icon="check" title="Nothing waiting" sub="Agent requests, apps, devices and people who want back into a project show up here." />) : (
             <div class="portal-list" data-testid="overview-waiting">
               <ShowMore items={[
-                ...rows.map((r) => {
+                ...now.agent.map((r) => {
                   const who = r.user?.name ?? s.nameOf(r.userId);
                   return <ListRow key={r.id} lead={<Avatar name={who} size={26} />} title={r.summary} sub={`${who}'s agent · ${ago(r.createdAt)}`}
                     trail={<RiskPill risk={r.risk} />} onClick={() => s.go("approvals", { id: r.id })} />;
                 }),
-                ...(catalogRow ? [catalogRow] : []),
+                ...others,
               ]} />
             </div>
           )}
         </Async>
-        {/* When agent requests cannot be read, the catalog requests that could still show. */}
-        {agent.error && catalogRow && <div class="portal-list">{catalogRow}</div>}
       </Section>
 
-      <Section title="Catalog by status">
-        <Async res={ov} rows={2}>
-          {(d) => {
-            const entries = Object.entries(d.listings).filter(([, n]) => typeof n === "number" && n > 0);
-            return entries.length ? (
-              <div style={{ display: "flex", flexDirection: "column" }}>
-                {entries.map(([k, n]) => <div key={k} style={{ display: "flex", alignItems: "center", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}><span style={{ flex: 1 }}><StatusPill status={k} /></span><span class="num">{n}</span></div>)}
-              </div>
-            ) : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No listings yet.</div>;
-          }}
-        </Async>
-      </Section>
+      {ov.data && byStatus(ov.data.listings).length > 0 && <Section title="Catalog by status">
+        <div class="portal-list">
+          {byStatus(ov.data.listings).map(([k, n]) => <ListRow key={k} title={<StatusPill status={k} />} tip={`Show ${k === "rejected" ? "sent back" : k} apps`} meta={<span class="num">{n}</span>} onClick={() => s.go("catalog", { tab: "listings", status: k })} />)}
+        </div>
+      </Section>}
 
       <Fold id="overview-activity" title="Recent activity">
         <div class="portal-fold-stack">
@@ -192,5 +170,40 @@ function OverviewNumbers() {
         </div>
       </Fold>
     </>
+  );
+}
+
+const byStatus = (listings: Record<string, number>) => Object.entries(listings).filter(([, n]) => typeof n === "number" && n > 0);
+
+function HealthCard({ row }: { row: HealthRow }) {
+  const s = useSession();
+  return (
+    <Card style={{ padding: "var(--sp-1) var(--sp-3)" }}>
+      <ul class="portal-list" aria-label="How the server is" data-testid="overview-rows">
+        <li class="portal-row">
+          <button type="button" class="portal-rowbtn" onClick={() => s.go("server")} aria-label={`${row.title}: ${row.line}. ${row.pill}. Open server health`}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{row.title}</span>
+              <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{row.line}</span>
+            </span>
+            <Pill kind={row.healthy ? "ok" : "warn"}>{row.pill}</Pill>
+          </button>
+        </li>
+      </ul>
+    </Card>
+  );
+}
+
+/** What a new organisation needs first, in order. Invite people is the page's own button above, so the steps are rows and not more buttons. */
+function FirstSteps() {
+  const s = useSession();
+  return (
+    <Section title="Three first steps" sub={`${s.org.name} is new. Counts appear here as your team starts to work.`}>
+      <div class="portal-list" data-testid="overview-first-steps">
+        <ListRow icon="users" wrap title="Invite your team" sub="They get a link by email and join from their own Mini." onClick={() => s.go("members", { invite: "1" })} />
+        <ListRow icon="folder" wrap title="Make a workspace" sub="A place for one team, with its own projects and people." onClick={() => s.go("adminws")} />
+        <ListRow icon="shield" wrap title="Choose what agents may do" sub="Say which actions need an approver before an agent does them." onClick={() => s.go("policies")} />
+      </div>
+    </Section>
   );
 }

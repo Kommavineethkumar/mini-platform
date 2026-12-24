@@ -198,6 +198,8 @@ mod tests {
     /// The whole way: check, pack, a throwaway host, the review answered, the action in the app's own worker engine.
     #[test]
     fn an_apps_action_runs_in_a_throwaway_mini() {
+        // As `main` does first: what a host reads of them it keeps, for the other tests of this program too.
+        crate::register_assets();
         let project = tempfile::tempdir().unwrap();
         let p = project.path();
         let manifest = json!({

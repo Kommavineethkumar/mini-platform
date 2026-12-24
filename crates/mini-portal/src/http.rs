@@ -749,9 +749,13 @@ pub fn router(state: PortalState) -> Router {
             post(collab_presence).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
+        .route("/orgs/{org}/conversations/search", get(search_messages))
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
+        .route("/orgs/{org}/conversations/{id}/reactions", get(conversation_reactions))
+        .route("/orgs/{org}/conversations/{id}/messages/{message}", axum::routing::patch(correct_message).delete(take_back_message))
+        .route("/orgs/{org}/conversations/{id}/messages/{message}/reactions", post(react_to_message))
         .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
         .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
         .route("/projects/{pid}/playbooks", get(list_playbook_publications).post(publish_playbook_revision).layer(DefaultBodyLimit::max(144 * 1024)))
@@ -926,6 +930,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/projects/{p}/workshop-publication", post(publish_project_workshop))
         .route("/projects/{p}/workshop-publication/{key}", get(read_project_workshop_receipt))
         .route("/orgs/{org}/tasks", get(org_tasks))
+        .route("/orgs/{org}/tasks/given", get(tasks_given))
         .route(
             "/tasks/{id}",
             get(get_task).patch(patch_task).delete(delete_task),
@@ -2605,6 +2610,7 @@ async fn read_project_workshop_receipt(
 }
 
 tx_handlers! {
+    read tasks_given(Path(org): Path<String>) |tx, u| tasks::given::given(tx, u, &org);
     read org_tasks(Path(org): Path<String>, Q(f): Q<tasks::TaskFilter>) |tx, u| tasks::org_tasks(tx, u, &org, &f);
     read get_task(Path(id): Path<String>) |tx, u| tasks::get_task(tx, u, &id);
     read assigned_agent_preflight(Path(id): Path<String>, JsonIn(input): JsonIn<tasks::AssignedAgentPreflightIn>) |tx, u| tasks::assigned_agent_preflight(tx, u, &id, &input);
@@ -3218,10 +3224,11 @@ async fn collab_delete(
 
 // ---------------------------------------------------------------- conversations and messages
 
-use crate::service::messages;
+use crate::service::{message_changes, message_marks, message_search, messages};
 
 tx_handlers! {
     read list_conversations(Path(org): Path<String>, Q(q): Q<messages::ListQ>) |tx, u| messages::list(tx, u, &org, q);
+    read search_messages(Path(org): Path<String>, Q(q): Q<message_search::MessageSearchQ>) |tx, u| message_search::search(tx, u, &org, q);
 }
 async fn create_conversation(
     State(s): State<PortalState>,
@@ -3235,6 +3242,7 @@ async fn create_conversation(
 
 tx_handlers! {
     read get_conversation(Path((org, id)): Path<(String, String)>) |tx, u| messages::get(tx, u, &org, &id);
+    read conversation_reactions(Path((org, id)): Path<(String, String)>, Q(q): Q<message_marks::MarksQ>) |tx, u| message_marks::list(tx, u, &org, &id, q);
     read conversation_messages(Path((org, id)): Path<(String, String)>, Q(q): Q<messages::HistoryQ>) |tx, u| messages::history(tx, u, &org, &id, q);
 }
 async fn conversation_message_receipt(
@@ -3263,6 +3271,67 @@ async fn send_message(
                 if let Some(event) = event {
                     hub.publish_message_created(event);
                     inner.federation.wake();
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
+}
+
+async fn react_to_message(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id, message)): Path<(String, String, String)>,
+    JsonIn(b): JsonIn<message_marks::MarkIn>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| message_marks::set(tx, &user, &org, &id, &message, b),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_reacted(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
+}
+
+async fn correct_message(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id, message)): Path<(String, String, String)>,
+    JsonIn(b): JsonIn<message_changes::CorrectIn>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| message_changes::correct(tx, &user, &org, &id, &message, b),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_changed(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
+}
+
+async fn take_back_message(State(s): State<PortalState>, Auth(c): Auth, Path((org, id, message)): Path<(String, String, String)>) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| message_changes::take_back(tx, &user, &org, &id, &message),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_changed(event);
                 }
                 answer
             },

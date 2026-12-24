@@ -87,7 +87,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 
 ## Limits
 
-- A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 5,000 records.
+- A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
   Sharing with more than 2,000 in one table is refused before anything is sent.
 - Every record is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 

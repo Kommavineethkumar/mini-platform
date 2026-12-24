@@ -2,6 +2,7 @@
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
 import { COLLAB_LIMITS } from "@mini/types";
 import { DEFAULT_SIZE } from "./kinds";
+import { dragGroup, keepGroup, type GroupStart } from "./groupResize";
 import type { BoxKind, Rect, ShapeId, ShapeKind, Side } from "./model";
 import { centreOf, turnTo } from "./turn";
 
@@ -42,9 +43,10 @@ export type Mode =
    * `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre
    * (`Turned`). `keep` (Shift held) keeps the shape's proportions: `rect` is then `free`, the box as dragged, made to
    * match `start`'s. `middle` (Alt held) resizes both ways from the shape's middle, which stays where it is. `at` is where the
-   * pointer is.
+   * pointer is. `group`: several shapes resized together by a corner or side of the box round them (groupResize.ts); `id` is then
+   * the first of them, and the boxes here are the one round them all.
    */
-  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; middle?: boolean; at?: Pt }
+  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; middle?: boolean; at?: Pt; group?: GroupStart }
   /**
    * Turning one shape about its `centre` by a corner (Turn, Labs, turn.ts). `start`, `rot` and `written` are its angle on
    * the canvas: before, now, and as last written. `step` (Shift held) turns it in 15 degree steps; `settled` says the angle
@@ -83,7 +85,7 @@ export type Effect =
   | { type: "move"; ids: ShapeId[]; dx: number; dy: number; final: boolean }
   /** Put a copy of the shapes this far from them, and leave them where they are; no distance puts none, and only ends the gesture. */
   | { type: "copy"; ids: ShapeId[]; dx: number; dy: number }
-  | { type: "resize"; id: ShapeId; rect: Rect; final: boolean }
+  | { type: "resize"; id: ShapeId; rect: Rect; final: boolean; group?: GroupStart }
   /** Turn the shape to `rot`, its angle on the canvas. `final` closes the gesture (one undo step). */
   | { type: "turn"; id: ShapeId; rot: number; final: boolean }
   | { type: "live"; live: Live | null }
@@ -98,11 +100,14 @@ export interface Ctx {
   /** The shape's box as drawn on the canvas (spatial.ts `Layout.turned`): what a resize starts from. */
   rectOf(id: ShapeId): Turned | undefined;
   within(r: Rect): ShapeId[];
+  /** What resizing the selected shapes together starts from (groupResize.ts); null when they cannot be. */
+  group?(ids: readonly ShapeId[]): GroupStart | null;
   /** Snapping (snap.ts): each takes the pointer's offset since the gesture began and returns the one to use. */
   snap?: {
     /** `copy`: a copy is in hand, and the shapes themselves stay as something to line it up with. `along`: only that way may give. */
     move(ids: readonly ShapeId[], dx: number, dy: number, copy?: boolean, along?: "x" | "y"): { dx: number; dy: number };
-    resize(id: ShapeId, handle: Handle, dx: number, dy: number): { dx: number; dy: number };
+    /** `group`: the box round several shapes is what is resized. `free`: the size dragged out is the one it gets, neither Shift nor Alt held. */
+    resize(id: ShapeId, handle: Handle, dx: number, dy: number, group?: GroupStart, free?: boolean): { dx: number; dy: number };
   };
 }
 
@@ -218,6 +223,10 @@ export function keepAspect(start: Rect, rot: number, h: Handle, rect: Rect, midd
   return { x: sx + c * cx - n * cy - w / 2, y: sy + n * cx + c * cy - ht / 2, w, h: ht };
 }
 
+/** The box in hand with the proportions it started with: one shape's (`keepAspect`), or the box round several (groupResize.ts). */
+export const keptBox = (m: Pick<Extract<Mode, { kind: "resizing" }>, "start" | "rot" | "handle" | "middle" | "group"> & { free: Rect }): Rect =>
+  m.group ? keepGroup(m.group, m.handle, m.free, m.middle) : keepAspect(m.start, m.rot, m.handle, m.free, m.middle);
+
 /** The way each handle pulls on an upright box: eighths of a turn clockwise from east, as the canvas turns (y runs down). */
 const HANDLE_EIGHTH: Record<Handle, number> = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: 5, n: 6, ne: 7 };
 const RESIZE_CURSORS = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"] as const;
@@ -255,6 +264,10 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
       const start: Rect = { x: box.x, y: box.y, w: box.w, h: box.h };
       return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });
     }
+  }
+  if (e.handle && c.selection.length > 1 && !c.readOnly) {
+    const group = c.group?.(c.selection), id = c.selection[0];
+    if (group && id !== undefined) return none({ kind: "resizing", id, handle: e.handle, from: e.at, start: group.box, rot: 0, rect: group.box, written: group.box, writtenAt: c.now, group });
   }
   // A finger on the empty board pulls it along (a phone has no scroll wheel or Space); a tap still clears the selection.
   if (!e.hit && e.finger) return none({ kind: "panning", from: e.screen, start: c.viewport, tap: { at: e.at, since: c.now, moved: false } });
@@ -397,19 +410,22 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
     }
 
     case "resizing": {
+      const group = mode.group ? { group: mode.group } : {};
+      // As for a drag: many shapes at once are written less often.
+      const everyMs = Math.min(1000, WRITE_EVERY_MS * Math.ceil((mode.group?.boxes.length ?? 1) / COLLAB_LIMITS.opsPerRequest));
       if (e.type === "move") {
         const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
-        const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY) ?? { dx: rawX, dy: rawY };
         const keep = e.shift ?? !!mode.keep, middle = e.alt ?? !!mode.middle;
-        const free = (middle ? resizeMiddle : resizeTurned)(mode.start, mode.rot, mode.handle, by.dx, by.dy);
-        const rect = keep ? keepAspect(mode.start, mode.rot, mode.handle, free, middle) : free, next = { ...mode, rect, free, keep, middle, at: e.at };
-        if (c.now - mode.writtenAt >= WRITE_EVERY_MS && !same(rect, mode.written)) {
-          return { mode: { ...next, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
+        const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY, mode.group, !keep && !middle) ?? { dx: rawX, dy: rawY };
+        const free = mode.group ? dragGroup(mode.group, mode.handle, by.dx, by.dy, middle) : (middle ? resizeMiddle : resizeTurned)(mode.start, mode.rot, mode.handle, by.dx, by.dy);
+        const rect = keep || mode.group?.keep ? keptBox({ ...mode, free, middle }) : free, next = { ...mode, rect, free, keep, middle, at: e.at };
+        if (c.now - mode.writtenAt >= everyMs && !same(rect, mode.written)) {
+          return { mode: { ...next, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, ...group, rect, final: false }] };
         }
         return none(next);
       }
-      if (e.type === "up") return { mode: idle, effects: same(mode.rect, mode.start) && same(mode.written, mode.start) ? [] : [{ type: "resize", id: mode.id, rect: mode.rect, final: true }] };
-      if (e.type === "cancel") return { mode: idle, effects: same(mode.written, mode.start) ? [] : [{ type: "resize", id: mode.id, rect: mode.start, final: true }] };
+      if (e.type === "up") return { mode: idle, effects: same(mode.rect, mode.start) && same(mode.written, mode.start) ? [] : [{ type: "resize", id: mode.id, ...group, rect: mode.rect, final: true }] };
+      if (e.type === "cancel") return { mode: idle, effects: same(mode.written, mode.start) ? [] : [{ type: "resize", id: mode.id, ...group, rect: mode.start, final: true }] };
       return none(mode);
     }
   }

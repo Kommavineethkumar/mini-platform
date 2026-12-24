@@ -45,7 +45,7 @@ function rich(text) {
 
 /* ───────────── settings (real list and defaults from apps/agent/manifest.json) ───────────── */
 const DEF = {
-  commands: "", agents: "", hooks: "", defaultMode: "ask", defaultModel: "", fallbackModel: "", defaultInteractionMode: "act",
+  commands: "", agents: "", hooks: "", defaultMode: "ask", defaultModel: "", fallbackModel: "", easySteps: true, easyModel: "", defaultInteractionMode: "act",
   maxSteps: 25, maxConcurrentRuns: 3, followUp: "queue", research: false, defaultThinking: "off",
   tokenBudget: 1000000, costBudgetUsd: "", modelPrices: "", autoCompact: true,
   memory: true, rememberTasks: true, memoryPersonWide: true, memoryLearnQuietly: true, memoryMaxSavesPerRun: 5,
@@ -703,6 +703,7 @@ settings.add("Agent", () => [
   head("Run defaults"),
   ui.setRow("Default mode", "Ask checks first, Full doesn't, Read only looks", sSel("defaultMode", [["ask", "Ask"], ["full", "Full"], ["read", "Read"]])),
   ui.setRow("Default model", "Empty means Sonnet", sSel("defaultModel", [["", "Sonnet"], ["opus", "Opus"], ["haiku", "Haiku"]])),
+  ui.setRow("Use a cheaper model for easy steps", "Your chat's own model still writes every reply", sSw("easySteps")),
   ui.setRow("Fallback model", "Used when the first one is down", sSel("fallbackModel", [["", "None"], ["haiku", "Haiku"], ["sonnet", "Sonnet"]])),
   ui.setRow("Act, plan or review", "How a new chat starts", sSel("defaultInteractionMode", [["act", "Act"], ["plan", "Plan"], ["review", "Review"]])),
   ui.setRow("Max steps per run", "", sNum("maxSteps", 1)),
@@ -735,7 +736,7 @@ settings.add("Agent", () => [
   ui.setRow("Notice when a run goes wrong", "A Noticed line under a run that went wrong, and repeated problems in the Issues tab", sSw("runHealth")),
   ui.setRow("Tell me when a bot fails while I am away", "A short top-bar notice; nothing is shown while do-not-disturb is on", sSw("failureAlerts")),
   ui.setRow("Let chats flag problems", "Bots can already note a problem with a run; this lets chats do it too. The notes stay on this device", sSw("reportIssueChats")),
-  ui.setRow("Let Mini read finished runs with a cheaper model", "Coming with judged signals; nothing is sent to a model yet", sSw("backgroundAi")),
+  ui.setRow("Let Mini read finished runs with a cheaper model", "Used only when you press What went wrong? on a run; nothing is sent on its own", sSw("backgroundAi")),
   ui.setRow("Model for background reading", "provider::model; empty means none chosen", sTxt("backgroundModel", "provider::model")),
   ui.setRow("Background reading limit per day (USD)", "0 turns it off", sTxt("backgroundDailyBudgetUsd", "0.25", 90)),
 ]);

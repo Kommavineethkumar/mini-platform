@@ -2113,6 +2113,7 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
             Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
             None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
         }
@@ -2160,6 +2161,8 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
+    // A folder the app may no longer read is no longer watched for it.
+    s.watching.changed();
     s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
     // A grant made from a request is a Trust line (`grant:<id>`): an open ledger and the pane's beads read it again.
     if g.granted_by == dispatch::GRANTED_BY_REQUEST {

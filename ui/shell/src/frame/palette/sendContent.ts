@@ -5,8 +5,8 @@
 // the workspace the row was found in. Private things never leave: the Browser lists no private tab and keeps no history of one, a
 // bookmark made in a private tab is told apart by asking for what the Browser shares with other apps, and the Agent refuses to
 // read a private chat. When any of that cannot be checked, nothing is sent.
-import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
-import type { CrossHit, CrossKind } from "../../state/crossSearch";
+import type { ActionInfo, Context, IntentBack, InvokeRequest, InvokeResponse } from "@mini/types";
+import { hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import type { ClipboardEntry } from "../../state/desktopBridge";
 import { selectionUrl, type BarSelection } from "./barRows";
@@ -46,12 +46,12 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   const sel = words.selection;
   if (it.id.startsWith("sel:")) return sel?.text.trim() ? { kind: "words", text: sel.text, label: "Send the selected text to…", from: sel.from, ...(sel.appId ? { appId: sel.appId } : {}) } : null;
   const typed = words.typed.trim();
-  return typed && TYPED_ROWS.has(it.id) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
+  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
 }
 
 // ---------------------------------------------------------------- reading it
 
-export interface Sending { intent: "share.url" | "share.text"; data: Record<string, string> }
+export interface Sending { intent: "share.url" | "share.text"; data: Record<string, string | IntentBack> }
 export type Gathered = ({ ok: true } & Sending) | { ok: false; message: string };
 
 export interface GatherDeps {
@@ -127,7 +127,14 @@ export async function gatherHit(h: CrossHit, deps: GatherDeps): Promise<Gathered
   try { out = await read(h, ask, ws); }
   catch (e) { const why = (e as { message?: unknown })?.message; return no(`Mini could not send “${titled(h.title)}”. ${typeof why === "string" && why ? why : "Its app did not answer."}`); }
   if ((deps.context()?.workspace ?? "") !== ws) return no("The workspace changed before that was sent. Search again here.");
-  return out;
+  const back = out.ok ? wayBack(h) : null;
+  return out.ok && back ? { ...out, data: { ...out.data, back } } : out;
+}
+
+/** What opens the row again in its own app (CONTRACT § 3.8, `back`), as choosing the row does: for a thing with an id of its own there. */
+function wayBack(h: CrossHit): IntentBack | null {
+  const to = h.ref && (h.kind === "note" || h.kind === "task" || h.kind === "chat") ? hitTarget(h, () => false) : null;
+  return to ? { view: "main", params: to.params } : null;
 }
 
 async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown>) => Promise<unknown>, ws: string): Promise<Gathered> {
@@ -150,7 +157,8 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
     case "history": return pageData(h.url ?? "", h.title);
     case "note": {
       const n = (await ask(id, { id: ref, ...(ws ? { expectedWorkspace: ws } : {}) }) as { note?: { title?: unknown; text?: unknown } } | null)?.note;
-      return n ? textData(str(n.text), str(n.title)) : no("That note is no longer there.");
+      if (!n) return no("That note is no longer there.");
+      return textData(str(n.text), str(n.title));
     }
     case "file": {
       const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false }) as { preview?: unknown } | null;

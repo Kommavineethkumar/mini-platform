@@ -8,6 +8,7 @@ import { Session, type Tool } from "../src/core/session";
 import { sourceMark, viewKey } from "../src/core/teamViews";
 import type { TeamAccess } from "../src/services";
 import { openTeamBook } from "../src/teamBook";
+import { openTeamPins } from "../src/teamPins";
 import { openTeamViews, type TeamViews } from "../src/teamViews";
 import { App } from "../src/ui/App";
 import { Tools } from "../src/ui/Tools";
@@ -28,7 +29,7 @@ async function open({ role = "member" as CollabRole, mine = [own("Mine")], over 
   const dev = device(teamScope(role, "Sam"), net), items = miniItems();
   const team: TeamAccess = {
     where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f),
-    open: () => openTeamBook(device(teamScope(role, "Sam"), portal())), openViews: () => openTeamViews(dev), session: () => new Session(), items, ...over,
+    open: () => openTeamBook(device(teamScope(role, "Sam"), portal())), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session(), items, ...over,
   };
   const t = makeProps({ team });
   await t.services.session.loadTools(mine);
@@ -236,6 +237,16 @@ describe("a view a teammate shares", () => {
     await press("Close");
     expect(t.session.listTools()).toHaveLength(1);
     expect(panel()).not.toContain("newer version");
+  });
+
+  it("is taken off the list by who looks after the team, for when its owner has left", async () => {
+    await shares();
+    await open(); await row("Orders");
+    expect(button("Stop sharing…")).toBeUndefined();
+    must(current).unmount();
+    await open({ role: "owner" }); await row("Orders");
+    await press("Stop sharing…"); await press("Stop sharing");
+    expect(kim.views).toEqual([]);
   });
 
   it("lets a viewer add a copy, and offers nothing that changes the team's", async () => {

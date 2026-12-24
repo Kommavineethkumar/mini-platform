@@ -64,7 +64,7 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "New file", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Pin this file", "Keyboard shortcuts"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "Pin this file", "More…"]);
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -79,6 +79,7 @@ it("opens Find in files, Go to line and New file from the More menu", async () =
   await vi.waitFor(() => expect(root.querySelector(".cm-gotoLine, .cm-panel")).toBeTruthy());
 
   await openMore();
+  await pressRow("More…");
   await pressRow("New file");
   expect([...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("New file"))).toBe(true);
 });
@@ -123,7 +124,8 @@ it("pins and unpins from the More menu, the row checked while the file is pinned
 it("welcomes with one primary step, Open a file", () => {
   const welcome = root.querySelector(".welcome");
   expect(welcome).toBeTruthy();
-  const buttons = welcome?.querySelectorAll("button") ?? [];
+  // Under it, while nothing was opened here yet, stand the folder's own files (WelcomeFiles.tsx).
+  const buttons = welcome?.querySelectorAll("button:not(.welcome-rf)") ?? [];
   expect([...buttons].filter((b) => b.classList.contains("primary"))).toHaveLength(1);
   expect([...buttons].map((b) => b.textContent).slice(1)).toEqual(["Paste an error"]);
   expect(buttons[0]?.classList.contains("primary")).toBe(true);

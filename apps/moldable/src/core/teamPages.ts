@@ -1,6 +1,8 @@
 // Notebook pages a team edits together: what a shared page looks like as entries of a room, and reading them back. One entry for
 // each page (its title), one for each snippet, and the order in the room's arrangement, so two people in different snippets never
 // write over each other. Everything read here was written by someone else's device: it is checked, bounded and cleaned. Pure.
+import { coverLines } from "@mini/kit/src/secretCover";
+import type { CollabRole } from "@mini/types";
 import type { Page, Snippet, SnippetKind } from "./notebook";
 
 export interface PageEntry { v: 1; title: string; /** Who shared it, as they were called then. */ by: string }
@@ -9,6 +11,9 @@ export interface PartEntry { v: 1; kind: SnippetKind; source: string; made: numb
 export type TeamEntry = PageEntry | PartEntry;
 
 export interface TeamPage extends Page { by: string }
+
+/** May take away what a teammate left in the team's lists, since that teammate may be gone. */
+export const looksAfter = (role: CollabRole): boolean => role === "owner" || role === "admin" || role === "manager";
 
 export const TITLE_MOST = 120;
 export const PARTS_MOST = 300;
@@ -41,6 +46,9 @@ export const cleanText = (s: string): string => s.replace(/\r\n?/g, "\n").replac
 export const cleanLine = (s: string, most: number): string =>
   Array.from(cleanText(s).replace(/[\n\t]/g, " ").replace(/[\u200b\u200e\u200f\u2060]/g, "")).slice(0, most).join("");
 
+/** What a teammate is called on screen. One who calls themselves "You" would read as the reader. */
+export const calledBy = (name: string): string => { const by = cleanLine(name, 60).replace(/\s+/g, " ").trim(); return !by || /^you$/i.test(by) ? "A teammate" : by; };
+
 /** Why the room must not take this entry, or null. */
 export function entryProblem(key: string, value: unknown): string | null {
   const at = readKey(key), e = value as Record<string, unknown> | null;
@@ -68,7 +76,7 @@ export function pagesOf(entries: readonly { id: string; value: TeamEntry; at: nu
     const k = readKey(id);
     if (!k || entryProblem(id, value)) continue;
     if (k.part) parts.push({ page: k.page, part: k.part, value: value as PartEntry, at });
-    else { const v = value as PageEntry; pages.set(k.page, { id: k.page, title: cleanLine(v.title, TITLE_MOST), by: cleanLine(v.by, 60).trim(), snippets: [], updated: at, parts: [] }); }
+    else { const v = value as PageEntry; pages.set(k.page, { id: k.page, title: cleanLine(v.title, TITLE_MOST), by: v.by.trim() && calledBy(v.by), snippets: [], updated: at, parts: [] }); }
   }
   for (const { page, part, value, at } of parts) {
     const p = pages.get(page);
@@ -87,6 +95,14 @@ export function entriesOf(page: Pick<Page, "title" | "snippets">, id: string, by
     { id: pageKey(id), value: { v: 1, title: cleanLine(page.title, TITLE_MOST), by: cleanLine(by, 60).trim() } },
     ...page.snippets.map((s, i) => ({ id: partKey(id, newPartId()), value: { v: 1 as const, kind: s.kind, source: cleanText(s.source), made: now + i } })),
   ];
+}
+
+/** Where a page looks like it holds a secret, in words for the screen, or null. */
+export function secretInPage({ title, snippets }: Pick<Page, "title" | "snippets">): string | null {
+  const found = (text: string) => coverLines(cleanText(text).split("\n")).findIndex((ranges) => ranges.length > 0) + 1;
+  const [first] = snippets.flatMap((s, i) => { const line = found(s.source); return line ? [`Line ${line} of snippet ${i + 1}`] : []; });
+  const where = found(title) ? "The title" : first;
+  return where ? `${where} looks like a secret, so this page cannot be shared. Take it out first.` : null;
 }
 
 export const entryBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;

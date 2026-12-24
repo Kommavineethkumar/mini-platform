@@ -1,12 +1,19 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
+import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
+import { remindersWidget } from "./remindersWidget";
+import { teamItem, type TeamItemAnswer } from "./teamItem";
+import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { recap, type TeamRecap } from "./teamRecap";
-import { finish, handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
+import { teamScreen } from "./teamScreen";
+import type { LauncherAnswer } from "@mini/types/launcher";
+import { searchTeam, type TeamFound } from "./teamSearch";
+import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
+import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -44,21 +51,33 @@ export type Actions = {
   "platform.launcher.get.v1": { input: Empty; output: { settings: LauncherSettings; commands: Json[] } };
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
+  "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
+  "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
+  "platform.widget.clock.v1": { input: Empty; output: ReturnType<typeof worldClock> };
+  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean }; output: { cities: City[] } };
+  "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
-  "platform.team.items.v1": { input: { show?: string; limit?: number }; output: TeamItems };
+  "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
+  "platform.team.item.v1": { input: { link?: string; app?: string; key?: string; messages?: number }; output: TeamItemAnswer };
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
-  "platform.team.recap.v1": { input: { since?: string; hours?: number }; output: TeamRecap };
+  "platform.team.recap.v1": { input: { since?: string; hours?: number; person?: string }; output: TeamRecap };
+  "platform.team.search.v1": { input: { query: string; person?: string; limit?: number }; output: TeamFound };
+  "platform.team.screen.v1": { input: { query?: string }; output: LauncherAnswer };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
+  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number }; output: { changed: boolean; seq?: number; note?: string } };
+  "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
   "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
+  "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
+  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; workspaces: string[]; notReached?: string[] } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -73,6 +92,21 @@ const repeats = (k: { every?: string; daily?: string } | null | undefined) => ({
 /** Set the timer of a one-time reminder. A moment missed while Mini was closed is shown when it is open again. */
 const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
   ctx.cap("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), every: reminderWait(at, Date.now()), catchUp: true });
+
+async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
+  const r = await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {});
+  const reminders: Reminder[] = [];
+  for (const s of r.schedules ?? []) {
+    const id = s.input?.id;
+    if (s.action !== REMINDER_ACTION || !id) continue;
+    const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
+    const at = kept.value?.at;
+    reminders.push({ id, text: kept.value?.text ?? "", when: at ? "Once" : s.describe ?? "", nextAt: at ?? s.nextAt ?? null, ...(at ? {} : repeats(kept.value)) });
+  }
+  return reminders;
+}
+
+const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value);
 
 /** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
 const tell = (ctx: WorkerCtx, words: string) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true });
@@ -212,10 +246,15 @@ export default defineWorker<Actions>({
     await ctx.cap("shell.launcher", "open", { row: input.row, query: input.query });
     return { shown: true };
   },
+  async "platform.launcher.show.v1"(input, ctx) {
+    await ctx.cap("shell.launcher", "show", { title: input.title, note: input.note, items: input.items });
+    return { shown: true };
+  },
 
   async "platform.reminder.set.v1"(input, ctx) {
     const words = text(input.text, "The reminder text", 300);
-    const at = reminderAt(input.at, Date.now());
+    if (input.at && input.inMinutes !== undefined) throw coded("invalid_input", "Say when only once: at or inMinutes.");
+    const at = input.inMinutes === undefined ? reminderAt(input.at, Date.now()) : Date.now() + bounded(input.inMinutes, 5, 1, 1440) * 60_000;
     if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
     const when = at === null ? reminderWhen(input) : null;
     const id = reminderId(input.id, Date.now());
@@ -228,16 +267,24 @@ export default defineWorker<Actions>({
     return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when) };
   },
   async "platform.reminder.list.v1"(_input, ctx) {
-    const r = await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {});
-    const reminders: Reminder[] = [];
-    for (const s of r.schedules ?? []) {
-      const id = s.input?.id;
-      if (s.action !== REMINDER_ACTION || !id) continue;
-      const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
-      const at = kept.value?.at;
-      reminders.push({ id, text: kept.value?.text ?? "", when: at ? "Once" : s.describe ?? "", nextAt: at ?? s.nextAt ?? null, ...(at ? {} : repeats(kept.value)) });
-    }
-    return { reminders };
+    return { reminders: await remindersOf(ctx) };
+  },
+  async "platform.widget.reminders.v1"(_input, ctx) {
+    return remindersWidget(await remindersOf(ctx));
+  },
+  async "platform.widget.clock.v1"(_input, ctx) {
+    return worldClock(await citiesOf(ctx));
+  },
+  async "platform.clock.add.v1"(input, ctx) {
+    const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, input.first === true);
+    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
+    return { cities };
+  },
+  async "platform.clock.remove.v1"(input, ctx) {
+    const cities = withoutCity(await citiesOf(ctx), text(input.zone, "The time zone", 64), input.label);
+    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
+    return { cities };
   },
   async "platform.reminder.remove.v1"(input, ctx) {
     const id = reminderId(text(input.id, "The reminder id", 40), 0);
@@ -277,14 +324,21 @@ export default defineWorker<Actions>({
   },
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
+  "platform.team.search.v1": (input, ctx) => searchTeam(ctx, input),
+  "platform.team.screen.v1": (input, ctx) => teamScreen(ctx, input),
   "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
   "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
   "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
+  "platform.team.discussion.decide.v1": (input, ctx) => decide(ctx, input),
+  "platform.team.discussion.undecide.v1": (input, ctx) => undecide(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
   "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
   "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),
   "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
+  "platform.team.status.set.v1": (input, ctx) => setStatus(ctx, input),
+  "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });

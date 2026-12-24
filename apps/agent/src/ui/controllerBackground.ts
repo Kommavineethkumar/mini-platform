@@ -1,6 +1,7 @@
 // Background AI in the Issues tab: the settings, the models, today's spend, the person's confirmation and a digest preview,
 // and the two choices the person saves (the model, and the switch with its confirmation). Loaded on first use by the
-// controller. Nothing here calls a model: the host has no `complete`.
+// controller. Nothing here calls a model: the host has no `complete`
+// (the one background question is controllerDiagnose.ts).
 import { buildDigest, type DigestResult } from "../core/background-digest";
 import { BG_CONSENT_KEY, confirmedModelOf } from "../core/background-gate";
 import { eligibleBackgroundModels, resolveBackground } from "../core/background-model";
@@ -67,12 +68,15 @@ export class BackgroundActions {
   /** The person accepted a model. Saves it; never turns the switch on. */
   choose(key: string): Promise<boolean> { return this.save({ backgroundModel: key }); }
 
-  /** On needs a stored model that resolves (Mini never picks one for the person); off always works. */
-  async setOn(on: boolean): Promise<"on" | "off" | "needs_model" | "failed"> {
+  /**
+   * On needs a stored model that resolves (Mini never picks one for the person); off always works. `seen` is the model the
+   * screen showed with its price: when another one is stored by now, nothing is agreed to.
+   */
+  async setOn(on: boolean, seen?: string): Promise<"on" | "off" | "needs_model" | "failed"> {
     if (on) {
       await this.load();
       const chosen = this.h.getState().background?.chosen;
-      if (chosen === undefined) return "needs_model";
+      if (chosen === undefined || (seen !== undefined && chosen.key !== seen)) return "needs_model";
       // The person has just seen this model with its price (the consent step): the gate lets a call go only for the model confirmed here.
       try { await this.h.kv.set(BG_CONSENT_KEY, { v: 1, model: chosen.key }); } catch { this.patch({ failed: "save" }); return "failed"; }
     }

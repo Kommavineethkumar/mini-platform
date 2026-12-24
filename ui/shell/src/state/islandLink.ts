@@ -67,6 +67,8 @@ const key = (frameId: string, link: string, role: string) => `${frameId}|${link}
 
 export class LinkBroker {
   private regs = new Map<string, Reg>();
+  /** What the frames that fell silent had said: a computer that slept or stood still has not lost its apps, and they say hello only once. */
+  private silent = new Map<string, Extract<LinkIn, { type: "link.hello" }>>();
   readonly stats = { relayedState: 0, relayedSignals: 0, droppedSignals: 0, dropped: 0, rateLimited: 0 };
   private flushing = false;
   private o: Required<Omit<BrokerOptions, "builtins">> & { builtins: Builtin[] };
@@ -130,6 +132,7 @@ export class LinkBroker {
     const k = key(frame.frameId, msg.link, msg.role);
     const prev = this.regs.get(k);
     prev?.cancelRetry?.();
+    this.silent.delete(k);
     const reg: Reg = { frameId: frame.frameId, appId: frame.appId, link: msg.link, role: msg.role, lastSeen: this.env.now(), buckets: { t: this.env.now(), pub: 0, sig: 0, calls: 0 } };
     if (msg.role === "provider") { reg.version = msg.version; reg.features = msg.features; }
     else { reg.range = msg.range; reg.want = msg.features; reg.state = "down"; reg.attempts = 0; }
@@ -137,11 +140,18 @@ export class LinkBroker {
     this.reconcile();
     this.onChange();
   }
-  bye(frameId: string, link: string, role: "provider" | "consumer") { if (this.remove(key(frameId, link, role), "stopped")) this.onChange(); }
-  ping(frameId: string, link: string, role: "provider" | "consumer") { const r = this.regs.get(key(frameId, link, role)); if (r) r.lastSeen = this.env.now(); }
+  bye(frameId: string, link: string, role: "provider" | "consumer") { this.silent.delete(key(frameId, link, role)); if (this.remove(key(frameId, link, role), "stopped")) this.onChange(); }
+  ping(frameId: string, link: string, role: "provider" | "consumer") {
+    const k = key(frameId, link, role), r = this.regs.get(k);
+    if (r) { r.lastSeen = this.env.now(); return; }
+    // Heard again after it was taken for gone: it is connected as when it first said hello.
+    const was = this.silent.get(k), frame = this.env.frame(frameId);
+    if (was && frame) this.hello(frame, was);
+  }
   /** A frame went away (unmounted, reloaded, its app stopped). */
   frameGone(frameId: string, reason: DownReason = "stopped") {
     let any = false;
+    for (const k of [...this.silent.keys()]) if (k.startsWith(`${frameId}|`)) this.silent.delete(k);
     for (const [k, r] of [...this.regs]) if (r.frameId === frameId) any = this.remove(k, reason) || any;
     if (any) this.onChange();
   }
@@ -160,8 +170,12 @@ export class LinkBroker {
     let changed = false;
     for (const [k, r] of [...this.regs]) {
       if (!this.env.frame(r.frameId)) changed = this.remove(k, "stopped") || changed; // the iframe is gone (closed, reloaded)
-      else if (now - r.lastSeen > this.o.staleMs) changed = this.remove(k, "crashed") || changed;
+      else if (now - r.lastSeen > this.o.staleMs) {
+        this.silent.set(k, r.role === "provider" ? { type: "link.hello", link: r.link, role: "provider", version: r.version ?? "", features: r.features ?? [] } : { type: "link.hello", link: r.link, role: "consumer", range: r.range ?? "", features: r.want ?? [] });
+        changed = this.remove(k, "crashed") || changed;
+      }
     }
+    for (const k of [...this.silent.keys()]) if (!this.env.frame(k.slice(0, k.indexOf("|")))) this.silent.delete(k);
     if (changed) { this.reconcile(); this.onChange(); }
   }
 
