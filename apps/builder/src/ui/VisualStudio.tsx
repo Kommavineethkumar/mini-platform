@@ -318,9 +318,10 @@ export function VisualStudio({
               <ToolbarButton
                 kind="plain"
                 label="Zoom out"
+                title="Zoom out"
                 onClick={() => setZoom(Math.max(25, zoom - 10))}
               >
-                −
+                <Icon name="minus" size={12} />
               </ToolbarButton>
               <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
                 {zoom}%
@@ -328,9 +329,10 @@ export function VisualStudio({
               <ToolbarButton
                 kind="plain"
                 label="Zoom in"
+                title="Zoom in"
                 onClick={() => setZoom(Math.min(200, zoom + 10))}
               >
-                +
+                <Icon name="plus" size={12} />
               </ToolbarButton>
             </span>
             <ToolbarButton
