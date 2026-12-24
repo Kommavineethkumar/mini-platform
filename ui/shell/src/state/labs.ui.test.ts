@@ -269,7 +269,9 @@ describe("labs", () => {
     if (!lab || !creative) throw new Error("no fan out labs");
     expect(lab).toMatchObject({ name: "Fan out", switch: { kind: "app", app: BUILDER_APP, key: "labsFanOut" } });
     expect(creative).toMatchObject({ name: "Fan out from Creative", switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" } });
-    for (const l of [lab, creative]) { expect(l.defaultOn).toBeUndefined(); expect(l.alsoNeeds).toBeUndefined(); }
+    for (const l of [lab, creative]) expect(l.defaultOn).toBeUndefined();
+    expect(lab.alsoNeeds).toBeUndefined();
+    expect(creative.alsoNeeds).toBe("fanout");
     expect(LABS.slice(LABS.indexOf(lab), LABS.indexOf(lab) + 2)).toEqual([lab, creative]);
     expect(labNeeds(lab, new Set())).toBe("Builder");
     expect(labNeeds(creative, new Set([BUILDER_APP]))).toBe("Creative");
@@ -369,8 +371,8 @@ describe("labs", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("a lab that builds on another names a core lab that exists, and Fork the moment builds on Tape and is off by default", () => {
-    for (const l of LABS) if (l.alsoNeeds) expect(LABS.find((x) => x.id === l.alsoNeeds)?.switch.kind).toBe("core");
+  it("a lab that builds on another names a lab that exists and waits on nothing itself, and Fork the moment builds on Tape and is off by default", () => {
+    for (const l of LABS) if (l.alsoNeeds) expect(LABS.find((x) => x.id === l.alsoNeeds && !x.alsoNeeds), l.id).toBeDefined();
     const fork = LABS.find((l) => l.id === "fork");
     if (!fork) throw new Error("no fork lab");
     expect(fork).toMatchObject({ name: "Fork the moment", switch: { kind: "core", key: "labs.fork" }, alsoNeeds: "tape" });

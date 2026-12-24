@@ -14,7 +14,8 @@
 .mv-box[data-state="unpacked"] .mv-tape, .mv-box[data-state="left"] .mv-tape { opacity: 0; }
 .mv-box[data-state="moving"] .mv-tape { background: var(--sel); }
 .mv-box[data-state="unavailable"], .mv-box[data-state="left"] { background: var(--wash); }
-.mv-box[data-state="unavailable"] .mv-head, .mv-box[data-state="unavailable"] .mv-rule { opacity: var(--op-disabled); }
+/* A box that cannot be read is quiet, not faint: its name still has to be read to know what stays behind. */
+.mv-box[data-state="unavailable"] :is(.mv-ic, .mv-title h3) { color: var(--muted); }
 .mv-box[data-state="packed"][data-bring="no"] .mv-head { opacity: var(--op-disabled); }
 
 .mv-head { display: flex; align-items: center; gap: var(--sp-2); }
@@ -31,6 +32,7 @@
 .mv-why svg, .mv-fine svg { flex: none; margin-top: var(--sp-05); }
 .mv-note { color: var(--ink); }
 
+.mv-act:empty { display: none; }
 .mv-act { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: auto; }
 .mv-bring { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .mv-file { display: none; }

@@ -9,7 +9,7 @@
 // rows leave `extends` out. The pure part (hostLoad, addOnWarning, monitorParams) is tested in addOnLoad.test.ts.
 import { signal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
-import { keepPluginCommands, recordPluginCommands } from "./contributions";
+import { keepPluginCommands, keepPluginMenus, recordPluginCommands, recordPluginMenus } from "./contributions";
 
 /** Three or more add-on frames open at once in one host app show the warning (D32). */
 export const ADDON_WARN_AT = 3;
@@ -89,7 +89,7 @@ function setFailed(id: string, on: boolean): void {
 }
 
 /**
- * Read `extends` (and the palette commands in `contributes`, state/contributions.ts) of every installed add-on not yet read at
+ * Read `extends` (and what `contributes` adds to the palette and to apps' menus, state/contributions.ts) of every installed add-on not yet read at
  * its installed version (the slim app rows leave them out), and drop apps that are gone. `load` is the local host's `GET /apps/{id}`. A read that fails leaves that add-on out (and in addOnReadFailed) and is not tried again for READ_RETRY_MS.
  */
 export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: string) => Promise<{ manifest: unknown }>, now: number = Date.now()): Promise<void> {
@@ -102,6 +102,7 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
     addOnHosts.value = kept;
   }
   keepPluginCommands(ids);
+  keepPluginMenus(ids);
   const installed = new Set(plugins.map((a) => `${a.id}@${a.version}`));
   for (const key of failedAt.keys()) if (!installed.has(key)) failedAt.delete(key);
   for (const id of addOnReadFailed.peek()) if (!ids.has(id)) setFailed(id, false);
@@ -117,6 +118,7 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
         readVersion.set(a.id, a.version);
         addOnHosts.value = new Map([...addOnHosts.peek(), [a.id, hostsOfManifest(full.manifest)]]);
         recordPluginCommands(a.id, full.manifest);
+        recordPluginMenus(a.id, full.manifest);
       }, () => { failedAt.set(key, now); setFailed(a.id, true); }).finally(() => { reading.delete(key); });
       reading.set(key, p);
     }
@@ -128,6 +130,7 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
 export function resetAddOnHostsForTest(): void {
   addOnHosts.value = new Map();
   keepPluginCommands(new Set());
+  keepPluginMenus(new Set());
   readVersion.clear();
   reading.clear();
   failedAt.clear();

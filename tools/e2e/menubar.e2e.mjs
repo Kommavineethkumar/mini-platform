@@ -97,6 +97,20 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "the follow-up was sent with the first message before it");
   });
 
+  await check("chat: an answer shows as it is written", async () => {
+    const before = await menu.locator(".mb-mini").count();
+    await box().fill("Tell me slowly");
+    await box().press("Enter");
+    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer');
+    await part.waitFor({ timeout: 10000 });
+    const early = await part.textContent();
+    assert.match(early, /^First words\. word1 /);
+    assert.doesNotMatch(early, /last words/);
+    await shot("menubar-writing");
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === before + 1, "the whole answer", 20000);
+    assert.match(await answers().last().textContent(), /last words\.$/);
+  });
+
   await check("chat: a step that needs a yes is answered in the window, and the run goes on", async () => {
     await box().fill("Make a note: buy oat milk");
     await box().press("Enter");
@@ -108,7 +122,7 @@ try {
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await answers().count()) === 4, "the answer after the yes", 30000);
+      await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 5, "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();

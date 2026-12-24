@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
-import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { BUILDER_APP, CREATIVE_APP, LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
 import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
@@ -341,6 +341,22 @@ describe("Settings › Labs", () => {
     expect(toggle("tape").getAttribute("aria-checked")).toBe("true");
     expect(offer()).toBeUndefined();
     expect(row("fork").querySelector(".su")?.textContent).toBe(`Where: ${labOf("fork").where}.`);
+  });
+
+  it("offers the other app's switch when a lab waits on one, and says so instead when that app is not here", async () => {
+    perApp[CREATIVE_APP] = { labsFanOut: true };
+    apps.value = [app(CREATIVE_APP)];
+    await mount();
+    const text = () => row("fanoutcreative").querySelector(".su")?.textContent;
+    expect(text()).toContain("Needs Fan out on too, which is in Builder, and Builder is not available here, so it does nothing yet.");
+    expect(row("fanoutcreative").querySelector(".lab-update")).toBeNull();
+    perApp[BUILDER_APP] = {};
+    act(() => { apps.value = [app(CREATIVE_APP), app(BUILDER_APP)]; });
+    await settle();
+    act(() => must(row("fanoutcreative").querySelector<HTMLButtonElement>(".lab-update button"), "Turn on Fan out too").click());
+    await settle();
+    expect(perApp[BUILDER_APP]).toEqual({ labsFanOut: true });
+    expect(text()).toBe(`Where: ${labOf("fanoutcreative").where}.`);
   });
 
   it("turns a core lab on and off in core settings and says where to look", async () => {

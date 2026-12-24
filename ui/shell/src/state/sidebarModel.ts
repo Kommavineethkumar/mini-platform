@@ -18,11 +18,11 @@ import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: readonly string[] }[] = [
-  { id: "thread", label: "Classic", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
+  { id: "thread", label: "Classic", hint: "Today's groups on a timeline; Day, Groups or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
   { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
-  { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
+  { id: "stacks", label: "Groups", hint: "One group open, the others below it with small pictures", aka: ["Stacks"] },
   { id: "zero", label: "To do", hint: "Open and snoozed items in an inbox", aka: ["Tab Zero"] },
   { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
@@ -770,9 +770,9 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   const lines = loose.slice(0, 60).map((t) => `- ${t.title}${t.url ? ` (${t.url})` : ""} [tab id ${t.id}]`);
   const existing = piles.filter((p) => p.id.startsWith("g:")).map((p) => `"${p.title}"`);
   return [
-    `Tidy my loose browser tabs into piles by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
+    `Tidy my loose browser tabs into groups by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
     ...lines,
-    existing.length ? `Existing piles: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new pile with a short name.` : "Make a few piles with short names.",
+    existing.length ? `Existing groups: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new group with a short name.` : "Make a few groups with short names.",
     "Use the Browser's actions to group the tabs. Do not close any tab.",
   ].join("\n");
 }
@@ -964,16 +964,10 @@ export function serializeWeights(weights: Weights): { v: 1; w: Record<string, [n
   return { v: 1, w };
 }
 
-/** The weight cue: 0 none, 1 light, 2 medium, 3 heavy. */
-export function weightLevel(w: number): 0 | 1 | 2 | 3 {
-  return w < GRAVITY.lift ? 0 : w < 2 ? 1 : w < 5 ? 2 : 3;
-}
-export const WEIGHT_WORD = ["", "light", "medium", "heavy"] as const;
-
 export type TabsSort = "recent" | "weight";
 export const TABS_SORTS: { id: TabsSort; label: string; hint: string }[] = [
   { id: "recent", label: "Recent", hint: "Newest first" },
-  { id: "weight", label: "By weight", hint: "Tabs you visit and stay on first" },
+  { id: "weight", label: "Most used", hint: "Tabs you open and stay on come first" },
 ];
 export const isTabsSort = (v: unknown): v is TabsSort => TABS_SORTS.some((s) => s.id === v);
 

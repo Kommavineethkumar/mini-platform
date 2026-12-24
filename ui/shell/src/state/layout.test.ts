@@ -86,6 +86,17 @@ describe("closeView / setMode", () => {
     expect(ids(r.layout)).toEqual(["a", "b"]);
     expect(r.closed.map((c) => c.appId)).toEqual(["c"]);
   });
+  it("lowering the mode keeps the column the person is in", () => {
+    let l = emptyLayout(3);
+    for (const a of ["a", "b", "c"]) l = open(l, a).layout;
+    const id = (a: string) => columns(l).find((c) => c.appId === a)?.id;
+    expect(ids(setMode(l, 2, id("c")).layout)).toEqual(["a", "c"]);
+    expect(setMode(l, 2, id("c")).closed.map((c) => c.appId)).toEqual(["b"]);
+    expect(ids(setMode(l, 1, id("b")).layout)).toEqual(["b"]);
+    expect(setMode(l, 1, id("b")).closed.map((c) => c.appId)).toEqual(["a", "c"]);
+    expect(ids(setMode(l, 1, "not a column").layout)).toEqual(["a"]);
+    expect(columns(setMode({ ...l, items: l.items.map((i) => (i.appId === "c" ? { ...i, col: 2 as const } : i)) }, 1, id("c")).layout)[0]?.col).toBeUndefined();
+  });
 });
 
 describe("moveView", () => {
