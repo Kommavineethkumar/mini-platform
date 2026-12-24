@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -70,6 +70,22 @@
               90,
               180,
               270
+            ]
+          },
+          "back": {
+            "type": "object",
+            "description": "Puts a forgotten PDF back in the recent list where it was, as last read then. Does nothing when it was opened again since.",
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "updatedAt": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "index",
+              "updatedAt"
             ]
           }
         },
