@@ -6,6 +6,14 @@ import { isPos, type ShelfEntry } from "@mini/types/teamShelf";
 export { SHELF_MAX, SHELF_NOTE_MAX, cleanNote, firstPos, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 
 /**
+ * The entry with the item's new title and everything else as it is, to be written. None when the shelf no longer says `from`:
+ * somebody was here first, and theirs stands.
+ */
+export function retitled(e: ShelfEntry | undefined, from: string, title: string): ShelfEntry[] {
+  return e && e.title === from && title !== from ? [{ ...e, title }] : [];
+}
+
+/**
  * The entries to write so that `id` moves one step up (-1) or down (1). One entry as a rule; all of them where there is no room
  * left between two places. None when it cannot move.
  */

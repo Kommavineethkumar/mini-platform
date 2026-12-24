@@ -1,0 +1,98 @@
+// What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
+import { Button, Disclosure, EmptyPanel, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { moveRows } from "./BillList";
+import { dateText, whenText } from "./days";
+import { Figures } from "./motion";
+import { capital } from "./outlook";
+import { Price, sayPrice, sayYear } from "./Price";
+import { byText, countText, howOften, keeperText, looksAfter, type Row, stateText, usersText, yearly } from "./teamSubs";
+import type { TeamSubs } from "./useTeamSubs";
+
+export interface TeamActs {
+  onOpen: (key: string) => void; onAdd: () => void; onKeep: (row: Row) => void; onPlan: (row: Row) => void; onCancelled: (row: Row) => void;
+}
+
+/** One sentence in place of the list, or above it, about what cannot be done now. */
+export function TeamNote({ subs }: { subs: TeamSubs }) {
+  const { team } = subs;
+  const words = subs.state === "offline" ? `What ${team} pays for could not be opened. It comes back when you are online again.`
+    : subs.state === "slow" ? `Opening what ${team} pays for is taking longer than usual.`
+    : subs.state === "removed" ? `You no longer have access to what ${team} pays for.`
+    : subs.stale ? "You are offline. This is the list as it was last read here, so nothing can be changed just now."
+    : subs.viewOnly ? `You can look at what ${team} pays for. Changing it needs edit access to the workspace.` : "";
+  return <p class="hint bi-team-note" role="status">{words}</p>;
+}
+
+/** What it all costs in a year, in place of the person's own sums. */
+export function TeamHead({ subs, onAdd }: { subs: TeamSubs; onAdd: () => void }) {
+  const { rows, can, state } = subs, sums = yearly(rows);
+  if (state !== "ready" || !rows.length) return null;
+  return (
+    <header class="bi-head">
+      <div class="bi-sum">
+        <p class="bi-to-come">{sums.length ? <Figures text={capital(sayYear(sums))} /> : countText(rows)}</p>
+        {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
+      </div>
+      {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
+    </header>
+  );
+}
+
+export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, onCancelled }: TeamActs & { subs: TeamSubs; today: string; openKey: string | null }) {
+  const { rows, me, can, state, team } = subs, list = useRef<HTMLDivElement>(null);
+  useKeepFocus(list);
+  const of = (where: Row["where"]) => rows.filter((r) => r.where === where);
+  const decide = of("decide"), cancel = of("cancel"), running = of("running"), over = of("over");
+  // A subscription is seen to go where it was sent. Those that are over may be folded away, so there it is another row.
+  useListMotion(list, [["decide", decide], ["cancel", cancel], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as Row[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { ready: state === "ready" });
+  if (state === "opening") return <div class="bi-team" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
+  if (state !== "ready") return <TeamNote subs={subs} />;
+
+  const add = { label: "Add a subscription", onClick: onAdd, haspopup: "dialog" as const };
+  if (rows.length === 0) return <>
+    <EmptyPanel fill level={2} icon="users" title={`What does ${team} pay for?`} body="The design tool, the hosting, the shared mailbox. Everyone sees what each one costs, who looks after it, and when to keep or cancel it. Bills never pays or cancels anything itself." {...(can ? { action: add } : {})} />
+    <TeamNote subs={subs} />
+  </>;
+
+  const price = ({ sub }: Row) => <span class="bi-cost" aria-hidden="true"><Price amount={sub.amount} currency={sub.currency} about={sub.varies} /></span>;
+  const spoken = ({ sub }: Row) => `${sayPrice(sub.amount, sub.currency, sub.varies)} ${howOften(sub)}`;
+  const line = (words: readonly string[]) => words.filter(Boolean).map((w, i) => <span key={i} class="bi-fact">{i ? w : capital(w)}</span>).flatMap((w, i) => (i ? [" · ", w] : [w]));
+
+  const plain = (r: Row) => {
+    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), keeperText(r.sub, me), usersText(r.users)];
+    return (
+      <li key={r.key} data-id={r.key} data-flip-key={r.where === "over" ? `over ${r.key}` : r.key}>
+        <ListRow size="lg" wrap selected={r.key === openKey} title={r.sub.name} data-col="open" aria-label={[r.sub.name, spoken(r), ...words].filter(Boolean).join(", ")} onClick={() => onOpen(r.key)} sub={line(words)} actions={price(r)} />
+      </li>
+    );
+  };
+  const asks = (r: Row) => {
+    const mine = can && looksAfter(r.sub, me), { name } = r.sub;
+    return (
+      <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
+        <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
+          title={r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`}
+          sub={line([`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}`, keeperText(r.sub, me), usersText(r.users)])} />
+        {mine && <span class="bi-decide-acts" data-col="act">{r.where === "cancel" ? <Button size="sm" label={`${name} is cancelled`} onClick={() => onCancelled(r)}>It is cancelled</Button> : <>
+          <Button size="sm" label={`Keep ${name}`} onClick={() => onKeep(r)}>Keep it</Button>
+          <Button size="sm" label={`Plan to cancel ${name}`} onClick={() => onPlan(r)}>Plan to cancel</Button></>}</span>}
+      </li>
+    );
+  };
+  const group = (key: Row["where"], title: string, all: readonly Row[], row: (r: Row) => preact.JSX.Element, now?: boolean) => all.length > 0 && (
+    <section aria-labelledby={`bi-t-${key}`}><h2 id={`bi-t-${key}`} class="bi-group" data-flip-key={key} data-now={now ? "" : undefined}>{title}</h2><ul class="bi-card">{all.map(row)}</ul></section>
+  );
+  return (
+    <div class="bi-team">
+      <TeamNote subs={subs} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
+      <div ref={list} class="bi-groups" onKeyDown={moveRows}>
+        {group("decide", "Decide soon", decide, asks, true)}
+        {group("cancel", "To be cancelled", cancel, asks, true)}
+        {group("running", "Running", running, plain)}
+        {over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}><ul class="bi-card">{over.map(plain)}</ul></Disclosure>}
+      </div>
+    </div>
+  );
+}
