@@ -112,7 +112,8 @@ describe("on Home", () => {
     expect(toasts.value).toEqual([]);
     homesUp.n = 0;
     await heard(looks("a")); await heard(looks("mine", "u_me")); await heard(looks("old", "u_asha", {}, Date.now() - 600_000));
-    expect(toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([["Asha asks how it went: Launch a", "Write", true]]);
+    await heard(looks("r", "u_asha", { via: "Team rule" }));
+    expect(toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([["Asha asks how it went: Launch a", "Write", true], ["A team rule asks how it went: Launch r", "Write", true]]);
     await act(async () => { must(toasts.value[0].onAction)(); }); await flush();
     expect(title()).toBe("What went well?");
   });
