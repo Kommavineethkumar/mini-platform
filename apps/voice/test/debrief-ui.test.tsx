@@ -127,7 +127,7 @@ describe("debrief view", () => {
     expect(cancelled).toBe(1);
     expect(root.textContent).toContain("Draft discarded");
     expect(root.textContent).not.toContain("Recording");
-    expect(said()).toEqual(["Draft discarded. Nothing was kept or shared."]);
+    expect(said()).toEqual(["Draft discarded. Nothing was shared."]);
     root.remove();
   });
 });
@@ -182,9 +182,9 @@ describe("debrief draft, calm by default", () => {
     expect(sent.data.text).toContain("## Tasks\n\n- [ ] Priya will write the runbook");
     expect(sent.data.text).not.toMatch(/hunter2|4111/);
     expect(root.textContent).toContain("Sent. The draft stays here until you discard it.");
-    await act(() => must(button(root, "Discard draft")).click()); await flush();
-    expect(root.textContent).toContain("Draft discarded here. What you sent is in the app you sent it to.");
-    expect(root.textContent).not.toContain("Nothing was kept or shared");
+    await act(() => must(button(root, "Close draft")).click()); await flush();
+    expect(root.textContent).toContain("Draft closed. What you kept or sent is in the app it went to.");
+    expect(root.textContent).not.toContain("Nothing was shared");
     send.mockRestore();
     root.remove();
   });
@@ -253,6 +253,44 @@ describe("debrief host adapter", () => {
   it("turns a denied or failed portal call into an error with a code", async () => {
     const mini = { invoke: async () => ({ status: "denied" }) } as any;
     await expect(createDebriefPlatform(mini).projects()).rejects.toThrow(/denied/);
+  });
+});
+
+describe("the end of a debrief of one's own", () => {
+  const made: string[] = [];
+  const keepApps = async () => ({ note: async (t: string) => { made.push(t.split("\n")[0]); return "n1"; }, task: async (t: { title: string; due?: string }) => { made.push(`${t.title} ${t.due ?? ""}`.trim()); return "t1"; } });
+  const drafted = async (over: Partial<DebriefPlatform>) => {
+    const root = await mount(fake({ projects: async () => [], ...over }).p); await flush();
+    await type(must(root.querySelector("textarea")), "We met the supplier. Who tells the shop? I will send the contract. The first delivery will be big.");
+    await act(() => must(button(root, "Make a draft")).click()); await flush();
+    return root;
+  };
+
+  it("is one note and a task for each ticked line, in one press, and never twice", async () => {
+    made.length = 0;
+    const root = await drafted({ keepApps });
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Keep a note and 2 tasks"]);
+    // The last one is no task: it goes to the summary, and the keyboard goes with it.
+    await act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Move “The first delivery will be big”"]')).click());
+    await act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("Move to Summary"))).click()); await flush();
+    expect([...root.querySelectorAll('[data-group="summary"] textarea')].map((t) => (t as HTMLTextAreaElement).value)).toEqual(["We met the supplier.", "The first delivery will be big"]);
+    await act(() => must(button(root, "Keep a note and one task")).click()); await flush();
+    expect(made).toEqual([expect.stringMatching(/^Debrief /), "I will send the contract"]);
+    expect(root.textContent).toContain("Kept as a note and one task."); expect(button(root, "Open the note")).toBeDefined(); expect(button(root, "Keep a note")).toBeUndefined();
+    // Closed and had back: what was made is still known.
+    await act(() => must(button(root, "Close draft")).click()); await act(() => must(button(root, "Undo")).click()); await flush();
+    expect(root.textContent).toContain("Kept as a note and one task."); expect(button(root, "Keep a note")).toBeUndefined();
+    root.remove();
+  });
+
+  it("is not offered where Notes or Board is not here, and a discarded draft comes back whole", async () => {
+    const root = await drafted({ keepApps: async () => null });
+    expect(button(root, "Keep a note")).toBeUndefined(); expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Send to…"]);
+    await act(() => must(button(root, "Discard draft")).click()); await flush();
+    expect(root.textContent).toContain("Draft discarded. Nothing was shared.");
+    await act(() => must(button(root, "Undo")).click()); await flush();
+    expect(root.querySelectorAll(".line-row")).toHaveLength(4);
+    root.remove();
   });
 });
 
