@@ -1,4 +1,4 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, sourceView } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
@@ -85,6 +85,7 @@ const LabPanels = lazyPanel(() => import("./labs/LabPanels").then((m) => m.LabPa
 const PageTables = lazyPanel(() => import("./labs/PageTables").then((m) => m.PageTables));
 const TableDialog = lazyPanel(() => import("./labs/TableDialog").then((m) => m.TableDialog));
 const PageMarks = lazyPanel(() => import("./reviewMarks/PageMarks").then((m) => m.PageMarks));
+const ReviewsHere = lazyPanel(() => import("./looks/ReviewsHere").then((m) => m.ReviewsHere));
 const TeamMarks = lazyPanel(() => import("./team/TeamMarks").then((m) => m.TeamMarks));
 const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 const NO_SPOTS: readonly TeamSpot[] = [];
@@ -1632,11 +1633,13 @@ export function App() {
   const stageBody = () => {
     if (s.status === "idle") {
       const seed = returnedPath?.generation === s.generation && pathVisitCurrent(returnedPath) ? returnedPath : undefined;
+      const client = reviewClient();
       const focusClosedPath = focusAfterClose?.generation === s.generation && focusAfterClose.visit === commentsContextVisit.current;
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts}
-        inFolder={folderFinds} onSample={() => void openSample()} />;
+        inFolder={folderFinds} onSample={() => void openSample()}
+        reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
@@ -1819,7 +1822,7 @@ export function App() {
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           live={{ review: live, follow, pages: s.pages, go: (n) => { blockTarget.current = null; session.goto(n); } }}
-          marks={marks} discussion={discussion}
+          marks={marks} discussion={discussion} looks={labs.on.reviewMarks && !presenting && !live.denied && !!commentRefresh}
           unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
@@ -1959,7 +1962,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], onSample }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], onSample, reviews }: { /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const pathField = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -1986,6 +1989,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           {/* While there is nothing to go on reading; after that it waits under More options. */}
           {onSample && !recent.length && !recentLoading && !onRetryRecent && <Button kind="ghost" icon="book" onClick={onSample}>Try the sample document</Button>}</>} />
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
+      {reviews}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>

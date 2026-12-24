@@ -110,6 +110,8 @@ follow reading order through the whole revision, so they can shift when a commen
   words cannot be underlined (code, a table, or while Find or a term marks the same text) has a line down its side.
 * Markers are buttons, in the order of the text, named by number, author and passage. There is no key of their own.
 
+With the same switch, whoever shared a review can ask teammates to look at it, and everyone sees who has: [review-looks.md](review-looks.md).
+
 ## Verified
 
 `crates/mini-portal/tests/document_review.rs` covers sharing, a hash mismatch, a passage that is not on the page, a stale revision, a guest
@@ -139,4 +141,5 @@ real window is not covered.
 * Marks are for notes written on the revision shown. A note from another revision is in the panel's list, with where it stands now.
 * A selection made in page view comes from pdf.js's text layer; when it does not match the reading model's text for that page (running
   heads removed, hyphens rejoined) the note becomes a page note, and the panel says so.
-* PDFs over 256 KB cannot be shared for review.
+* PDFs over 256 KB cannot be shared for review. The Portal sets that (`MAX_PDF_BYTES`, `MAX_CONTENT_BYTES`), so Reader cannot raise it; it says so,
+  with the size, before anything is filled in ([review-looks.md](review-looks.md), "The 256 KB limit").

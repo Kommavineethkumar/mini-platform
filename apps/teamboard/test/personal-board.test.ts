@@ -7,6 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkWidgetData } from "@mini/sdk";
 import worker from "../src/worker";
 import { PERSONAL_COLUMNS, loadPersonal, personalApi, personalKey, seedState } from "../src/personal";
+import { privateKey } from "../src/privateWork";
 import type { KvStore, PersonalState } from "../src/personal";
 import { AGENT_APP, agentHandoff, buildTaskPrompt } from "../src/handoff";
 import type { Task } from "../src/core";
@@ -228,7 +229,8 @@ describe("worker actions in a local workspace", () => {
     expect(await worker["teamboard.task.delete.v1"]({ id: task.id }, ctx)).toEqual({ deleted: true });
     expect((await list({}, ctx)).tasks).toHaveLength(3);
     expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);
-    expect(new Set(calls.map((c) => c.args.key))).toEqual(new Set([personalKey("local:ws_1")]));
+    // The board, and the person's own links, which go with a deleted task.
+    expect(new Set(calls.map((c) => c.args.key))).toEqual(new Set([personalKey("local:ws_1"), privateKey({ workspace: "local:ws_1" })]));
   });
 
   it("widgets read the personal board too", async () => {

@@ -124,7 +124,7 @@ import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
-import { kindWord } from "./picker/kind";
+import { kindWord, needsNoHeading } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { overList, useShownList } from "./picker/shown";
 import { hitMenu } from "./palette/hitMenu";
@@ -137,7 +137,7 @@ import { appSearches, splitThings, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { GlanceDetail } from "./palette/GlanceDetail";
@@ -857,8 +857,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
-  const all = useMemo(() => shownRows(every, custom), [every, custom]);
-  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all), [usageInfo.value, all]);
+  const [all, twice] = useMemo(() => {
+    const rows = shownRows(every, custom);
+    // In the Actions tab every action is listed as itself.
+    const same = scope !== "all" ? new Map<string, string>() : doubled(rows, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, ...(paletteRow.value ? [paletteRow.value] : [])]);
+    return [same.size ? rows.filter((r) => !same.has(r.id)) : rows, same] as const;
+  }, [every, custom, scope, palettePins.value, paletteRow.value]);
+  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all, twice), [usageInfo.value, all, twice]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? uncovered(buildSystemItems(!locked), settingRows.items) : []), [standalone, locked, settingRows.items]);
@@ -2551,7 +2556,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><AppIcon src={api.iconUrl(g.appId)} size={13} fallback="layers" /><span>{g.title}</span><span class="pal-sec-count">{g.count}</span></div>
                   : g.key === RECALL_SCOPE_GROUP_KEY
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><Icon name="history" size={13} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
-                  : <div class="pal-sec" aria-hidden="true">{g.title}</div>}
+                  : <div class="pal-sec" aria-hidden="true" hidden={needsNoHeading(g, !!q.trim())}>{g.title}</div>}
                 {g.items.map((it) => {
                   const flatIdx = runningIdx++;
                   const selected = it.id === cur?.id;

@@ -496,7 +496,8 @@ it("checks an accepted invitation's workspace after read failure without another
   expect(text()).not.toContain("Previous Workspace");
   expect(setActive).not.toHaveBeenCalled();
   expect(joinedAccount).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step: "managed", connectedAccount: joined.id });
+  // Progress is kept by an effect, a moment after the new workspace is drawn.
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step: "managed", connectedAccount: joined.id }));
   expect(localStorage.getItem(PROGRESS_KEY)).not.toMatch(/hunter2|abcdefghijklmnop1234/);
 });
 
