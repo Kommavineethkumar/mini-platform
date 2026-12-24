@@ -2867,6 +2867,16 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
 const HISTORY_VISIT = { id: "known-host-visit", url: "https://history.fixture.invalid/known", title: "Known Host-only visit", visitedAt: 1234, actor: { kind: "person" } };
 const readHistoryRoute = "/api/v1/history?limit=400";
 
+it("offers All, You and Agent only once History has something to filter", async () => {
+  S.history.value = [];
+  S.hostHistory.value = [];
+  const filter = () => q('[aria-label="Who opened it"]');
+  await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+  expect(filter()).toBeNull();
+  await act(() => { S.history.value = [{ url: "https://a.example/", title: "A page", visitedAt: Date.now(), by: "you" }]; });
+  expect(filter()).not.toBeNull();
+});
+
 it.each(["Retry button", "Search history"] as const)("keeps a useful History focus during Retry from %s", async (from) => {
   S.history.value = [];
   S.hostHistory.value = [];
