@@ -143,6 +143,9 @@ function allowed(stem: string, ending: string): boolean {
   try { requireLeafName(stem + ending); return true; } catch { return false; }
 }
 
+/** What two files of one thing share: their folder and old name, where that has a number in it and so is no accident. */
+export const pairOf = ({ path, name }: { path: string; name: string }): string => { const [stem] = splitEnding(name, "file"); return /\d/.test(stem) && weakStem(stem) ? `${parentPath(path)}/${fold(stem)}` : ""; };
+
 /**
  * A name for each weak item, in the order given. `found` holds what was inside each path (a string says why nothing is),
  * `inFolder` every name each folder has now: a suggestion never takes one of those, nor one another item gets.
@@ -155,7 +158,7 @@ export function suggest(items: readonly PickedItem[], found: ReadonlyMap<string,
   const rows = items.map((item) => {
     const folder = parentPath(item.path), [stem, ending] = splitEnding(item.name, item.kind), style = styles.get(folder) ?? learnStyle([]), one = found.get(item.path);
     const known = typeof one === "object" ? one : undefined;
-    const options = known ? ways(known, style, counted.get(folder) ? countOf(stem) : "").filter((way) => allowed(way.stem, ending)) : [];
+    const options = known ? ways(known, style, known.title && counted.get(folder) ? countOf(stem) : "").filter((way) => allowed(way.stem, ending)) : [];
     return { item, folder, ending, style, one, known, options, level: 0 };
   });
   const key = (row: (typeof rows)[number], stem: string) => `${row.folder}/${fold(stem + row.ending)}`;
@@ -175,6 +178,14 @@ export function suggest(items: readonly PickedItem[], found: ReadonlyMap<string,
     taken.add(key(row, stem));
     return { ...base, stem, why: best.dated && row.known.dayFrom ? `${row.known.from}, and ${row.known.dayFrom}` : row.known.from };
   });
+  // A photo's raw file, or the text read from a scan, has the same old name as the one beside it, and should keep up with it.
+  const lead = new Map(all.filter((row) => row.stem !== undefined).map((row) => [pairOf(row), row] as const).filter(([pair]) => pair));
+  for (const row of all) {
+    const mate = row.stem === undefined && row.kind === "file" ? lead.get(pairOf(row)) : undefined, at = mate && `${parentPath(row.path)}/${fold(mate.stem + row.ending)}`;
+    if (!mate?.stem || !at || taken.has(at) || !allowed(mate.stem, row.ending)) continue;
+    taken.add(at);
+    row.stem = mate.stem; row.why = `Goes with “${mate.name}”`;
+  }
   const like = [...styles.values()].length === 1 ? [...styles.values()][0]?.like : undefined;
   return { all, ...(like ? { like } : {}) };
 }

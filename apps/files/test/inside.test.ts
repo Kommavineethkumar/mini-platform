@@ -188,6 +188,12 @@ describe("the names offered", () => {
     expect(withOldName("VID_20260314_103211.mp4", undefined)).toMatchObject({ from: "Date in the old name", time: { h: 10 } });
     expect(withOldName("scan.pdf", undefined)).toBeUndefined();
   });
+  it("keep a photo and its raw file, or a scan and its text, together", () => {
+    const items = ["IMG_1.CR2", "IMG_1.jpg", "scan7.pdf", "scan7.txt", "document.pdf", "document.md"].map((name) => ({ path: name, name, kind: "file" }));
+    const { all } = suggest(items, new Map<string, Found | string>([["IMG_1.CR2", "no"], ["IMG_1.jpg", photo(11)], ["scan7.pdf", "no"], ["scan7.txt", { title: "Lease", from: "First line" }], ["document.pdf", "no"], ["document.md", { title: "Tide times", from: "" }]]), new Map([["", items.map((one) => one.name)]]));
+    expect(all.map((one) => one.stem)).toEqual(["2026-03-14 10.32", "2026-03-14 10.32", "Lease", "Lease", undefined, "Tide times"]);
+    expect(all[0]?.why).toBe("Goes with “IMG_1.jpg”");
+  });
   it("are safe on any disk, not too long, and never one Files keeps closed", () => {
     expect(safeWords("a/b\\c: \"d\" <e>? f*|g...")).toBe("a-b-c - d e f g");
     const [long] = stems([], { "scan.txt": { title: "The long and winding minutes of the harbour committee and the people who came to it in March", from: "" } });

@@ -99,7 +99,7 @@ const flip = async (settings: Record<string, unknown>) => { sdk.settings = setti
 
 const FILES = {
   "2026-01-09 harbour rent.txt": "x", "2026-02-03 bay bakery.txt": "x", ".hidden 1.md": "# Secret plan here",
-  "scan0012.txt": "ACME SUPPLIES LTD\n\nINVOICE\nInvoice date: 14 March 2026\n", "Untitled 3.md": "# Opening checklist\n", "document(4).csv": "a,b\n1,2\n",
+  "scan0012.txt": "ACME SUPPLIES LTD\n\nINVOICE\nInvoice date: 14 March 2026\n", "Untitled 3.md": "# Opening checklist\n", "document(4).csv": "a,b\n1,2\n", "scan9.docx": "PK",
 };
 
 it("has no row, and reads nothing, while the switch is off, and closes when it is turned off", async () => {
@@ -144,7 +144,7 @@ it("shows a name for each weak file in the folder's own style, lets it be change
   await press(go());
   await settle();
   expect(sheet()).toBeNull();
-  expect(files()).toEqual([".hidden 1.md", "2026-01-09 harbour rent.txt", "2026-02-03 bay bakery.txt", "2026-03-14 paper bags.txt", "document(4).csv", "opening checklist.md"].sort());
+  expect(files()).toEqual([".hidden 1.md", "2026-01-09 harbour rent.txt", "2026-02-03 bay bakery.txt", "2026-03-14 paper bags.txt", "document(4).csv", "opening checklist.md", "scan9.docx"].sort());
   expect(line()?.textContent).toContain("Renamed 2 items.");
   await press(buttonIn(line(), "Undo"));
   await settle();
