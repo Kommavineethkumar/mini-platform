@@ -434,7 +434,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .todo-took[data-longest] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
 .todo-added { color: var(--muted); font-style: italic; }
 .todo-plan { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--ink2); }
-.touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; }
+.touch + .touch { border-top: 1px solid var(--hair); }
 .touch .nm { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .touch .s { font-size: var(--fs-meta); color: var(--muted); }
 
