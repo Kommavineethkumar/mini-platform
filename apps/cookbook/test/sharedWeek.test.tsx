@@ -251,6 +251,23 @@ describe("guests at a shared dinner", () => {
     expect(row()).toContain("You are in"); expect(row()).not.toContain("guest");
     await press("Undo"); expect(row()).toContain("You are in, 2 guests come too");
   });
+  it("make it one press for whoever cooks to make enough, and its shopping says for how many that was", async () => {
+    await dinner("a1", "Dal", { serves: 2 }, dal); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open();
+    expect(has("Make Dal for 3")).toBe(false); await press("Add this week to shopping"); await press("Add 1 dish"); expect(row()).toContain("Added to shopping"); expect(row()).not.toContain("shopping for");
+    await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true, guests: 1 }, "kim"); expect(row()).toContain("3 people are in, and it is for 2");
+    // It is in the row already, so the menu does not say it again.
+    await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 3")).toBe(false); await press("More for Dal");
+    await press("Make Dal for 3"); expect(row()).toContain("for 3"); expect(row()).not.toContain("and it is for"); expect(row()).toContain("Added to shopping for 2"); expect(has("Make Dal for 3")).toBe(false);
+    expect(document.activeElement?.closest("[data-meal]")?.getAttribute("data-meal")).toBe("a1");
+    await press("Undo"); expect(row()).toContain("3 people are in, and it is for 2");
+  });
+  it("let anyone else make it enough from the menu, and say what went wrong", async () => {
+    await dinner("a1", "Dal", { serves: 1 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await open();
+    expect(has("Make Dal for 2")).toBe(false); await press("More for Dal");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Make it for 2"); expect(row()).toContain("2 people are in, and it is for 1");
+    team.state.refuse = undefined; await press("More for Dal"); await press("Make it for 2"); expect(row()).not.toContain("and it is for");
+    await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 2")).toBe(false);
+  });
   it("of whoever cooks come without a word that they are in", async () => {
     await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open();
     await press("More for Dal"); await press("Bring guests"); expect(text()).not.toContain("You are in too, then."); await press("Save");

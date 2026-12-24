@@ -55,7 +55,8 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mat
     ? [...notes].filter((n) => n.id !== noteId && n.text.trim()).sort((a, b) => b.updatedAt - a.updatedAt).map((n) => titleOf(n.text)) : []), [kind, notes, noteId]);
   const rows = useMemo((): Row[] => {
     if (!open) return [];
-    if (open.kind === "who") return matchPeople(open.query, mates ?? []).map((who) => ({ key: who.id, label: who.name, who }));
+    // The person who writes comes last: Enter right after "@" gives the to-do to a teammate.
+    if (open.kind === "who") return matchPeople(open.query, [...(mates ?? [])].sort((a, b) => Number(a.me) - Number(b.me))).map((who) => ({ key: who.id, label: who.name, who }));
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
     return matchChoices(open.query, ADD_CHOICES.filter((c) => (c.id === "note" ? notes?.some((n) => n.id !== noteId) : c.id !== "source" || onSource))).map((c) => ({ key: c.id, label: c.label, choice: c }));
   }, [open, titles, notes, noteId, !!onSource, mates]);
@@ -232,7 +233,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mat
                 </div>
               ))}
             </div>
-            {open.kind === "who" && <p class="who-told">They are told once, when the note is saved.</p>}
+            {open.kind === "who" && rows.some((row) => !row.who?.me) && <p class="who-told">They are told once, when the note is saved.</p>}
           </div>
         </Portal>
       )}

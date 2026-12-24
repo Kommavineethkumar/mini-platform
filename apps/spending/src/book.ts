@@ -128,7 +128,7 @@ export const withNew = (list: readonly Category[], fresh: readonly Category[]): 
   [...list.filter((c) => c.id !== OTHER), ...fresh, ...list.filter((c) => c.id === OTHER)];
 
 /** Mini's own apps that write here, by name. The host says which app calls, by its id only, and a name an app gives itself proves nothing. */
-const APPS: Record<string, string> = { "dev.mini.bills": "Bills", "dev.mini.sharedcosts": "Shared costs" };
+const APPS: Record<string, string> = { "dev.mini.bills": "Bills", "dev.mini.sharedcosts": "Shared costs", "dev.mini.agent": "the Agent" };
 export const appName = (id: string): string => (Object.hasOwn(APPS, id) ? APPS[id] ?? "" : "another app");
 
 export const categoryName = (b: Pick<Book, "categories">, id: string): string => b.categories.find((c) => c.id === id)?.name ?? "Other";
