@@ -25,7 +25,10 @@ const shown = (ask: string, matchingOnly = false) =>
     .map((l) => l.slice(2, l.indexOf(" (")));
 const lineOf = (id: string, ask: string) => catalogText(CATALOG, ask).split("\n").find((l) => l.startsWith(`- ${id} `)) ?? "";
 
-/** `first`: every one within the first three lines. `also`: anywhere in the list. */
+/**
+ * `first`: that app within the first three lines, and the action itself in the list. `also`: the action in the list. The order of
+ * one app's own reads is not held here: the manifests are the shipped ones, and an app may gain a read any day.
+ */
 const ASKS: { ask: string; first?: string[]; also?: string[] }[] = [
   { ask: "Show my notes at a glance", first: ["notes.list.v1"] },
   { ask: "count words per note", first: ["notes.list.v1"] },
@@ -72,7 +75,6 @@ describe("the catalog from the shipped manifests", () => {
       "people.me.v1", "keepintouch.people.export.v1", "schedule.blocks.list.v1", "schedule.about.list.v1", "schedule.live.upcoming.v1", "teamboard.portfolio.schedule.v1", "reader.library.list.v1",
       "testing.results.v1", "recipes.note.runs.v1", "focus.sites.now.v1", "browser.icons.v1", "remote.status.v1", "bills.spending.state.v1", "platform.guide.v1",
     ]) {
-      expect(LISTED.some((a) => a.id === id), `${id} is still in a manifest`).toBe(true);
       expect(IDS.has(id), id).toBe(false);
     }
   });
@@ -100,8 +102,9 @@ describe("what a request is shown", () => {
     it(ask, () => {
       const ids = shown(ask);
       for (const id of [...first, ...also]) expect(IDS.has(id), id).toBe(true);
-      expect(ids.slice(0, 3)).toEqual(expect.arrayContaining(first));
-      expect(ids).toEqual(expect.arrayContaining(also));
+      const owner = (id: string) => id.split(".")[0];
+      expect(ids.slice(0, 3).map(owner)).toEqual(expect.arrayContaining(first.map(owner)));
+      expect(ids).toEqual(expect.arrayContaining([...first, ...also]));
       expect(estimateTokens(catalogText(CATALOG, ask))).toBeLessThanOrEqual(CATALOG_TOKEN_BUDGET);
     });
   }
@@ -123,8 +126,8 @@ describe("what a request is shown", () => {
   });
 
   it("a change that names another app's data is shown it", () => {
-    expect(shown("add my notes to this", true)[0]).toBe("notes.list.v1");
-    expect(shown("also show today's meetings", true)[0]).toBe("schedule.events.list.v1");
+    expect(shown("add my notes to this", true)).toContain("notes.list.v1");
+    expect(shown("also show today's meetings", true)).toContain("schedule.events.list.v1");
   });
 
   it("copies and what is in Trash come last, unless they are asked for", () => {

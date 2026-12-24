@@ -198,26 +198,30 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
   }
 
   // One at a time, the best left; each one taken makes its app's others count less.
+  const best = new Map<string, Known<T>>();
+  for (const { a, score } of scored) if (a.door && !a.last && score > (scored.find((s) => s.a === best.get(a.owner))?.score ?? 0)) best.set(a.owner, a);
   const taken = new Map<string, number>();
   const out: T[] = [];
   let top = 0;
   while (scored.length) {
-    let best = 0;
-    let bestScore = -1;
+    let at = 0;
+    let most = -1;
     scored.forEach(({ a, score }, i) => {
       const now = score * AGAIN ** (taken.get(a.owner) ?? 0);
-      if (now > bestScore) {
-        best = i;
-        bestScore = now;
+      if (now > most) {
+        at = i;
+        most = now;
       }
     });
-    if (!top) top = bestScore;
-    if (bestScore < top * CUT) break;
-    const [pick] = scored.splice(best, 1);
+    if (!top) top = most;
+    if (most < top * CUT) break;
+    const [pick] = scored.splice(at, 1);
     if (!pick) break;
     taken.set(pick.a.owner, (taken.get(pick.a.owner) ?? 0) + 1);
     out.push(pick.a.action);
   }
+  // An app that is offered at all is offered its plain way in too: a narrower read ("the next meeting") seldom does alone.
+  for (const [owner, door] of best) if (taken.has(owner) && !out.includes(door.action)) out.push(door.action);
   return out;
 }
 
