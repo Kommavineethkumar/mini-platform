@@ -221,14 +221,6 @@ export function App() {
   const openId = sel.kind === "note" ? sel.id : null;
   const laidOut = useMemo(() => handed !== null && handed === openId && noteBlocks(draft).some((b) => b.kind === "table"), [handed, openId]);
   useEffect(() => { if (handed !== null && handed !== openId) setHanded(null); }, [openId]);
-  const mode: Mode = laidOut && ownMode === "write" ? "preview" : ownMode;
-  const setMode: typeof paintMode = next => {
-    if (composingNote()) return;
-    // What comes next follows from what is on screen.
-    const shown = laidOut && selRef.current.kind === "note" && selRef.current.id === handed;
-    setHanded(null);
-    paintMode((own) => (typeof next === "function" ? next(shown && own === "write" ? "preview" : own) : next));
-  };
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
@@ -302,6 +294,19 @@ export function App() {
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
   const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+  // Someone who may only read opens a note laid out, not as its Markdown. A note they were writing in when that changed stays as it
+  // is, with their words in it, and a mode they pick is kept.
+  const [picked, setPicked] = useState(false);
+  const toRead = useMemo(() => readOnly, [openId]) && readOnly && !picked;
+  const mode: Mode = (laidOut || toRead) && ownMode === "write" ? "preview" : ownMode;
+  const setMode: typeof paintMode = next => {
+    if (composingNote()) return;
+    // What comes next follows from what is on screen.
+    const shown = (laidOut && selRef.current.kind === "note" && selRef.current.id === handed) || toRead;
+    setHanded(null);
+    if (readOnlyRef.current) setPicked(true);
+    paintMode((own) => (typeof next === "function" ? next(shown && own === "write" ? "preview" : own) : next));
+  };
 
   const openingRead = useRef<NoteReading>();
   const drawnOpeningRead = useRef<NoteReading>();
