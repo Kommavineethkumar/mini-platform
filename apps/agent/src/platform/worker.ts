@@ -6,7 +6,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -64,6 +64,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
       for (const c of chunks) yield c as ModelChunk;
     },
+    listModels: async () => asModels(await bounded(ctx.cap("model", "models", {}))),
     async listSkills(context) {
       try {
         return asSkills(await ctx.cap("actions.invoke", "skills", skillContext(context)));
