@@ -5,6 +5,7 @@ import { Session } from "./core/session";
 import { preview, typeName } from "./core/views";
 import { specToText } from "./core/render";
 import { findPage, fromMarkdown, searchPages, toMarkdown } from "./core/notebook";
+import { askedOn } from "./core/questions";
 import { listPages, savePage } from "./pages";
 import { kvOver } from "./store";
 import { READ_CAP, asPage, recentPagesWidget, type MoldableWidget } from "./widgets";
@@ -13,7 +14,7 @@ import { hostGlobals, workspaceOver } from "./workspace";
 import { workerWorkspace } from "./folderGate";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NotebookRunView } from "@mini/sdk/runs";
-import { KEY as NOTE_KEY, cellsOf, checkNoteCaller, keepRun, keptList, noteIdOf, runCells, runKeyOf } from "./noteRuns";
+import { KEY as NOTE_KEY, answersOf, cellsOf, checkNoteCaller, keepRun, keptList, noteIdOf, runCells, runKeyOf } from "./noteRuns";
 
 export type Actions = {
   "moldable.eval.v1": { input: { source: string; view?: string }; output: EvalOutput };
@@ -68,10 +69,14 @@ async function runExamples(input: { page?: string }, ctx: WorkerCtx): Promise<Ac
   if (input?.page && !chosen.length) throw new Error(`No page called "${input.page}"`);
   const session = new Session(hostGlobals(await folderOf(ctx)));
   const failed: { name: string; status: string; error: string }[] = [];
-  for (const page of chosen) for (const s of page!.snippets) {
-    if (s.kind === "text") continue;
-    const { result } = await session.run(s.source, { origin: s.id });
-    if (!result.ok) failed.push({ name: `${page!.title}: script`, status: "fail", error: `${result.error.name}: ${result.error.message} (line ${result.error.line})` });
+  for (const page of chosen) {
+    if (!page) continue;
+    const given = askedOn(page.snippets, (n) => session.knows(n)).values;
+    for (const s of page.snippets) {
+      if (s.kind === "text") continue;
+      const { result } = await session.run(s.source, { origin: s.id, given });
+      if (!result.ok) failed.push({ name: `${page.title}: script`, status: "fail", error: `${result.error.name}: ${result.error.message} (line ${result.error.line})` });
+    }
   }
   const { pass, fail } = await session.examples.runAll();
   const results = session.examples.list().map((e) => ({ name: e.name, status: e.status, ms: e.ms, error: e.error }));
@@ -109,7 +114,7 @@ async function runNotebookNote(input: Actions["moldable.notebook.run.v1"]["input
   if (runKey) await store.set(NOTE_KEY.running + runKey, Date.now()).catch(() => undefined);
   try {
     const stopped = async () => !!runKey && (await store.get<number>(NOTE_KEY.stop + runKey).catch(() => undefined)) != null;
-    const run = await runCells(session, cells, stopped);
+    const run = await runCells(session, cells, stopped, Date.now, answersOf(input.text, session));
     await keepRun(store, noteId, run);
     return run;
   } finally {

@@ -4,10 +4,11 @@
 import { coverLines } from "@mini/kit/src/secretCover";
 import type { CollabRole } from "@mini/types";
 import type { Page, Snippet, SnippetKind } from "./notebook";
+import { readQuestion } from "./questions";
 
 export interface PageEntry { v: 1; title: string; /** Who shared it, as they were called then. */ by: string }
 /** `made`: when it was added, for the order of the snippets nobody has moved. */
-export interface PartEntry { v: 1; kind: SnippetKind; source: string; made: number }
+export interface PartEntry { v: 1; kind: SnippetKind; source: string; made: number; /** Who answered the question it is, as they were called then. Counts only while the room says that person wrote it last. */ who?: { id: string; name: string } }
 export type TeamEntry = PageEntry | PartEntry;
 
 export interface TeamPage extends Page { by: string }
@@ -111,8 +112,9 @@ export const entryBytes = (value: unknown): number => new TextEncoder().encode(J
 
 /** "3 texts, 2 scripts and 1 example". */
 export function countWords(snippets: readonly Snippet[]): string {
-  const parts = (["text", "script", "example"] as const).flatMap((kind) => {
-    const n = snippets.filter((s) => s.kind === kind).length;
+  const kinds = snippets.map((s) => (s.kind === "text" && readQuestion(s.source) ? "question" : s.kind));
+  const parts = (["text", "question", "script", "example"] as const).flatMap((kind) => {
+    const n = kinds.filter((k) => k === kind).length;
     return n ? [`${n} ${kind}${n === 1 ? "" : "s"}`] : [];
   });
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] ?? "no snippets";

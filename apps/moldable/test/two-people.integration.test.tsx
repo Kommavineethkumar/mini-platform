@@ -304,6 +304,43 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await book.removePage(id); await book.close();
   }, 120_000);
 
+  it("Asha asks for a budget, Ben answers, each one's run uses it, a changed answer is told, and one given while away arrives", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const asha = await openTeamBook(minis[0].collab), id = await asha.share({ title: "Costs", snippets: [script("budget * 2")] });
+    const pages = [await openPage(minis[0], "Notebook", "Costs"), await openPage(minis[1], "Notebook", "Costs"), await openPage(minis[2], "Notebook", "Costs")] as const;
+    const [a, b, v] = pages;
+    for (const p of pages) { await p.row("Costs"); await p.says("Shared by Asha."); }
+    const type = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const field = (p: typeof a) => until("the answer's field", () => p.root.querySelector<HTMLInputElement>(".sf-ask input"), 30_000);
+    const answer = async (p: typeof a, value: string) => { type(await field(p), value); await p.press("Save the answer"); };
+    const value = (p: typeof a, want: string) => until(`the value ${want}`, () => p.root.querySelector(".mo-peek code")?.textContent === want, 30_000).catch((e) => { throw new Error(`${e.message}\n${p.root.textContent}`); });
+
+    await a.press("Add snippet"); await a.item("Question for the team…");
+    type(await until("the question", () => document.querySelector<HTMLInputElement>('[role="dialog"] input')), "Budget");
+    await a.inDialog("Add the question");
+    await b.says("Scripts read the answer as budget.", 30_000); await v.says("No answer yet", 30_000);
+    expect(v.root.querySelector(".sf-ask input")).toBeNull();
+
+    await answer(b, "1,200");
+    await a.says("Last changed by Ben", 30_000); await v.says("1,200", 30_000);
+    for (const p of pages) { await p.press("Run page"); await value(p, "2400"); }
+    await answer(a, "1500");
+    for (const p of [b, v]) { await p.says("was 1,200 when this ran, and it is 1,500 now.", 30_000); await value(p, "2400"); }
+    await v.press("Run page"); await value(v, "3000");
+
+    // Away, Ben's answer waits and says so. Back again, it is there for everyone.
+    await until("everyone to have hers", async () => (await field(b)).value === "1500", 30_000);
+    await stopPortal();
+    await answer(b, "1700");
+    await b.says("waiting for a connection", 60_000);
+    await startPortal();
+    await until("one answer for all", async () => (await field(a)).value === (await field(b)).value && !b.root.textContent?.includes("waiting for a connection") && v.root.textContent?.includes("1,700"), 90_000);
+
+    await asha.removePage(id);
+    await asha.close();
+    for (const p of pages) p.close();
+  }, 300_000);
+
   it("Asha changes a page while Ben and Vic are elsewhere: each is told on coming back, Ben puts her old words back, and Vic only reads", async () => {
     const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
     const book = await openTeamBook(minis[0].collab), raw = await minis[1].collab.room(PAGES_ROOM, { presenceMs: 0 });

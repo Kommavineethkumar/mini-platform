@@ -55,6 +55,8 @@ interface Props {
   pins: Pin[];
   /** The snippet as it reads now. */
   source: string;
+  /** Which answers its result comes from now (`answersMark`). */
+  given?: string;
   /** What this person got when they ran it last. */
   run?: SnippetRun;
   session: Session;
@@ -65,11 +67,11 @@ interface Props {
 }
 
 /** The newest is open, the others are a line each. */
-export function Pins({ pins, source, run, session, onRemove, all }: Props) {
+export function Pins({ pins, source, given, run, session, onRemove, all }: Props) {
   const now = sourceMark(source);
   return (
     <section class="sf-pins" aria-label="Pinned results">
-      {pins.map((pin, i) => <PinRow key={pin.key} pin={pin} first={i === 0} older={pin.mark !== now} mine={hasResult(run) ? run : undefined} old={run?.source !== source} session={session} onRemove={pin.mine || all ? onRemove : undefined} />)}
+      {pins.map((pin, i) => <PinRow key={pin.key} pin={pin} first={i === 0} older={pin.mark !== now ? "for an older version of this snippet" : pin.given !== undefined && pin.given !== given && "made with an older answer"} mine={hasResult(run) ? run : undefined} old={run?.source !== source} session={session} onRemove={pin.mine || all ? onRemove : undefined} />)}
     </section>
   );
 }
@@ -77,11 +79,11 @@ export function Pins({ pins, source, run, session, onRemove, all }: Props) {
 const whose = (pin: Pin): string => (pin.mine ? "Pinned by you" : `Pinned by ${pin.by}`);
 
 /** A folded one is not drawn until it is first opened: a snippet can have one from everyone in the team. */
-function PinRow({ first, older, ...body }: BodyProps & { first: boolean; older: boolean }) {
+function PinRow({ first, older, ...body }: BodyProps & { first: boolean; older: string | false }) {
   const [opened, setOpened] = useState(first), { pin } = body;
   return (
     <Disclosure defaultOpen={first} onToggle={() => setOpened(true)} title={whose(pin)}
-      sub={[ago(pin.at), older && "for an older version of this snippet", pin.waiting && "waiting for a connection"].filter(Boolean).join(", ")}>
+      sub={[ago(pin.at), older, pin.waiting && "waiting for a connection"].filter(Boolean).join(", ")}>
       {opened && <PinBody {...body} />}
     </Disclosure>
   );

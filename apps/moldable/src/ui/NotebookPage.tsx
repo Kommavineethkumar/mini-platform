@@ -2,13 +2,15 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, ErrorNote, Field, MenuItem, MenuSep, TextArea, useListMotion } from "@mini/kit";
 import { backlinks, copyPage, copyTitle, fromMarkdown, newSnippet, toMarkdown, type Page, type Snippet, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
-import { countsSaid, pageMark, type PageRun, type TeamRun } from "../core/pageRuns";
+import { countsSaid, isNow, type PageRun, type TeamRun } from "../core/pageRuns";
 import type { Change } from "../core/pageSeen";
+import { answersMark, askedOn, missingSaid, nameProblem, olderSaid, takenOn, usedBy } from "../core/questions";
 import type { Pin } from "../core/pins";
 import { secretLine } from "../core/teamPages";
 import type { TeamBook } from "../teamBook";
 import { tellTeam } from "../teamDid";
 import type { Place, TeamPins } from "../teamPins";
+import { AskTeam } from "./AskTeam";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DiscussButton } from "./DiscussButton";
 import { useFocusAfter, useKeptFocus } from "./hooks";
@@ -76,7 +78,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const [ran, setRan] = useState<PageRun>();
   const [telling, setTelling] = useState<PageRun>();
   const lastRun = useRef(0);
-  const [dialog, setDialog] = useState<"delete" | "import">();
+  const [dialog, setDialog] = useState<"delete" | "import" | "ask">();
   // What a teammate left here, while who looks after the team is asked whether it can go.
   const [clearing, setClearing] = useState<Pin | TeamRun>();
   const [note, setNote] = useState("");
@@ -173,6 +175,20 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     try { say((await services.keepInNotes(toMarkdown(page))) ? "Kept a copy in Notes as a notebook note. Run it from there." : "Not kept in Notes."); }
     catch { say("Could not hand the page to Notes."); }
   };
+  const asked = useMemo(() => askedOn(page.snippets, (n) => session.knows(n)), [page.snippets, session]);
+  const saveAnswer = async (id: string, source: string, over: string): Promise<string | null> => {
+    if (!book) { edits?.write(id, source, over); return null; }
+    const problem = await book.answer(page.id, id, source, over);
+    if (!problem) say(book.status === "offline" ? "Your answer is kept on this device. Your team gets it when you are online again." : "Saved the answer.", () => void swap(id, over, source, () => "Undone.", true));
+    return problem;
+  };
+  const addQuestion = async (source: string) => {
+    if (!book) return;
+    const id = await book.ask(page.id, source);
+    setDialog(undefined);
+    landing.current = { id };
+    say("");
+  };
   const startPin = (id: string) => { const run = runs[id]; if (hasResult(run)) setPinning({ part: id, run }); };
   // Only with the pages in full view: a page that is still on its way is not gone.
   const isGone = (at: Place) => { const there = book?.page(at.page); return book?.status === "live" && (!there || (at.part !== undefined && !there.snippets.some((s) => s.id === at.part))); };
@@ -195,7 +211,6 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     const run = await runPage(page.snippets);
     if (mine === lastRun.current) setRan(run);
   };
-  const mark = useMemo(() => shared && pageMark(page.snippets), [!shared, page.snippets]);
   const onPage = (selector: string) => list.current?.closest(".sf-page")?.querySelector<HTMLElement>(selector);
   const shareRun = async (entry: Parameters<TeamPins["shareRun"]>[1]) => {
     focusAfter(() => onPage(".sf-ran button"));
@@ -240,7 +255,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           <MenuButton icon="plus" label="Add snippet">
             {(close) => ADD.map(([kind, label]) => (
               <MenuItem onClick={() => { close(); insert(newSnippet(kind), page.snippets.length, true); }}>{label}</MenuItem>
-            ))}
+            )).concat(shared ? <MenuItem onClick={() => { close(); setDialog("ask"); }}>Question for the team…</MenuItem> : [])}
           </MenuButton>
         )}
         <MenuButton icon="more" label="More" iconOnly>
@@ -272,7 +287,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       )}
       {runsHere.length > 0 && <PageRuns runs={runsHere} snippets={page.snippets} onGo={goTo} onRemove={pinned?.canWrite ? unshareRun : undefined} all={pinned?.manages} />}
       {/* Not for a page whose scripts have changed since: running it again gives the one to tell of. */}
-      {ran && ran.scripts > 0 && pinned?.canWrite && ran.mark === mark && (
+      {ran && ran.scripts > 0 && pinned?.canWrite && isNow(ran, page.snippets) && (
         <div class="sf-note sf-ran-mine"><p class="sf-muted">For you, {countsSaid(ran)}.</p><Button size="sm" onClick={() => setTelling(ran)}>Share how it ran…</Button></div>
       )}
       <div class="sf-note"><p role="status" class="sf-muted">{back ? "" : note}</p>{(undo || (gone && !back)) && edits && <Button size="sm" kind="ghost" onClick={undo ? undo.run : undoDelete}>Undo</Button>}</div>
@@ -283,9 +298,13 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       {shared && <MadeViews from={session} mine={services.session} />}
       <div ref={list} class="sf-snips">
         {page.snippets.map((s, i) => {
+          const question = asked.questions.get(s.id), ranHere = runs[s.id];
           const change = showing && book ? news.find((c) => c.id === s.id) : undefined;
           return <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
-            onRun={() => void run(s)} session={session} onInspect={inspect} onOpenTitle={onOpenTitle}
+            onRun={() => void run(s, page.snippets)}
+            asks={question && { question, source: s.source, problem: asked.problems.get(s.id), last: book?.last(page.id, s.id), onAnswer: edits ? (source, over) => saveAnswer(s.id, source, over) : undefined }}
+            answers={asked.questions.size > 0 || ranHere?.used.size ? { older: ranHere ? olderSaid(ranHere.used, asked) : "", missing: ranHere ? missingSaid(ranHere.used, asked) : "", given: pinned?.of(page.id, s.id).some((x) => x.given) ? answersMark(usedBy(s, page.snippets, asked)) : undefined } : undefined}
+            session={session} onInspect={inspect} onOpenTitle={onOpenTitle}
             edits={edits ? { write: (source, from) => edits.write(s.id, source, from), move: (by) => edits.move(s.id, by), duplicate: () => duplicate(i), remove: () => remove(i) } : undefined}
             shared={book && {
               start: landing.current?.id === s.id && !!landing.current.write, writer: book.writer(page.id, s.id), note: book.notes.get(s.id), problem: book.problem(page.id, s.id),
@@ -310,6 +329,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       {telling && shared && pinned && (
         <ShareRun run={telling} snippets={page.snippets} me={pinned.me} team={shared.team} offline={pinned.status === "offline"} again={runsHere.some((r) => r.mine)}
           onShare={shareRun} onClose={() => setTelling(undefined)} />
+      )}
+      {dialog === "ask" && shared && book && (
+        <AskTeam team={shared.team} offline={book.status === "offline"} onAdd={addQuestion} onClose={() => setDialog(undefined)}
+          taken={(n) => nameProblem(n, (x) => session.knows(x)) || takenOn(page.snippets, n)} />
       )}
       {dialog === "delete" && own && <ConfirmDialog title="Delete this page?" message={`"${title}" and its snippets will be removed.`} confirm="Delete page" onConfirm={own.onDelete} onCancel={() => setDialog(undefined)} />}
       {dialog === "delete" && shared && (
