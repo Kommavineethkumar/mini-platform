@@ -262,6 +262,10 @@
       "types": "./src/source.ts",
       "default": "./src/source.ts"
     },
+    "./passages": {
+      "types": "./src/passages.ts",
+      "default": "./src/passages.ts"
+    },
     "./onBoards": {
       "types": "./src/onBoards.ts",
       "default": "./src/onBoards.ts"

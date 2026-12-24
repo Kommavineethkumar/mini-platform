@@ -21,6 +21,8 @@ export interface Added {
   import: string; added: number; here: number; from: Tool;
   /** Set when pictures came along: how many are in the folder, how many were not kept, and why. */
   pictures?: { there: number; left: number; why: string };
+  /** What was added, where that is not whole notes. */
+  said?: string;
   /** The person stopped it. */
   stopped?: true;
   /** Set when it ended early: what went wrong. What was added before stays, and can be taken back. */

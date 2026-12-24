@@ -14,12 +14,12 @@ document.body.append(host);
 afterEach(() => render(null, host));
 
 const copy = vi.fn(), save = vi.fn<(d: CiteDetails | null) => Promise<boolean>>(async () => true);
-function Harness({ found, keeps = true, madeIn }: { found: CiteDetails; keeps?: boolean; madeIn?: string }) {
+function Harness({ found, keeps = true, madeIn, given }: { found: CiteDetails; keeps?: boolean; madeIn?: string; given?: boolean }) {
   const [style, setStyle] = useState<CiteStyle>("apa"), [own, setOwn] = useState<CiteDetails | null>(null), details = own ?? found;
-  const api: CiteApi = { details, own: !!own, keeps, madeIn, style, setStyle, save: async (d) => { const ok = await save(d); if (ok) setOwn(d); return ok; }, text: () => formatCitation(details, style) };
+  const api: CiteApi = { details, own: !!own, given: !!given && !own, keeps, madeIn, style, setStyle, save: async (d) => { const ok = await save(d); if (ok) setOwn(d); return ok; }, text: () => formatCitation(details, style) };
   return <CiteSection api={api} onCopy={copy} />;
 }
-const show = async (found: CiteDetails, more: { keeps?: boolean; madeIn?: string } = {}) => { await act(async () => { render(<Harness key={Math.random()} found={found} {...more} />, host); }); };
+const show = async (found: CiteDetails, more: { keeps?: boolean; madeIn?: string; given?: boolean } = {}) => { await act(async () => { render(<Harness key={Math.random()} found={found} {...more} />, host); }); };
 const button = (t: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === t);
 const press = async (t: string) => { await act(async () => { const b = button(t); if (!b) throw new Error(`${t} is not there`); b.click(); }); await act(async () => { await Promise.resolve(); }); };
 const field = (label: string) => { const l = [...host.querySelectorAll("label")].find((x) => x.textContent === label); return host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[id="${l?.htmlFor}"]`); };
@@ -52,6 +52,13 @@ describe("Citation in Properties", () => {
     await press("Edit details"); await press("Use what the PDF says");
     expect(save).toHaveBeenLastCalledWith(null);
     expect(host.querySelector(".cite-text")?.textContent).toBe("Tides. (n.d.).");
+  });
+  it("says when the details come from a file of references, and goes back to the PDF's own", async () => {
+    save.mockClear();
+    await show({ title: "Tides", year: "2019" }, { given: true });
+    expect([...host.querySelectorAll(".cite-hint")].map((x) => x.textContent)).toEqual(["There is no author yet.", "These details come from the references file you brought in."]);
+    await press("Edit details"); await press("Use what the PDF says");
+    expect(save).toHaveBeenCalledExactlyOnceWith(null);
   });
   it("saves nothing that does not read, says so by the field, and says when a save failed", async () => {
     save.mockClear();
