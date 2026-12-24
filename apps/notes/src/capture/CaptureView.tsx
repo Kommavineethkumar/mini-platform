@@ -417,7 +417,7 @@ function Nothing() {
 }
 
 /** A small searchable list of the notes edited last. One Tab stop for the field, arrows move through the rows. */
-function NotePicker({ store, value, onPick, disabled }: { store: CaptureStore; value: Target | null; onPick: (t: Target | null) => void; disabled?: boolean }) {
+export function NotePicker({ store, value, onPick, disabled }: { store: Pick<CaptureStore, "recent" | "search">; value: Target | null; onPick: (t: Target | null) => void; disabled?: boolean }) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Target[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);

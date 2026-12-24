@@ -26,6 +26,7 @@ export const DETAILS_ITEM = "details";
 export const DETAILS_ROW = "menu:details";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
+export const TAKE_NOTES_ITEM = "menu:takeNotes";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
 export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
@@ -175,6 +176,7 @@ const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", ic
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
+  { id: TAKE_NOTES_ITEM, label: "Take notes beside this", icon: "beside" },
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
   { id: "page:recipe", label: "Run a recipe on this page…", icon: "play" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).

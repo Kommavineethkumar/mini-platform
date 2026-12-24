@@ -1,0 +1,54 @@
+// "Take notes beside this" for the open PDF (@mini/sdk/readingNote): the row that opens its note, and "Add to “…”" for the words
+// selected on its pages, in the More menu and on Mini's card beside the selection. The Reader hands Notes the words, the PDF's
+// title, path and page, and nothing else of it; Notes keeps the choice and writes. A PDF picked from the computer has no path to
+// come back to, so it is not offered.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini, SELECTION_ADD } from "@mini/sdk";
+import { addToWords, readingNotes, type Reading, type ReadingNotesHost } from "@mini/sdk/readingNote";
+import { MAX_SHARED_TEXT } from "../notesHandoff";
+
+export interface ReadingDoc { path: string; title: string; page: number; web?: string }
+/** The words selected on the pages, and the first page they are on. */
+export interface Chosen { text: string; from: number }
+
+/** A page breaks its lines at the margin, not where a sentence ends; an empty line is a new paragraph. */
+export const paragraphsOf = (text: string): string => text.slice(0, MAX_SHARED_TEXT).split(/\n[ \t]*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
+
+/** The PDF as Notes takes it, at `page`. Null without a path. Pure. */
+export const readingFor = (d: ReadingDoc, page = d.page): Reading | null => (d.path ? { path: d.path, page, title: d.title.slice(0, 200), ...(d.web ? { web: d.web } : {}) } : null);
+
+export interface ReadingNoteRows { /** Open the note beside the PDF. */ open?: () => void; /** The words now selected can go in this note. */ add?: { words: string; run(): void } }
+
+export function useReadingNote(doc: ReadingDoc, chosen: () => Chosen | null, host: ReadingNotesHost = mini as unknown as ReadingNotesHost): ReadingNoteRows {
+  const [, draw] = useState(0);
+  const last = useRef({ doc, chosen }); last.current = { doc, chosen };
+  const notes = useMemo(() => readingNotes(host, () => {
+    draw((n) => n + 1);
+    // Words may be selected already: the card beside them is told of the note the same way as of a new selection.
+    document.dispatchEvent(new Event("selectionchange"));
+  }), []);
+  const add = async (): Promise<{ ok: boolean }> => {
+    const { doc: d, chosen: pick } = last.current, at = pick(), words = at && paragraphsOf(at.text), r = at && readingFor(d, at.from);
+    if (!r || !words) return { ok: false };
+    return { ok: await notes.add(r, words) };
+  };
+  useEffect(() => {
+    const m = mini as Partial<typeof mini>;
+    const offFrom = m.ui?.selectionFrom?.(({ editable }) => {
+      const { doc: d, chosen: pick } = last.current;
+      // Only words of the PDF itself: not a name in the sidebar, a comment or a search.
+      if (editable || !d.path || !pick()) return null;
+      const note = notes.at(readingFor(d));
+      return note ? { addTo: { name: note.title || "Untitled", ...(note.team ? { shared: true } : {}) } } : null;
+    });
+    const offAdd = m.handle?.(SELECTION_ADD, () => add());
+    const offCtx = m.on?.("context", () => { notes.forget(); draw((n) => n + 1); });
+    return () => { offFrom?.(); offAdd?.(); offCtx?.(); notes.stop(); };
+  }, []);
+  // Asked once as the PDF opens, so the first selection has its row.
+  useEffect(() => { if (doc.path) void notes.look(readingFor(last.current.doc)); }, [doc.path]);
+  const r = readingFor(doc);
+  if (!r) return {};
+  const note = notes.at(r);
+  return { open: () => notes.open(r), ...(note ? { add: { words: addToWords(note), run: () => void add() } } : {}) };
+}

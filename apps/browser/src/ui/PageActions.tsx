@@ -4,6 +4,7 @@ import { SEND_TO } from "@mini/sdk/sendTo";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
+import { TAKE_NOTES, addToNote, readingOfTab, takeNotesBeside, useAddToNote } from "../readingNote";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
@@ -72,12 +73,18 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   // Never on a private tab, whose words no other app gets.
   const sendSelection = <MenuItem icon="send" sub="The words you selected" onClick={() => run("sendSelection")}>{SEND_TO}</MenuItem>;
   const isPrivate = !!tabs.value.tabs.find((t) => t.id === tabId)?.private;
-  if (part === "daily") return <>{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
+  // The note taken beside this page (readingNote.ts) is where its words most likely go: at rest, once one is chosen.
+  const addTo = useAddToNote(tabId, part === "rest" ? undefined : selection);
+  const addRow = addTo && !!selection && <MenuItem icon="note" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed); }}>{addTo}</MenuItem>;
+  const canTake = !!readingOfTab(tabs.value.tabs.find((t) => t.id === tabId));
+  if (part === "daily") return <>{addRow}{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
   // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
   const selectionRows = part === "rest" ? !!selection : selection === undefined || !!selection;
   return <>
+    {part === "all" && addRow}
     {part === "all" && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
+    {canTake && <MenuItem icon="beside" onClick={() => { if (claim()) takeNotesBeside(tabId); }}>{TAKE_NOTES}</MenuItem>}
     <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
     {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>

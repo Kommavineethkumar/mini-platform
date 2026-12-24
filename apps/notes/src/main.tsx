@@ -13,6 +13,8 @@ import { watchPremended } from "./premended";
 import { CaptureView } from "./capture/CaptureView";
 import { ALL_NOTES_ROW } from "./openRow";
 import { ABOUT_VIEW, AboutPanel } from "./about/AboutPanel";
+import { BesideView } from "./beside/BesideView";
+import { BESIDE_VIEW } from "./beside/port";
 import "./styles.css";
 
 /**
@@ -45,7 +47,8 @@ mini.ready().then(
     if (mini.view?.id === "capture") { rowsElsewhere(); render(<CaptureView />, root); return; }
     // "Kept about this" (view `about`): the panel beside another app, not the notes workspace.
     if (mini.view?.id === ABOUT_VIEW) { render(<AboutPanel />, root); return; }
-    render(<App />, root); watchSeams(); watchPointParts();
+    // "Take notes beside this" (view `beside`): Notes with a strip that says which note the page's or PDF's words go to.
+    render(mini.view?.id === BESIDE_VIEW ? <BesideView /> : <App />, root); watchSeams(); watchPointParts();
   },
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explain(e); root.append(p); },
 );

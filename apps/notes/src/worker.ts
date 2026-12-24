@@ -22,6 +22,7 @@ import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
 import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
@@ -502,6 +503,15 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   read: async (ids) => new Map([...await readMany(ctx, ids.map((id) => KEY_PREFIX + id))].flatMap(([key, n]) => (isNote(n) ? [[key.slice(KEY_PREFIX.length), n]] : []))),
   keep: async (note, nextText) => { await revs.keep(ctx, note, nextText, ctx.context.workspace, true); },
   publish: () => publishSidebar(ctx),
+});
+
+/** How "Take notes beside this" reads and changes a note (beside/serve.ts): through the update action, only while it is as it was read. */
+const besideStore = (ctx: WorkerCtx): BesideStore => ({
+  read: async (id) => (await kv.get(ctx, id, ctx.context.workspace)) ?? null,
+  write: async (note, text) => {
+    try { await worker["notes.update.v1"]({ id: note.id, text, expectedUpdatedAt: note.updatedAt, expectedWorkspace: ctx.context.workspace }, ctx); return true; }
+    catch (e) { if ((e as Error)?.message === CHANGED_SINCE) return false; throw e; }
+  },
 });
 
 /** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
@@ -1020,6 +1030,11 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     if (report.imported.length) await publishSidebar(ctx);
     return report;
   },
+
+  // "Take notes beside this" (beside/): the note a page or PDF writes into, for the Browser and the Reader.
+  "notes.beside.find.v1": (input, ctx) => findBeside(input, ctx, besideStore(ctx)),
+  "notes.beside.add.v1": (input, ctx) => addBeside(input, ctx, besideStore(ctx)),
+  "notes.beside.undo.v1": (input, ctx) => undoBeside(input, ctx, besideStore(ctx)),
 
   // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
   // looked up through the index (a note cites it by writing its path); a page or a chat reads the whole library a

@@ -37,6 +37,16 @@
       "unlisted": true
     },
     {
+      "id": "beside",
+      "title": "Notes beside a page or PDF",
+      "slots": [
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "pane",
+      "unlisted": true
+    },
+    {
       "id": "about",
       "title": "Kept about this",
       "slots": [
@@ -1789,6 +1799,143 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.find.v1",
+      "title": "Find the note beside a page or PDF",
+      "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The page or PDF to answer the note of"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "object",
+            "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.add.v1",
+      "title": "Add words to the note beside a page or PDF",
+      "description": "For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. Quotes from one place share one source line, and the same words are added once. To write in a note, an agent uses notes.append.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "reading": {
+            "type": "object",
+            "description": "The page (url, title) or the PDF (path, page, title and, when it came from the web, web) the words are from"
+          },
+          "text": {
+            "type": "string",
+            "description": "The words"
+          }
+        },
+        "required": [
+          "reading",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "added",
+              "there",
+              "view",
+              "none",
+              "closed"
+            ],
+            "description": "added; there: the note has these words from this place; view: a team's note, which the Notes view writes; none: no note is chosen; closed: the note is marked so that other apps only read it"
+          },
+          "note": {
+            "type": "object",
+            "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          },
+          "undo": {
+            "type": "string",
+            "description": "For notes.beside.undo.v1"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.undo.v1",
+      "title": "Take back the last words added beside a page or PDF",
+      "description": "Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The undo the words were added with"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {

@@ -183,6 +183,14 @@
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
     },
+    "./readingNote": {
+      "types": "./src/readingNote.ts",
+      "default": "./src/readingNote.ts"
+    },
+    "./selection": {
+      "types": "./src/selection.ts",
+      "default": "./src/selection.ts"
+    },
     "./source": {
       "types": "./src/source.ts",
       "default": "./src/source.ts"

@@ -857,9 +857,12 @@
     {
       "id": "actions.invoke",
       "actions": [
-        "files.pdf.keep.v1"
+        "files.pdf.keep.v1",
+        "notes.beside.find.v1",
+        "notes.beside.add.v1",
+        "notes.beside.undo.v1"
       ],
-      "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
+      "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs). Add words you select to the note you take beside a PDF, in Notes, when you press Add, and take them back when you press Undo"
     },
     {
       "id": "portal.api",
@@ -867,7 +870,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, and the Browser when you choose Open the web page"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Take notes beside this or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",
