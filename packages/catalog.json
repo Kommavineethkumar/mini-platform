@@ -27253,14 +27253,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "ff6e15e8726dc681456f292ce496f8edbd8e3b81ab743ed0ce409ef1d001284d",
     "size": 419845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41257,14 +41257,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "sha256": "b439cb86823b084737f22bb3e5db0f9f5913d11fd54e40d5d49b1d2e43be5ddf",
     "size": 652857,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.31.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58919,14 +58919,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "bed12d99d14823b2822f51d060a7ab46c2b3994815dea7ecc30b105d868847d4",
     "size": 571595,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
