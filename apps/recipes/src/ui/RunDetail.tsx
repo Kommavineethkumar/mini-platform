@@ -30,7 +30,7 @@ function Different({ d, tz, many }: { d: RunDiff | null; tz: number; many: boole
       {shown.length > 0 && (
         <ul class="rd-changes">
           {shown.map(({ step, change }, i) => (
-            <li key={i} data-change={change.kind}><Icon name={MARK[change.kind]} size={11} /><span class="rv-text">{many ? <span class="rv-quiet">{step}. </span> : null}{changeWords(change)}</span></li>
+            <li key={i} data-change={change.kind}><Icon name={MARK[change.kind]} size={12} /><span class="rv-text">{many ? <span class="rv-quiet">{step}. </span> : null}{changeWords(change)}</span></li>
           ))}
         </ul>
       )}

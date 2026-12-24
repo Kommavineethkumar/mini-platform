@@ -88,7 +88,7 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
       { do: "run", title: "Run now", icon: "play", key: "Mod+Shift+R", action: "recipes.routine.run.v1", input: { id: r.id }, after: "stay" },
       r.enabled
         ? { do: "run", title: "Pause routine", icon: "pause", key: "Mod+Shift+P", action: "recipes.routine.pause.v1", input: { id: r.id }, after: "refresh" }
-        : { do: "run", title: "Resume routine", icon: "refresh", key: "Mod+Shift+P", action: "recipes.routine.resume.v1", input: { id: r.id }, after: "refresh" },
+        : { do: "run", title: "Resume routine", icon: "play", key: "Mod+Shift+P", action: "recipes.routine.resume.v1", input: { id: r.id }, after: "refresh" },
       { do: "run", title: "Delete routine", icon: "trash", tone: "danger", action: "recipes.routine.delete.v1", input: { id: r.id }, after: "refresh" },
     ],
   };

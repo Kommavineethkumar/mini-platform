@@ -94,7 +94,7 @@ function Entry({ e, onOpen }: { e: WeekEntry; onOpen: (id: string) => void }) {
       <span class="wk-what">
         <span class="wk-name">{e.label}</span>
         {e.own && <span class="wk-sub">{e.own}</span>}
-        {ran && <span class="wk-sub wk-ran"><Icon name={ran.icon} size={11} color={e.ran === "ok" ? "var(--ok-ink)" : undefined} />{ran.word}{e.byHand ? ", run by hand" : ""}</span>}
+        {ran && <span class="wk-sub wk-ran"><Icon name={ran.icon} size={12} color={e.ran === "ok" ? "var(--ok-ink)" : undefined} />{ran.word}{e.byHand ? ", run by hand" : ""}</span>}
       </span>
     </button>
   );
@@ -119,7 +119,7 @@ function Day({ d, now, clock, onOpen }: { d: WeekDay; now: number; clock: string
         {d.today && !quiet && past === d.entries.length && past > 0 && !d.bands.length && <div class="wk-sub">Nothing more today</div>}
         {d.bands.map((b) => (
           <button key={b.id} type="button" class={`wk-band${b.failed ? " bad" : ""}`} title={`${b.label}: open it in the list`} aria-label={`${b.label}, ${bandWords(b, d.today)}`} onClick={() => onOpen(b.id)}>
-            <Icon name="refresh" size={11} /><span class="wk-what"><span class="wk-name">{b.label}</span><span class="wk-sub">{bandWords(b, d.today)}</span></span>
+            <Icon name="refresh" size={12} /><span class="wk-what"><span class="wk-name">{b.label}</span><span class="wk-sub">{bandWords(b, d.today)}</span></span>
           </button>
         ))}
       </div>
@@ -157,7 +157,7 @@ export function Week({ rows, onOpen, onList, onRecipes }: { rows: RoutineRow[]; 
           <h3 class="wk-date">When something happens</h3>
           {week.events.map((e) => (
             <button key={e.id} type="button" class="wk-band" title={`${e.label}: open it in the list`} aria-label={`${e.label}, ${e.what}`} onClick={() => onOpen(e.id)}>
-              <Icon name="zap" size={11} /><span class="wk-what"><span class="wk-name">{e.label}</span><span class="wk-sub">{e.what}</span></span>
+              <Icon name="zap" size={12} /><span class="wk-what"><span class="wk-name">{e.label}</span><span class="wk-sub">{e.what}</span></span>
             </button>
           ))}
         </section>

@@ -29,7 +29,7 @@ export function PickRecipe({ thing, recipes, installed, catalogue, onPick, onMak
               <button type="button" class="pk-row" onClick={() => onPick(r)}>
                 <span class="pk-what"><span class="pk-t">{r.title}</span>{r.description && <span class="pk-d">{r.description}</span>}</span>
                 <AppTiles recipe={r} installed={installed} catalogue={catalogue} size={20} />
-                <Icon name="right" size={13} />
+                <Icon name="right" size={14} />
               </button>
             </li>
           ))}

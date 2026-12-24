@@ -17,14 +17,14 @@ export function BeforeRun({ recipe, noModel, actions, installed }: { recipe: Rec
     <div class="rc-apps rc-before">
       {noModel && (
         <div class="rc-app">
-          <span class="rc-tile agent"><Icon name="agent" size={13} /></span>
+          <span class="rc-tile agent"><Icon name="agent" size={14} /></span>
           <span class="grow">Needs a model<span class="rc-sub">Mini's agent does part of this, with a model you choose.</span></span>
           <Button size="sm" kind="primary" onClick={connectModel}>Connect a model</Button>
         </div>
       )}
       {open.map((a) => (
         <div class="rc-app" key={a}>
-          <span class="rc-tile"><Icon name={appInfo(a).icon} size={13} /></span>
+          <span class="rc-tile"><Icon name={appInfo(a).icon} size={14} /></span>
           <span class="grow">Keep {withThe(a)} open while it runs</span>
           <Button size="sm" onClick={() => mini.ui.openView({ app: a, view: "main", slot: "pane" })}>Open {withThe(a)}</Button>
         </div>
