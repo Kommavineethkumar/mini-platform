@@ -2,9 +2,13 @@
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
 import { addDays, dateOf, openParam, setTodo, withoutDate, type Todo } from "./model";
 
-/** Notes the widget looks through, the ones edited last first, and the text it reads at most: a glance has 50 ms to work with. */
+/**
+ * How far the widget looks, because a glance has 50 ms to work with: the notes edited last, the text it fetches at most, and
+ * the text of notes with an open box, whose every line is gone through.
+ */
 export const WIDGET_NOTES = 200;
-export const WIDGET_TEXT = 400_000;
+export const WIDGET_TEXT = 600_000;
+export const WIDGET_LINES_TEXT = 120_000;
 /** Longer lines are shown cut short and are ticked in their note: a widget's button does not carry a page of text. */
 const TICK_MOST = 500;
 

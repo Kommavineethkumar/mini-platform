@@ -47,6 +47,16 @@ describe("To-dos in notes, the widget", () => {
   });
 });
 
+describe("how far the widget looks", () => {
+  it("stops at a bounded amount of text, newest notes first, and says there is more", async () => {
+    const { ctx } = fakeCtx();
+    for (let i = 0; i < 6; i++) { vi.setSystemTime(new Date(2026, 11, 24, 10, i)); await worker["notes.create.v1"]({ text: `Note ${i}\n- [ ] To-do ${i}\n${"words ".repeat(8000)}` }, ctx); }
+    const w = await worker["notes.widget.todos.v1"](undefined, ctx);
+    expect(w.items?.map((i) => i.title)).toEqual(["To-do 5", "To-do 4", "To-do 3"]);
+    expect(w.glance.text).toBe("3+ open to-dos");
+  });
+});
+
 describe("what the widget does to a note", () => {
   it("ticks a to-do, takes it back, and leaves a note alone that no longer has it", async () => {
     const { ctx } = fakeCtx();

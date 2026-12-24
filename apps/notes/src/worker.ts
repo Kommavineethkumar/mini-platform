@@ -12,7 +12,7 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
-import { TODO_NOTE_KEY, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
+import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -491,16 +491,22 @@ async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo
   const keys = all.slice(0, WIDGET_NOTES);
   const read = manyReader(ctx);
   const todos: Todo[] = [];
-  let left = WIDGET_TEXT;
-  let i = 0;
-  for (; i < keys.length && left > 0; i += MANY_BATCH) {
+  let text = WIDGET_TEXT, boxed = WIDGET_LINES_TEXT, seen = 0;
+  for (let i = 0; i < keys.length && text > 0 && boxed > 0; i += MANY_BATCH) {
     const window = keys.slice(i, i + MANY_BATCH);
     const got = await read(window);
-    const notes = window.map((k) => got.get(k)).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
-    for (const n of notes) left -= n.text.length;
-    todos.push(...todosIn(notes, today));
+    for (const k of window) {
+      if (text <= 0 || boxed <= 0) break;
+      seen++;
+      const n = got.get(k) as Note | undefined;
+      if (!isNote(n) || isTrashed(n) || typeof n.text !== "string") continue;
+      text -= n.text.length;
+      if (!n.text.includes("[ ]")) continue;
+      boxed -= n.text.length;
+      todos.push(...todosIn([n], today));
+    }
   }
-  return { todos, more: i < keys.length || (page?.total ?? all.length) > keys.length };
+  return { todos, more: seen < keys.length || (page?.total ?? all.length) > keys.length };
 }
 
 const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
