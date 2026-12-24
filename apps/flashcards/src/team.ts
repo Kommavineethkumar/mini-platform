@@ -177,7 +177,7 @@ export function freeName(name: string, where: string, taken: readonly string[]):
 
 export interface Incoming {
   /** Cards of the shared deck that are new or changed since the last time, in any number of parts. */
-  cards: readonly ({ id: string; /** The person wrote it, on another computer it may be. */ mine?: boolean } & Pair)[];
+  cards: readonly ({ id: string; /** The person wrote it, on another computer it may be. */ mine?: boolean; /** Just what this copy sent. */ sent?: boolean } & Pair)[];
   /** With the last part: every card the shared deck has now, and its name. */
   all?: { ids: readonly string[]; name: string };
   /** False for someone who may only look: then nothing is sent. */
@@ -186,8 +186,9 @@ export interface Incoming {
   taken: readonly string[];
   newId: () => string;
 }
-/** What the workspace does not have yet. `here`: cards that stay only in this copy, for lack of room or of a right to write. */
-export interface Outgoing { set: ({ id: string } & Pair)[]; del: string[]; name?: string; here: number }
+/** What the workspace does not have yet. `here`: cards that stay only in this copy, for lack of room or of a right to write.
+ *  `lost`: what the person had changed here and not sent, where the workspace's words stand now. */
+export interface Outgoing { set: ({ id: string } & Pair)[]; del: string[]; name?: string; here: number; lost?: ({ id: string } & Pair)[] }
 
 const remark = (book: Book, card: Card, shared: Mark, pair: Pair = card): Card => replaceCard(book, { ...card, front: pair.front, back: pair.back, shared });
 
@@ -196,6 +197,7 @@ export function bringTogether(book: Book, { cards, all, write, taken, newId }: I
   if (!team) throw new Refusal("This deck is not shared any more.", "conflict");
   const { edits } = team, own = new Map<string, Card>(), alone = new Map<string, Card>(), gone = new Set(team.gone);
   for (const c of allCards(book)) if (c.shared) own.set(c.shared.id, c); else alone.set(pairKey(c), c);
+  const lost: NonNullable<Outgoing["lost"]> = [];
   for (const theirs of cards) {
     if (gone.has(theirs.id)) continue;
     const as = saying(theirs), mark = { id: theirs.id, as }, mine = own.get(theirs.id);
@@ -207,11 +209,12 @@ export function bringTogether(book: Book, { cards, all, write, taken, newId }: I
       if (past) team.past = team.past.filter((p) => p !== past); else if (!theirs.mine) hear(team, theirs.id, "added");
       own.set(theirs.id, card);
     } else if (mine.shared?.as !== as) {
-      if (saying(mine) === as) own.set(theirs.id, remark(book, mine, mark));
-      else if (mine.shared?.as) { own.set(theirs.id, remark(book, mine, mark, theirs)); if (!theirs.mine) hear(team, theirs.id, "changed"); }
+      // Changed here once more while the words before it were on their way: the change goes next.
+      if (saying(mine) === as || theirs.sent) own.set(theirs.id, remark(book, mine, mark));
+      else if (mine.shared?.as) { if (saying(mine) !== mine.shared.as) lost.push({ id: theirs.id, front: mine.front, back: mine.back }); own.set(theirs.id, remark(book, mine, mark, theirs)); if (!theirs.mine) hear(team, theirs.id, "changed"); }
     }
   }
-  const out: Outgoing = { set: [], del: [], here: 0 };
+  const out: Outgoing = { set: [], del: [], here: 0, ...(lost.length ? { lost } : {}) };
   if (all) {
     const there = new Set(all.ids);
     for (const mine of own.values()) {

@@ -37,7 +37,8 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
   if (!team || !link || !room || room.scope.key !== link.place || rs.status === "access-removed") return undefined;
   const { me, who, place } = team;
   const away = () => new Error(`${place} cannot be reached right now. Try again in a moment.`);
-  const put = async (id: string, v: Left | undefined) => { try { if (v) await room.update(id, v); else if (room.get(id)) await room.remove(id); } catch { throw away(); } };
+  /** Answers with the number of the change, 0 for nothing there. */
+  const put = async (id: string, v: Left | undefined) => { try { if (v) return (await room.update(id, v)).seq; if (room.get(id)) await room.remove(id); return 0; } catch { throw away(); } };
   return {
     place, me, mayWrite: !!me && !rs.readOnly && rs.status === "live",
     of: (card) => waysOf(rs.entries, card),
@@ -51,8 +52,12 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
     check: (card) => checkOf(rs.entries, card.id, card),
     setCheck: async (card, to) => {
       const id = checkEntry(card.id), was = room.get(id)?.value, as = saying(card);
-      await put(id, to === null ? undefined : to === "right" ? { right: dayOf(Date.now()), from: me, who, as } : { ask: tidyWay(to.ask), from: me, who, as });
-      return () => put(id, was);
+      const now = await put(id, to === null ? undefined : to === "right" ? { right: dayOf(Date.now()), from: me, who, as } : { ask: tidyWay(to.ask), from: me, who, as });
+      return async () => {
+        // Somebody asked or answered since: theirs stands.
+        if ((room.get(id)?.seq ?? 0) !== now) throw new Error("Somebody else asked or answered about this card since. Their words stand.");
+        await put(id, was);
+      };
     },
     wanted: (fronts) => wantedOf(rs.entries, me, fronts),
     want: async (text, fronts) => {
@@ -64,11 +69,11 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
       for (const e of all) if (!there.some((w) => wantedEntry(w.id) === e.id)) await put(e.id, undefined);
       const id = wantedEntry(newTag());
       await put(id, { front, from: me, who });
-      return () => put(id, undefined);
+      return async () => { await put(id, undefined); };
     },
     unwant: async ({ id, front, from, who: name }) => {
       await put(wantedEntry(id), undefined);
-      return () => put(wantedEntry(id), { front, from, who: name });
+      return async () => { await put(wantedEntry(id), { front, from, who: name }); };
     },
   };
 }
