@@ -138,6 +138,8 @@ function Foot({ rest, now, onClose }: { rest: RestOfDay; now: number; onClose: (
         <p>{listWords(short.slice(0, 2).map((r) => quoted(r.block.title)))}{short.length > 2 ? ` and ${short.length - 2} more` : ""} {short.length === 1 ? "does" : "do"} not fit today.</p>
         <Segmented kind="choice" label="What does not fit today" value={rest.rest} onChange={rest.setRest} items={[{ value: "next", label: nextLabel(spans, now) }, { value: "stay", label: "Leave as it is" }]} />
       </div>}
+      {/* Another step redraws the list above: what came of it is said once, and on the button for everyone else. */}
+      <p class="sr-only" role="status">{all > 0 && !rest.writing ? `${blocksWord(moving)} would move${short.length > 0 ? `, ${short.length} with no room today` : ""}.` : ""}</p>
       <p class="fit-said" role="status">{said}</p>
       <div class="fit-do">
         {all > 0 && <Button kind="primary" disabled={rest.writing} onClick={rest.move}>{rest.writing ? "Moving…" : moving === 0 ? `Free ${blocksWord(freeing)}` : `Move ${blocksWord(moving)}${freeing > 0 ? ` and free ${freeing}` : ""}`}</Button>}

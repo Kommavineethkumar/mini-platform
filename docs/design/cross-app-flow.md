@@ -876,3 +876,19 @@ each event. It never goes into the event, a shared room, an action's answer or t
 | Opening (`bringOpen.ts`) | pages through `openLinksAsGroup`; a PDF to the Reader `{ path }`; another file by `open.file` or `show.file`; the rest by `openView` with the kept params | the app that opens it decides, each time, whether the person may see it |
 
 Tests: `apps/schedule/test/bring.test.ts`, `bring.ui.test.tsx`, `ready-for.test.ts`, `ready-for.ui.test.tsx`.
+
+## Schedule: the rest of the day (Labs, `labsRestOfDay`)
+
+Schedule works out where what is left of today would go (`apps/schedule/src/restOfDay.ts`), and writes only when the person presses Move.
+No action does it: an assistant or another app has nothing to call.
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| Schedule asks Focus `focus.session.status.v1`, at most once a minute, while a block of the person's is on or still to come today | nothing goes out; the running block's title, task, start and end come back and are not kept | `readRunning` |
+| Schedule asks the Board for its tasks, only while the panel is open or a task's block is overlapped | nothing goes out; which tasks are done comes back | `taskBlocks.ts`, as for Fit my tasks |
+| Focus reads the day, `schedule.day.v1` | `movable: true` on time the person set aside, for Focus alone and only while the switch is on | `movableFor` in `day.ts` |
+| Focus, or the launcher, opens Schedule with `{ restOfDay: true, at? }`, on the person's press | that the panel should be open; nothing else in the parameters is read | `useRestOfDay.ts`; a restored window does not open it again |
+
+What was hidden for today is kept on this device (`schedule:restOfDayQuiet`), and forgotten the next day.
+
+Tests: `apps/schedule/test/rest-of-day.test.ts`, `rest-of-day.ui.test.tsx`, `day.test.ts`, `apps/focus/test/betweenMeetings.ui.test.tsx`.

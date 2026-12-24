@@ -132,7 +132,7 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   const { now, stored, allMine, me, hour12 } = a;
   const place = a.on && a.canWrite ? a.place : null;
   const [mode, setMode] = useState<Mode | null>(null);
-  const [later, setLater] = useState<Later>(DEFAULT_LATER);
+  const [chosen, setChosen] = useState<Later | null>(null);
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [freed, setFreed] = useState<ReadonlySet<string>>(none);
   const [rest, setRest] = useState<"next" | "stay">("next");
@@ -145,7 +145,7 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
 
   const day = startOfDay(now), today = dayKey(now), at = `${place ?? ""} ${today}`;
   const atNow = useRef(at);
-  const reset = () => { setMode(null); setLater(DEFAULT_LATER); setTicks(new Map()); setFreed(none); setRest("next"); setNote(null); setRevealed(null); };
+  const reset = () => { setMode(null); setChosen(null); setTicks(new Map()); setFreed(none); setRest("next"); setNote(null); setRevealed(null); };
   // Another schedule, another day, or the switch off: nothing of the last one stays.
   useEffect(() => { if (atNow.current !== at) { atNow.current = at; reset(); } }, [at]);
 
@@ -190,6 +190,9 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   /** What Focus says is on, as `layOut` takes it. */
   const named = running ? focusOn?.id ?? null : undefined;
 
+  /** The step that is enough for what Focus says, until the person chooses one: Focus may answer after the panel is open. */
+  const late = running && overrun(open4, focusOn, running, now), later = chosen ?? late?.later ?? DEFAULT_LATER;
+
   const groupOf = (b: Mine): Group | null => {
     if (done.has(b.id)) return b.start > now ? "done" : null; // On now and finished: nothing of it is left, and it is in nobody's way.
     if (b.id === named) return "rest"; // Focus is on it still, or already.
@@ -228,7 +231,6 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   const said = new Set(quiet?.day === today ? quiet.keys : []);
   const line = useMemo((): RestLine | null => {
     if (place === null || !a.ready || mode !== null || quiet === null) return null;
-    const late = running && overrun(open4, focusOn, running, now);
     if (late && !said.has(overrunKey(late))) return { kind: "late", over: late };
     // A finished task needs no other time, so whether it is finished has to be known first; where the Board says nothing, that is all there is to go by.
     const known = a.tasks !== null || board.state !== "loading";
@@ -236,8 +238,8 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
     return all.length > 0 ? { kind: "overlap", all } : null;
   }, [place, a.ready, mode, quiet, running, focusOn?.id, stored, done, board.state, now, taken]);
 
-  const show = (next: Mode, by: Later = DEFAULT_LATER) => { reset(); setMode(next); setLater(by); a.onShow(); };
-  const start = () => { const late = running && overrun(open4, focusOn, running, now); show({ kind: "later" }, late ? late.later : DEFAULT_LATER); };
+  const show = (next: Mode) => { reset(); setMode(next); a.onShow(); };
+  const start = () => show({ kind: "later" });
   const close = () => { if (!busyNow.current) reset(); };
   // Every block it was looking for a time for is gone, or was moved by hand to where nothing is in its way.
   useEffect(() => {
@@ -315,10 +317,10 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
 
   return {
     open: mode !== null, start, close, line,
-    follow: () => { if (line) show(line.kind === "late" ? { kind: "later" } : { kind: "find", ids: line.all.map((o) => o.block.id) }, line.kind === "late" ? line.over.later : undefined); },
+    follow: () => { if (line) show(line.kind === "late" ? { kind: "later" } : { kind: "find", ids: line.all.map((o) => o.block.id) }); },
     dismiss: () => { if (line) hush(line.kind === "late" ? [overrunKey(line.over)] : line.all.map(overlapKey)); },
     isOn: (o) => place !== null && mode === null && open4.some((b) => b.id === o.eventId && b.private === o.private && plannedIds.has(b.id) && b.start <= now && b.end > now),
-    later, setLater: (next) => { setLater(next); setNote(null); }, finding: mode?.kind === "find", on: plan.on, rows: plan.rows,
+    later, setLater: (next) => { setChosen(next); setNote(null); }, finding: mode?.kind === "find", on: plan.on, rows: plan.rows,
     tick: (id, on) => { setNote(null); setTicks((m) => new Map(m).set(id, on)); },
     free: (id, on) => { setNote(null); setFreed((s) => { const next = new Set(s); if (on) next.add(id); else next.delete(id); return next; }); },
     rest, setRest, next: plan.next, moving: changed.length, freeing: given.length, move: () => void move(), writing, note, ghosts, was,

@@ -266,6 +266,18 @@ describe("the line", () => {
     // Budget sheet no longer fits before Design review.
     expect(words("budget")).toBe("1 – 2 PM was 11 AM");
   });
+  it("takes the step that is enough when Focus answers after the panel is open, and keeps the one the person chooses", async () => {
+    let answer: (v: unknown) => void = () => {};
+    const was = lab.call.getMockImplementation();
+    lab.call.mockImplementation(async (action, input) => (action === STATUS ? new Promise((r) => { answer = r; }) : was?.(action, input)));
+    await start();
+    await running();
+    expect(need(document.querySelector('[role="radio"][aria-checked="true"]'), "the choice").textContent).toBe("30 min");
+    await act(async () => { answer(session("Write the spec", on(7, 11, 10))); await new Promise((r) => setTimeout(r, 0)); });
+    expect(need(document.querySelector('[role="radio"][aria-checked="true"]'), "the choice").textContent).toBe("15 min");
+    await later("1 hr");
+    expect(words("spec")).toBe("Goes on until 12 PM was 11 AM");
+  });
   it("counts a block that Focus started early as the one that is on", async () => {
     focus = session("Budget sheet", on(7, 11, 50));
     await start();

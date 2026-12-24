@@ -1,6 +1,6 @@
 // "Move the rest of the day" (Labs, `labsRestOfDay`, off by default): where what is left of today goes when the day has changed. A
 // block went on longer than planned, was started late, or a meeting landed on it. Pure: useRestOfDay.ts keeps what the person
-// chose, RestOfDay.tsx and the grid draw it, and nothing is written until they press Move.
+// chose, RestPanel.tsx and the grid draw it, and nothing is written until they press Move.
 //
 // What may move is the whole question here, so it is narrow:
 //  - only an event this person alone sees, that is on once, on this day, with nobody else on it and no call. A meeting, anything on
