@@ -10,7 +10,7 @@ const TEXT = "# Plan\n\nSee [notes](notes.md), [site](https://example.com) and [
 const file = (path: string, size = 100) => ({ path, name: path, kind: "file", size, mtime: 1, hidden: false, blocked: false });
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, workspace: "one", listeners: new Map<string, Set<(v: unknown) => void>>(),
-  read: vi.fn(), send: vi.fn(async () => ({ ok: true })), entries: [] as unknown[],
+  read: vi.fn(), openView: vi.fn(), send: vi.fn(async () => ({ ok: true })), entries: [] as unknown[],
 }));
 vi.mock("../src/api", () => ({ explain: String, api: {
   list: async (path: string) => ({ path, entries: h.entries }),
@@ -20,7 +20,7 @@ vi.mock("../src/api", () => ({ explain: String, api: {
 vi.mock("@mini/sdk", () => ({ mini: {
   get settings() { return h.settings; }, get context() { return { workspace: h.workspace }; }, view: { params: {}, slot: "full-page" },
   on: (name: string, fn: (v: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); set.add(fn); h.listeners.set(name, set); return () => { set.delete(fn); }; },
-  handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {}, toastError: () => {} }, intents: { send: h.send },
+  handle: () => () => {}, ui: { setTitle: () => {}, openView: h.openView, toast: () => {}, toastError: () => {} }, intents: { send: h.send },
   fs: { watch: async () => () => {}, read: h.read },
 } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -48,11 +48,14 @@ it("shows nothing new while it is off, and follows the switch both ways while Fi
   expect(root.querySelector(".outline button, .pv")).toBeNull();
   expect(button("Pictures")).toBeUndefined();
   await press(row("a.png"));
-  expect(root.textContent).toContain("Image previews are metadata only.");
+  expect(root.textContent).toContain("To see pictures here, turn on “See files, not just names” in Labs.");
+  await press(button("Open Labs"));
+  expect(h.openView).toHaveBeenCalledExactlyOnceWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-filepreviews" } });
   expect(h.read).not.toHaveBeenCalled();
 
   await flip(true);
   await vi.waitFor(() => expect(root.querySelector(".pv-stage img")).toBeTruthy());
+  expect(button("Open Labs")).toBeUndefined();
   await press(button("Pictures"));
   expect(root.querySelector('ul[aria-label="Pictures"]')).toBeTruthy();
   await flip(false);
