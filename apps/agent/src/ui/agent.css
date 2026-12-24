@@ -159,7 +159,6 @@ body { background: var(--ground); overflow: hidden; }
 /* "Can't be undone" is a band with room around its words; its words keep the other lines' edges. */
 .req.mini-approval[data-variant="compact"] .mini-approval-cell[data-undo="no"] { margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
-.req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
@@ -475,7 +474,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .meter.near .meter-bar > span { background: var(--agent); }
 
 .composer { position: relative; }
-.slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
+.slash { box-sizing: border-box; position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
 /* A row's second line starts under its name, not under its icon, and is not letter-spaced as the group's heading is. */
 .slash .mrow { letter-spacing: normal; text-transform: none; }
 .slash .mrow > .s { padding-inline-start: calc(var(--sp-3) + var(--sp-15)); }
@@ -741,8 +740,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-scope { display: inline-flex; align-items: center; gap: 5px; }
 .bs-scope code { font-size: var(--fs-micro); color: var(--faint); }
 .bs-note { font-size: calc(11.5px * var(--text-scale)); line-height: 1.45; }
-.bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: 7px var(--sp-25); }
-.bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: 7px var(--sp-25); }
+.bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
+.bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
 @media (max-width: 560px) { .bs-scopes { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */
@@ -1069,13 +1068,32 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-bgtasks pre:empty { display: none; }
 .ag-bgtasks .btn { align-self: flex-start; }
 .ag-ctx-breakdown { display: flex; flex-direction: column; gap: var(--sp-2); }
-.ag-ctx-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.ag-ctx-bar > * { height: 100%; min-width: 1px; background: var(--agent); }
-.ag-ctx-bar > :nth-child(2n) { background: var(--ok); }
-.ag-ctx-bar > :nth-child(3n) { background: var(--warn-ink); }
-.ag-ctx-bar > :nth-child(5n) { background: var(--muted); }
-.ag-ctx-legend { display: grid; grid-template-columns: 1fr auto; gap: 3px var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--ink2); font-variant-numeric: tabular-nums; }
+/* A chat's memory (ChatMemory.tsx): how full it is, what fills it, and the ways to save. One colour per part, the same in the bar and the list. */
+.mem-pop, .mem-block, .mem-ways li { display: flex; flex-direction: column; gap: var(--sp-2); }
+.mem-pop { padding: var(--sp-2); gap: var(--sp-25); font-size: var(--fs-sm); }
+.mem-pop > .mrow { margin-inline: calc(-1 * var(--sp-2)); width: auto; }
+.mem-title { font-weight: var(--fw-semibold); }
+.mem-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.mem-bar { height: 10px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
+.mem-used { display: flex; height: 100%; gap: 1px; }
+.mem-used i { flex-basis: 0; min-width: 2px; }
+.mem-parts, .mem-ways, .mem-big { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.mem-parts li, .mem-big li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.mem-parts li > span:first-of-type { flex: 1; min-width: 0; }
+.mem-parts i { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); }
+.mini i[data-part="history"] { background: var(--agent); }
+.mini i[data-part="toolResults"] { background: var(--warn); }
+.mini i[data-part="tools"] { background: var(--ink2); }
+.mini i[data-part="system"] { background: var(--muted); }
+.mini i[data-part="memory"] { background: var(--ok); }
+.mini i[data-part="pinned"] { background: var(--hair2); }
+.mem-ways { gap: var(--sp-3); }
+.mem-ways li { gap: var(--sp-1); overflow-wrap: anywhere; }
+.mem-ways .btn { align-self: flex-start; margin-top: var(--sp-05); }
+.mem-big li { min-height: var(--hit-sm, 24px); }
+.mem-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-story { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin: var(--sp-1) 0; border-bottom: 1px solid var(--hair); }
+.mem-story > span { flex: 1 1 0; min-width: 2px; max-width: 14px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--agent); }
 .ag-pin-list, .ag-rule-list, .ag-checkpoint-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .ag-pin-list li, .ag-rule-list li, .ag-checkpoint-list li { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); background: var(--wash); overflow-wrap: anywhere; }
 .ag-checkpoint-list li { border-left: 2px solid var(--agent-line); border-radius: 0 var(--r-md) var(--r-md) 0; }
@@ -1419,7 +1437,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 :root[data-motion="reduced"] .ag-inspector, :root[data-motion="reduced"] .ag-inspector-sheet { transition: none; animation: none; }
 @media (forced-colors: active) {
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
-  .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .ag-ctx-bar,
+  .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .mem-bar,
   .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
   .md-table-copy.mk-swap-ib { opacity: 1; border: 1px solid CanvasText; box-shadow: none; }
   .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -2483,7 +2501,7 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .env-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
 .env-note { color: var(--ink2); font-size: var(--fs-meta); }
 /* No model yet (NoModel.tsx): the ways to one, and the message that waits for it. */
-.ag-nomodel { container-type: inline-size; box-sizing: border-box; width: 100%; max-width: 560px; margin: 0 auto; padding: max(var(--sp-5), 9vh) var(--sp-4) var(--sp-5); }
+.ag-nomodel { container-type: inline-size; box-sizing: border-box; width: 100%; max-width: 560px; margin: 0 auto; padding: max(var(--sp-5), 9vh) var(--sp-4) var(--sp-5); } /* style-ok: the space above grows with the window */
 .ag-nomodel h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); text-align: center; }
 .ag-nomodel > p { margin: var(--sp-15) 0 0; text-align: center; text-wrap: balance; line-height: 1.5; }
 .ag-nomodel ul { list-style: none; margin: var(--sp-4) 0; padding: 0 var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }

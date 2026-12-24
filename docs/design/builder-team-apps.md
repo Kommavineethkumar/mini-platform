@@ -97,6 +97,28 @@ For when someone goes on leave, changes teams or has done their part.
 4. Asha's app and the chat with Builder behind it stay where they are. When the app keeps records, its key for shared ones goes along
    ([shared records](builder-team-data.md)): what the workspace shares in it opens in Ben's too.
 
+### Rules for the team's apps
+
+What all the apps made in one place should have in common, like how dates are written or what a customer is called, is said once.
+
+1. Start has **Rules for Garden's apps** once someone there showed an app. Its window lists the rules, each with who wrote it, and
+   anyone who may write in the workspace adds or removes one. There are eight at most, each one line. **Put it back** undoes a removal.
+2. Builder keeps to them in every app someone makes there: they go to the model with each ask, plan and question, next to the person's
+   own [notes for the app](builder-notes.md). A line over the box, "Keeps to the 3 rules for Garden's apps", says so and opens them.
+3. **Keep to them in …** in the same window turns them off for one app. **Bring this app in line…** puts an ask in the box for an app that
+   was made before a rule.
+
+A rule is written by someone else than the person who asks, so the model is told what it is: how the team's apps look, read and work.
+The person's own words come first, and a rule is no reason for a permission or a web address. Whatever a rule says, Builder checks the
+page and asks for each permission as before.
+
+### Hearing of it without opening Builder
+
+The team's **What changed**, on the home page and in the command bar, has a line for an app that someone did something to: "Asha showed
+version 3", "Ben thinks version 3 looks good", "Chen commented". A press opens the app. It says what was done, never what was written, and
+nothing is said of what someone took back, or of the maker's ticks on comments that a new version answers. It follows Mini's own
+rules ([What changed](collaboration-framework.md)): someone who keeps what they have open to themselves is not in it.
+
 ### Asking for an app
 
 Under the apps shown, **Asked for in Garden** has what someone needs an app for and has not made.
@@ -124,7 +146,9 @@ to a teammate. Only an app that its maker shows is ever named there.
 | Handing an app over, and who carries on | `src/core/teamHand.ts` |
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
+| Rules for the team's apps | `src/core/teamRules.ts`, `src/ui/TeamRules.tsx`, `src/core/appnotes.ts` (what the model gets) |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
+| What the team's "What changed" says of an app | `src/core/teamDid.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
 | The app in its frame, and what changed in it | `src/ui/TeamPreview.tsx`, `src/core/whereChanged.ts` |
@@ -155,6 +179,8 @@ to a teammate. Only an app that its maker shows is ever named there.
 
 ## Limits
 
+- Rules count from when the team's room has opened, a moment after Builder. Whether an app keeps to them is up to the model; nothing
+  checks it.
 - An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
 - What a person has read is kept on each device, so an app can be new again on another one.
 - **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the
