@@ -42,7 +42,7 @@ export function StartLine({ typed, onBlocks, onImport }: StartLineProps) {
       {typed && <TypedStart {...typed} />}
       <div class="start-acts">
         {onBlocks && <Button size="sm" icon="cal" onClick={onBlocks}>Block out my week</Button>}
-        {onImport && <Button size="sm" kind="ghost" icon="upload" onClick={onImport}>Bring in a calendar file</Button>}
+        {onImport && <Button size="sm" kind="ghost" icon="upload" onClick={onImport}>Import a calendar file</Button>}
       </div>
     </section>
   );
