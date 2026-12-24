@@ -115,6 +115,29 @@ describe("from a session", () => {
     expect(JSON.stringify(o)).not.toMatch(/Rico|Amy|"me"|amy/);
   });
 
+  it("shows at most ten rows in More with several Labs on, and a step opened from the rest goes back there", async () => {
+    fx.settings = { labsWarmups: true, labsRound: true, labsGames: true, labsTemplates: true, labsBreakout: true, labsLinks: true, labsCommands: true };
+    await openSession();
+    await openMore();
+    const said = () => items().map((i) => i.textContent?.trim());
+    const front = said();
+    expect(front).toHaveLength(10);
+    for (const kept of ["Copy summary", "Show people", "Voting", "More for this session", "Most votes first"]) expect(front).toContain(kept);
+    const go = async (label: string) => { await act(async () => { item(label)?.click(); }); };
+    await go("More for this session");
+    const rest = said();
+    expect(rest[0]).toBe("Back");
+    expect(rest).toContain("Keyboard shortcuts?");
+    expect(rest.slice(1).filter((r) => front.includes(r))).toEqual([]);
+    await go("Warm up");
+    await go("Back");
+    expect(said()).toEqual(rest);
+    expect(document.activeElement?.textContent?.trim()).toBe("Warm up");
+    await go("Back");
+    expect(said()).toEqual(front);
+    expect(document.activeElement?.textContent?.trim()).toBe("More for this session");
+  });
+
   it("sends no count and no order made from votes while they are hidden", async () => {
     await openSession(true);
     await openMore();
@@ -766,15 +789,19 @@ describe("one card", () => {
     expect(item("Send to…")).toBeUndefined();
   });
 
-  it("keeps the menu inside its rows with Card stacks on: the ways out wait behind one row, and Back returns to it", async () => {
-    fx.settings = { labsStacks: true };
+  it("shows at most ten rows with several Labs on, and keeps every other row one step behind", async () => {
+    fx.settings = { labsStacks: true, labsStickers: true, labsLinks: true };
     await openSession();
     await menuOf("c3");
-    expect(item("Send to…")).toBeUndefined();
-    await press("Use this card");
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+    const front = items().map((i) => i.textContent?.trim());
+    expect(front).toHaveLength(10);
+    expect(front.slice(-2)).toEqual(["More for this card", "Delete"]);
+    expect(front).toContain("Send to…");
+    expect(item("Add a sticker")).toBeUndefined();
+    await press("More for this card");
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Add a sticker", "Connect to…"]);
     await press("Back");
-    expect(document.activeElement?.textContent?.trim()).toBe("Use this card");
+    expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
   });
 });
 
