@@ -780,6 +780,9 @@ interface LaneProps {
   turning?: ReadonlyMap<string, number>;
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
   onAdd: (lane: string, text: string, about?: CardAbout) => void;
+  /** The words typed here and not added yet, kept while the person is away from the session (SessionProps.unsent). */
+  unsent?: Map<string, string>;
+  session: string;
   /** A card about a part (Trail, Labs): the part the next card written here is about; `n` changes on each press of a part. */
   about?: AboutAsk;
   onAboutClear?: () => void;
@@ -844,8 +847,12 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning }: LaneProps) {
-  const [text, setText] = useState("");
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session }: LaneProps) {
+  const keptAt = unsentKey(session, view.lane.id);
+  const [text, setText] = useState(() => unsent?.get(keptAt) ?? "");
+  useLayoutEffect(() => {
+    if (text.trim() === "") unsent?.delete(keptAt); else unsent?.set(keptAt, text);
+  }, [text, unsent, keptAt]);
   const form = useRef<HTMLFormElement>(null);
   // A card about a part: a press on a part in the sketch brings the person here, to write the card.
   useEffect(() => {
@@ -1877,9 +1884,15 @@ interface SessionProps {
    * the origin's words, and carried on by Put on a board and Make an app from this.
    */
   trail?: readonly TrailStop[];
+  /** What is typed in each lane's add field and not added yet, by `unsentKey`, kept by the app so that leaving the session and
+   *  coming back finds the words where they were. Without it, each field starts empty. */
+  unsent?: Map<string, string>;
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail }: SessionProps) {
+/** Where a lane's unsent words are kept (SessionProps.unsent). */
+export const unsentKey = (session: string, lane: string): string => `${session}\u0001${lane}`;
+
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -3220,7 +3233,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : lanesShown.lanes.map((l, i) => (
               <LaneColumn
-                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
+                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} unsent={unsent} session={opening.session}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
