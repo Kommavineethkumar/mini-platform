@@ -22,6 +22,7 @@ const m = vi.hoisted(() => {
     listeners: new Map<string, Set<(v: unknown) => void>>(),
     kv: new Map<string, unknown>(),
     missingRemote: false,
+    widgetFails: false,
   };
   const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
   const mini = {
@@ -43,6 +44,7 @@ const m = vi.hoisted(() => {
       if (method === "GET" && path === "/api/v1/remote/pairing") return structuredClone(state.pairing);
       if (method === "POST" && path === "/api/v1/remote/act") {
         state.acts.push(body);
+        if (body.op === "read_widget" && state.widgetFails) return { ok: false, error: { code: "unavailable", message: "The app is not running." } };
         if (body.op === "read_widget") return { ok: true, widget: { status: "ok", data: { kind: "metric", title: "Pinned notes", value: 7, unit: "notes", caption: "Pinned this week" } } };
         return { ok: true, status: "ok", output: {} };
       }
@@ -1219,6 +1221,27 @@ describe("declutter: moved controls stay reachable", () => {
     await click(byLabel("More for Notes"));
     await click(btn("Ask the agent"));
     expect(byLabel("Ask the agent")).toBeTruthy();
+    // The keyboard is in the box, and Escape puts an empty one away; one with words in it stays.
+    const box = byLabel<HTMLInputElement>("Ask the Agent");
+    const escape = async () => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
+    expect(document.activeElement).toBe(box);
+    await type(box, "Sort them");
+    await escape();
+    expect(box.isConnected).toBe(true);
+    await type(box, "");
+    await escape();
+    expect(box.isConnected).toBe(false);
+    expect(document.activeElement).toBe(byLabel("More for Notes"));
+  });
+
+  it("a widget that could not be read can be read again", async () => {
+    m.state.widgetFails = true;
+    await mountDesktop();
+    expect(must(".widget").textContent).toContain("The app is not running.");
+    m.state.widgetFails = false;
+    await click(btn("Try again"));
+    expect(must(".widget").textContent).toContain("7");
+    expect(acts("read_widget").at(-1)).toEqual({ op: "read_widget", appId: "dev.mini.notes", widgetId: "pinned", force: true });
   });
 
   it("folds App options until a value differs, and the stepper still saves", async () => {
@@ -1227,6 +1250,25 @@ describe("declutter: moved controls stay reachable", () => {
     expect(fold().open).toBe(false);
     await click(byLabel("Increase Font size"));
     expect(acts("update_app_settings")).toEqual([{ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 15 } }]);
+    // The number can be typed too: kept on Enter, back with Escape, and what is no number changes nothing.
+    const box = byLabel<HTMLInputElement>("Font size");
+    const key = async (k: string) => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+    expect(box.value).toBe("15");
+    // A press takes the whole number, so what is typed replaces it.
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    await act(async () => { box.dispatchEvent(down); });
+    expect(down.defaultPrevented).toBe(true);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, 2]);
+    await type(box, "20");
+    await key("Escape");
+    expect(box.value).toBe("15");
+    await type(box, "large");
+    await key("Enter");
+    expect(box.value).toBe("15");
+    expect(acts("update_app_settings")).toHaveLength(1);
+    await type(box, "20");
+    await key("Enter");
+    expect(acts("update_app_settings").at(-1)).toEqual({ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 20 } });
     await act(async () => { render(null, host); });
     m.state.snap = withNotes({ settingsValues: { spellcheck: true, sort: "edited", fontSize: 16 } });
     await mountDesktop();

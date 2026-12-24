@@ -38,3 +38,15 @@ it("a long list of actions can be searched by name or by what one does", async (
   await act(() => all?.click());
   expect(titles()).toEqual(names);
 });
+
+it("Escape empties the search, and what finds nothing has a way back", async () => {
+  await show("a", ["Ask", "Stop", "New", "Pause", "Fire", "Read", "Run", "List", "Clear"]);
+  await type("zzz");
+  await act(() => { field()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(field()?.value).toBe("");
+  expect(titles()).toHaveLength(6);
+  await type("zzz");
+  await act(() => [...root.querySelectorAll("button")].find((b) => b.textContent === "Clear search")?.click());
+  expect(titles()).toHaveLength(6);
+  expect(document.activeElement).toBe(field());
+});
