@@ -68,6 +68,16 @@ const ASKED: [string, string[]][] = [
   ["save a login", ["vault.login.save.v1"]],
   ["when did I last clean the filters", ["chores.last.v1"]],
   ["lend something to a friend", ["belongings.lend.v1"]],
+  ["turn on dark mode", ["platform.settings.set.v1"]],
+  ["switch Mini to the light theme", ["platform.settings.set.v1"]],
+  ["do not disturb for an hour", ["platform.settings.set.v1"]],
+  ["make everything more compact", ["platform.settings.set.v1"]],
+  ["put off a shared chore", ["chores.team.change.v1"]],
+  ["pass my turn on a chore to Ben", ["chores.team.change.v1"]],
+  ["add the pizza to our shared group", ["sharedcosts.team.cost.add.v1"]],
+  ["Ben paid me back in the shared group", ["sharedcosts.team.payment.add.v1"]],
+  ["press ctrl C in the terminal", ["terminal.input.v1"]],
+  ["start the dev server and keep it running", ["terminal.task.run.v1"]],
 ];
 
 /** Written after the ranking was settled, and not used to change it. */

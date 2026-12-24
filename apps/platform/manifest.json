@@ -1905,7 +1905,7 @@
     {
       "id": "platform.settings.set.v1",
       "title": "Change everyday settings",
-      "description": "Use this when they say “turn on dark mode”, “make Mini calmer”, “do not disturb me for an hour” or “open on my notes”. Give only what they asked to change; the rest stays. It takes effect at once in every window. Do Not Disturb holds back every alert that is not urgent, so give its end and say it in your answer. Text size is kept on each device: open it for them with platform.launcher.open.v1 and the row command:setting.text-size. Settings on security, privacy, spending and what you may do are theirs to change in Settings.",
+      "description": "Use this when they say “turn on dark mode”, “switch to the light theme”, “make everything more compact”, “less motion”, “do not disturb me for an hour” or “open on my notes”. Give only what they asked to change; the rest stays. It takes effect at once in every window. Do Not Disturb holds back every alert that is not urgent, so give its end and say it in your answer. Text size is kept on each device: open it for them with platform.launcher.open.v1 and the row command:setting.text-size. Settings on security, privacy, spending and what you may do are theirs to change in Settings.",
       "input": {
         "type": "object",
         "additionalProperties": false,
