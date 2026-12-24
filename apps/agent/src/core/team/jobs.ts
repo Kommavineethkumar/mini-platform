@@ -324,7 +324,8 @@ export async function givePart(desk: Desk, room: ListRoom, part: Part): Promise<
   must(desk, room);
   if (part.by.id !== desk.me.id && listed(desk, part.id.slice(0, part.id.indexOf("-"))).by.id !== desk.me.id) throw new ShareProblem("Only the person who took this, or the chat's owner, can change this.");
   const row = partAt(room, part.id);
-  if (!row) return;
+  // Somebody else took it since this was on the screen: it is theirs.
+  if (!row || row.by !== part.by.id) return;
   const again = part.is === "done" && part.by.id === desk.me.id;
   await change(desk, again ? { op: "set", id: part.id, value: { ...part, at: nowOf(desk), is: "on" }, ifSeq: row.seq ?? 0 } : { op: "del", id: part.id, ifSeq: row.seq ?? 0 }, room);
 }

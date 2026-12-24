@@ -79,6 +79,9 @@ const ALLOWED_FORCED = [
   `${FORCED}{.mini-range:focus-visible::-webkit-slider-thumb{box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight;}}`,
   `${FORCED}{.mini-range:disabled::-webkit-slider-thumb{background: GrayText;}}`,
   `${FORCED}{[data-keys] .mi:focus{background: Highlight;color: HighlightText !important;forced-color-adjust: none;}}`,
+  // The row a search has reached, and a widget's strip of days: its marks are told apart by shape, drawn in the person's own colours.
+  `${FORCED}{.mini-find-row[data-lit]{background: Highlight;color: HighlightText;forced-color-adjust: none;}}`,
+  `${FORCED}{.wv-days{forced-color-adjust: none;--wv-ink: CanvasText;--wv-ink-2: CanvasText;--d-done: CanvasText;--d-now: Highlight;--d-bar: CanvasText;}}`,
 ];
 
 /** The one ungated forced-colours rule that names look variables: on :root, every variable of a fill, ink, shadow or weight set to `initial !important`

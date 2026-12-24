@@ -5,6 +5,7 @@ import { addBring, giveBring, tickBring, updateBring, type BringFields } from ".
 import { problem } from "./core";
 import { suggestDates } from "./dates";
 import { localDay } from "./days";
+import { handOver } from "./leaving";
 import { shownOf } from "./team";
 import type { Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
@@ -49,6 +50,8 @@ export const bring = {
   tick: async (trip: string, id: string, packed: boolean) => tickBring((await roomOf(trip)).ctx(), trip, id, packed),
   give: async (trip: string, id: string) => (await roomOf(trip)).run((ctx) => giveBring(ctx, trip, id)),
 };
+/** Leaves what the person does for a shared trip to the others. */
+export const leaveToOthers = async (trip: string, ids: readonly string[]) => (await roomOf(trip)).run((ctx) => handOver(ctx, trip, ids));
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
 /** Says whether the person sits out something on the plan of a shared trip. */

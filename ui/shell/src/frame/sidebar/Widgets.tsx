@@ -7,32 +7,37 @@
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
-import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
+import { normalizeWidgetStyle, widgetPreset } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { openCore, failToast, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import {
-  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, setSidebarStack, sidebarFull, sidebarStack, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetStates,
+  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, setSidebarStack, sidebarFull, sidebarStack, sidebarWidgets, unwatchWidgets, watchWidgets, widgetStates,
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton, runWidgetMany } from "../../state/widgetButton";
 import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { homeWidgetMenu } from "../../state/homeWidgetsStore";
 import { restLine } from "../../state/widgetRest";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
+import { ChoiceName } from "../ChoiceName";
 import { RedactedView, WidgetView } from "../WidgetView";
 import { SectionHead, useOpen } from "./rows";
 import { WidgetStack, type OneCard } from "./WidgetStack";
 import { WidgetSetRows } from "./WidgetSetRows";
+import { WidgetLookRows } from "./WidgetLookRows";
+import { WidgetOffer } from "./WidgetOffer";
 import { setsApply, watchSetTimes } from "../../state/mySetsStore";
 
 const HOLDER = "sidebar";
 
-function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
+/** What a widget's `detailAction` answers, in a sheet. Home's cards open it too (frame/HomeWidgets.tsx). */
+export function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
   const [st, setSt] = useState<{ data: unknown } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => { api.widgetDetail(w.app, w.widget, w.input).then(setSt, (e) => setErr(explain(e))); }, [w.app, w.widget]);
@@ -48,7 +53,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
-  const [menu, setMenu] = useState<{ x: number; y: number; /** The menu shows the person's sets in place of its rows. */ sets?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; /** The menu shows the person's sets, or how the widget looks, in place of its rows. */ view?: "sets" | "look" } | null>(null);
   const [detail, setDetail] = useState(false);
   const [opened, setExpanded] = useState(false);
   const expanded = opened || !!one;
@@ -83,13 +88,14 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
     else if (app) openWidgetTarget({ app: w.app });
   };
   const fix = () => fixWidget(w, state);
+  const home = menu && homeWidgetMenu(w);
   const style = normalizeWidgetStyle(w.style);
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
   const heading = (
     <>
       <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" /></span>
       <span class="sw-text">
-        <span class="t" data-cut-tip="">{title}</span>
+        <span class="t" data-cut-tip=""><ChoiceName w={w} title={def?.title ?? w.widget} place="sidebar" still={!expanded} /></span>
         {(detailText || lineText) && (
           <span class="sw-subtitle" data-cut-tip="">
             {detailText}{detailText && lineText && <span aria-hidden="true"> · </span>}
@@ -100,13 +106,21 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       </span>
     </>
   );
+  const fold = () => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); setAll(false); };
   return (
     <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
       data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
       <header class="sw-h">
         <div class="sw-main">
-          {one ? <div class="sw-title sw-title-one">{heading}</div> : (
-            <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); setAll(false); }} aria-expanded={expanded}>
+          {one ? <div class="sw-title sw-title-one">{heading}</div> : canChoose(w) ? (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the arrow in it is the button for the keys; the name in an open one is a button of its own
+            // biome-ignore lint/a11y/noStaticElementInteractions: as above, the press on the rest of the heading is a larger target for the same button
+            <div class="sw-title" onClick={fold}>
+              {heading}
+              <button type="button" class="sw-fold" aria-expanded={expanded} aria-label={title}><Icon name={expanded ? "up" : "down"} size={12} /></button>
+            </div>
+          ) : (
+            <button type="button" class="sw-title" onClick={fold} aria-expanded={expanded}>
               {heading}
               <Icon name={expanded ? "up" : "down"} size={12} />
             </button>
@@ -143,22 +157,24 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
           {line.action && <button type="button" onClick={fix}>{line.actionLabel}</button>}
         </div>
       )}
-      {menu?.sets && <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="My sets"><WidgetSetRows onDone={() => setMenu(null)} /></Popover>}
-      {menu && !menu.sets && (
-        <Popover x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
-          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem>{!keepOffered.value && <MenuSep />}</>}
-          {keepOffered.value && <><MenuItem icon="pin" check={isKept(w)} onClick={() => { setMenu(null); keepToggle(w); }}>Keep on screen</MenuItem><MenuSep /></>}
+      {menu?.view && (
+        <Popover key={menu.view} x={menu.x} y={menu.y} width={menu.view === "sets" ? 240 : 200} onClose={() => setMenu(null)} label={menu.view === "sets" ? "My sets" : `Look of ${title}`}>
+          {menu.view === "sets" ? <WidgetSetRows onDone={() => setMenu(null)} /> : <WidgetLookRows w={w} onDone={() => setMenu(null)} />}
+        </Popover>
+      )}
+      {/* What is used daily first; how it looks waits behind "Look…" (docs/dev/SIMPLE_FIRST.md: about ten rows). */}
+      {menu && !menu.view && (
+        <Popover key="menu" x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
+          {canChoose(w) && <MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem>}
+          {keepOffered.value && <MenuItem icon="pin" check={isKept(w)} onClick={() => { setMenu(null); keepToggle(w); }}>Keep on screen</MenuItem>}
+          {(count > 1 || one) && <MenuItem icon="lay1" check={!!one} onClick={() => { setMenu(null); setSidebarStack(!one); }}>Show one at a time</MenuItem>}
+          {setsApply() && <MenuItem icon="grid" onClick={() => setMenu({ ...menu, view: "sets" })}>My sets…</MenuItem>}
+          <MenuItem icon="eye" onClick={() => setMenu({ ...menu, view: "look" })}>Look…</MenuItem>
+          {count > 1 && <MenuSep />}
           {index > 0 && <MenuItem icon="up" onClick={() => { setMenu(null); moveInSidebar(w.id, -1); }}>Move up</MenuItem>}
           {index < count - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); moveInSidebar(w.id, 1); }}>Move down</MenuItem>}
-          <MenuItem icon="list" check={size === "s"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "s"); }}>Compact</MenuItem>
-          <MenuItem icon="layers" check={size === "m"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "m"); }}>Taller</MenuItem>
-          {(count > 1 || one) && <MenuItem icon="lay1" check={!!one} onClick={() => { setMenu(null); setSidebarStack(!one); }}>Show one at a time</MenuItem>}
-          {setsApply() && <MenuItem icon="grid" onClick={() => setMenu({ ...menu, sets: true })}>My sets…</MenuItem>}
           <MenuSep />
-          {(["auto", "light", "dark"] as WidgetStyleMode[]).map((m) => (
-            <MenuItem key={m} icon={m === "auto" ? "sunmoon" : m === "light" ? "sun" : "moon"} check={style.mode === m} onClick={() => { setMenu(null); styleInSidebar(w.id, { mode: m }); }}>{m === "auto" ? "Theme: Auto" : m === "light" ? "Theme: Light" : "Theme: Dark"}</MenuItem>
-          ))}
-          <MenuSep />
+          {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
           <MenuItem icon="trash" onClick={() => { setMenu(null); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
         </Popover>
       )}
@@ -215,6 +231,7 @@ export function SidebarWidgets() {
       )}
       {shown.length > 0 && stack && <WidgetStack list={shown} card={(w, i, one) => <Card key={w.id} w={w} index={i} count={list.length} one={one} />} />}
       {shown.length > 0 && !stack && <div ref={listRef} class="sw-list mini-scroll-fade">{shown.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
+      {!drop && (open || !list.length) && <WidgetOffer />}
       {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
       {/* With no widget here to head a section, a row of its own. With none stored at all it waits for hover or focus
           (docs/dev/SIMPLE_FIRST.md); the Sidebar ⋯ menu also adds one. */}

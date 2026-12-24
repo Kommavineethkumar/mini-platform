@@ -9,10 +9,11 @@ import type { Ctx } from "../src/core";
 import { type PersonalState, personalKey } from "../src/personal";
 import { trelloBoard } from "./bring-files";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), save: vi.fn((_name: string, _text: string) => true), kv: new Map<string, unknown>(), command: new Set<(c: unknown) => void>() }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), save: vi.fn((_name: string, _text: string) => true), kv: new Map<string, unknown>(), command: new Set<(c: unknown) => void>(), handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { workspace: "local:ws_1" }, settings: {},
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
+  handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => {}; },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (type: string, fn: (c: unknown) => void) => { if (type === "command") h.command.add(fn); return () => { h.command.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: async () => ({}) }, request: async () => ({ comments: [] }),
@@ -45,6 +46,14 @@ const pressToast = async (action: string) => { await act(async () => { for (cons
 beforeEach(async () => { h.kv.clear(); await act(async () => render(<Board ctx={{ workspace: WS } as Ctx} />, root)); await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle(); });
 afterEach(async () => { await act(() => render(null, root)); document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null); h.toast.mockReset(); h.toastError.mockReset(); h.save.mockClear(); });
 
+it("opens the window with a file brought in from Mini, and adds nothing by itself", async () => {
+  const before = stored().tasks.length;
+  let said: unknown;
+  await act(async () => { said = h.handled["file.bring"]?.({ id: "1", file: new File([JSON.stringify(trelloBoard())], "trip.json") }); });
+  expect(said).toEqual({ taken: true });
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("6 tasks to add from “Trip to Lisbon” in Trello."), { timeout: 5000 });
+  expect(stored().tasks).toHaveLength(before);
+});
 it("shows what a Trello board would add, adds it in one press, and the toast takes it back", async () => {
   await open();
   await give("trip.json", JSON.stringify(trelloBoard()));

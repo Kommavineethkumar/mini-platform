@@ -82,7 +82,7 @@
 .stepper[data-orientation="vertical"] li { position: relative; align-items: flex-start; padding-bottom: var(--sp-4); }
 .stepper[data-orientation="vertical"] li:last-child { padding-bottom: 0; }
 .stepper[data-orientation="vertical"] li + li::before { display: none; }
-.stepper[data-orientation="vertical"] li:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--sp-5) / 2 - 0.5px); top: calc(var(--sp-5) + var(--sp-1)); bottom: var(--sp-1); width: 1px; background: var(--hair2); }
+.stepper[data-orientation="vertical"] li:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: calc(var(--sp-5) / 2 - 0.5px); top: calc(var(--sp-5) + var(--sp-1)); bottom: var(--sp-1); width: 1px; background: var(--hair2); }
 .stepper[data-orientation="vertical"] li[data-state="done"]:not(:last-child)::after { background: var(--ok); }
 .stepper .step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stepper[data-orientation="vertical"] .step-label { overflow: visible; text-overflow: clip; white-space: normal; padding-top: 1px; line-height: 1.35; }

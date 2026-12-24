@@ -13,8 +13,6 @@ import { actsInPlace, searchScore, searchWords } from "./widgetsFind";
 export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
 /** At most this many widgets in the sidebar: it is a small column. */
 export const SIDEBAR_WIDGETS_MAX = 6;
-/** The sidebar draws widgets at these sizes only: a compact one and a taller one. */
-export const SIDEBAR_SIZES: WidgetSize[] = ["s", "m"];
 
 export type Availability = "installed" | "disabled" | "catalog";
 
@@ -101,6 +99,9 @@ function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
   };
 }
 
+/** The id of System use where Mini put it, in a sidebar nobody has changed (state/widgets.ts): it is not a choice the person made. */
+export const MINIS_OWN = "sysmon-summary";
+
 // ---------------------------------------------------------------- a lab that changes what a widget shows
 
 /** Schedule's "Up next" widget: while Schedule's River lab is on, its worker answers the next two islands instead. */
@@ -148,29 +149,31 @@ export function filterGallery(all: GalleryWidget[], q: string, placement: Widget
 // ---------------------------------------------------------------- the add flow
 
 /** Where a widget can be added. `team` is the organisation's Dashboard layout (D4) and is offered to people who may change it. */
-export type Target = "topbar" | "menubar" | "sidebar" | "dashboard" | "team";
+export type Target = "topbar" | "menubar" | "sidebar" | "home" | "dashboard" | "team";
 /** Where a menu bar widget shows, by the name this desktop gives it: on Linux, the panel Mini's tray icon opens. */
 export const TRAY = onLinux("tray panel", "menu bar");
-export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", menubar: `Add to ${TRAY}`, sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
+export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", menubar: `Add to ${TRAY}`, sidebar: "Add to sidebar", home: "Keep on Home", dashboard: "Add to Dashboard", team: "Add to team layout" };
 
 export interface TargetChoice { target: Target; label: string; enabled: boolean; why?: string }
 
 /**
  * Where one gallery card's widget can go. A place it does not list is left out, and so is one that waits for its settings while the
  * Dashboard, where they are made, takes it. A place that is full, or has it already, stays and says why. `canEditTeam` is true for an
- * administrator of the active organisation; `teamLayout` false outside an organisation.
+ * administrator of the active organisation; `teamLayout` false outside an organisation. `home` is there while things can be kept on Home.
  */
-export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean; topbarFull?: boolean; alreadyInTopbar?: boolean; menubarFull?: boolean; alreadyInMenubar?: boolean }): TargetChoice[] {
+export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean; topbarFull?: boolean; alreadyInTopbar?: boolean; menubarFull?: boolean; alreadyInMenubar?: boolean; home?: { already: boolean; full: boolean } }): TargetChoice[] {
   const out: TargetChoice[] = [];
   const setUpFirst = w.needsInput && w.placements.includes("dashboard");
-  const bar = (target: "topbar" | "menubar" | "sidebar", there: string, already: boolean | undefined, full: boolean | undefined, max: string) => {
-    if (!w.placements.includes(target) || setUpFirst) return;
+  const fits = (t: "topbar" | "menubar" | "sidebar" | "home") => (t === "home" ? !!o.home && fitsHome(w.placements) : w.placements.includes(t));
+  const bar = (target: "topbar" | "menubar" | "sidebar" | "home", there: string, already: boolean | undefined, full: boolean | undefined, max: string) => {
+    if (!fits(target) || setUpFirst) return;
     out.push({ target, label: TARGET_LABEL[target], enabled: !already && !full && !w.needsInput,
       why: already ? `Already in ${there}.` : full ? max : w.needsInput ? `${w.title} needs settings first.` : undefined });
   };
   bar("topbar", "the top bar", o.alreadyInTopbar, o.topbarFull, `The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.`);
   bar("menubar", `the ${TRAY}`, o.alreadyInMenubar, o.menubarFull, `The ${TRAY} holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
   bar("sidebar", "the sidebar", o.alreadyInSidebar, o.sidebarFull, `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`);
+  bar("home", "Home", o.home?.already, o.home?.full, HOME_FULL);
   if (w.placements.includes("dashboard")) {
     out.push({ target: "dashboard", label: TARGET_LABEL.dashboard, enabled: true });
     if (o.teamLayout && o.canEditTeam) out.push({ target: "team", label: TARGET_LABEL.team, enabled: true });
@@ -266,6 +269,21 @@ export function moveSidebarWidget(list: SidebarWidget[], id: string, delta: numb
   next.splice(j, 0, it!);
   return next;
 }
+
+/** The same among the ones that are `here`: a widget whose app is not in this workspace keeps its place. */
+export function moveShownWidget(list: SidebarWidget[], id: string, delta: number, here: (w: SidebarWidget) => boolean): SidebarWidget[] {
+  const shown = list.filter(here), moved = moveSidebarWidget(shown, id, delta);
+  let i = 0;
+  return moved === shown ? list : list.map((w) => (here(w) ? moved[i++] ?? w : w));
+}
+
+// ---------------------------------------------------------------- widgets on Home
+
+/** The home page is not a second Dashboard: at most this many (labs.keptOnHome, state/homeWidgets.ts). */
+export const HOME_WIDGETS_MAX = 3;
+export const HOME_FULL = `Home holds at most ${HOME_WIDGETS_MAX} widgets.`;
+/** Home draws a whole card, as the sidebar and the Dashboard do. A widget made only for the top bar or the menu bar has none. */
+export const fitsHome = (placements: readonly WidgetPlacement[]): boolean => placements.includes("sidebar") || placements.includes("dashboard");
 
 // ---------------------------------------------------------------- top-bar widgets
 

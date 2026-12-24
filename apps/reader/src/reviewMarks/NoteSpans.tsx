@@ -5,7 +5,7 @@ import type { Span } from "../reading/model";
 import { rangeIn, type NoteMark } from "./marks";
 
 export interface Passage<T> { start: number; end: number; of: T }
-export interface NoteRange { start: number; end: number; current: boolean }
+export interface NoteRange { start: number; end: number; current: boolean; resolved?: boolean }
 
 /** Where the passages are in this run, in order. One that starts inside another keeps only the rest of itself. */
 export function passagesIn<T extends { quote: string | null }>(spans: readonly Span[], marks: readonly T[]): Passage<T>[] {
@@ -21,7 +21,7 @@ export function passagesIn<T extends { quote: string | null }>(spans: readonly S
 }
 
 export const noteRanges = (spans: readonly Span[], marks: readonly NoteMark[], current: string | null): NoteRange[] =>
-  passagesIn(spans, marks).map(({ start, end, of }) => ({ start, end, current: of.key === current }));
+  passagesIn(spans, marks).map(({ start, end, of }) => ({ start, end, current: of.key === current, ...(of.resolved ? { resolved: true } : {}) }));
 
 /** The run with each passage drawn by `draw`, whatever styled spans it crosses. */
 export function PassageSpans<R extends { start: number; end: number }>({ spans, ranges, draw }: { spans: readonly Span[]; ranges: readonly R[]; draw(range: R, words: string): JSX.Element }): JSX.Element {
@@ -46,6 +46,6 @@ export function PassageSpans<R extends { start: number; end: number }>({ spans, 
   })}</>;
 }
 
-const noteWords = (r: NoteRange, words: string) => <span class="note-words" data-current={r.current ? "" : undefined}>{words}</span>;
+const noteWords = (r: NoteRange, words: string) => <span class="note-words" data-current={r.current ? "" : undefined} data-resolved={r.resolved ? "" : undefined}>{words}</span>;
 export const NoteSpans = ({ spans, ranges }: { spans: readonly Span[]; ranges: readonly NoteRange[] }): JSX.Element =>
   <PassageSpans spans={spans} ranges={ranges} draw={noteWords} />;

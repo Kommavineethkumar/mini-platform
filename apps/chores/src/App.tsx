@@ -1,5 +1,8 @@
 import { saveCsv, saveIcs } from "@mini/bring/save";
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Segmented, Skeleton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
@@ -28,7 +31,7 @@ import { useTeam } from "./useTeamRoom";
 import type { Entry, Undo } from "./worker";
 
 const TITLE = "Chores";
-type Open = { kind: "add" } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import" };
+type Open = { kind: "add" } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
 
 const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
@@ -57,17 +60,24 @@ export function App() {
   const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
   useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
   useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
+  // A file chosen in Mini's "Bring something in" opens the import of the person's own list; something half written stays.
+  const [brought, setBrought] = useState<BroughtFile[] | null>(null);
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (windowOpen()) return "Finish or close what is open in Chores first.";
+    setSide("yours");
+    setBrought(files);
+  });
   const yourTurn = shared?.list?.filter((c) => waitsFor(c, shared.me.id)).length ?? 0;
   // In a personal workspace there is nobody to share with, and nothing here says so.
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
     ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} own={own.list?.chores ?? []} onShareOwn={(rows) => shareOwn(rows, shared, own.reload)} wanted={wanted} onWanted={() => setWanted(null)} />
-    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} />;
+    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} brought={brought} onBrought={() => setBrought(null)} />;
 }
 
-function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked }: {
-  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void;
+function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, brought, onBrought }: {
+  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; brought: BroughtFile[] | null; onBrought: () => void;
 }) {
   const wide = useWide();
   const [openId, setOpenId] = useState(asked);
@@ -77,13 +87,14 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const { held, hold, say: tell, failed, attempt, stack } = useMessages();
-  const say = (text: string, sub?: string, undo?: Undo, holds?: string) => tell(text, sub, undo && (async () => {
+  const say = (text: string, sub?: string, undo?: Undo | null, holds?: string) => tell(text, sub, !undo ? undefined : (async () => {
     let said: string | undefined;
     // Taking an import back says what stayed, because the person had done or changed it.
     try { const r = await mini.call<{ message?: string } | undefined>(undo.action, undo.input); if (undo.action === "chores.import.undo.v1") said = r?.message; } finally { await reload(); }
     if (said) tell(said);
   }), holds);
 
+  useEffect(() => { if (brought) { setDialog({ kind: "import", brought }); onBrought(); } }, [brought]);
   useEffect(() => { if (asked) { setOpenId(asked); onAsked(); } }, [asked]);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, !list.chores.length ? undefined : list.due ? `${list.due} due` : "Nothing due"); }, [list]);
   // Nothing of a person's own list has a name for anyone else.
@@ -200,7 +211,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "share" ? (shared ? <ShareDialog name={dialog.row.name} shared={shared} onShare={() => share(dialog.row)} onClose={() => setDialog(null)} /> : null)
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
-    : dialog.kind === "import" ? <ImportChores onDone={async (message, undo) => { await reload(); say(message, undefined, undo); }} onFail={failed} onClose={() => setDialog(null)} />
+    : dialog.kind === "import" ? <ImportChores brought={dialog.brought} onDone={async (message, undo) => { await reload(); say(message, undefined, undo); }} onFail={failed} onClose={() => setDialog(null)} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team={!!shared} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await chores.call("chores.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );

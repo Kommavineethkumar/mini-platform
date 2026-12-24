@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2445,7 +2445,7 @@
             "description": "What was done, as a sentence."
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"

@@ -117,6 +117,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---------------------------------------------------------------- the team's */
 .bi-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .bi-team { display: grid; gap: var(--sp-3); }
+.bi-which { margin-block-end: var(--sp-2); }
 .bi-team-note:empty { display: none; }
 .bi-users > li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-05) 0; overflow-wrap: anywhere; }
 .bi-use { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; }

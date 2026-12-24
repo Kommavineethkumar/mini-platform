@@ -2,12 +2,10 @@
 // how far it is.
 
 import { TableError } from "../types";
+import { clock } from "./plain";
 
 /** How long to work before letting the window have a turn. Well under the 30 ms at which a person starts to notice. */
 const SLICE_MS = 12;
-
-/** The clock that never goes back. An app's worker has only the other one. */
-const clock = (): number => (typeof performance === "undefined" ? Date.now() : performance.now());
 
 /** A turn of the event loop. Not a timer: nested timers wait at least 4 ms each, and a second when the window is hidden. */
 const turn = (): Promise<void> => new Promise((done) => {

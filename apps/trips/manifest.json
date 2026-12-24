@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.17.1",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3253,7 +3253,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
