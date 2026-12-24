@@ -5,8 +5,10 @@ import { api } from "../api/client";
 import { CORE, columns, type ViewItem } from "./layout";
 import { mountedFrames, parked, startFrameLifecycle } from "./frames";
 import { canSplitWorkspaces, loadOtherApps, openOtherWorkspace, otherFrames, otherWorkspaces, resetOtherWorkspaceForTests, showInOther } from "./otherWorkspace";
-import { OTHER_PAGE, innerIdOf, otherPaneOf, paneIdOf, parseOther } from "./otherWorkspaceModel";
+import { innerIdOf, otherPaneOf, paneIdOf, parseOther } from "./otherWorkspaceModel";
 import { activeContext, apps, closeView, contexts, focusView, focusedId, itemTitle, layout, openView, titles, winW } from "./store";
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
 const TEAM = { account: "acc", org: "org", workspace: "acc/design" };
 const app = (id: string, name: string, extra: object = {}) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { name, capabilities: [], entry: { ui: "ui/index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] }, ...extra }) as never;
@@ -48,14 +50,14 @@ describe("opening one", () => {
   it("goes beside what is in front, and the window stays in its workspace", () => {
     expect(canSplitWorkspaces.value).toBe(true);
     expect(otherWorkspaces.value.map((w) => w.label)).toEqual(["Design team"]);
-    const id = openOtherWorkspace({ context: TEAM, app: "notes", view: "main", params: { note: "plan" } })!;
+    const id = must(openOtherWorkspace({ context: TEAM, app: "notes", view: "main", params: { note: "plan" } }));
     expect(shown().map((i) => i.appId)).toEqual(["notes", CORE]);
     expect(activeContext.value).toEqual({ workspace: "local:me" });
-    const m = mountedFrames.value.get(innerIdOf(id))!;
+    const m = must(mountedFrames.value.get(innerIdOf(id)));
     expect(m.item).toMatchObject({ appId: "notes", viewId: "main", params: { note: "plan" } });
     expect(m.context).toEqual(TEAM);
     expect(asked[0]).toContain("workspace=acc%2Fdesign");
-    expect(itemTitle(layout.value.items.find((i) => i.id === id)!).app).toBe("Notes in Design team");
+    expect(itemTitle(must(layout.value.items.find((i) => i.id === id))).app).toBe("Notes in Design team");
   });
 
   it("uses the pane that already shows that workspace, and opens this workspace's own things as usual", () => {
@@ -75,8 +77,8 @@ describe("opening one", () => {
   it("is never found as this workspace's pane of the same app", () => {
     layout.value = { mode: 1, items: [v("b", "browser")] };
     openOtherWorkspace({ context: TEAM, app: "notes", view: "main" });
-    const own = openView({ appId: "notes" })!;
-    const item = layout.value.items.find((i) => i.id === own)!;
+    const own = must(openView({ appId: "notes" }));
+    const item = must(layout.value.items.find((i) => i.id === own));
     expect(item.appId).toBe("notes");
     expect(mountedFrames.value.get(own)?.context).toBeUndefined();
   });
@@ -84,25 +86,25 @@ describe("opening one", () => {
 
 describe("while it is open", () => {
   it("gives its pane the focus its app asks for", () => {
-    const id = openOtherWorkspace({ context: TEAM, app: "notes", view: "main" })!;
+    const id = must(openOtherWorkspace({ context: TEAM, app: "notes", view: "main" }));
     focusView("n");
     focusView(innerIdOf(id));
     expect(focusedId.value).toBe(id);
   });
 
   it("opens what its app asks for in that workspace, in place or beside, never by switching the window", () => {
-    const id = openOtherWorkspace({ context: TEAM, app: "notes", view: "main" })!;
+    const id = must(openOtherWorkspace({ context: TEAM, app: "notes", view: "main" }));
     const frame = innerIdOf(id);
     expect(openView({ appId: "notes", viewId: "main", params: { note: "b" }, context: TEAM, instance: frame })).toBe(id);
     expect(otherPaneOf(layout.value, frame)?.other.params).toEqual({ note: "b" });
-    const board = openView({ appId: "board", context: TEAM, instance: frame })!;
+    const board = must(openView({ appId: "board", context: TEAM, instance: frame }));
     expect(board).not.toBe(id);
     expect(otherPaneOf(layout.value, innerIdOf(board))?.other).toMatchObject({ app: "board", view: "main" });
     expect(activeContext.value).toEqual({ workspace: "local:me" });
   });
 
   it("shows no app that is off or not there, and stops when the workspace is taken away", () => {
-    const id = openOtherWorkspace({ context: TEAM, app: "off", view: "main" })!;
+    const id = must(openOtherWorkspace({ context: TEAM, app: "off", view: "main" }));
     expect(otherFrames.value.size).toBe(0);
     showInOther(id, { app: "notes", view: "main" });
     expect(otherFrames.value.size).toBe(1);
@@ -112,7 +114,7 @@ describe("while it is open", () => {
   });
 
   it("keeps the frame's object through a resize, and closing the pane closes the app", async () => {
-    const id = openOtherWorkspace({ context: TEAM, app: "notes", view: "main" })!;
+    const id = must(openOtherWorkspace({ context: TEAM, app: "notes", view: "main" }));
     const before = otherFrames.value;
     layout.value = { ...layout.value, items: layout.value.items.map((i) => ({ ...i, size: 1.4 })) };
     expect(otherFrames.value).toBe(before);
@@ -123,7 +125,7 @@ describe("while it is open", () => {
   });
 
   it("keeps the app warm, still bound to its workspace, when an arrangement drops the pane", () => {
-    const id = openOtherWorkspace({ context: TEAM, app: "notes", view: "main" })!;
+    const id = must(openOtherWorkspace({ context: TEAM, app: "notes", view: "main" }));
     layout.value = { mode: 1, items: [v("n", "notes")] };
     const p = parked.value.find((x) => x.item.id === innerIdOf(id));
     expect(p?.context).toEqual(TEAM);
