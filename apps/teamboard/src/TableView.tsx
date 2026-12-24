@@ -12,6 +12,7 @@ import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
 import { NewMark } from "./NewComments";
+import { FollowMark } from "./useFollows";
 import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
@@ -109,6 +110,7 @@ export function TableView(p: {
                     <StepsBadge task={t} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                     <NewMark taskId={t.id} alone />
+                    <FollowMark taskId={t.id} />
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />
