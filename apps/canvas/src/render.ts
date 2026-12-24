@@ -25,6 +25,7 @@ import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
+import { checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
@@ -338,15 +339,16 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
   return `${name.slice(0, lo).trimEnd()}…`;
 }
 
-/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
-function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number) {
+/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". A checklist's lines start under each other. */
+function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number, list = false) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = size * LINE;
   const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-  g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
-  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2;
-  lines.forEach((line, i) => { g.fillText(line, box.x + box.w / 2, crispAt(top + i * step, "y", 0)); });
+  g.fillStyle = pal.ink; g.textAlign = list ? "left" : "center"; g.textBaseline = "middle";
+  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2, middle = box.x + box.w / 2;
+  const x = list ? checkLeft(lines, middle, (t) => cachedTextWidth(g, t)) : middle;
+  lines.forEach((line, i) => { g.fillText(line, x, crispAt(top + i * step, "y", 0)); });
   g.restore();
 }
 
@@ -639,7 +641,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.restore();
   } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
-    label(g, s.text, box, pal, textPx(s));
+    const list = checkText(s);
+    label(g, list ?? s.text, box, pal, textPx(s), list !== null);
   }
   if (!plain) g.restore();
 }
