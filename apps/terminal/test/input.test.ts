@@ -77,7 +77,7 @@ describe("terminal.input.v1", () => {
     expect(f.logs.join("\n")).toContain("pty_1");
   });
   it("is declared as a local worker action and the manifest is valid", () => {
-    expect(manifest.actions.find((a) => a.id === "terminal.input.v1")).toMatchObject({ sideEffect: "local", handler: "worker" });
+    expect(manifest.actions.find((a) => a.id === "terminal.input.v1")).toMatchObject({ sideEffect: "external", handler: "worker" });
     expect(checkManifest(manifest as never)).toEqual([]);
   });
 });

@@ -28,8 +28,8 @@
   "actions": [
     {
       "id": "editor.open.v1",
-      "title": "Open a file in the editor",
-      "description": "Shows a workspace file in the Editor view (open the view first), optionally at a line.",
+      "title": "Show a file in the Editor",
+      "description": "Shows the person a workspace file in the Editor, at a line if you give one. To read a file yourself, use files.read.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -92,8 +92,8 @@
     },
     {
       "id": "editor.read.v1",
-      "title": "Read a workspace file",
-      "description": "Returns the text of a file inside the workspace folder (up to 1 MB by default).",
+      "title": "Read a file with its checksum",
+      "description": "Returns the exact text of a workspace file (up to 1 MB by default) with its sha256. Use this only before a guarded editor.write.v1; to just read a file, use files.read.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -138,8 +138,8 @@
     },
     {
       "id": "editor.write.v1",
-      "title": "Write a workspace file",
-      "description": "Creates or replaces a text file inside the workspace folder. With expectedSha256, only replaces a file that still holds the text read.",
+      "title": "Write a file only if it has not changed",
+      "description": "Creates or replaces a text file. With expectedSha256 from editor.read.v1 it writes only while the file still holds the text you read. Use this when someone may be editing the same file; otherwise use files.write.v1, which keeps the version before.",
       "input": {
         "type": "object",
         "properties": {
