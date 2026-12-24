@@ -9,18 +9,22 @@ import { Counted, useSettled } from "./motion";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
-import { type List, type Mark, MARK_WORDS, NO_SIDES, parseList } from "./paste";
+import { type BadRow, type List, type Mark, MARK_WORDS, NO_SIDES, parseList, withoutLines } from "./paste";
 
 /** What is typed and not added yet. It outlives the screen, so going back to look at a deck loses nothing. */
 export interface Draft {
   deck: string; name: string; front: string; back: string; list: string; both: boolean;
   /** The text another app handed over, as it came. */ sent?: string;
 }
+/** Also once the screen is left: the draft outlives it. */
+type SetDraft = (patch: Partial<Draft> | ((now: Draft) => Partial<Draft>)) => void;
 export const EMPTY_DRAFT: Draft = { deck: "", name: "", front: "", back: "", list: "", both: false };
 
 const NEW_DECK = "new";
 const SHOWN_ROWS = 100;
 const SHOWN_BAD = 20;
+/** In a deck that others fill too: asks them for the backs of these. `back`: what taking it back does here. */
+interface Ask { place: string; fronts: (fronts: string[], back?: () => void) => Promise<void> }
 
 interface JustAdded extends Pair { undo: Added["undo"] }
 
@@ -30,7 +34,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
-  const set = (patch: Partial<Draft>) => setD((was) => { const next = { ...was, ...patch }; draft.current = next; return next; });
+  const set: SetDraft = (patch) => { const now = draft.current; draft.current = { ...now, ...(typeof patch === "function" ? patch(now) : patch) }; setD(draft.current); };
   const [nameError, setNameError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,10 +45,11 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   const making = !chosen, note = chosen ? forAll(chosen) : "";
   const ways = useWays(team, chosen?.team);
   /** For a card that the person can only write half of: whoever knows it writes the back (wanted.ts). */
-  const ask = chosen && ways?.mayWrite ? { place: ways.place, front: async (front: string) => {
-    if (front.length > TEXT_MAX) throw new Error(`Keep each side to ${grouped(TEXT_MAX)} characters.`);
+  const ask: Ask | undefined = chosen && ways?.mayWrite ? { place: ways.place, fronts: async (fronts, back) => {
+    if (fronts.some((f) => f.length > TEXT_MAX)) throw new Error(`Keep each side to ${grouped(TEXT_MAX)} characters.`);
     const { cards } = await call("flashcards.deck.get.v1", { deck: chosen.id });
-    tell(`${ways.place} is asked. Whoever knows it writes the answer.`, await ways.want(front, cards.map((c) => c.front)));
+    const { asked, undo } = await ways.want(fronts, cards.map((c) => c.front)), out = fronts.length - asked;
+    tell(`${ways.place} is asked${fronts.length > 1 ? ` for ${counted(asked, "answer")}` : ""}. Whoever knows ${asked === 1 ? "it writes the answer" : "one writes it"}.${out ? ` ${counted(out, "line")} left out: already there.` : ""}`, async () => { await undo(); back?.(); });
   } } : undefined;
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
   // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
@@ -91,19 +96,19 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
         {note && <p class="muted">{note}</p>}
         {how === "one"
           ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} refresh={refresh} />
-          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
+          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
     </div>
   );
 }
 
-const BothWays = ({ on, set }: { on: boolean; set: (p: Partial<Draft>) => void }) =>
+const BothWays = ({ on, set }: { on: boolean; set: SetDraft }) =>
   <Checkbox checked={on} onChange={(both) => set({ both })} label="Both ways" sub="Also makes a card with the sides swapped, so you learn it in both directions." />;
 
 function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
-  d: Draft; set: (p: Partial<Draft>) => void; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
-  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: { place: string; front: (front: string) => Promise<void> }; refresh: () => Promise<void>;
+  d: Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
+  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; refresh: () => Promise<void>;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
   const [recent, setRecent] = useState<JustAdded[]>([]);
@@ -140,7 +145,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
     if (!ask || asking.current) return;
     asking.current = true;
     setMissing(null);
-    try { await ask.front(tidy(d.front)); setSaid(""); set({ front: "", back: "", sent: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
+    try { await ask.fronts([tidy(d.front)]); setSaid(""); set({ front: "", back: "", sent: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
     asking.current = false;
   }
   async function undo(card: JustAdded) {
@@ -176,7 +181,17 @@ function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
   );
 }
 
-function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Partial<Draft>) => void; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
+/** Lines of a paste that are no cards as they stand. */
+const Lines = ({ title, rows }: { title: string; rows: readonly BadRow[] }) => (rows.length === 0 ? null : (
+  <div class="unread">
+    <h2>{title}</h2>
+    {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+    <ul role="list">{rows.slice(0, SHOWN_BAD).map((b) => <li key={b.line}><span class="muted num">{`Line ${b.line}`}</span><Words lines>{b.front ?? b.text}</Words>{!b.front && b.why !== NO_SIDES && <span class="muted">{b.why}</span>}</li>)}</ul>
+    {rows.length > SHOWN_BAD && <p class="muted">{`And ${grouped(rows.length - SHOWN_BAD)} more.`}</p>}
+  </div>
+));
+
+function PasteList({ d, set, deck, stamp, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const [cards, setCards] = useState<Card[]>([]);
   const wanted = d.list.trim() !== "";
@@ -190,10 +205,22 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
   const list: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
   const plan = useMemo(() => planAdd(new Set(cards.map(pairKey)), list.rows, d.both), [cards, list, d.both]);
   const skipped = useMemo(() => new Set(plan.skipped), [plan]);
+  // In a deck that others fill too, a line that is only a front is not a mistake: somebody else may know its back.
+  const halves = ask ? list.bad.filter((b) => b.front) : [], bad = ask ? list.bad.filter((b) => !b.front) : list.bad;
+  const [asking, setAsking] = useState(false);
+  async function leave() {
+    if (!ask || asking) return;
+    setAsking(true);
+    const before = d.list, left = withoutLines(before, halves), rest = left.trim() ? left : "";
+    // Taken back, the lines are in the box again, unless something else was written there since.
+    try { await ask.fronts(halves.map((b) => b.front ?? ""), () => set((now) => (now.list === rest ? { list: before } : {}))); set((now) => (now.list === before ? { list: rest, sent: rest } : {})); } catch { /* said under the list */ }
+    setAsking(false);
+  }
   const counts = [
     plan.add.length ? `${counted(plan.add.length, "card")} to add.` : "",
     plan.skipped.length ? `${counted(plan.skipped.length, "line")} left out: the deck or the list already has ${plan.skipped.length === 1 ? "it" : "them"}.` : "",
-    list.bad.length ? `${counted(list.bad.length, "line")} could not be read.` : "",
+    halves.length ? `${counted(halves.length, "line")} without an answer.` : "",
+    bad.length ? `${counted(bad.length, "line")} could not be read.` : "",
   ].filter(Boolean).join(" ");
   // The rows worth a look come first: the ones that will be added, as they will read.
   const rows = list.rows.slice(0, SHOWN_ROWS);
@@ -208,14 +235,8 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
             options={[{ value: "auto", label: list.mark && mark === "auto" ? `Found by itself: ${MARK_WORDS[list.mark]}` : "Find it by itself" }, ...list.marks.map((m) => ({ value: m, label: `At ${MARK_WORDS[m]}` }))]} />}
           <BothWays on={d.both} set={set} />
           <p role="status">{counts}</p>
-          {list.bad.length > 0 && (
-            <div class="unread">
-              <h2>Lines that could not be read</h2>
-              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-              <ul role="list">{list.bad.slice(0, SHOWN_BAD).map((b) => <li key={b.line}><span class="muted num">{`Line ${b.line}`}</span><Words lines>{b.text}</Words>{b.why !== NO_SIDES && <span class="muted">{b.why}</span>}</li>)}</ul>
-              {list.bad.length > SHOWN_BAD && <p class="muted">{`And ${grouped(list.bad.length - SHOWN_BAD)} more.`}</p>}
-            </div>
-          )}
+          <Lines title="Without an answer" rows={halves} />
+          <Lines title="Lines that could not be read" rows={bad} />
           {rows.length > 0 && (
             <table class="preview" aria-label="Cards in your list">
               <thead><tr><th scope="col">Front</th><th scope="col">Back</th></tr></thead>
@@ -229,7 +250,8 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
           )}
           {list.rows.length > rows.length && <p class="muted">{`And ${grouped(list.rows.length - rows.length)} more.`}</p>}
           <div class="do sticky">
-            <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>
+            {(plan.add.length > 0 || !halves.length) && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>}
+            {ask && halves.length > 0 && <BusyButton kind={plan.add.length ? undefined : "primary"} busy={asking} busyLabel="Asking…" onClick={leave}>{`Ask ${ask.place} for ${counted(halves.length, "answer")}`}</BusyButton>}
             <Button onClick={() => set({ list: "" })}>Clear list</Button>
           </div>
         </>
