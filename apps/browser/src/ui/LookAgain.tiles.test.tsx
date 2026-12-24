@@ -120,7 +120,7 @@ describe("the new tab's tiles", () => {
     await showStart();
     // The row shows one list at a time, so the page wears its chip once.
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
-    expect(tile("Harbour story").title).toMatch(/Click opens the page at the change; Option-click opens it as it is now\.$/);
+    expect(tile("Harbour story").title).toMatch(/Click opens the page at the change; (?:Option|Alt)-click opens it as it is now\.$/);
     expect(tile("Harbour story").querySelector(".d")).toBeNull();
     expect(tile("Other start").title).toBe(OTHER);
     expect(tile("Other start").querySelector(".d")?.textContent).toBe("other.example");
@@ -217,8 +217,8 @@ describe("the Bookmarks page", () => {
     const onOpenBeside = vi.fn();
     await act(async () => render(h(BookmarksPage, { onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, viewer: viewerOf() }), root));
     await settle();
-    expect(bookmarkRow("Harbour story").title).toMatch(/Option-click opens it as it is now\.\nCmd- or Ctrl-click opens it in a new tab behind this one\.$/);
-    expect(bookmarkRow("Other start").title).toBe(`${OTHER}\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.`);
+    expect(bookmarkRow("Harbour story").title).toMatch(/(?:Option|Alt)-click opens it as it is now\.\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\.$/);
+    expect(bookmarkRow("Other start").title).toMatch(/\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\. (?:Option|Alt)-click opens it beside this tab\.$/);
     await click(bookmarkRow("Harbour story"), { altKey: true });
     expect(onOpen.mock.calls).toEqual([[STORY]]);
     expect(onOpenBeside).not.toHaveBeenCalled();

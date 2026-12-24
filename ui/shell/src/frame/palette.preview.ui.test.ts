@@ -2,6 +2,7 @@
 // "The bar knows the pane", previews (Labs: labs.bar, command.html#bar, BUILD.md row 15): with the bar open over a pane,
 // selecting a pane or layout command the shell can describe draws its result as a ghost over the panes, in the palette's
 // own scrim. Nothing runs until Return. App actions declare no preview, so they draw none; with the lab off, none at all.
+import { keyWord } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -88,7 +89,7 @@ describe("bar previews", () => {
     // The row says the same in words, as its description.
     const desc = selected()!.getAttribute("aria-describedby")!;
     expect(document.getElementById(desc)?.textContent).toContain("One pane fills the workspace");
-    expect(root.querySelector(".pal-preview-note")?.textContent).toContain("Nothing changes until you press Return");
+    expect(root.querySelector(".pal-preview-note")?.textContent).toContain(`Nothing changes until you press ${keyWord("Enter")}`);
     // Selecting it ran nothing.
     expect(layout.value).toBe(before);
     expect(invoke).not.toHaveBeenCalled();

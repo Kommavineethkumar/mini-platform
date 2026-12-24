@@ -3,7 +3,7 @@
 // "Glass on this machine" says what this machine really draws (glassCapability.ts); Fog and its meter keep chrome text readable over
 // the wallpaper (glassFog.ts), from docs/design/mini-vision/settings.html#looks.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, Segmented, Select, Toggle, Range } from "@mini/kit";
+import { Button, Field, Segmented, Select, Toggle, Range, systemName } from "@mini/kit";
 import {
   batterySaver, GLASS_DEFAULTS, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
   REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassFog, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
@@ -84,7 +84,7 @@ function contrastSub(): string {
 export function LookSetting() {
   const supported = glassSupported.value;
   return (
-    <Setting id="look" title="Look" sub={lookSub()} help="Classic is the Mini you know. Liquid Glass draws the sidebar, top bar and app surfaces as native glass over a wallpaper or your desktop. Mini shows Classic whenever macOS asks for less transparency."
+    <Setting id="look" title="Look" sub={lookSub()} help={`Classic is the Mini you know. Liquid Glass draws the sidebar, top bar and app surfaces as native glass over a wallpaper or your desktop. Mini shows Classic whenever ${systemName()} asks for less transparency.`}
       control={<fieldset disabled={!supported} style={{ ...FIELDSET, opacity: supported ? 1 : "var(--op-disabled)" }}>
         <Segmented<Look> label="Look" value={supported ? lookPref.value : "classic"} onChange={setLook} items={[{ value: "classic", label: "Classic" }, { value: "liquid", label: "Liquid Glass" }]} />
       </fieldset>} />

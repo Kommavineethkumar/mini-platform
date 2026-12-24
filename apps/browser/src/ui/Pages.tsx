@@ -3,7 +3,7 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx, isApplePlatform, keyClick } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
@@ -557,8 +557,8 @@ function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: Mous
 /** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
 function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
   const hints: string[] = [];
-  if (ways.background) hints.push("Cmd- or Ctrl-click opens it in a new tab behind this one");
-  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push("Option-click opens it beside this tab");
+  if (ways.background) hints.push(`${isApplePlatform() ? "Cmd- or Ctrl-click" : "Ctrl-click"} opens it in a new tab behind this one`);
+  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push(`${keyClick("Alt")} opens it beside this tab`);
   const title = historyRowTitle(url, change, now);
   return hints.length ? `${title}\n${hints.join(". ")}.` : title;
 }

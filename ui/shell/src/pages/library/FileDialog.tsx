@@ -3,7 +3,7 @@
 // (LIB-05). There is no "Choose file…": neither the SDK nor the host has a file picker that returns a path, and the engine's own
 // file input gives a name without one.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon } from "@mini/kit";
+import { Button, Dialog, Field, Icon, fileManagerName } from "@mini/kit";
 import { validatePackagePath } from "./paths";
 import { baseName, packageLine, readDrop, sniffPackage } from "./drop";
 import { current } from "../../state/environments";
@@ -62,7 +62,7 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
       const pkg = /\.minipkg$/i.test(got.file.name) && (await sniffPackage(got.file));
       if (selection.current !== selected) return;
       setErr(pkg
-        ? `Mini got ${got.file.name} but not where it is on disk. Drag it from Finder or Explorer, or paste its full path.`
+        ? `Mini got ${got.file.name} but not where it is on disk. Drag it from ${fileManagerName()}, or paste its full path.`
         : `${got.file.name} is not a Mini package (.minipkg).`);
       return;
     }

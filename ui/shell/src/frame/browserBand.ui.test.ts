@@ -2,6 +2,7 @@
 // The Browser's bar in the top band (docs/design/browser-chrome-in-topbar.md): it takes the title's place with a domain pill, carries the
 // app's page items and one More menu, opens an address field with suggestions, hands the band to the right view among several panes,
 // steps aside in narrow windows, and sends every press back to the app as a `toolbar.*` command.
+import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -308,7 +309,7 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, note: { text: "2 changes since Tue", title: "Changed since Tue." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web", enter: true }];
   await type("ledge");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(1);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toContain(`${formatShortcut("Enter")} go`);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   expect(must(q(".bb-foot")).textContent).toContain("open at the change");
@@ -316,7 +317,15 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true }];
   await type("ledg");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toContain(`${formatShortcut("Enter")} go`);
+  // The footer names this computer's keys: words on key caps on Windows, plain glyphs on a Mac.
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+  await type("led");
+  expect([...must(q(".bb-foot")).querySelectorAll(".kbd")].map((k) => k.textContent)).toEqual(["Tab", "Enter", "Alt+Enter", "Ctrl+Enter"]);
+  vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+  await type("ledg");
+  expect(must(q(".bb-foot")).textContent).toBe("⇥ complete↵ go⌥↵ open beside⌘↵ ask the agent");
+  vi.unstubAllGlobals();
 });
 
 it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the footer says Return asks, and Return hands the row back", async () => {
@@ -330,10 +339,10 @@ it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the foote
   await tick();
   const options = [...root.querySelectorAll<HTMLElement>('[role="option"]')];
   expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining(`Ask Mini: ${words}`), expect.stringContaining("Search the web")]);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ ask Mini");
+  expect(must(q(".bb-foot")).textContent).toContain(`${formatShortcut("Enter")} ask Mini`);
   // Moving onto the search row: Return goes there instead.
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toContain(`${formatShortcut("Enter")} go`);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: words, row: { kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, alt: false, meta: false });

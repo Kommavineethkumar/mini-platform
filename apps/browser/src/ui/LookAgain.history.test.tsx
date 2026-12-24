@@ -112,7 +112,7 @@ describe("History's change chips", () => {
     await unseenChanges();
     await show();
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
-    expect(row("Harbour story").title).toMatch(/Click opens the page at the change; Option-click opens it as it is now\.$/);
+    expect(row("Harbour story").title).toMatch(/Click opens the page at the change; (?:Option|Alt)-click opens it as it is now\.$/);
     expect(row("Other start").title).toBe(OTHER);
     await click(row("Harbour story"));
     expect(onOpenAtChange).toHaveBeenCalledWith(STORY, undefined);

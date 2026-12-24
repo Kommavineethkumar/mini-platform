@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, Kbd, LinkButton } from "@mini/kit";
+import { Button, Checkbox, Chip, Kbd, LinkButton, formatShortcut } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
 
 export function SnippetPicker(props: {
@@ -163,7 +163,7 @@ export function SnippetPicker(props: {
               </div>
             ))}
           </div>
-          <div class="histfoot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert (or run) <Kbd>esc</Kbd> close</div>
+          <div class="histfoot"><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert (or run) <Kbd>esc</Kbd> close</div>
         </>
       )}
     </div>
