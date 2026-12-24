@@ -72,7 +72,7 @@ const hostOf = (url: string | null): string => { try { return url ? new URL(url)
 // ------------------------------------------------------------------ words
 
 /** A line as a person would say it: without the marks Markdown puts before it or round a part of it. */
-const bare = (line: string): string => line
+export const bare = (line: string): string => line
   .replace(/^\s*(?:(?:#{1,6}|>|[-*+•]|\d{1,3}[.)])\s+)+(?:\[[ xX]\]\s+)?/, "").replace(/(\*\*|__|`)(\S(?:.*?\S)?)\1/g, "$2").replace(/\s+/g, " ").trim();
 /** The same for a whole line that is kept: an event's notes are plain text, so a heading loses its marks and a to-do is a list item. */
 const unmarked = (line: string): string => line.slice(0, 2000)
@@ -103,12 +103,12 @@ function cutWell(text: string, max: number): string {
 
 // ------------------------------------------------------------------ the date in the words
 
-const DAY_WORDS = /\d|\b(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b|\btmrw\b|\bin (?:an?|one|two|three) (?:day|week)/;
-const CLOCK_WORDS = /\d[:.]\d\d|\d\s*[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i;
+export const DAY_WORDS = /\d|\b(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b|\btmrw\b|\bin (?:an?|one|two|three) (?:day|week)/;
+export const CLOCK_WORDS = /\d[:.]\d\d|\d\s*[ap]\.?m\b|\b(?:noon|midday|midnight)\b/i;
 const ZONE = /\d\s*(?:[ap]\.?m\.?)?\s*\(?(UTC|GMT|[ECMP][SD]?T|CES?T|BST|IST|JST|AE[SD]T|[A-Z][a-z]+ time)\b/;
 
 /** Machine times ("2026-12-28T10:00:00Z") as the person's own clock would say them, so the line reader can read them. */
-const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?(?![\d:])/g, (all, day: string, time: string, zone?: string) => {
+export const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?(?![\d:])/g, (all, day: string, time: string, zone?: string) => {
   if (!zone) return `${day} ${time}`;
   const at = new Date(all.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
   if (Number.isNaN(at.getTime())) return `${day} ${time}`;

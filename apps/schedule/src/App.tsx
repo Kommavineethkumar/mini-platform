@@ -68,6 +68,8 @@ import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpDraft, followUpOf, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, onDay } from "./sendOut";
+import { SeveralEvents } from "./SeveralEvents";
+import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
@@ -98,14 +100,14 @@ import { localeHour12, localeWeekStart } from "./locale";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string } };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
 /** What another app sent, until the New event form can show it: one form at a time, in the order they came. */
 interface Arrival { key: string; sent: Sent }
 /** More than this many at once are not looked at one by one. */
 const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question. */
-type Open = NewEvent | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -1093,12 +1095,19 @@ export function App() {
       return;
     }
     const t = Date.now();
-    const filled = sentDraft(arrival.sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart });
+    const many = findMany(arrival.sent, { now: t, weekStart, stored });
     taken();
     setNotice(null);
+    if (!many.list) { openSent(arrival.key, arrival.sent, many); return; }
+    setAnchor(dayFromKey(many.rows[0]?.date ?? "") ?? startOfDay(t));
+    setOpen({ mode: "many", key: arrival.key, sent: arrival.sent, many });
+  };
+  /** The New event form for what was sent. With `whole`, all of it is one event, named as it was sent. */
+  const openSent = (key: string, sent: Sent, many: Many, whole = false) => {
+    const t = Date.now(), filled = sentDraft(whole ? { ...sent, words: false } : sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart });
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
-    setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key: arrival.key, said: filled.said } });
+    setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
   };
   const closeNew = (request: NewEvent) => { if (request.sent) settleArrival(request.sent.key); setOpen(null); };
 
@@ -1174,10 +1183,12 @@ export function App() {
   const ownCopies: Goes = privateRoom && !ps.readOnly ? "me" : null;
   const sharedCopies: Goes = rs.readOnly ? ownCopies : "everyone";
   /** Writes the copies as new events, and offers one Undo for those that were added. */
-  const addCopies = async (asks: CopyAsk[], into: number): Promise<CopyAnswer> => {
+  const addCopies = (asks: CopyAsk[], into: number): Promise<CopyAnswer> => addAll(asks, "Repeat a week", (n) => `Added ${eventsWord(n)} to ${weekWords(into, Date.now())}`);
+  /** `where`: what to open again when the workspace changed meanwhile; `added`: what is said beside Undo. */
+  const addAll = async (asks: CopyAsk[], where: string, added: (n: number) => string): Promise<CopyAnswer> => {
     const answer: CopyAnswer = { added: [], queued: [], why: "" };
     const undo: Undoable<Room>[] = [];
-    if (roomContext.current !== scheduleContext()) return { ...answer, why: "This workspace changed. Open Repeat a week again." };
+    if (roomContext.current !== scheduleContext()) return { ...answer, why: `This workspace changed. Open ${where} again.` };
     const [mine, all] = [roomFor(true), roomFor(false)];
     for (const own of [true, false]) {
       const target = own ? mine : all;
@@ -1206,10 +1217,23 @@ export function App() {
     if (first) {
       portfolio.close();
       setAnchor(startOfDay(Math.min(...undo.map((u) => u.day))));
-      const said = `Added ${eventsWord(undo.length)} to ${weekWords(into, Date.now())}${busyShown && undo.some((u) => u.private) ? ". Others here see when you are busy then" : ""}`;
+      const said = `${added(undo.length)}${busyShown && undo.some((u) => u.private) ? ". Others here see when you are busy then" : ""}`;
       offerUndo(others.length ? { ...first, also: others } : first, said, `${said}.`);
     }
     return answer;
+  };
+
+  /** Several events from what another app sent (SeveralEvents.tsx). Where they came from is kept as for one. */
+  const addSent = async (asks: CopyAsk[]): Promise<CopyAnswer> => {
+    const answer = await addAll(asks, "what you sent", (n) => `Added ${eventsWord(n)}`);
+    const there = new Set([...answer.added, ...answer.queued]);
+    if (scope.kind !== "personal") keepOrigins(asks.filter((a) => !a.own && there.has(a.id)).map((a) => [a.id, a.value.from]));
+    return answer;
+  };
+  /** Offered in the New event form while its words name several days. */
+  const several = (request: NewEvent): EventDialogProps["several"] => {
+    const { sent } = request, many = sent?.many;
+    return sent && many ? { days: many.rows.length, open: () => setOpen({ mode: "many", key: sent.key, sent: sent.from, many }) } : undefined;
   };
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
@@ -1255,11 +1279,14 @@ export function App() {
   };
 
   /** Remember, or forget, on this device where an event others see was made from. */
-  const keepOrigin = (id: string, from: Origin | undefined) => {
-    if (!from && !origins.some(([k]) => k === id)) return;
-    setOrigins((list) => withOrigin(list, id, from));
+  const keepOrigin = (id: string, from: Origin | undefined) => keepOrigins([[id, from]]);
+  const keepOrigins = (asked: [id: string, from: Origin | undefined][]) => {
+    const told = asked.filter(([id, from]) => from || origins.some(([k]) => k === id));
+    if (told.length === 0) return;
+    const add = (list: Origins) => told.reduce((l, [id, from]) => withOrigin(l, id, from), list);
+    setOrigins(add);
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: ORIGINS_KEY })
-      .then((r) => mini.cap("storage.kv", "set", { key: ORIGINS_KEY, value: withOrigin(readOrigins(r?.value), id, from) }))
+      .then((r) => mini.cap("storage.kv", "set", { key: ORIGINS_KEY, value: add(readOrigins(r?.value)) }))
       .catch(() => { /* kept for this session only */ });
   };
   const originOf = (id: string): Origin | undefined => origins.find(([k]) => k === id)?.[1];
@@ -2118,9 +2145,14 @@ export function App() {
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
           elsewhere={elsewhere}
-          said={open.sent?.said} sent={!!open.sent} apps={apps} onOpenOrigin={openOrigin}
+          several={several(open)} said={open.sent?.said} sent={!!open.sent} apps={apps} onOpenOrigin={openOrigin}
           onClose={() => closeNew(open)}
         />
+      )}
+      {open?.mode === "many" && (
+        <SeveralEvents key={open.key} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
+          visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={addSent}
+          onOne={() => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}
       {open?.mode === "ask" && (
         <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} busyThen={busyThen}

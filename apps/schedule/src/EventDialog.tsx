@@ -103,6 +103,8 @@ export interface EventDialogProps {
   onOpenOrigin?: (origin: Origin) => void;
   /** What the event leads to (doing.ts), said on one line by the times and in the More menu. */
   doing?: Doing | undefined;
+  /** The words it was filled in from name several days: how many, and the list of them as events of their own. */
+  several?: { days: number; open: () => void } | undefined;
   /** It was filled in from what another app sent, so its notes stand by the times and not under More options. */
   sent?: boolean;
   /** "Send to…": the event as the form shows it, to an app the person picks. */
@@ -144,7 +146,7 @@ const hasExtras = (d: Draft, notesInSight = false): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || (!notesInSight && !!d.notes.trim());
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, sent = false, apps = null, onOpenOrigin, doing, onSend }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, doing, onSend }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -558,6 +560,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {stillSaid && <p class="when-said">{stillSaid}</p>}
+          {several && <p class="when-said ask-times">These words name {several.days} days. <button type="button" onClick={several.open}>Add them as {several.days} events</button></p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
           {mode === "edit" && (doing?.stands || focusSaid) && <p class="when-said ask-times" role="status">{focusSaid || <>
