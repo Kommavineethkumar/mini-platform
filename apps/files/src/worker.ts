@@ -13,7 +13,7 @@ import { writeManyActions, type WriteManyActions } from "./writeMany";
 
 export type FilesActions = TidyActions & WriteManyActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
-  "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
+  "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text"; mtime?: number }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
@@ -202,6 +202,13 @@ async function prune(ctx: WorkerCtx, knownRows?: StoredCheckpoint[]) {
   }
   const used = new Set(rows.filter((row) => !removed.has(row.id)).map((row) => row.contentKey));
   for (const key of snapshots) if (!used.has(key)) await kv.remove(ctx, key);
+}
+
+/** A moment in milliseconds that a search is limited by, or undefined when none was given. */
+function changeTime(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw coded("invalid_input", `"${name}" must be a time in milliseconds.`);
+  return value;
 }
 
 async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Date.now()) {
@@ -406,13 +413,15 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.search.v1"(input, ctx) {
-    if (typeof input?.query !== "string" || !input.query.trim()) throw new Error('Enter a file name or text to search for.');
+    // With `since` or `until`, only files last changed in that time count, and no words are needed: all of them are listed.
+    const since = changeTime(input?.since, "since"), until = changeTime(input?.until, "until"), timed = since !== undefined || until !== undefined;
+    if (typeof input?.query !== "string" || (!input.query.trim() && !timed)) throw new Error('Enter a file name or text to search for.');
     const query = foldSearchCase(input.query.trim());
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
     const todo = [{ path: start, depth: 0 }];
-    const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[] = [];
+    const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text"; mtime?: number }[] = [];
     let bytesScanned = 0, filesScanned = 0, truncated = false;
     while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
       const dir = todo.pop();
@@ -438,9 +447,11 @@ export default defineWorker<FilesActions>({
         }
         if (entry.kind !== "file") continue;
         filesScanned++;
+        if (timed && !(typeof entry.mtime === "number" && entry.mtime >= (since ?? 0) && entry.mtime <= (until ?? Number.POSITIVE_INFINITY))) continue;
+        const changed = timed && typeof entry.mtime === "number" ? { mtime: entry.mtime } : {};
         const nameHit = foldSearchCase(entry.name).includes(query);
         if (nameHit) {
-          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name" });
+          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name", ...changed });
           if (results.length >= 200) { truncated = true; break; }
         } else if (entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
           toRead.push({ rel, entry });
@@ -473,7 +484,7 @@ export default defineWorker<FilesActions>({
             if (at >= 0) {
               const [start, end] = originalMatchSpan(read.content, folded.length, at, query.length);
               const snippet = read.content.slice(Math.max(0, start - 50), Math.min(read.content.length, end + 90)).replace(/\s+/g, " ");
-              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
+              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text", ...(timed && typeof read.item.entry.mtime === "number" ? { mtime: read.item.entry.mtime } : {}) });
               if (results.length >= 200) { truncated = true; break; }
             }
           }
@@ -481,6 +492,7 @@ export default defineWorker<FilesActions>({
       }
     }
     if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) truncated = true;
+    if (timed) results.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
     return { results, bytesScanned, truncated };
   },
 
