@@ -872,7 +872,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ms-sub { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .ms-from, .ms-mark { display: block; overflow-wrap: anywhere; }
 .ms-mark { color: var(--warn-ink); }
-.ms-under { margin-top: var(--sp-2); margin-inline-start: calc(16px + var(--sp-2)); }
+.ms-under { margin-top: var(--sp-2); margin-inline-start: calc(var(--sp-4) + var(--sp-2)); }
 .ms-reach { color: var(--muted); font-size: var(--fs-sm); text-align: start; }
 /* Which meeting something sent here is for (ReadyForDialog.tsx). */
 .ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
