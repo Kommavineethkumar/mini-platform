@@ -34,7 +34,7 @@
 .mo-play[data-drop] { outline: 2px dashed var(--accent); outline-offset: calc(-1 * var(--sp-1)); border-radius: var(--r-lg); }
 /* Labelled buttons, not icon chips: the kit toolbar's 2px gap made Run and "Run and inspect" read as one bar. */
 .mo-toolbar { flex-wrap: wrap; gap: var(--sp-15); }
-.mo-editor { display: flex; min-height: 240px; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--field-ring), var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.mo-editor { display: flex; min-height: 240px; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--field-ring), var(--card-shadow)); overflow: hidden; }
 .mo-editor-gutter, .mo-editor-input { font: calc(12.5px * var(--text-scale))/calc(20px * var(--text-scale)) var(--mono); padding: var(--sp-2) 0; margin: 0; }
 .mo-editor-gutter { flex: none; width: 44px; overflow: hidden; text-align: right; color: var(--muted); border-right: 1px solid var(--hair); user-select: none; }
 .mo-editor-gutter div { padding-right: var(--sp-2); height: calc(20px * var(--text-scale)); }
