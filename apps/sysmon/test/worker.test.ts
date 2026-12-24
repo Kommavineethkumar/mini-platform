@@ -8,7 +8,7 @@ import { snapshot } from "./fixtures";
 function ctx(over: Record<string, (args: any) => unknown> = {}) {
   const calls: { capability: string; op: string; args: any }[] = [];
   const c = {
-    actor: { kind: "app", appId: "dev.mini.sysmon" }, context: {}, settings: {}, log: () => {},
+    actor: { kind: "app", appId: "dev.mini.sysmon" }, context: {}, settings: {}, app: { version: "9.8.7" }, log: () => {},
     async invoke() { throw new Error("unused"); },
     async cap(capability: string, op: string, args: any) {
       calls.push({ capability, op, args });
@@ -38,7 +38,7 @@ describe("worker actions", () => {
     const { c, calls } = ctx();
     const r = await run("sysmon.report.v1", c);
     expect(calls[0]!.args).toEqual({ wait: true });
-    expect(r.report).toContain(`System Monitor ${manifest.version}`);
+    expect(r.report).toContain("System Monitor 9.8.7");
     expect(r.report).not.toMatch(/https?:|@|\/Users\//);
   });
   it("opens and clears only the caches category", async () => {

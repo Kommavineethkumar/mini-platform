@@ -5,6 +5,8 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | Path | What it does |
 | --- | --- |
 | `pack-apps.mjs` | Zips built apps into `packages/.local/<appId>.minipkg` and writes `packages/.local/catalog.json` |
+| `app-version.mjs` | Every app's version, and the one way to raise it: `raise <app> <major\|minor\|patch> "What changed"` ([MERGING](../docs/dev/MERGING.md)) |
+| `sorted-lines.mjs` | Keeps the lists that many branches add to in order, so that two new lines do not clash (`--write` puts them right) |
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `pack-sdk.mjs` | Packs `@mini/types`, `@mini/sdk` and `@mini/kit` as installable files, for an app outside this repository (`developer/outside.md`) |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
@@ -26,7 +28,7 @@ pnpm --filter "./apps/**" build        # every app: dist/manifest.json, dist/ico
 node tools/pack-apps.mjs               # -> packages/.local/*.minipkg + packages/.local/catalog.json
 ```
 
-The root `pnpm build` runs the same two steps (plus the shell). The generated directory is ignored by Git; `packages/catalog.json` is a separate checked-in reference.
+The root `pnpm build` runs the same two steps (plus the shell). The generated directory is ignored by Git.
 
 `pack-apps.mjs` options:
 
@@ -137,7 +139,7 @@ node tools/e2e/rehearsal-host-storage.mjs "$(node -p "require('./scratchpad/read
 
 ```sh
 pnpm --dir apps/notes build && pnpm --dir apps/terminal build
-node tools/pack-apps.mjs --apps notes,terminal --out /tmp/mini-pkgs        # scratch folder: packages/catalog.json stays as committed
+node tools/pack-apps.mjs --apps notes,terminal --out /tmp/mini-pkgs        # scratch folder: packages/.local stays as it is
 MINI_LOCAL_PACKAGES=/tmp/mini-pkgs MINI_SHELL_DIST=<dir with index.html> cargo build -p mini --no-default-features
 node tools/app-release-pilot.mjs --scratch /tmp/mini-release-pilot --bin target/debug/mini
 node tools/e2e/app-release.e2e.mjs --binary target/debug/mini --evidence /tmp/app-release.json

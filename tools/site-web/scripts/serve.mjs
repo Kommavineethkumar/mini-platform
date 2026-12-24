@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { homepage } from "./versions.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(site, "public");
@@ -19,7 +20,7 @@ createServer((req, res) => {
   if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
   try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* falls through to 404 */ }
   let body;
-  try { body = readFileSync(file); } catch { res.writeHead(404, { "content-type": "text/plain" }).end("Not found"); return; }
+  try { body = file === join(root, "index.html") ? homepage() : readFileSync(file); } catch { res.writeHead(404, { "content-type": "text/plain" }).end("Not found"); return; }
   for (const { key, value } of global) if (key !== "Strict-Transport-Security") res.setHeader(key, value);
   res.setHeader("content-type", TYPES[extname(file)] || "application/octet-stream");
   res.setHeader("cache-control", "no-cache");
