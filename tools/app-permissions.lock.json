@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.59.0",
+    "version": "1.60.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -577,7 +577,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",

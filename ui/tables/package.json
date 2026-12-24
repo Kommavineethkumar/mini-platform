@@ -15,7 +15,8 @@
     "./ask": "./src/ask/index.ts",
     "./tidy": "./src/tidy/index.ts",
     "./match": "./src/match/index.ts",
-    "./view": "./src/view/index.ts"
+    "./view": "./src/view/index.ts",
+    "./words": "./src/words.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",
