@@ -33,6 +33,11 @@ describe("events", () => {
     expect(hitsFromEvents([ev("e0", "Budget chat", 6, 10)], "budget", "s", NOW)[0]?.sub).toBe(`Yesterday at ${at(10)}`);
     expect(whenWords(new Date(2024, 1, 9, 14).getTime(), NOW)).toBe(`${new Date(2024, 1, 9).toLocaleDateString([], { weekday: "long" })} at ${at(14)}`);
   });
+  it("says from when until when the call of an event can be joined, and nothing of an event with none", () => {
+    const facts = (more: object) => hitsFromEvents([{ ...ev("e", "Standup", 8, 9), ...more }], "standup", "s", NOW)[0]?.facts;
+    const start = Date.parse(ev("e", "Standup", 8, 9).start), end = Date.parse(ev("e", "Standup", 8, 9).end);
+    expect([facts({}), facts({ link: "http://a.test" }), facts({ link: "https://a.test" }), facts({ live: true })]).toEqual([undefined, undefined, { call: { from: start - 600_000, until: end } }, { call: { from: start - 600_000, until: end } }]);
+  });
   it("are one row for a repeating event, at its next time, which is the day it opens on", () => {
     const hits = hitsFromEvents([ev("s", "Standup", 6, 9), ev("s", "Standup", 8, 9), ev("s", "Standup", 9, 9)], "standup", "s", NOW);
     expect(hits).toHaveLength(1);
