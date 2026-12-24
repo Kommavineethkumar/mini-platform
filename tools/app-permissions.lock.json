@@ -307,7 +307,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
