@@ -10,10 +10,11 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 | --- | --- | --- | --- |
 | GET | `/api/v1/status` | any | `{version, api, role, profile, uptimeMs, capabilities:[id], capabilityAvailability:{[id]:{available, reason?}}, portals:[{id,url,status}]}` |
 | GET | `/api/v1/desktop/capabilities` | any | Current `DesktopCapabilities` or JSON `null` when no desktop is attached. Responses use `Cache-Control: no-store`. |
-| GET | `/api/v1/contexts` | S C | Tree: `{ local: [{id,name,folder?}], accounts: [{id, portalUrl, user:{id,email,name}, orgs:[{id,name,role,color?,logoSvg?, workspaces:[{id,name,role, projects:[{id,name,role}]}]}]}], active: Context }` |
+| GET | `/api/v1/contexts` | S C | Tree: `{ local: [{id,name,folder?}], accounts: [{id, portalUrl, user:{id,email,name}, orgs:[{id,name,role,color?,logoSvg?, workspaces:[{id,name,role, folder?, projects:[{id,name,role}]}]}]}], active: Context }` |
 | PUT | `/api/v1/contexts/active` | S | Body `Context` `{ account?: string, org?: string, workspace: string, project?: string }`; emits `context.changed` |
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
-| PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete |
+| PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete. A folder may start with `~` |
+| PUT | `/api/v1/team/workspace-folder` | S | `{context: {account, org?, workspace}, folder: string \| null}` → `{workspace, folder}`. The folder a team workspace has on this computer (D104), kept only here; its projects use it too. 404 when the workspace is not the person's |
 
 Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 
@@ -31,7 +32,7 @@ The standard restrictions on scoped tokens still apply. Read again when support 
 | `globalShortcuts` | Boolean or `null` while the backend probe is pending. An individual chord may still be taken. |
 | `notifications` | OS permission state of `authorized`, `denied`, `unknown` or `unavailable`. User and organization settings still apply. |
 | `tray` | Whether the current desktop supports a tray icon. |
-| `screenCapture` | Whole-screen capture support. Currently false. |
+| `screenCapture` | Whether a picture of the whole screen can be taken for the menu bar window's box (macOS, and Linux on X11). It is taken only when the person presses for it; no app, agent or page can ask for one. |
 | `browser` | Built-in `engine` (`webKitGtk`, `wkWebView`, `webView2`) and boolean flags `fullPageCapture`, `jpegCapture`, `siteBlocking`, `projectStores`, `clearProjectStore`. |
 
 ## Accounts (portal connections)

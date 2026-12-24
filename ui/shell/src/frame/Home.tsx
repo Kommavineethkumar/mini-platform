@@ -18,6 +18,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
 import { columns, CORE } from "../state/layout";
+import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
 import { waitText } from "../state/requestSnooze";
 import type { SbEntry } from "../state/sidebarModel";
@@ -45,19 +46,26 @@ function openHere(column: number, appId: string, viewId?: string, params?: unkno
 
 // ------------------------------------------------------------------ the question
 
-/** Asks the Agent what was typed, in this pane; an Agent already on screen takes it where it is. */
+/**
+ * Asks the Agent what was typed, in this pane; an Agent already on screen takes it where it is. The words go with the open, as
+ * the command bar's do (`askAgent`, frame/commands.ts), and `openView` hands them to a view that is already running: sending them
+ * again would ask Mini's Agent twice. Another agent app may know only `palette.ask`.
+ */
 function askHere(column: number, text: string): boolean {
   const agent = agentApp.peek();
   if (!agent) return false;
-  const params = { prompt: text, source: "palette" }; // the command bar's own hand-off: sent, not left as a draft
-  const live = framesOf(agent.id).filter((f) => f.ready);
   const shown = columns(layout.peek()).some((c) => c.appId === agent.id);
-  const id = openView({ appId: agent.id, params, ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }) });
+  const id = openView({
+    appId: agent.id, params: { prompt: text, source: "palette" },
+    ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }),
+  });
   if (id === null) return false;
-  // A view that was already running reads its params only at the start, so it is handed the text too.
-  for (const f of live) post(f, { type: "command", name: "palette.ask", args: { text } });
+  if (agent.id !== "dev.mini.agent") for (const f of framesOf(agent.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
   return true;
 }
+
+/** A plain letter, number or mark: not a chord, Space (it scrolls), or a key something else has used. */
+const startsQuestion = (e: KeyboardEvent) => !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && [...e.key].length === 1 && e.key.trim() !== "";
 
 function AskLine({ column }: { column: number }) {
   const [text, setText] = useState("");
@@ -69,6 +77,15 @@ function AskLine({ column }: { column: number }) {
     el.style.height = "auto";
     if (text) el.style.height = `${el.scrollHeight}px`;
   }, [text]);
+  // With nothing focused, typing starts the question: the box takes the focus as the key goes down, so the letter lands in it.
+  useEffect(() => {
+    const onType = (e: KeyboardEvent) => {
+      const el = box.current;
+      if (el && startsQuestion(e) && document.activeElement === document.body && !document.querySelector("[aria-modal=true], dialog[open]")) el.focus();
+    };
+    document.addEventListener("keydown", onType);
+    return () => document.removeEventListener("keydown", onType);
+  }, []);
   const agent = agentApp.value;
   if (!agent) return null;
   const name = agent.manifest.name;
@@ -165,7 +182,7 @@ function RecentItem({ row, column, onMenu }: { row: RecentRow; column: number; o
         </span>
         <span class="home-row-text">
           <span class="home-row-title">{row.title}</span>
-          <span class="home-row-sub">{row.kind === "entry" ? [row.where, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ") : "Closed lately"}</span>
+          <span class="home-row-sub">{row.kind === "entry" ? [row.where, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ") : openList.value.some((o) => o.appId === row.view.appId) ? "Still open" : "Closed lately"}</span>
         </span>
       </button>
     </li>

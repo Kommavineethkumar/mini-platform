@@ -60,6 +60,10 @@
    picks this up. */
 :root[data-frame="sheet"][data-contrast="more"] { --mt-well-edge: var(--hair3); }
 @media (prefers-contrast: more) { :root[data-frame="sheet"]:not([data-contrast="more"]) { --mt-well-edge: var(--hair3); } }
+/* The same setting on what is only lifted: the current row, the shown tab and the list's selected section sit 1.35:1 off the desk with a
+   faint rim, so they take a line that reads. */
+:root[data-frame="sheet"][data-contrast="more"] { --mt-rim: 0 0 0 var(--bw) var(--faint); }
+@media (prefers-contrast: more) { :root[data-frame="sheet"]:not([data-contrast="more"]) { --mt-rim: 0 0 0 var(--bw) var(--faint); } }
 /* The bar docked to the top: the stage starts below it instead (the sheet's top, then the bar's 92px). The dock a person dragged is
    the one the sheet carries. */
 :root[data-frame="sheet"]:has(.mt-sheet[data-dock="top"]) { --frame-top: calc(var(--mt-top) + 92px); --frame-bottom: 0px; }
@@ -87,7 +91,7 @@
 :root[data-frame="sheet"] .mt-key svg { width: 22px; height: 22px; }
 :root[data-frame="sheet"] .mt-key:hover { background: var(--x-hover); color: var(--ink); }
 :root[data-frame="sheet"] .mt-key:active { transform: scale(.93); }
-:root[data-frame="sheet"] .mt-key:disabled { opacity: .32; pointer-events: none; }
+:root[data-frame="sheet"] .mt-key:disabled { opacity: var(--op-disabled); pointer-events: none; }
 :root[data-frame="sheet"] .mt-key[aria-pressed="true"] { background: var(--x-hover); color: var(--ink); box-shadow: inset 0 0 0 var(--bw-md) var(--x-dash); }
 :root[data-frame="sheet"] .mt-key[aria-pressed="true"]:hover { background-image: linear-gradient(var(--x-hover), var(--x-hover)); }
 :root[data-frame="sheet"] .mt-key:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
@@ -220,7 +224,7 @@
 :root[data-frame="sheet"] .mt-row[aria-current="true"] .mt-tile { background: var(--ground); }
 /* The state of a chat: an empty ring, a solid dot for a new reply, a turning dashed ring for work in progress. */
 :root[data-frame="sheet"] .mt-st { display: grid; place-items: center; flex: none; width: 26px; height: 26px; }
-:root[data-frame="sheet"] .mt-st i { width: 11px; height: 11px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--faint); opacity: .55; }
+:root[data-frame="sheet"] .mt-st i { width: 11px; height: 11px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--faint); opacity: .8; }
 :root[data-frame="sheet"] .mt-st[data-s="new"] i { background: var(--ink); box-shadow: none; opacity: 1; }
 :root[data-frame="sheet"] .mt-st[data-s="working"] i {
   width: 15px; height: 15px; border: 1.7px dashed var(--muted); box-shadow: none; opacity: 1; animation: mt-turn 3.2s linear infinite;
@@ -329,8 +333,9 @@
 :root[data-frame="sheet"] .mt-tag:hover { background: var(--x-hover); }
 :root[data-frame="sheet"] .mt-tag:active { cursor: grabbing; }
 :root[data-frame="sheet"] .mt-tag:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
-:root[data-frame="sheet"] .mt-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--faint); }
-:root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: var(--mt-mark); }
+/* the side you are on has a solid dot, the other a ring: not blue against grey alone */
+:root[data-frame="sheet"] .mt-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--faint); }
+:root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: var(--mt-mark); box-shadow: none; }
 :root[data-frame="sheet"] .mt-an, :root[data-frame="sheet"] .mt-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="sheet"] .mt-tt { color: var(--muted); font-weight: var(--fw-regular); }
 
@@ -401,7 +406,14 @@
   :root[data-frame="sheet"] .mt-app[aria-current="true"] { color: HighlightText; }
   :root[data-frame="sheet"] .mt-row[aria-current="true"] { border: 1px solid Highlight; box-shadow: none; }
   :root[data-frame="sheet"] nav > div > .row[aria-current="page"] { border: 1px solid Highlight !important; box-shadow: none; }
-  :root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: Highlight; }
+  :root[data-frame="sheet"] .mt-dot { border: 1px solid CanvasText; }
+  :root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+  /* a key that is on, an open app's dot, a badge and a chat's state: all were a fill or a shadow, which are dropped here */
+  :root[data-frame="sheet"] .mt-key[aria-pressed="true"] { border: 3px solid Highlight; }
+  :root[data-frame="sheet"] .mt-app[data-open]::after { forced-color-adjust: none; background: CanvasText; }
+  :root[data-frame="sheet"] .mt-at { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  :root[data-frame="sheet"] .mt-st:not([data-s="working"]) i { border: 1.5px solid CanvasText; opacity: 1; }
+  :root[data-frame="sheet"] .mt-st[data-s="new"] i { forced-color-adjust: none; background: CanvasText; }
   :root[data-frame="sheet"] .mt-well, :root[data-frame="sheet"] .mt-field { border: 1px solid CanvasText; box-shadow: none; }
 }
 

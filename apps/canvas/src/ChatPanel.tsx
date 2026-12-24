@@ -11,7 +11,16 @@ import { encodeMentions, mentionQuery, rowKey, segments, suggest, type Person } 
 import { useCanvasChat, type CanvasChat } from "./panelHooks";
 export { useCanvasChat, type CanvasChat };
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** Today's messages say the time; an older one says its day too. */
+export const chatTime = (at: number, now = Date.now()) => {
+  const d = new Date(at), clock = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date(now).toDateString() ? clock : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clock}`;
+};
+/** Messages one person sends within this long read as one run, with their name said once. */
+const RUN_MS = 5 * 60_000;
+type Item = CanvasChat["items"][number];
+export const continuesRun = (before: Item | undefined, m: Item) => !!before && !before.notice && !m.notice && !m.pending && !before.pending &&
+  !!m.from && before.from === m.from && m.at - before.at < RUN_MS && new Date(m.at).toDateString() === new Date(before.at).toDateString();
 
 function Body({ text, names, me }: { text: string; names: CanvasChat["names"]; me: Address | null }) {
   return (
@@ -469,17 +478,18 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
             {!chat.items.length && <div class="chat-note panel-empty"><EmptyState icon="users" title="No messages yet" sub="Say something to the people on this board." /></div>}
             <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}
               onWheel={readerScrolls} onPointerDown={readerScrolls} onTouchStart={readerScrolls} onKeyDown={readerScrolls}>
-              {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
+              {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m, i, rows) => {
                 // The portal's own line ("not delivered"): not something anyone here wrote.
                 if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
+                const run = continuesRun(rows[i - 1], m);
                 const mine = m.from === chat.me, failed = m.pending ? chat.failed[m.clientId] : undefined;
                 return (
-                  <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined}>
-                    <div class="chat-meta">
+                  <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined} data-run={run ? "" : undefined}>
+                    <div class={run ? "chat-meta sr-only" : "chat-meta"}>
                       <span class="chat-who">{mine ? "You" : (m.from && chat.names[m.from]) ?? "Someone"}</span>
                       {m.pending
                         ? <span class="chat-state">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
-                        : <time class="num">{time(m.at)}</time>}
+                        : <time class="num">{chatTime(m.at)}</time>}
                     </div>
                     <Body text={m.body} names={chat.names} me={chat.me} />
                   </li>
@@ -537,7 +547,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
               </ul>
             )}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+          <div class="chat-send">
             <Button type="submit" kind="primary" size="sm" disabled={!editable || !!held || !draft.trim()}>Send</Button>
           </div>
           {/* Send stands alone; keeping a draft on this device waits here, open by itself when there is a draft or a problem. */}

@@ -6,13 +6,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Icon } from "@mini/kit";
-import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer, type SurfaceView } from "@mini/types/oneSurface";
+import { Button, Dialog, Icon, VersionsPrompt } from "@mini/kit";
+import { SURFACE_MISSING_MS, VERSIONS_LINE, VERSIONS_PRESS, VERSIONS_SUB, afterLong, afterSteps, alsoOnLine, longLine, surfaceHeard, surfaceLong, surfaceMissing, surfaceOf, surfaceSteps, surfaceTargets, surfaceVersions, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer, type SurfaceView } from "@mini/types/oneSurface";
 import { explain } from "./core";
 import type { BoardData, Task } from "./core";
 import type { BoardApi } from "./portal";
 import {
-  BOARD_APP, BOARD_WHERE, NOTES_APP, PICK_WAIT_MS, TOO_LONG_CARD, asCard, cardOfText, cardShows, cardText, deleteWords, deletedWords, openLabel, puttingWords, separateWords,
+  BOARD_APP, BOARD_WHERE, NOTES_APP, PICK_WAIT_MS, TOO_LONG_CARD, TOO_LONG_HERE, asCard, cardOfText, cardShows, cardText, deleteWords, deletedWords, openLabel, puttingWords, separateWords,
   surfaceRefusal, tooLong,
 } from "./surface";
 
@@ -52,6 +52,7 @@ interface Pick { id: string; title: string; column: string; done: (column: strin
 
 export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
   const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
+  const surfRef = useRef(surf); surfRef.current = surf;
   /** Per object, the text last agreed on (as a card shows it); per card, text being written into it now; cards seen (to tell a delete). */
   const sync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>(), present: new Set<string>(), scope: "" });
   const live = useRef(d); live.current = d;
@@ -84,7 +85,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
-    const offState = sf.onState((st) => setSurf(st));
+    const offState = sf.onState((st) => setSurf((cur) => surfaceHeard(cur, st)));
     const offTake = sf.onTake(async ({ id, text }): Promise<SurfaceTakeAnswer> => {
       // A board that is still loading gets a moment; anything else that stands in the way is said, never worked around.
       for (let i = 0; i < 20 && !live.current.data && live.current.personal; i++) await new Promise((res) => setTimeout(res, 250));
@@ -128,6 +129,8 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       const t = tasks.get(h.item);
       if (!t) { if (s.present.has(h.item)) { s.present.delete(h.item); gone.push(o); } continue; }
       s.present.add(h.item);
+      // What this card last showed, as the shell kept it: a change made to it is known from one it has not followed yet.
+      if (h.base !== undefined && !s.base.has(o.id)) s.base.set(o.id, asCard(h.base));
       if (cardShows(o.text, t)) s.base.set(o.id, asCard(o.text));
     }
     for (const o of gone) sf.unlink(o.id, "deleted");
@@ -139,10 +142,14 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
     }
     if (!d.data.can.write) return;
     const objectText = new Map(surf.objects.flatMap((o) => o.here.filter((h) => h.scope === key).map((h) => [h.item, o.text] as const)));
-    const steps = surfaceSteps(surf.objects, key, (id) => { const t = tasks.get(id); return t ? cardText(objectText.get(id), t) : undefined; }, {
+    const textOf = (id: string) => { const t = tasks.get(id); return t ? cardText(objectText.get(id), t) : undefined; };
+    // A card that grew past what an object carries (or fits again): the other places are told, so they can say why they are behind.
+    const told = surfaceLong(surf.objects, key, textOf);
+    for (const t of told) sf.long(t.id, t.long);
+    const steps = surfaceSteps(surf.objects, key, textOf, {
       base: s.base, applying: s.applying, hold: (id) => id === d.openId || s.applying.has(id),
     });
-    if (!steps.length) return;
+    if (!steps.length && !told.length) return;
     for (const st of steps) {
       if (st.kind === "push") { s.base.set(st.id, st.text); sf.edit(st.id, st.text); continue; }
       if (st.kind === "seen") { s.base.set(st.id, asCard(objectText.get(st.item) ?? "")); sf.seen(st.id, st.rev); continue; }
@@ -150,8 +157,23 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       void follow(st);
     }
     // A card has not seen an incoming revision until its local write succeeds.
-    setSurf((cur) => afterSteps(cur, steps.filter((st) => st.kind !== "apply")));
+    setSurf((cur) => afterLong(afterSteps(cur, steps.filter((st) => st.kind !== "apply")), told));
   }, [surf, d.data, d.openId, d.scope, d.personal, d.linkApi]);
+
+  // A linked card that was already gone when this board was read (an agent deleted it while no board was open): its link ends
+  // too, so nothing keeps saying "Also on: Personal board". The wait lets a card another window has just made arrive first.
+  useEffect(() => {
+    if (!surf.on || !d.personal || !d.data) return;
+    const key = d.scope;
+    if (!surfaceMissing(surf.objects, key, (id) => !!d.data?.tasks.some((t) => t.id === id)).length) return;
+    const timer = setTimeout(() => {
+      const now = live.current;
+      if (now.scope !== key || !now.data) return;
+      const gone = surfaceMissing(surfRef.current.objects, key, (id) => !!now.data?.tasks.some((t) => t.id === id));
+      for (const o of gone) { surfaceApi()?.unlink(o.id, "deleted"); forget(o.id); }
+    }, SURFACE_MISSING_MS);
+    return () => clearTimeout(timer);
+  }, [surf, d.data, d.scope, d.personal]);
 
   async function follow(st: Extract<SurfaceStep, { kind: "apply" }>) {
     const s = sync.current, api = live.current.linkApi;
@@ -212,10 +234,22 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
   return {
     on,
     linkOf,
-    alsoOn: (taskId) => { const l = linkOf(taskId); return l ? alsoOnLine(l) : ""; },
+    alsoOn: (taskId) => { const l = linkOf(taskId); return !l ? "" : l.others?.length ? "Two versions: open to choose" : alsoOnLine(l); },
     strip: (taskId) => {
       if (!on) return null;
       const link = linkOf(taskId);
+      if (link?.others?.length && d.data?.can.write) {
+        return (
+          <fieldset class="tb-surface" aria-label="Where else this card lives" data-mini-region="sheet/surface" data-mini-region-label="Also on">
+            <Icon name="layers" size={11} />
+            <VersionsPrompt line={VERSIONS_LINE} press={VERSIONS_PRESS} title="Which version should this card keep?" sub={VERSIONS_SUB}
+              versions={surfaceVersions(link)} onKeep={(pick) => {
+                // This card is left alone while its sheet is open, so another version reaches it once the sheet closes.
+                if (surfaceApi()?.choose(link.id, link.rev, pick)) mini.ui.toast(pick ? "Kept. This card shows it once you close it." : "Kept. The other places show it too.");
+              }} />
+          </fieldset>
+        );
+      }
       if (!link?.elsewhere.length && !link?.pending) {
         const put = putButtons(taskId, undefined);
         return put?.length ? (
@@ -229,6 +263,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
         <fieldset class="tb-surface" aria-label="Where else this card lives" data-mini-region="sheet/surface" data-mini-region-label="Also on">
           <Icon name="link" size={11} />
           <span class="tb-surface-also">{alsoOnLine(link) || (link.pending ? `On its way to ${link.pending.appName}…` : "")}</span>
+          {tooLong(d.data?.tasks.find((t) => t.id === taskId) ?? { title: "", notes: "" }) ? <span class="tb-surface-warn">{TOO_LONG_HERE}</span> : longLine(link) ? <span class="tb-surface-warn">{longLine(link)}</span> : null}
           {link.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(link.id, e.app)}>{openLabel(e)}</Button>)}
           {putButtons(taskId, link)}
           <span class="grow" />

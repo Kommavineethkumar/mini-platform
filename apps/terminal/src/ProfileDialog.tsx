@@ -139,7 +139,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">{props.os === "win" ? "Command Prompt" : "Your login shell"} in the workspace folder</span></div>
           {list.map((p) => (
             <div class="prow" key={p.id} data-flip-key={p.id}>
-              <b>{p.name}</b><span class="muted">{[sshHost(p) ? "ssh" : p.shell || (props.os === "win" ? "Command Prompt" : "login shell"), sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
+              <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || (props.os === "win" ? "Command Prompt" : "login shell"), sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
               <LinkButton tone="danger" class="pdel" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>

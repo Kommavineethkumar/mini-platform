@@ -1,6 +1,8 @@
 // What "About this app" says (docs/design/builder-no-code.md, part 2): the app described in one place from the app itself, so
 // it can never say something the package does not do. Pure: no DOM, no Preact.
 import { type PlanView, planForPeople, viewsOf } from "./app/planread";
+import { jobsOf } from "./app/jobs";
+import { hasFiles } from "./app/files";
 import type { TableSpec } from "./app/records";
 import { surfaceNotes, surfacesOf } from "./app/surfaces";
 import { AUTO_GRANTED, review } from "./capabilities";
@@ -26,20 +28,25 @@ export function keptThings(app: Pick<AppDraft, "html">): Kept[] {
 }
 
 /** One thing the app could do in Mini and does not yet: pressing it writes the ask in the chat box, never sends it. */
-export interface Offer { key: "records" | "widget" | "add" | "reminders"; label: string; ask: string }
+export interface Offer { key: "records" | "files" | "widget" | "add" | "reminders" | "jobs"; label: string; ask: string }
 
 const OFFERS: readonly Offer[] = [
   { key: "records", label: "Let the Agent look things up", ask: "Keep what this app stores as records, so Mini's Agent can look them up, add to them and change them." },
+  { key: "files", label: "Attach pictures and files", ask: "Let me attach pictures and files to an entry, and open them from it." },
   { key: "widget", label: "Show it on the Dashboard", ask: "Add a widget for the Dashboard that shows the most useful number or list from this app." },
   { key: "add", label: "Add to it from anywhere", ask: "Let me add to this app from Mini's search and the Agent, one line at a time." },
   { key: "reminders", label: "Remind me", ask: "Remind me with a notification when something in this app is due." },
+  { key: "jobs", label: "Do work by itself", ask: "Every weekday morning at 9, go through what this app keeps and tell me what needs doing that day." },
 ];
 
 /** What Mini can do with the app now, in sentences, and what it could do if asked. */
 export function inMini(app: Pick<AppDraft, "html">): { now: string[]; offers: Offer[] } {
   const uses = surfacesOf(app.html);
   const has: Record<Offer["key"], boolean> = {
-    records: Boolean(uses.tables?.length), widget: uses.widget, add: uses.inbox, reminders: uses.reminders,
+    records: Boolean(uses.tables?.length),
+    // A file is kept with a record, so it is offered once the app has records.
+    files: !uses.tables?.length || hasFiles(uses.tables),
+    widget: uses.widget, add: uses.inbox, reminders: uses.reminders, jobs: jobsOf(app.html).length > 0,
   };
   return { now: surfaceNotes(app), offers: OFFERS.filter((o) => !has[o.key]) };
 }
@@ -53,8 +60,28 @@ export function reachOf(app: AppDraft): Reach[] {
     .sort((a, b) => Number(b.asks) - Number(a.asks));
 }
 
-/** The app's screens, from the plan it was made from. Empty for an app of one screen, or one made without a plan. */
-export const screensOf = (app: Pick<AppDraft, "turns">): PlanView[] => viewsOf(app.turns[0]?.plan);
+/** The names of the views in the page on screen: each view is a `<section data-tab="...">` (core/app/prompt.ts). */
+const tabsIn = (html: string): string[] =>
+  [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>]{1,40})"/gi)].map((m) => (m[1] ?? "").trim()).filter(Boolean))];
+
+const nameKey = (s: string) => fieldWords(s.replace(/-/g, " "));
+
+/**
+ * The app's screens, from the page on screen, so one that was added, renamed or taken away since the first plan is right. What
+ * a screen is for comes from the plans, when one names it. An app without marked views has the screens its plan names; an app of
+ * one screen has none.
+ */
+export function screensOf(app: Pick<AppDraft, "html" | "turns" | "head">): PlanView[] {
+  const planned = app.turns.slice(0, app.head + 1).flatMap((t) => viewsOf(t.plan)).reverse();
+  const tabs = tabsIn(app.html);
+  if (tabs.length === 0) return viewsOf(app.turns[0]?.plan);
+  if (tabs.length === 1) return [];
+  return tabs.map((tab) => {
+    const key = nameKey(tab);
+    const plan = planned.find((v) => nameKey(v.name) === key) ?? planned.find((v) => nameKey(v.name).split(" ").includes(key));
+    return { name: /^[a-z]/.test(tab) ? capital(key) : tab, about: plan?.about ?? "" };
+  });
+}
 
 /** What a person can do in the app, from the plans of the versions that led to the one on screen. Empty without a plan. */
 export function whatItDoes(app: Pick<AppDraft, "turns" | "head">): string[] {

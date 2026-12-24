@@ -11,7 +11,7 @@ it("lists the steps in order, and nothing without them", async () => {
   await act(() => render(<ErrorSteps steps={micSteps("denied", "mac")} />, root));
   const list = root.querySelector("ol");
   expect(list?.getAttribute("aria-label")).toBe("What to do");
-  expect([...root.querySelectorAll("li")].map((li) => li.textContent)).toEqual(micSteps("denied", "mac"));
+  expect([...root.querySelectorAll("li")].map((li) => li.textContent?.replace(/\u00a0/g, " "))).toEqual(micSteps("denied", "mac"));
   await act(() => render(<ErrorSteps />, root));
   expect(root.querySelector("ol")).toBeNull();
   await act(() => render(<ErrorSteps steps={[]} />, root));

@@ -68,7 +68,7 @@ const button = (name: string) => buttons().find((b) => (b.getAttribute("aria-lab
 const click = (name: string) => act(async () => { const b = button(name); if (!b) throw new Error(`No ${name}`); b.click(); });
 const box = () => root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
 const type = (text: string) => act(async () => { const b = box(); if (!b) throw new Error("No box"); b.value = text; b.dispatchEvent(new Event("input", { bubbles: true })); });
-const name = () => root.querySelector('.bd-work-name[aria-label="App name"]')?.textContent?.trim();
+const name = () => root.querySelector("h1 > .bd-work-name")?.textContent?.trim();
 
 /** Two kept apps, and Builder on the first with Mini's sidebar beside it. */
 async function two(over: Partial<Host> = {}) {
@@ -145,7 +145,7 @@ describe("while a change runs", () => {
     await type("say two");
     await click("Send");
     await until(() => model.calls === 1, "the change to run");
-    await click("App name");
+    await act(async () => { root.querySelector<HTMLButtonElement>("h1 > .bd-work-name")!.click(); });
     await act(async () => {
       const f = root.querySelector<HTMLInputElement>("input.bd-work-name-in")!;
       f.value = "My tally";
@@ -181,6 +181,24 @@ describe("while a change runs", () => {
     expect(afterTurn(base, next, { ...base, version: "1.0.1", notes: ["Short words"] })).toMatchObject({ name: "Alpha!", description: "New", version: "1.0.1", notes: ["Short words"] });
     expect(afterTurn(base, next, { ...base, name: "Mine" })?.name).toBe("Mine");
     expect(afterTurn(base, next, { ...base, projectId: "p2" })).toBeNull();
+  });
+});
+
+describe("a narrow window", () => {
+  const was = window.innerWidth;
+  afterEach(() => { Object.defineProperty(window, "innerWidth", { value: was, configurable: true }); });
+
+  it("turns to the chat when a question is being answered there", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 420, configurable: true });
+    const model = gated(["It counts things."]);
+    await two({ model, settings: () => ({ labsAskAbout: true }) });
+    const side = () => root.querySelector(".bd-working")?.getAttribute("data-side");
+    expect(side()).toBe("app");
+    await type("what does it count?");
+    await click("Ask");
+    await until(() => side() === "chat", "the chat");
+    model.release();
+    await until(() => root.textContent!.includes("It counts things."), "the answer");
   });
 });
 

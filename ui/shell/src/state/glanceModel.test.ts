@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
 import {
-  GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
+  GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_APPS_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
   atWork, buildGlance, glanceAllows, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
 } from "./glanceModel";
 import type { ApprovalCard } from "./trustModel";
@@ -167,6 +167,14 @@ describe("the glance model", () => {
     expect(buildGlance(input({ requests: [req("a")], refused: { a: ["deny"] } })).requests[0].inPlace).toBe(false);
     expect(buildGlance(input({ requests: [req("a")], refused: { a: ["deny", "once"] } })).requests[0].inPlace).toBe(true);
     expect(buildGlance(input({ requests: [req("a")], refused: { b: ["deny"] } })).requests[0].inPlace).toBe(true);
+  });
+
+  it("lists the pinned apps, a few of them, and none while locked", () => {
+    const apps = Array.from({ length: 12 }, (_, i) => ({ appId: `a.${i}`, name: `App ${i}` }));
+    expect(buildGlance(input({ apps })).apps).toHaveLength(GLANCE_APPS_MAX);
+    expect(buildGlance(input({ apps, audience: "locked" })).apps).toBeUndefined();
+    expect(buildGlance(input({})).apps).toBeUndefined();
+    expect(parseGlanceAct({ kind: "open", target: "apps" })).toEqual({ kind: "open", target: "apps" });
   });
 
   it("carries counts only while locked", () => {

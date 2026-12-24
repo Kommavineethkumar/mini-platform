@@ -100,12 +100,12 @@ export function HistoryPicker(props: {
       <div class="histn" aria-live="polite">{status}</div>
       <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first">
         {results.map((c, n) => (
-          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
+          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} title={c} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
             <code class="cmd"><Marked text={c} query={q} /></code>
           </div>
         ))}
       </div>
-      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert, not run <Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
+      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}>{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert, not run </>}<Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
     </div>
   );
 }

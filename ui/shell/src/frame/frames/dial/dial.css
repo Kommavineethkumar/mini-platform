@@ -264,6 +264,10 @@
 :root[data-frame="dial"][data-motion="reduced"] .dl-b[data-st="working"]::before { animation: none; }
 :root[data-frame="dial"][data-motion="reduced"] :is(.dl-status i, li[data-st="working"] .dl-pd) { animation: none; }
 :root[data-frame="dial"][data-motion="reduced"] .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
+/* Without the pulse a working app's dot and a new one's were the same accent dot, and so were a working row's and the current row's:
+   working is a ring instead. */
+:root[data-frame="dial"][data-motion="reduced"] .dl-b[data-st="working"]::before { width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--sys-accent); background: var(--raised); }
+:root[data-frame="dial"][data-motion="reduced"] li[data-st="working"] .dl-pd { background: none; box-shadow: inset 0 0 0 var(--bw-strong) var(--sys-accent); }
 /* The same when the system asks, unless the person picked Motion: Full in Appearance (as the kit does, tokens.css). The :not()
    also lifts these over the ring's own rule (.dl[data-working] .dl-ring), which the bare ones lost to: the ring kept turning. */
 @media (prefers-reduced-motion: reduce) {
@@ -273,6 +277,8 @@
   :root[data-frame="dial"]:not([data-motion="full"]) .dl-b[data-st="working"]::before { animation: none; }
   :root[data-frame="dial"]:not([data-motion="full"]) :is(.dl-status i, li[data-st="working"] .dl-pd) { animation: none; }
   :root[data-frame="dial"]:not([data-motion="full"]) .dl[data-working] .dl-tk { stroke: var(--sys-accent); }
+  :root[data-frame="dial"]:not([data-motion="full"]) .dl-b[data-st="working"]::before { width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--sys-accent); background: var(--raised); }
+  :root[data-frame="dial"]:not([data-motion="full"]) li[data-st="working"] .dl-pd { background: none; box-shadow: inset 0 0 0 var(--bw-strong) var(--sys-accent); }
 }
 
 /* ───────────── forced colours: the discs and the card get a border, the current marks take Highlight ───────────── */
@@ -283,6 +289,12 @@
   :root[data-frame="dial"] .dl-tk { stroke: CanvasText; }
   :root[data-frame="dial"] .dl-tk[data-on] { stroke: Highlight; }
   :root[data-frame="dial"] :is(li[data-on] .dl-pd, .dl-head[data-focused]::before) { background: Highlight; }
+  /* the state dots: a fill is dropped here, so open is a plain ring, new is solid and working is dashed */
+  :root[data-frame="dial"] .dl-b[data-st]::before { box-sizing: border-box; width: 9px; height: 9px; border: 2px solid CanvasText; }
+  :root[data-frame="dial"] .dl-b[data-st="new"]::before, :root[data-frame="dial"] li[data-st="new"] .dl-pd { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+  :root[data-frame="dial"] .dl-b[data-st="working"]::before, :root[data-frame="dial"] li[data-st="working"] .dl-pd { border: 2px dashed Highlight; background: Canvas; }
+  :root[data-frame="dial"] .dl-status i { forced-color-adjust: none; background: Highlight; }
+  :root[data-frame="dial"] .dl-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* Sidebar colour (Appearance): the shell's tint washes the hub's list card; the window ground keeps the pack's own colour. */

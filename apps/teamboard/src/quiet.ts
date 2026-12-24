@@ -5,6 +5,7 @@
 // and not on a comment. So a card people are talking about can still be quiet, and its words say "comments aside".
 import type { Column, Task } from "./core";
 import { isDecision, parseReviewDate } from "./decisions";
+import { waitingColumns } from "./waiting";
 
 /** The choices for how many days make a card quiet. */
 export const QUIET_CHOICES = [3, 5, 7, 14] as const;
@@ -36,12 +37,12 @@ function botAtWork(t: Task, now: number): boolean {
 }
 
 /**
- * How many days a card has been quiet, or null when it is not. Only cards that were started: not in the first column and not
+ * How many days a card has been quiet, or null when it is not. Only cards past the columns work waits in (waiting.ts) and not
  * done. A task a bot is working on is not quiet, and neither is a decision with a review date: it is meant to rest until then,
  * and the board already says when its review is due.
  */
 export function quietFor(t: Task, i: QuietInput): number | null {
-  if (t.column === i.doneColumn || t.column === i.columns[0]?.id || !i.columns.some((c) => c.id === t.column)) return null;
+  if (t.column === i.doneColumn || waitingColumns(i.columns, i.doneColumn).has(t.column) || !i.columns.some((c) => c.id === t.column)) return null;
   if (!Number.isFinite(t.updatedAt) || t.updatedAt <= 0) return null;
   if (botAtWork(t, i.now) || (isDecision(t) && parseReviewDate(t.notes ?? ""))) return null;
   const days = fullDays(t.updatedAt, i.now);

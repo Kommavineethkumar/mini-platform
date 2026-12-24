@@ -34,6 +34,24 @@ export const basename = (rel: string): string => rel.slice(rel.lastIndexOf("/") 
 export const extname = (name: string): string => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };
 export const isMarkdownPath = (path: string): boolean => /\.(md|markdown|mdx)$/i.test(path);
 
+/**
+ * For open files that share a name: the least of each one's folder that tells it from the others, by path ("client" and
+ * "server" for two index.ts). A file whose name no other open file has is not in it.
+ */
+export function folderHints(paths: readonly string[]): Map<string, string> {
+  const byName = new Map<string, string[]>();
+  for (const p of new Set(paths)) byName.set(basename(p), [...(byName.get(basename(p)) ?? []), p]);
+  const out = new Map<string, string>();
+  for (const same of byName.values()) if (same.length > 1) for (const p of same) {
+    const own = dirname(p).split("/");
+    const end = (path: string, n: number) => dirname(path).split("/").slice(-n).join("/");
+    let n = 1;
+    while (n < own.length && same.some((o) => o !== p && end(o, n) === end(p, n))) n++;
+    out.set(p, end(p, n) || "top folder");
+  }
+  return out;
+}
+
 /** Prose files soft-wrap (a sentence shouldn't need sideways scrolling in a narrow pane); code keeps its lines. */
 export const wrapsLines = (path: string): boolean => /\.(md|markdown|mdx|txt|text)$/i.test(path);
 
@@ -53,6 +71,10 @@ export function langOf(name: string): Lang {
   }
 }
 export const LANG_LABEL: Record<string, string> = { javascript: "JavaScript", jsx: "JSX", typescript: "TypeScript", tsx: "TSX", rust: "Rust", markdown: "Markdown", json: "JSON", css: "CSS", html: "HTML" };
+
+/** Kinds of file the Editor has no colours for, by their ending: still named in the status bar, not all called plain text. */
+const KIND_LABEL: Record<string, string> = { py: "Python", rb: "Ruby", go: "Go", java: "Java", kt: "Kotlin", swift: "Swift", c: "C", h: "C", cc: "C++", cpp: "C++", hpp: "C++", cs: "C#", php: "PHP", lua: "Lua", sh: "Shell script", bash: "Shell script", zsh: "Shell script", sql: "SQL", scss: "SCSS", less: "Less", vue: "Vue", svelte: "Svelte", yaml: "YAML", yml: "YAML", toml: "TOML", csv: "CSV", log: "Log" };
+export const kindLabel = (name: string, lang: Lang): string => (lang && LANG_LABEL[lang]) || KIND_LABEL[extname(name)] || "Plain text";
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
 export const looksBinary = (text: string): boolean => text.includes("\0");

@@ -31,7 +31,7 @@
 .flk-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .flk-act { display: inline-flex; border-radius: var(--r-pill); }
 .flk-act:has(> .flk-btn:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
-.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: default;
+.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent-fill); font: inherit; font-weight: var(--fw-semibold); cursor: default;
   min-height: var(--hit-sm); display: inline-flex; align-items: center; transition: filter var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press); }
 .flk-btn:hover { filter: brightness(.96); }
 .flk-btn:active { filter: brightness(.92); transform: scale(var(--press-scale)); }
@@ -64,8 +64,8 @@
 :root[data-frame="leaf"] .flk-title { position: relative; padding-bottom: var(--sp-1); }
 :root[data-frame="leaf"] .flk-title::after { content: ""; position: absolute; left: 0; bottom: 0; width: min(100%, 14em); height: 5px; background: var(--accent);
   -webkit-mask: var(--leaf-wave) center / 100% 100% no-repeat; mask: var(--leaf-wave) center / 100% 100% no-repeat; }
-:root[data-frame="leaf"] .flk-badge { background: none; color: var(--accent); box-shadow: inset 0 0 0 1px currentColor; }
-:root[data-frame="leaf"] .flk-btn { padding: 0 var(--sp-05); border-radius: 0; background: none; color: var(--accent);
+:root[data-frame="leaf"] .flk-badge { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1px currentColor; }
+:root[data-frame="leaf"] .flk-btn { padding: 0 var(--sp-05); border-radius: 0; background: none; color: var(--accent-text);
   text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 
 /* Lamp (Night): a dim card in the dark, and one thin line of light along its top edge, the lamp's own colour with its halo. The light
@@ -85,8 +85,8 @@
     repeating-linear-gradient(180deg, var(--ruler-pale, var(--faint)) 0 1px, transparent 1px var(--sp-2)) 2px 0 / var(--sp-15) 100% no-repeat,
     var(--ground); }
 :root[data-frame="ruler"] .flk-arrow { top: 0; left: 0; width: var(--sp-3); height: 2px; background: var(--accent); transform: none; clip-path: none; }
-:root[data-frame="ruler"] .flk-btn { padding: 0; border-radius: 0; background: none; color: var(--accent); }
-:root[data-frame="ruler"] .flk-badge { background: none; color: var(--accent); padding-inline: 0; }
+:root[data-frame="ruler"] .flk-btn { padding: 0; border-radius: 0; background: none; color: var(--accent-text); }
+:root[data-frame="ruler"] .flk-badge { background: none; color: var(--accent-text); padding-inline: 0; }
 
 /* Wall (Shapes): outline is resting, filled is where you are. The card is an outline in the accent on the raised paper, the arrow
    is outlined with it, and the one filled shape is the button. */

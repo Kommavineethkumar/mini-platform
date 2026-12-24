@@ -17,7 +17,9 @@ Three views of one window.
   A recent Agent chat under Pick up where you left off goes on here too (`agent.conversations.read.v1` with `turns`); one that has to stay in the Agent, such as a bot's, opens there. A message written while Mini works is held and sent when the answer is in.
   **Send now** (or Cmd/Ctrl+Enter) hands a held message to the run at once: what was written stays above it, and the run answers it. An answer shows as it is written (D132).
   With bots, the name on top is a button: Mini, or a bot that can answer now (`agent.bots.list.v1`, read when the window opens). A bot is written to in its own chat, and the window shows what was said since it was picked.
-- **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions. The window opens on home or on the panel, whichever was used last (my call).
+- **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions, then what waits and what is at work, then the apps pinned to the sidebar (nine at most) and All apps. The window opens on home or on the panel, whichever was used last (my call).
+
+The next event, the focus timer and my tasks each have a row under status while there is something to say (D123).
 
 Pause, Background tasks, Customize this window…, Settings and Quit are under More. Escape goes one step back, then closes. Typing anywhere writes in the box. Unsent words and the view used last stay when the window closes, also after the desktop lets the hidden window go (the main shell holds them in memory; a lock forgets the words).
 
@@ -35,9 +37,15 @@ A click on the icon, or its key from any app (D130). The key is the person's bin
 
 A press can take the keyboard from the window before it is reported (a click on the Windows icon, a held key on X11). The window has then just closed, so that press does not open it again.
 
+### On Linux (D133)
+
+- The icon's menu has "Chat, build or note…" (`background.rs` `TrayCommand::MenuBar`), because some trays show the menu for every click and never pass it on. It is left out while Mini is locked.
+- On Wayland the key goes through the desktop's GlobalShortcuts portal. A portal session binds its shortcuts once, so each of Mini's keys (search, talk, this window) has a session of its own (`shortcuts.rs`); a changed key gets a new session and the old one closes once the new one holds.
+- A Wayland window cannot know or choose its place, so the compositor places it, and a drag keeps it open at once.
+
 ## Keeping it open
 
-A press on the head sends `menubar.drag` and then the window op `startDrag` (`pages/menubar/tearOff.tsx`). The desktop knows where it last put the window: more than 8 points away during a drag, the person has torn it off (D131), and `menubarShown` says `kept: true`. More › Keep this window open (`menubar.keep`) does the same without a drag, for the keyboard and for Wayland, where a window cannot know its place. Kept, its top stays where the person put it while its height follows its content. `menubar.close` puts it back on the icon.
+A press on the head sends `menubar.drag` and then the window op `startDrag` (`pages/menubar/tearOff.tsx`). The desktop knows where it last put the window: more than 8 points away during a drag, the person has torn it off (D131), and `menubarShown` says `kept: true`. More › Keep this window open (`menubar.keep`) does the same without a drag, for the keyboard. Kept, its top stays where the person put it while its height follows its content. `menubar.close` puts it back on the icon.
 
 ## What you copied, with a message (D122)
 
@@ -54,4 +62,4 @@ Locked: counts only, and what was asked and made is forgotten. Presenting: no ti
 
 ## Not in this change
 
-The window on Linux, and calls with bots.
+Calls with bots.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, formatShortcut } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
 import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -56,6 +56,7 @@ import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
+import { failedWords } from "../core/app/failedWords";
 import { withAnswer } from "../core/app/planread";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
@@ -98,6 +99,8 @@ export type Pane = (typeof PANES)[number];
 export function paneFrom(value: unknown): Pane | undefined {
   return typeof value === "string" && (PANES as readonly string[]).includes(value) ? (value as Pane) : undefined;
 }
+/** The tool pages' own titles, in the words More opens them with (Header.tsx `moreRows`); the tool row keeps the short names. */
+const PANE_TITLE: Record<Pane, string> = { compose: "Set up your app", code: "Code", widget: "Home widget", visual: "Edit the page", problems: "What it can access", readiness: "Check before sharing", bot: "Try the bot", ship: "Export a copy", workshop: "Share with my team" };
 const PANE_LABEL: Record<Pane, string> = { compose: "Compose", code: "Code", widget: "Widget", visual: "Visual", problems: "Problems", readiness: "Readiness", bot: "Bot", ship: "Ship", workshop: "Workshop" };
 type Lens = "build" | "manifest";
 
@@ -274,6 +277,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
   const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const modelAccess = useRef<ModelStatus["access"]>();
+  modelAccess.current = modelStatus?.access;
   // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
   const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && !atStart && Boolean(initial.app));
   // The turn in flight, the first thing still wrong after the last one, and an ask that came to nothing (with why).
@@ -367,6 +372,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [fanSaid, setFanSaid] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
+  const fromStart = useRef(false);
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
   const [pointLab, setPointLab] = useState(() => { try { return pointOn(labs()); } catch { return false; } });
   const [pointing, setPointing] = useState(false);
@@ -628,7 +634,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const showShip = pane === "ship";
 
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
-  const composeMod = useLazy(loadCompose, showCompose);
+  const composeMod = useLazy(loadCompose, showCompose || pane === "problems");
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
   const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding) || (fanOutLab && fanning));
   const shipMod = useLazy(loadShip, showShip);
@@ -684,6 +690,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (currentDraft.current !== base) return false;
     cancelPendingSave();
     await host.store.save(base);
+    // Created: the new project stays on screen, so closing the sheet does not go back to Start.
+    fromStart.current = false;
     return applyDrafted(next, base);
   };
   // Fan out keeps the drafts it made as projects; the one on screen stays the one on screen.
@@ -725,12 +733,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
   const sideRef = useRef<HTMLElement>(null);
   useEdgeCue(sideRef, pane);
+  // Another tool is another page: it opens at its top, not where the last one was scrolled to.
+  useEffect(() => { const page = document.scrollingElement; if (page && pane) page.scrollTop = 0; }, [pane]);
 
   useEffect(() => {
     if (!(atStart || working) || !host.model) return;
     let live = true;
-    host.model.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); });
-    return () => { live = false; };
+    const ask = () => { host.model?.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); }); };
+    ask();
+    // The notice sends the person to Settings; it goes by itself when they come back with a model chosen.
+    const back = () => { if (modelAccess.current !== "ready") ask(); };
+    window.addEventListener("focus", back);
+    return () => { live = false; window.removeEventListener("focus", back); };
   }, [atStart, working, host.model]);
 
   // An app that uses the AI model (the person allowed it) gets its questions answered in the preview by Builder's own model.
@@ -948,7 +962,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         outcome.current = result.status === "failed" ? "failed" : declined.current ? "declined" : "ok";
         if (tgRun) { tgRun.screen = next.app ? screenFor(next.app.html) : tgRun.screen; tgEnd = result.status === "failed" ? "failed" : "done"; }
       } else if (result.status === "failed") {
-        setUnsent({ ask, message: result.problems[0]?.message ?? "Nothing came back that could be used." });
+        setUnsent({ ask, message: failedWords(result.problems[0], Boolean(currentDraft.current?.app)) });
         outcome.current = declined.current ? "declined" : "unsent";
         tgEnd = "failed";
       } else {
@@ -1515,6 +1529,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setWorking(false);
     setPane("compose");
     setStarting(true);
+    fromStart.current = true;
+  };
+  // Cancelling the sheet goes back to where it was opened from: Start, or the Compose page.
+  const closeStarting = () => {
+    setStarting(false);
+    if (fromStart.current) setAtStart(true);
+    fromStart.current = false;
   };
   const fixAsk = problem ? `Fix this: ${problem}` : "Fix what is still wrong with the app.";
   useEffect(() => () => runCtl.current?.abort(), []);
@@ -1642,7 +1663,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           } : undefined}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
-          onSend={(ask) => {
+          onSend={async (ask) => {
+            // With no model nothing can be made: the words stay in the box and the notice's button is next, not an empty app.
+            if (modelStatus?.access === "none" && host.model) {
+              const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
+              setModelStatus(now);
+              if (now.access === "none") { document.querySelector<HTMLElement>(".bd-start .mini-banner button")?.focus(); return; }
+            }
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
               at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),
@@ -1729,7 +1756,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => send(unsent.ask) } : {}) } } : {})}
-            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
@@ -1845,13 +1872,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
           />
         ))}
-        <div class="bd-me"><span>Draft<small class="num ell">{draft.id} {draft.version}</small></span></div>
+        <div class="bd-me" title={`${draft.id} ${draft.version}`}><span>Draft<small class="num">Version {draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
           <div>
             <div class="bd-eye">Builder › {PANE_LABEL[pane]}</div>
-            <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
+            <h2 class="bd-title">{pane === "ship" && draft.app ? "Export the project" : PANE_TITLE[pane]}</h2>
           </div>
           <div class="bd-act">
             {draft.app && !(showCompose && noCode && host.model) && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
@@ -1954,7 +1981,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 <>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><Button size="sm" onClick={() => setStarting(true)}>New…</Button></div>
+                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><Button size="sm" onClick={() => { fromStart.current = false; setStarting(true); }}>New…</Button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>
@@ -1979,7 +2006,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} model={host.model} themeNow={theme} onTheme={host.onTheme} />}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} />}
             </section>
           )}
 
@@ -2024,7 +2051,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <Loading what="Loading preview…" />}</div>
             : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn on the Bot surface to try its conversation here." : `${b.title} does not offer a bot. Pick a blueprint that does in Compose.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
 
-          {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} onFixAll={onFixAll} /></div>}
+          {pane === "problems" && <div class="panel">
+            {draft.app && composeMod && <composeMod.ReviewCard draft={draft} />}
+            <Problems issues={issues} onFix={onFix} onFixAll={onFixAll} />
+          </div>}
 
           {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}{better && <ImprovementsCard found={better} page={pageOf(settled) !== null} onFix={onImprove} />}</div>}
 

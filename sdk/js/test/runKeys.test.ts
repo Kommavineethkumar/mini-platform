@@ -21,12 +21,13 @@ describe("runKeyOf", () => {
     expect(runKeyOf(k("F11"), true)).toBeNull();
     expect(runKeyOf(k("F11", { shiftKey: true }), false)).toBeNull();
   });
-  it("names Back to the last app the same on every platform, by the key and not by what it types", () => {
+  it("names Back to the last app and Go to the sidebar the same on every platform, by the key and not by what it types", () => {
     for (const mac of [true, false]) {
       expect(runKeyOf(k("Backquote", { ctrlKey: true }), mac)).toBe("Ctrl+`");
+      expect(runKeyOf(k("Backquote", { ctrlKey: true, shiftKey: true }), mac)).toBe("Ctrl+Shift+`");
       expect(runKeyOf(k("Backquote"), mac)).toBeNull();
       expect(runKeyOf(k("Backquote", { metaKey: true }), mac)).toBeNull();
-      expect(runKeyOf(k("Backquote", { ctrlKey: true, shiftKey: true }), mac)).toBeNull();
+      expect(runKeyOf(k("Backquote", { ctrlKey: true, altKey: true }), mac)).toBeNull();
     }
   });
   it("does not take a digit with extra modifiers (Ctrl+Alt is AltGr on Windows)", () => {

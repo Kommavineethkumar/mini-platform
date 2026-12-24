@@ -133,5 +133,8 @@ export function reasonWords(reason: KeptReason, app: string): { title: string; s
   }
 }
 
+/** A count as people write it: "1,284". */
+export const countWords = (n: number): string => n.toLocaleString("en-US");
+
 /** Where a row lives, said on the row and in its detail: the app Notes asked, never one named in its answer. */
 export const keptIn = (app: string, priv: boolean): string => (priv ? `Kept in ${app} · only you` : `Kept in ${app}`);

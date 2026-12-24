@@ -1,5 +1,5 @@
 // Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
-// They never leave this computer.
+// They never leave this computer. Team workspaces are managed in Accounts; here each can have a folder on this computer (D104).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, tidyPath } from "@mini/kit";
 import { api } from "../../api/client";
@@ -16,13 +16,14 @@ import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { Choice, SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
-import { folderPickFrom, validateWorkspace, type WsForm } from "./workspacesLogic";
+import { folderError, folderPickFrom, teamFolderRows, validateWorkspace, type TeamFolderRow, type WsForm } from "./workspacesLogic";
 
 type Local = { id: string; name: string; folder?: string };
 
 export function Workspaces(props: PageProps) {
   const tree = useContexts();
   const [edit, setEdit] = useState<{ ws?: Local; pickFolder?: boolean } | undefined>();
+  const [team, setTeam] = useState<TeamFolderRow | undefined>();
   const [del, setDel] = useState<Local | undefined>();
   const t = tree.data;
   const environment = current.value;
@@ -38,9 +39,11 @@ export function Workspaces(props: PageProps) {
     setPickTaken(pick.key);
     const ws = t.local.find((w) => w.id === pick.workspace);
     if (ws) setEdit({ ws, pickFolder: pick.folder });
+    else if (pick.folder) setTeam(teamFolderRows(t).find((w) => w.id === pick.workspace));
   }, [pick?.key, t, pickTaken]);
   if (!t) return <><SectionHead title="Workspaces" sub={subtitle} /><Loading rows={3} /></>;
   const names = t.local.map((w) => w.name);
+  const teams = teamFolderRows(t);
 
   return (
     <>
@@ -66,6 +69,20 @@ export function Workspaces(props: PageProps) {
           ))
         )}
       </SettingGroup>
+      {teams.length > 0 && (
+        <SettingGroup id="team-folders" title={`Team folders on ${host}`} sub="Files, Editor and Terminal start in the folder you choose. Teammates each choose their own, so pick a shared drive or a repository to work on the same files.">
+          {teams.map((w) => (
+            <div class="set-row set-row-inline" data-setting={`team-folder-${w.id}`}>
+              <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="folder" size={16} /></span>
+              <div class="tx">
+                <div class="ti">{w.name} <span class="muted">{w.org}</span></div>
+                <div class="su mono">{w.folder ?? "No folder"}</div>
+              </div>
+              <Button size="sm" label={`${w.folder ? "Change" : "Choose"} the folder for ${w.name}`} onClick={() => setTeam(w)}>{w.folder ? "Change" : "Choose folder"}</Button>
+            </div>
+          ))}
+        </SettingGroup>
+      )}
       <KeptWorkspaces toast={props.toast} />
       {teamGaps(t).map((g) => (
         <SettingGroup id={`team-${g.account.id}-${g.kind === "no-org" ? "org" : g.org.id}`} title={g.kind === "no-org" ? `Team on ${g.account.portalUrl.replace(/^https?:\/\//, "")}` : g.org.name}>
@@ -74,6 +91,7 @@ export function Workspaces(props: PageProps) {
       ))}
 
       {edit && <WorkspaceDialog ws={edit.ws} pickFolder={edit.pickFolder} names={names} onClose={() => setEdit(undefined)} onSaved={(msg) => { setEdit(undefined); props.toast(msg); void refreshContexts(); }} />}
+      {team && <TeamFolderDialog key={team.id} ws={team} onClose={() => setTeam(undefined)} onSaved={(msg) => { setTeam(undefined); props.toast(msg); void refreshContexts(); }} />}
       {del && <RemoveWorkspaceDialog ws={del} only={t.local.length <= 1} onClose={() => setDel(undefined)} toast={props.toast} onRemoved={() => setDel(undefined)} />}
     </>
   );
@@ -91,7 +109,9 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
     setErrs(e);
     if (Object.keys(e).length) return;
     const name = f.name.trim(), folder = f.folder.trim() || undefined;
-    const ok = await act.run(() => (ws ? api.updateLocalWorkspace(ws.id, { name, folder }) : api.createLocalWorkspace(name, folder)));
+    // An emptied field takes the folder away: left out, the host would keep the old one.
+    const cleared = !folder && !!ws?.folder;
+    const ok = await act.run(() => (ws ? api.updateLocalWorkspace(ws.id, { name, folder: cleared ? null : folder }) : api.createLocalWorkspace(name, folder)));
     if (ok !== undefined) onSaved(ws ? (pickFolder && folder ? `Folder set for ${name}` : "Workspace updated") : `Workspace "${name}" created`);
   };
   return (
@@ -99,6 +119,30 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
       <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus={!pickFolder} onEnter={save} placeholder="Mini planning" />
       <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: typedPath(v) })} mono error={errs.folder} placeholder={pathExample("~/projects/mini")} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
+      <ErrorNote error={act.error} />
+    </Dialog>
+  );
+}
+
+/** The folder a team workspace has on this computer (D104). An empty field takes it away; the files stay where they are. */
+function TeamFolderDialog({ ws, onClose, onSaved }: { ws: TeamFolderRow; onClose: () => void; onSaved: (msg: string) => void }) {
+  const [folder, setFolder] = useState(ws.folder ?? "");
+  const [err, setErr] = useState<string | undefined>();
+  const act = useAction();
+  const save = async () => {
+    const e = folderError(folder);
+    setErr(e);
+    if (e || act.busy) return;
+    const next = folder.trim() || null;
+    if (next === (ws.folder ?? null)) { onClose(); return; }
+    const r = await act.run(() => api.setTeamFolder(ws.context, next));
+    if (r !== undefined) onSaved(next ? `Folder set for ${ws.name}` : `${ws.name} has no folder here now. The files are still there.`);
+  };
+  return (
+    <Dialog title={`Choose a folder for ${ws.name}`} width={480} onClose={onClose}
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
+      <Field label="Folder" value={folder} onInput={setFolder} mono error={err} autoFocus placeholder="~/projects/mini" onEnter={save}
+        hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Only on this computer. Your team doesn't see where it is, and Mini doesn't copy the files to them."} />
       <ErrorNote error={act.error} />
     </Dialog>
   );

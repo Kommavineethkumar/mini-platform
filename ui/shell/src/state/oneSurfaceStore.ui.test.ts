@@ -2,6 +2,7 @@
 // One surface, the store: views that said hello hear the state only while the lab is on; "Put on a canvas" asks an open Canvas
 // to take the note (opening Canvas beside when none is open); edits reach every place; only the sender's own places change;
 // leaving and deleting never touch the other item; turning the lab off tells the apps and forgets the links.
+import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SurfaceMessage, SurfaceState } from "@mini/types/oneSurface";
 import { emptyBook, type SurfaceBook } from "./oneSurface";
@@ -22,6 +23,7 @@ let toasts: string[];
 let saved: SurfaceBook | null;
 let take: (item: string) => FrameCommandReply;
 let clock: number;
+const workspaces = signal<ReadonlyMap<string, string> | null>(null);
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const from = (item: string, msg: SurfaceMessage) => onSurfaceMessage(item, need(frames.get(item), item).appId, msg);
 const statesTo = (item: string) => calls.filter((c) => c.item === item && c.name === "surface.state").map((c) => c.args as SurfaceState);
@@ -35,7 +37,7 @@ function need<T>(v: T | null | undefined, what: string): T {
 beforeEach(() => {
   resetLabsForTest(); resetSurfaceForTest();
   frames = new Map([["n1", { itemId: "n1", appId: NOTES, ready: true }], ["c1", { itemId: "c1", appId: CANVAS, ready: true }], ["b1", { itemId: "b1", appId: "dev.mini.browser", ready: true }], ["t1", { itemId: "t1", appId: BOARD, ready: true }]]);
-  calls = []; opened = []; toasts = []; saved = null; clock = 10_000;
+  calls = []; opened = []; toasts = []; saved = null; clock = 10_000; workspaces.value = null;
   take = (item) => ({ output: { place: item === "t1" ? card : sticky } });
   setSurfaceDepsForTest({
     frame: (item) => frames.get(item),
@@ -47,6 +49,7 @@ beforeEach(() => {
     toast: (t) => { toasts.push(t); },
     announce: () => {},
     now: () => clock,
+    workspaces: () => workspaces.value,
     load: () => saved,
     save: (b) => { saved = b?.objects.length ? JSON.parse(JSON.stringify(b)) : null; return true; },
   });
@@ -118,6 +121,55 @@ describe("One surface, the store", () => {
     expect(lastState("n1")?.objects[0]).toMatchObject({ text: "Launch checklist, v2", rev: 2, here: [{ rev: 1 }] });
     from("n1", { type: "surface.seen", id, rev: 2 });
     expect(surfaceBook.value.objects[0]?.places.find((p) => p.app === NOTES)?.rev).toBe(2);
+  });
+
+  it("two places changed at once: both hear both versions, one line says so, and the choice reaches both", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("n1", { type: "surface.edit", id, text: "Launch checklist\nfrom the note" });
+    from("c1", { type: "surface.edit", id, text: "Launch checklist\nfrom the sticky" });
+    expect(toasts).toEqual(["“Launch checklist” was changed in two places at once. Both versions are kept: open it to choose one."]);
+    for (const v of ["n1", "c1"]) expect(lastState(v)?.objects[0]).toMatchObject({ text: "Launch checklist\nfrom the sticky", rev: 3, others: [{ where: "Notes", text: "Launch checklist\nfrom the note" }] });
+    // The note was typed in once more before the press arrived: the person has not seen that, so nothing is dropped.
+    from("c1", { type: "surface.choose", id, rev: 2, pick: 1 });
+    expect(toasts.at(-1)).toMatch(/^It changed again while you were choosing/);
+    expect(surfaceBook.value.objects[0]?.others).toHaveLength(1);
+    from("c1", { type: "surface.choose", id, rev: 3, pick: 1 });
+    for (const v of ["n1", "c1"]) { expect(lastState(v)?.objects[0]).toMatchObject({ text: "Launch checklist\nfrom the note", rev: 4 }); expect(lastState(v)?.objects[0]?.others).toBeUndefined(); }
+  });
+
+  it("a view that sends its old text back has only not followed yet: it is told the newest again and nothing waits", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("n1", { type: "surface.edit", id, text: "Launch checklist, v2" });
+    const before = statesTo("c1").length;
+    from("c1", { type: "surface.edit", id, text: "Launch checklist" });
+    expect(statesTo("c1").length).toBe(before + 1);
+    expect(lastState("c1")?.objects[0]).toMatchObject({ text: "Launch checklist, v2" });
+    expect(toasts).toEqual([]);
+  });
+
+  it("a note that grew too long: the canvas hears it", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("n1", { type: "surface.long", id, long: true });
+    expect(lastState("c1")?.objects[0]?.elsewhere).toEqual([{ app: NOTES, appName: "Notes", where: "Notes", long: true }]);
+    from("b1", { type: "surface.long", id, long: false });
+    expect(surfaceBook.value.objects[0]?.places[0]?.long).toBe(true);
+  });
+
+  it("renaming the workspace renames its canvas in the note's 'Also on', and deleting it takes the link away, with Canvas closed", async () => {
+    labSurface.value = true;
+    workspaces.value = new Map([["local:ws_1", "Launch"]]);
+    take = () => ({ output: { place: { ...sticky, scope: "p:local:ws_1" } } });
+    await linkedNote();
+    frames.delete("c1");
+    workspaces.value = new Map([["local:ws_1", "Autumn plan"]]);
+    expect(lastState("n1")?.objects[0]?.elsewhere).toEqual([{ app: CANVAS, appName: "Canvas", where: "Autumn plan canvas" }]);
+    expect(saved?.objects[0]?.places[1]?.where).toBe("Autumn plan canvas");
+    // Not known for a moment (a reload of the list): nothing is taken as deleted.
+    workspaces.value = null;
+    expect(surfaceBook.value.objects).toHaveLength(1);
+    workspaces.value = new Map([["local:ws_2", "Other"]]);
+    expect(lastState("n1")).toEqual({ on: true, objects: [] });
+    expect(saved).toBeNull();
   });
 
   it("takes the app from the frame, never from the message: another app cannot edit, leave or open the object", async () => {

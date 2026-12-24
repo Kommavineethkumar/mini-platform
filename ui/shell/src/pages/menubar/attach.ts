@@ -4,7 +4,7 @@
 import { base64Of, GLANCE_IMAGE_BYTES, isGlanceImage, textFile, type GlanceFile } from "../../state/glanceFiles";
 
 /** A file waiting in the box, with what its chip says. */
-export interface Attachment { file: GlanceFile; id: string; /** Under the name: a size in words. */ note?: string; /** A picture's own small view. */ src?: string }
+export interface Attachment { file: GlanceFile; id: string; /** Under the name: a size in words. */ note?: string; /** A picture's own small view. */ src?: string; /** Draw it large enough to check: the person has not seen this picture before. */ look?: true }
 
 export const ATTACH_WORDS = {
   type: "Only text and pictures (PNG, JPEG, WebP or GIF) can be sent from here.",
@@ -12,6 +12,7 @@ export const ATTACH_WORDS = {
   unreadable: "That picture could not be read.",
   nothing: "There is no text or picture to add. Copy one first.",
   tooMany: "That is as much as one message can carry from here.",
+  screen: "Mini could not take that picture. Try again.",
 } as const;
 
 /** The longest side a vision model looks at; larger is only heavier. The same figure as the Agent's composer. */
@@ -58,6 +59,9 @@ export async function attachPicture(blob: Blob, name = "Copied picture"): Promis
     throw new Error(ATTACH_WORDS.big);
   } finally { bmp.close(); }
 }
+
+/** A picture of the screen the person just asked for (state/screenPicture.ts). */
+export const attachScreen = async (blob: Blob): Promise<Attachment> => ({ ...(await attachPicture(blob, "Your screen")), look: true });
 
 /** Text, as a file beside the words. */
 export function attachText(text: string): Attachment {

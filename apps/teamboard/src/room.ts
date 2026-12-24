@@ -9,6 +9,7 @@ import type { Column, Person, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { byName, namesById } from "./boardPeople";
 import { isBlocked, isOverdue } from "./triage";
+import { waitingColumns } from "./waiting";
 
 /** "Due soon" here reaches this many days, today included. */
 export const DUE_DAYS = 7;
@@ -26,7 +27,7 @@ export interface RoomInput { tasks: readonly Task[]; columns: readonly Column[];
 export function roomOf(i: RoomInput): Room {
   const names = namesById(i.people, i.meId);
   const order = new Map(i.columns.map((c, n) => [c.id, n]));
-  const first = i.columns[0]?.id;
+  const waiting = waitingColumns(i.columns, i.doneColumn);
   const blank = (key: string, name: string, mark: RoomRow["mark"], here: boolean): RoomRow => ({ key, name, mark, here, open: [], progress: [], due: [], overdue: [], blocked: [] });
   const people = new Map<string, RoomRow>();
   // everyone on the board has a row, above all those with nothing open
@@ -47,7 +48,7 @@ export function roomOf(i: RoomInput): Room {
       into.set(key, row);
     }
     row.open.push(t);
-    if (t.column !== first) row.progress.push(t);
+    if (!waiting.has(t.column)) row.progress.push(t);
     const days = daysUntil(t.due, i.today);
     if (days !== null && days >= 0 && days < DUE_DAYS) row.due.push(t);
     if (isOverdue(t, i.today)) row.overdue.push(t);

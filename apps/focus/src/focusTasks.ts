@@ -6,7 +6,7 @@ export const TASKS_ACTION = "teamboard.tasks.list.v1";
 /** The `storage.kv` key that says which task the current block came from. */
 export const LINK_KEY = "focus.taskLink";
 /** How many tasks show before "Show more", and how many more each press shows. */
-export const FIRST_TASKS = 5, MORE_TASKS = 10;
+export const FIRST_TASKS = 3, MORE_TASKS = 10;
 /** A due date counts as soon up to this many days ahead. */
 const SOON_DAYS = 7;
 
@@ -47,7 +47,7 @@ const isDay = (v: string): boolean => {
  * offered: past their date or due within a week, by date; then those already under way (in a column after the first); then the
  * rest, dated ones first. Within a group the board's own order holds. Null when the answer does not have that shape.
  */
-export function offeredTasks(answer: unknown, now: number): OfferedTask[] | null {
+export function offeredTasks(answer: unknown, now: number, personal = false): OfferedTask[] | null {
   const r = rec(answer);
   if (!r || !Array.isArray(r.tasks)) return null;
   const board = rec(r.board);
@@ -59,6 +59,8 @@ export function offeredTasks(answer: unknown, now: number): OfferedTask[] | null
     const t = rec(x);
     const id = str(t?.id), title = str(t?.title).replace(/\s+/g, " ").trim();
     if (!t || !id || !title || seen.has(id)) return [];
+    // A personal board is read whole, since its cards are mostly the person's without saying so: only a bot's are left out.
+    if (personal && /^(?:bot|agent):/.test(str(t.assignee))) return [];
     const at = columns.findIndex((c) => (str(t.columnId) ? c.id === str(t.columnId) : c.name === str(t.column)));
     if (at >= 0 && columns[at]?.id === done) return [];
     seen.add(id);
@@ -102,6 +104,9 @@ export function placeOf(v: unknown): TaskPlace | undefined {
     workspace: str(o.workspace), ...(str(o.project) ? { project: str(o.project) } : {}),
   };
 }
+
+/** A workspace that belongs to no organisation: its board has nobody else on it. */
+export const personalPlace = (p: TaskPlace): boolean => !p.account || p.workspace.startsWith("local:");
 
 export const samePlace = (a: TaskPlace | undefined, b: TaskPlace | undefined): boolean =>
   !!a && !!b && a.account === b.account && a.org === b.org && a.workspace === b.workspace && a.project === b.project;

@@ -62,6 +62,8 @@ export interface ForkEnv {
   locale?: string;
   /** The most columns this window fits; a pane in a column past it cannot be put back. Unset: no limit. */
   maxCols?: number;
+  /** The names rooms already have here, so the fork's name is one of its own. */
+  taken?: readonly string[];
 }
 
 /** Params that could start something rather than show it: never carried into a fork, so nothing is run or replayed. */
@@ -83,12 +85,21 @@ export function forkWhen(at: number, now: number, locale?: string): string {
   return `${day} ${clock}`;
 }
 
-/** "Fork of Research at 2:20 PM": the room's name is shortened, never the time, so the name fits a room's 60 characters. */
-export function forkName(roomName: string | undefined, at: number, now: number, locale?: string): string {
+/**
+ * "Fork of Research at 2:20 PM": the room's name is shortened, never the time, so the name fits a room's 60 characters. When
+ * another room already has that name (`taken`, letter case aside), as when the same moment is forked twice, it is numbered:
+ * "Fork of Research at 2:20 PM (2)".
+ */
+export function forkName(roomName: string | undefined, at: number, now: number, locale?: string, taken: readonly string[] = []): string {
   const room = cleanName(roomName ?? "") || "the desk";
-  const tail = ` at ${forkWhen(at, now, locale)}`;
-  const room2 = `Fork of ${room}`.length + tail.length > MAX_NAME ? `${room.slice(0, Math.max(1, MAX_NAME - tail.length - "Fork of ".length - 1)).trimEnd()}…` : room;
-  return cleanName(`Fork of ${room2}${tail}`);
+  const when = ` at ${forkWhen(at, now, locale)}`;
+  const lower = new Set(taken.map((t) => t.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tail = n === 1 ? when : `${when} (${n})`;
+    const room2 = `Fork of ${room}`.length + tail.length > MAX_NAME ? `${room.slice(0, Math.max(1, MAX_NAME - tail.length - "Fork of ".length - 1)).trimEnd()}…` : room;
+    const name = cleanName(`Fork of ${room2}${tail}`);
+    if (!lower.has(name.toLowerCase())) return name;
+  }
 }
 
 function cleanParams(p: RecallParams | undefined): RecallParams | undefined {
@@ -135,7 +146,7 @@ export function forkPlan(m: TapeMoment, env: ForkEnv, o: { id: string }): ForkPl
   const open: NonNullable<SavedLayout["panes"]> = [];
   const fits = Math.max(1, Math.min(m.mode, env.maxCols ?? m.mode));
   const saved: SavedLayout = {
-    id: o.id, name: forkName(m.room, m.at, env.now, env.locale), kind: "bundle", pinned: false, mode: m.mode, weights: [...m.weights],
+    id: o.id, name: forkName(m.room, m.at, env.now, env.locale, env.taken), kind: "bundle", pinned: false, mode: m.mode, weights: [...m.weights],
     panes: open, createdAt: env.now, updatedAt: env.now,
   };
   for (const p of [...m.panes].sort((a, b) => a.col - b.col)) {
