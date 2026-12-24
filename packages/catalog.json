@@ -15906,14 +15906,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "61daa9f744f291694314d83e1f21e8e0be45ceffece42e4a93a2959f197e912a",
     "size": 563388,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27483,14 +27483,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "2332b32a11dc559fe054186a170dcfb6bc0588f486da89dfc9742ef96dc2c1bc",
     "size": 850581,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27558,6 +27558,22 @@
                   90,
                   180,
                   270
+                ]
+              },
+              "back": {
+                "type": "object",
+                "description": "Puts a forgotten PDF back in the recent list where it was, as last read then. Does nothing when it was opened again since.",
+                "properties": {
+                  "index": {
+                    "type": "integer"
+                  },
+                  "updatedAt": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "index",
+                  "updatedAt"
                 ]
               }
             },
@@ -27731,7 +27747,7 @@
         {
           "id": "reader.kept.list.v1",
           "title": "List recent PDFs for Notes",
-          "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any document text.",
+          "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.",
           "input": {
             "type": "object",
             "properties": {
@@ -27778,7 +27794,7 @@
         {
           "id": "reader.kept.about.v1",
           "title": "Where you stopped reading a PDF",
-          "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs. Answers only the Notes app acting for you. Other subjects answer no sections.",
+          "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.",
           "input": {
             "type": "object",
             "properties": {
@@ -28208,7 +28224,7 @@
           "key": "labsStudy",
           "type": "boolean",
           "title": "Labs: Study",
-          "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Kept on this device. Off by default; also in Settings › Labs.",
+          "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Send excerpts to Notes or the Agent, copy them with their pages, search the ones from all your PDFs, and find them in Notes under Excerpts. Kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -28280,7 +28296,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes or Kept about this PDF"
+          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study"
         },
         {
           "id": "shell.sidebar",
@@ -28293,14 +28309,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "42510138cd30c94a59a3283333bac5e19ea1c3912ab5d3ab5849ac56db51096f",
     "size": 273034,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32397,14 +32413,14 @@
   },
   {
     "packageId": "dev.mini.sysmon",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "cf95a79bdbbb53e7f7dbba80ecba03646fead07bf22695fe90cced5212e07eb9",
     "size": 220380,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
       "name": "System Monitor",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32768,14 +32784,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.7.1",
+    "version": "1.9.0",
     "sha256": "ca9071521ee43d357243620ddd050c1272948222dd1570f35203c1b7ebd09b45",
     "size": 421961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.7.1",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35276,14 +35292,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.3.0",
+    "version": "2.4.0",
     "sha256": "54d15d4abc966f6492c5973c8ebef1451e521c72a7ca9518f8fd90a94343bd4d",
     "size": 214139,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35532,7 +35548,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. No recording is kept."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them. No recording is kept."
         },
         {
           "id": "actions.invoke",

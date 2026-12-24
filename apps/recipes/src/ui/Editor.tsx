@@ -140,7 +140,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     currentText.current = { title: f.title, description: f.description, prompt: f.prompt };
     currentMode.current = f.mode;
     setTitle(f.title); setDescription(f.description); setPrompt(f.prompt); setIcon(f.icon); setCategory(f.category); setMode(f.mode);
-    setInputs(f.inputs); setSteps(f.steps); setPicked(f.picked); setError(null);
+    setInputs(f.inputs); list.replace(f.steps); setPicked(f.picked); setError(null);
   };
   const applyVersion = (r: Recipe, name: string) => {
     if (pending.current || retired.current || composingText.current.size) return;
