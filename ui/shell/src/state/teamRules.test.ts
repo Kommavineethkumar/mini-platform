@@ -1,7 +1,7 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
 import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
-import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, newDraft, newStep, placeOf, ruleOf, sameDraft, withOn } from "./ruleDraft";
+import { CHOOSE, choices, dayChoices, draftOf, eventDay, hourChoices, ideas, newDraft, newStep, placeOf, ruleOf, sameDraft, withOn } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -141,7 +141,12 @@ describe("writing one", () => {
   it("starts from rules that suit the board, with only the team's own part left open", () => {
     expect(ideas(place).map((i) => i.sub)).toContain("When a task is moved to Review, tell a teammate");
     expect(ideas({ ...place, columns: [{ id: "a", name: "A" }] }).map((i) => i.title)).toContain("Have finished work checked");
-    for (const i of ideas(place)) expect(ruleOf(i.draft, place), i.title).not.toBeNull();
+    for (const i of ideas(place)) {
+      // What tells a teammate waits for the name of one, so nobody keeps a rule that tells no one.
+      const steps = i.draft.steps.map((s) => (s.to === CHOOSE ? { ...s, to: "u_1" } : s)), tells = /\btell\b/.test(i.sub);
+      expect(ruleOf(i.draft, place) === null, i.title).toBe(tells);
+      expect(ruleOf({ ...i.draft, steps }, { ...place, people: [{ id: "u_1", name: "Asha" }] }), i.title).not.toBeNull();
+    }
   });
   it("reads the board's columns, its finished one and its people, and nothing that is none", () => {
     expect(placeOf({ board: { columns: [{ id: "a", name: "A" }, { id: "b", name: "" }, null], reviewWorkflow: { doneColumn: "a" } }, people: [{ id: "u_1", name: "Asha" }, { name: "x" }] })).toEqual({ columns: [{ id: "a", name: "A" }, { id: "b", name: "A column" }], done: "a", people: [{ id: "u_1", name: "Asha" }] });
