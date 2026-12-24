@@ -127,7 +127,11 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
 .result { align-content: start; }
 .panel > h2:has(+ .chart) { margin-bottom: 12px; }
+/* A card on the board: its name with Move beside it, and its second line across. */
 .lane .grow { flex-basis: 0; }
+.lane .tile { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.lane .mk-foot { display: contents; }
+.lane .mk-foot .sub { grid-area: 2 / 1 / auto / -1; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
 .record-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gap, 20px); align-items: start; }
 .record-body > *, #record-lists { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -142,6 +146,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #editor { width: min(560px, calc(100vw - 32px)); }
 #editor-form { display: grid; gap: 18px; }
 
+@media (min-width: 761px) { .lanes { grid-auto-columns: minmax(180px, 1fr); scroll-snap-type: none; } }
 /* A small window: names and the search get a line of their own. */
 @media (max-width: 640px) {
   #record > header > .grow, .bar > .grow { flex-basis: 100%; }

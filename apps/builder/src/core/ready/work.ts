@@ -114,7 +114,7 @@ const mostUrgent = (a, b) => URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urge
   widget: js(`(own) => {
   const open = own("requests").filter(isOpen).sort(mostUrgent);
   return open.length
-    ? { label: "Open requests", caption: \`\${open.filter((r) => r.urgency === "Urgent").length} urgent\`, items: open.map((r) => glance(r.request, r.takenBy || "Nobody has it yet", r.due)) }
+    ? { label: "Open requests", caption: count(open.filter((r) => r.urgency === "Urgent").length || "none", "urgent", "urgent"), items: open.map((r) => glance(r.request, r.takenBy || "Nobody has it yet", r.due)) }
     : { label: "Open requests", value: "0", caption: "All done" };
 }`),
   reminders: js('(own) => own("requests").filter((r) => isOpen(r) && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: `${r.request} is due today` }))'),
