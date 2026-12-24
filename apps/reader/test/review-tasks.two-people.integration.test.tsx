@@ -51,7 +51,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two people press at once and one task i
 
     // The entry is lost: the task is found, not made again.
     const room = await b.collab.room<unknown>("review-tasks", { presenceMs: 0, notifySetConfirmation: true });
-    await until("the entry", () => room.entries().length === 1);
+    // This room is one of its own: it writes over what it has seen, so it waits for the finished entry.
+    const finished = () => (room.entries()[0]?.value as { state?: string } | undefined)?.state === "made";
+    await until("the entry", finished);
     const [entry] = room.entries();
     if (!entry) throw new Error("no entry");
     expect(JSON.stringify(room.entries())).not.toMatch(/Launch|Tuesday|date/);
@@ -63,6 +65,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two people press at once and one task i
     expect(await board()).toHaveLength(1);
 
     // A task that is not there, written by hand.
+    await until("the entry again", finished);
     await room.update(entry.id, { v: 1, state: "made", task: "tsk_nothing", name: "Asha" });
     await until("the forged entry", () => JSON.stringify(room.get(entry.id)?.value).includes("tsk_nothing"));
     await new Promise((r) => setTimeout(r, 800));

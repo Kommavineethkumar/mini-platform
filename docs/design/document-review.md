@@ -111,6 +111,7 @@ follow reading order through the whole revision, so they can shift when a commen
 * Markers are buttons, in the order of the text, named by number, author and passage. There is no key of their own.
 
 With the same switch, whoever shared a review can ask teammates to look at it, and everyone sees who has: [review-looks.md](review-looks.md).
+A comment can also become a task on the project's board: [review-tasks.md](review-tasks.md).
 
 ## Verified
 

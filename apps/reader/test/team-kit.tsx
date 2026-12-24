@@ -23,8 +23,11 @@ export function makeSpace() {
   const write = (key: string, by: string, ops: Op[]) => {
     for (const o of ops) {
       if (o.op === "del") doc(key).delete(o.id);
-      // Through JSON, as over the wire, with its keys in another order.
-      else doc(key).set(o.id, { id: o.id, value: turned(JSON.parse(JSON.stringify(o.value))), by, at: (last = Math.max(last + 1, Date.now())), seq: ++seq });
+      else {
+        last = Math.max(last + 1, Date.now());
+        // Through JSON, as over the wire, with its keys in another order.
+        doc(key).set(o.id, { id: o.id, value: turned(JSON.parse(JSON.stringify(o.value))), by, at: last, seq: ++seq });
+      }
     }
     tell();
   };

@@ -1043,7 +1043,7 @@ export function App() {
     openPanel: () => { const visit = commentsContextVisit.current; openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === visit); },
   });
   // Tasks made from comments (Labs, the same switch; tasks/), and what an agent may read of a review: only for one of the project in front.
-  const reviewTeam = labs.on.reviewMarks && !presenting && !live.denied && !!commentRefresh ? activeReview : null;
+  const reviewTeam = labs.on.reviewMarks && !presenting && !live.denied && commentRefresh ? activeReview : null;
   const [tasks, setTasks] = useState<TasksApi | null>(null);
   agentReview.current = () => (reviewTeam && commentRefresh?.current() ? { view: reviewTeam.view, revision: reviewTeam.revision, me: mini.collab?.scope()?.self?.id, marks: tasks?.marks } : null);
   const overDrawn = marks ? (d: DrawnPage) => {

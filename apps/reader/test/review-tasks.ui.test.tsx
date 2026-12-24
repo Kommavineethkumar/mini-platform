@@ -160,23 +160,22 @@ describe("where it is not", () => {
 });
 
 describe("a link to a comment", () => {
-  const atRow = (p: Page, id: string) => vi.waitFor(() => { expect(document.activeElement?.closest("li")?.getAttribute("data-note") ?? document.activeElement?.outerHTML.slice(0, 200)).toBe(id); }, { timeout: 3000 });
+  const atRow = (id: string) => vi.waitFor(() => { expect(document.activeElement?.closest("li")?.getAttribute("data-note") ?? document.activeElement?.outerHTML.slice(0, 200)).toBe(id); }, { timeout: 3000 });
   it("opens the review with that comment in view and the keyboard on it", async () => {
     portal.comment("dates", "Ben");
     const a = reviewMini(space, portal, "Asha"), asha = await open(a, {}, ".empty-state");
     await act(async () => { await a.link("review~figures"); });
-    await atRow(asha, "figures");
+    await atRow("figures");
     expect(asha.jumps.at(-1)?.[0 as never]).toBe(2);
     // Open already: the panel goes there, and what is being written stays.
     await asha.type(asha.root.querySelector("#note-body"), "Half a comment");
     await act(async () => { await a.link("review~dates"); });
-    await atRow(asha, "dates");
-    // The comment waits on its page, as it does when the person turns a page.
+    await atRow("dates");
     expect((asha.root.querySelector("#note-body") as HTMLTextAreaElement).value).toBe("Half a comment");
     // One that came since the review was opened here.
     portal.comment("later", "Ben");
     await act(async () => { await a.link("review~later"); });
-    await atRow(asha, "later");
+    await atRow("later");
   });
   it("opens the review and says so when it has no such comment, and nothing for what is no key", async () => {
     const a = reviewMini(space, portal, "Asha"), asha = await open(a, {}, ".empty-state");

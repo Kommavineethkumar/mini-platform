@@ -33,6 +33,8 @@ with the focus on it. With the review already open here, the PDF, and anything b
 ([review-looks.md](review-looks.md)). A task does not change that, and an answer to the comment does not close the task: the board says
 where the task stands, and "Task made" claims no more than that it was made.
 
+**No title of a task beside the comment.** The room everyone shares names only which task it is, so what somebody typed as its title is read on the board.
+
 **No filter for "without a task".** The panel has no row of filters, only *Next open comment*. One more control there for this would crowd it.
 
 ## How it works
@@ -61,8 +63,8 @@ than the person. Not in a personal workspace, not with the switch off, not for a
 ## What changed
 
 `mini.shared.did`, after it is saved and only while that review is still the one on show: "commented on it", "replied to a comment", "asked
-teammates to look", "said it looks good", "said it needs changes", "took back an answer", "shared a new revision", "made a task from a
-comment". No page, name or word of a comment.
+teammates to look", "changed who is asked to look", "said it looks good", "said it needs changes", "took back an answer", "shared it for
+review", "shared a new revision" (once the review is the item on show), "made a task from a comment". No page, name or word of a comment.
 
 ## Not done
 
@@ -70,3 +72,10 @@ comment". No page, name or word of a comment.
   is not here; the task is on the Portal's board all the same.
 * Where the task stands (its column, done) is not shown in Reader. Board has it, one press away.
 * A review that is not open is not read for an agent.
+
+## Verified
+
+`apps/reader/test/review-tasks.test.ts` (the rules), `review-tasks.ui.test.tsx` (two people's Readers over a fake room and board: both press at
+once, a lost answer, offline, a viewer, forged entries, another project, the switch off, a link to a comment, the action) and
+`review-tasks.two-people.integration.test.tsx` (the real SDK, Portal and board). How it looks in the window, in both themes and at 360 px, was
+not looked at with these changes.
