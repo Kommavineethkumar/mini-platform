@@ -442,6 +442,8 @@ const ADDED_RULES: readonly string[] = [
   '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text{max-width: calc(100% - var(--sp-35) - var(--sp-2));}',
   ".mini-pane-mark{box-sizing: border-box;}",
   ".mk-setup-text{overflow-wrap: break-word;}",
+  // The scrim of a dialog opened over another one covers that dialog too.
+  ".mini-dialog ~ .mini-scrim{z-index: calc(var(--z-dialog-scrim) + 1);}",
   ".hint, .card{overflow-wrap: break-word;}",
   // A notice with actions keeps its close button on the first line under a finger (tokens.css).
   ".mini-toast.acts .tt{flex-basis: calc(100% - 36px - var(--hit-sm));}",
