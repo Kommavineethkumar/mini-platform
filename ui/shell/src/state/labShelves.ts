@@ -8,7 +8,7 @@ type Shelf = readonly [name: string, labs: readonly LabId[]];
 export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [AGENT_APP]: [
     ["Safety and memory", ["stain", "customs", "leash", "agentids", "notebook", "replay"]],
-    ["Chatting", ["shades", "zoom", "genui", "comparesources", "stream"]],
+    ["Chatting", ["shades", "zoom", "genui", "comparesources", "livecards", "stream"]],
     ["Watching it work", ["porthole", "crew", "helperstory", "liveboard", "planactual", "awayrecap"]],
     ["Time and cost", ["timesplit", "costsplit", "spendpace"]],
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
@@ -64,7 +64,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Making events", ["typeevent", "endearly", "repeatweek"]],
   ],
   [BROWSER_APP]: [
-    ["Reading", ["typeset", "translate", "lookagain", "comparepages", "pagelinks", "pagewords", "videonotes"]],
+    ["Reading", ["typeset", "translate", "comparepages", "pagelinks", "pagewords", "videonotes"]],
     ["Quieter pages", ["cookienotices", "darkpages", "hideparts", "askwhere", "framerefused"]],
     ["Doing things on a page", ["filldetails", "typedkept", "pageguide"]],
     ["Tabs and sound", ["sametab", "player", "enginesites"]],

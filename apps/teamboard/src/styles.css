@@ -1100,10 +1100,12 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
   .wb-bar i { background: CanvasText; }
 }
 
-/* Who has room (Labs): people by name, each with a bar in plain ink. No warning colours: these rows are about people. */
-.whr-in { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-6); }
+/* Who has room (Labs): people by name, each with their next days in plain ink. No warning colours: these rows are about people. */
+.whr-in { container-type: inline-size; width: 100%; max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-6); }
 .whr-note { margin: 0; font-size: var(--fs-body); }
-.whr-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.whr-said { position: absolute; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: 1; /* style-ok: over the rows, in the place and the look of the board's own undo bar */ display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 2 * var(--sp-4)); box-sizing: border-box; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); min-height: 44px; border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.whr-said:not(:has(button)) { padding-right: var(--sp-35); }
+.whr-said:not([hidden]) + .wb-body { padding-bottom: 76px; }
 .whr-said[hidden] { display: none; }
 .whr-said:focus { outline: none; }
 .whr-free { display: flex; align-items: center; gap: var(--sp-2); }
@@ -1111,7 +1113,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .whr-free > :last-child:not(.lab-card) { flex: none; }
 .whr-rows > li + li { border-top: 1px solid var(--hair-0); }
 .wb-sec .whr-rows { gap: 0; }
-.whr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(80px, 200px); align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-25) 0; }
+.whr-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-25) 0; }
 .whr-name { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .whr-none { font-size: var(--fs-sm); min-height: var(--hit-sm); display: flex; align-items: center; }
 .whr-nums { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-1); margin-left: calc(-1 * var(--sp-15)); }
@@ -1119,21 +1121,44 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .whr-num:hover { background: var(--hover); color: var(--ink); }
 .whr-num[aria-expanded="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-medium); }
 .whr-num:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.whr-bar { height: 8px; }
-.whr-fill { display: block; height: 100%; min-width: 4px; border-radius: var(--r-2xs); background: var(--hair3); overflow: hidden; }
-.whr-busy { display: block; height: 100%; background: var(--muted); }
+.whr-away { font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+/* The days: one set of columns, under each name, or beside it where there is width for both. */
+.whr-head { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 var(--sp-3); }
+.whr-head > .whr-strip { grid-column: 2; }
+.whr-strip { display: grid; grid-column: 2; gap: var(--sp-05); min-width: 0; }
+.whr-dh { display: flex; flex-direction: column; align-items: center; min-width: 0; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.whr-dh b { font-weight: var(--fw-medium); color: var(--ink2); }
+.whr-dh[data-today] :is(span, b) { color: var(--ink); font-weight: var(--fw-semibold); }
+.whr-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: var(--hit-lg); padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--wash); color: var(--ink2); font: inherit; font-size: var(--fs-meta); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; overflow: hidden; }
+.whr-day > :is(span, b) { position: relative; }
+.whr-day b { font-weight: var(--fw-semibold); color: var(--ink); }
+.whr-day:hover { background: var(--hover); }
+.whr-day[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--ink); }
+.whr-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; overflow: visible; }
+.whr-taken { position: absolute; inset: auto 0 0; background: var(--fill2); }
+.whr-day[data-away] { background: var(--sel); color: var(--ink); }
+.whr-day[data-away]:hover { background: var(--press); }
+/* Days away one after the other are one stretch. */
+.whr-day[data-before] { border-start-start-radius: 0; border-end-start-radius: 0; margin-inline-start: calc(-1 * var(--sp-05)); }
+.whr-day[data-after] { border-start-end-radius: 0; border-end-end-radius: 0; }
+:is(.whr-day, .whr-dh)[data-week]:not([data-before]) { margin-inline-start: var(--sp-15); }
+.whr-open { grid-column: 2 / -1; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 var(--sp-2); font-size: var(--fs-body); }
+.whr-open p { margin: 0; overflow-wrap: anywhere; }
+.whr-open-t { font-weight: var(--fw-medium); }
+@container (min-width: 860px) {
+  .whr-row[data-days], .whr-head { grid-template-columns: 28px 260px minmax(0, 1fr); }
+  .whr-row[data-days] > .whr-strip, .whr-head > .whr-strip { grid-column: 3; }
+}
 .wb-sec .whr-tasks { grid-column: 2 / -1; padding: var(--sp-1) 0 var(--sp-2); }
 @media (max-width: 480px) {
-  .whr-row { grid-template-columns: auto minmax(0, 1fr); }
-  .whr-bar { grid-column: 2; }
-  .wb-sec .whr-tasks { grid-column: 1 / -1; }
+  .whr-strip, .whr-head > .whr-strip, .whr-open, .wb-sec .whr-tasks { grid-column: 1 / -1; }
   /* The choice stands close under its own task, well clear of the next one. */
   .whr-free { flex-direction: column; align-items: stretch; gap: var(--sp-1); }
   .whr-free:not(:last-child) { margin-bottom: var(--sp-3); }
 }
 @media (forced-colors: active) {
-  .whr-fill { border: 1px solid CanvasText; }
-  .whr-busy { background: CanvasText; forced-color-adjust: none; }
+  .whr-day { border: 1px solid ButtonText; }
+  .whr-day[aria-expanded="true"] { border-color: Highlight; }
   .whr-num[aria-expanded="true"] { outline: 1px solid Highlight; }
 }
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1774,15 +1774,15 @@
     },
     {
       "id": "spending.import.preview.v1",
-      "title": "Check a CSV file before importing",
-      "description": "Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.",
+      "title": "Check a file before importing",
+      "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Changes nothing.",
       "input": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 1000000,
-            "description": "The content of the CSV file."
+            "maxLength": 3000000,
+            "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
           },
           "dayFirst": {
             "type": "boolean",
@@ -1791,11 +1791,53 @@
           "spentHasMinus": {
             "type": "boolean",
             "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The file's name, to show the person."
+          },
+          "theirCategories": {
+            "type": "boolean",
+            "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 3000000,
+                  "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                },
+                "dayFirst": {
+                  "type": "boolean",
+                  "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                },
+                "spentHasMinus": {
+                  "type": "boolean",
+                  "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The file's name, to show the person."
+                },
+                "theirCategories": {
+                  "type": "boolean",
+                  "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -1830,6 +1872,9 @@
                   "type": "string"
                 },
                 "text": {
+                  "type": "string"
+                },
+                "file": {
                   "type": "string"
                 }
               },
@@ -1916,6 +1961,64 @@
           },
           "signsMixed": {
             "type": "boolean"
+          },
+          "noRoom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hasTheirCategories": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The app it came from, like YNAB, when that is known."
+                },
+                "rows": {
+                  "type": "integer"
+                },
+                "dayFirst": {
+                  "type": "boolean"
+                },
+                "dayExample": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "spentHasMinus": {
+                  "type": "boolean"
+                },
+                "signsMixed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "rows",
+                "dayFirst",
+                "dayExample",
+                "spentHasMinus",
+                "signsMixed"
+              ]
+            }
           }
         },
         "required": [
@@ -1930,7 +2033,10 @@
           "dayFirst",
           "dayExample",
           "spentHasMinus",
-          "signsMixed"
+          "signsMixed",
+          "noRoom",
+          "hasTheirCategories",
+          "files"
         ]
       },
       "sideEffect": "none",
@@ -1938,15 +2044,15 @@
     },
     {
       "id": "spending.import.v1",
-      "title": "Import a CSV file",
-      "description": "Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+      "title": "Import a file",
+      "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
       "input": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 1000000,
-            "description": "The content of the CSV file."
+            "maxLength": 3000000,
+            "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
           },
           "dayFirst": {
             "type": "boolean",
@@ -1960,11 +2066,48 @@
             "type": "string",
             "maxLength": 200,
             "description": "The file's name, to show the person."
+          },
+          "theirCategories": {
+            "type": "boolean",
+            "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 3000000,
+                  "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                },
+                "dayFirst": {
+                  "type": "boolean",
+                  "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                },
+                "spentHasMinus": {
+                  "type": "boolean",
+                  "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The file's name, to show the person."
+                },
+                "theirCategories": {
+                  "type": "boolean",
+                  "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -2212,7 +2355,40 @@
         },
         "value": "$1,240",
         "caption": "$760 left of $2,000, about $63 a day",
-        "days": {"text": "$120 less than by this day in November", "from": "2026-12-01", "bars": [380, 12, 0, 64, 28, 0, 9, 41, 0, 72, 35, 18, 0, 22, 96, 0, 54, 31, 8, 0, 120, 45, 62, 143, 0, 0, 0, 0, 0, 0, 0], "today": 23},
+        "days": {"text": "$120 less than by this day in November", "from": "2026-12-01", "bars": [380, 12, 0, 64, 28, 0, 9, 41, 0, 72, 35, 18, 0, 22, 96, 0, 54, 31, 8, 0, 120, 45, 62, 143, 0, 0, 0, 0, 0, 0, 0],
+        "values": [
+          "$380",
+          "$12",
+          "$0",
+          "$64",
+          "$28",
+          "$0",
+          "$9",
+          "$41",
+          "$0",
+          "$72",
+          "$35",
+          "$18",
+          "$0",
+          "$22",
+          "$96",
+          "$0",
+          "$54",
+          "$31",
+          "$8",
+          "$0",
+          "$120",
+          "$45",
+          "$62",
+          "$143",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ], "today": 23},
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
         },

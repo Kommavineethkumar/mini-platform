@@ -3,6 +3,7 @@
 .pt-doc-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .pt-doc-row > .portal-rowbtn { flex: 1 1 14rem; align-items: flex-start; }
 .pt-doc-row > .btn { flex: none; max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: var(--hit); }
+@media (max-width: 520px), (pointer: coarse) { .pt-doc-row > .btn { min-height: 44px; } }
 .pt-doc-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pt-doc-title b { font-weight: var(--fw-medium); }
 .pt-doc-title > .muted { display: block; font-size: var(--fs-sm); }
