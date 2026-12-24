@@ -76,7 +76,6 @@ export type LabId =
   | "focusframe"
   | "dotvote"
   | "tidyup"
-  | "boardfind"
   | "listnotes"
   | "outandback"
   | "speakernotes"
@@ -1135,13 +1134,6 @@ export const LABS: readonly Lab[] = [
     sentence: "After Tidy up, a small note offers colour columns or most votes first, or puts everything back.",
     where: "Canvas, Arrange",
     switch: { kind: "app", app: CANVAS_APP, key: "labsLineUp" },
-  },
-  {
-    id: "boardfind",
-    name: "Find on the board",
-    sentence: "Press Mod+F, type a word, and every note that holds it lights up while the view glides from one to the next.",
-    where: "Canvas, the board",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsFind" },
   },
   {
     id: "listnotes",
@@ -3273,7 +3265,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Or ask teammates to look at a change you made: they comment on its lines and say if it looks good. Only the lines you are shown are sent, not the file. Teammates see a commented file's name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
