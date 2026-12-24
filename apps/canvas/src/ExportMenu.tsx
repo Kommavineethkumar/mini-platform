@@ -32,8 +32,8 @@ export interface ExportMenuProps {
   onCopyMermaid?: (ids: readonly ShapeId[]) => void;
   /** Open Notes' sheet with the words of these shapes and where they came from (boardWords.ts). Absent: the item is not offered. */
   onSaveNotes?: (scope: ExportScope) => void;
-  /** The row for a frame, or with null the whole board, kept as a note (Labs, useCopies.tsx); it stands in for Save to Notes there. */
-  keepNote?: ((frame: ShapeId | null) => { label: string; run(): void }) | null;
+  /** The rows for a frame, or with null the whole board, kept as a note or a table (Labs, useCopies.tsx); they stand in for Save to Notes there. */
+  keepAs?: ((frame: ShapeId | null) => { icon: string; label: string; run(): void }[]) | null;
 }
 
 type ScopeKind = ExportScope["kind"];
@@ -75,7 +75,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes, keepNote }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes, keepAs }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -122,7 +122,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
 
   // One frame selected and nothing else is that frame, whichever of the two scopes is picked.
   const about = kind === "board" ? null : kind === "frame" ? frame : selected.length === 1 && now?.get(selected[0] as ShapeId)?.kind === "frame" ? selected[0] ?? undefined : undefined;
-  const kept = now && canExport && about !== undefined ? keepNote?.(about) : undefined;
+  const kept = now && canExport && about !== undefined ? keepAs?.(about) : undefined;
 
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
@@ -237,7 +237,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
           ))}
           {/* Named by its format like the rows above; the count beside it stays short, because the menu's width cuts a longer one. */}
           {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>}
-          {kept ? <MenuItem icon="note" disabled={working !== null} onClick={() => { if (close(at.id)) kept.run(); }}>{kept.label}</MenuItem>
+          {kept ? kept.map((k) => <MenuItem key={k.label} icon={k.icon} disabled={working !== null} onClick={() => { if (close(at.id)) k.run(); }}>{k.label}</MenuItem>)
             : onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>Save to Notes</MenuItem>}
           <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}

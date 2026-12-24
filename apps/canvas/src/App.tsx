@@ -2797,7 +2797,7 @@ export function App() {
     collab, room: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
-  // A frame or the whole board kept as a note, in step both ways (useCopies.tsx, Labs).
+  // A frame or the whole board kept as a note or a table, in step both ways (useCopies.tsx, Labs).
   const copies = useCopies({
     on: outAndBackOn, kv, board: room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null, workspace: workspaceNow,
     title: () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board", shared: team && !copyBoard, readOnly, hidden: past.open || nav.presenting, layout: () => store.current, selection,

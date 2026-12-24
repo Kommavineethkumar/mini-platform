@@ -17,6 +17,9 @@
 .copy-panel-acts > .btn.ghost { justify-content: flex-start; }
 .copy-panel-acts > .btn.primary { justify-content: center; margin-bottom: var(--sp-05); }
 
+/* A frame that is a note and a table: a section for each, with a hairline between them. */
+.copy-panel + .copy-panel { margin-top: var(--sp-1); padding-top: var(--sp-25); border-top: 1px solid var(--hair-0); }
+
 /* The sheet. Two papers fanned side by side, their feet behind the bar that says what goes where. */
 .copy-sheet .copy-papers { flex: none; display: flex; justify-content: center; gap: var(--sp-5); height: 104px; margin-bottom: calc(var(--sp-4) * -1); overflow: hidden; padding-top: var(--sp-2); }
 .copy-sheet .copy-paper {
@@ -24,11 +27,15 @@
   display: flex; flex-direction: column; gap: var(--sp-1); overflow: hidden; color: var(--muted); font-size: var(--fs-meta); line-height: 1.35; animation: copy-settle var(--dur-layout) var(--ease) backwards;
 }
 .copy-sheet .copy-paper-board { rotate: -4deg; }
-.copy-sheet .copy-paper-note { rotate: 3deg; animation-delay: var(--dur-fast); }
+.copy-sheet .copy-paper-other { rotate: 3deg; animation-delay: var(--dur-fast); }
 .copy-sheet .copy-paper > b { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.copy-sheet .copy-paper > :is(b, span:not(.copy-notes)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-sheet .copy-paper > :is(b, span:not(.copy-notes, .copy-cells)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copy-sheet .copy-notes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
 .copy-sheet .copy-notes > i { height: 32px; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); background: var(--progress-wash); color: var(--progress-ink); font-style: normal; overflow: hidden; }
+/* A small table: one hairline between rows and between columns, none around them. */
+.copy-sheet .copy-cells { display: grid; border-top: 1px solid var(--hair-0); }
+.copy-sheet .copy-cells > i { min-height: 1lh; padding: var(--sp-05) var(--sp-1); border-bottom: 1px solid var(--hair-0); border-right: 1px solid var(--hair-0); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-sheet .copy-cells > i[data-head] { color: var(--ink); font-weight: var(--fw-semibold); }
 @keyframes copy-settle { from { opacity: 0; transform: translateY(12px); } }
 :root[data-motion="reduced"] .copy-sheet .copy-paper, :root[data-frame-hidden] .copy-sheet .copy-paper { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .copy-sheet .copy-paper { animation: none; } }

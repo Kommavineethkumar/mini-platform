@@ -56,6 +56,12 @@ export interface BoardCopy {
   drawn?: string;
 }
 
+/** The kinds that are kept in step both ways, in the order they are shown. */
+export const KEPT_KINDS = ["note", "table"] as const;
+export type KeptKind = (typeof KEPT_KINDS)[number];
+export type KeptCopy = BoardCopy & { kind: KeptKind };
+export const isKept = (c: BoardCopy): c is KeptCopy => (KEPT_KINDS as readonly CopyKind[]).includes(c.kind);
+
 const SHAPE = /^[a-z0-9]{1,16}:\d{1,9}$/;
 const text = (v: unknown, max: number, min = 1): v is string => typeof v === "string" && v.length >= min && v.length <= max;
 const shape = (v: unknown): v is ShapeId => typeof v === "string" && SHAPE.test(v);

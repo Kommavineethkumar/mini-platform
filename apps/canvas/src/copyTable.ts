@@ -22,8 +22,7 @@ import { overWords, type NoteGroup } from "./copyNote";
 import { compare, nextBase, tidy, type Change, type InStep, type Made, type OtherEdit, type OtherSide, type Picks, type Place } from "./inStep";
 import type { ShapeId } from "./model";
 
-/** The most one table may be, in characters, and in rows: past this it is a table of its own and not a board's. */
-export const TABLE_MAX = 900_000;
+/** The most rows that are compared: past this it is a table of its own and not a board's. */
 export const TABLE_ROWS = 2000;
 const GROUP = "Group", NOTE = "Note";
 /** What a table is read with when its record does not say. */
