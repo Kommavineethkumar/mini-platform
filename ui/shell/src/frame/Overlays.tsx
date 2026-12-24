@@ -350,7 +350,7 @@ const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then t
  * command carries it. Exported for the chord-collision tests.
  */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
-  ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
+  ["General", [["Command bar", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["Show or hide side panel", sc("Mod+;")], ["Hide side panels (full view)", sc("Mod+Shift+;")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Start a workspace from a template", inPalette("template")], ["Save this workspace as a template", inPalette("save template")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
@@ -575,7 +575,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [sheet, setSheet] = useState<Offer | undefined>();
   // Simple first: the longer ways to allow wait behind "More ways to allow"; once shown they stay, also after the scope sheet.
   const [moreWays, setMoreWays] = useState(false);
-  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always allow…", which comes back with
+  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Allow for a while…", which comes back with
   // the card's buttons, instead of falling to the page with the sheet. A focus is not a press, so the click guard is untouched.
   const sheetBack = useRef(false);
   const closeSheet = () => { sheetBack.current = true; setSheet(undefined); };
@@ -635,7 +635,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Not allowed. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);

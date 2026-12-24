@@ -133,7 +133,7 @@ describe("when it can't", () => {
     show(); finish("q3.csv");
     refuse("no_workspace_folder", "forbidden");
     await press("Open in Tables");
-    expect(must(root.querySelector(".keep-no")).textContent).toBe("This workspace has no folder on this computer. Choose one in Settings, under Workspaces.");
+    expect(must(root.querySelector(".keep-no")).textContent).toBe("This workspace has no folder on this computer. Choose one in Settings › Accounts › Workspaces.");
     expect(text()).not.toContain("host words");
     expect(send).not.toHaveBeenCalled();
     btn("Copy the location of q3.csv");

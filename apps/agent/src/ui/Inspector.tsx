@@ -517,7 +517,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       )}
       <div>
         {head("Pinned context")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Stays in front of the model even after older messages are summarized.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Stays in front of the model even after older messages are summarised.</div>
         {pins.length > 0 && (
           <ul class="ag-pin-list" aria-label="Pinned context" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {pins.map((p) => (

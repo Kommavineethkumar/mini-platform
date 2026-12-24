@@ -56,17 +56,29 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
     }
     doc.title = name;
     let begun = false;
+    let printing = false;
     let isBack: () => void = () => undefined;
     const back = new Promise<void>((resolve) => { isBack = resolve; });
-    const before = () => {
+    const opened = () => {
       begun = true;
       for (const name of BACK) win.addEventListener(name, isBack, true);
+    };
+    const before = () => {
+      printing = true;
+      opened();
+    };
+    // On Linux the page hears of a print only once Print is pressed: until then, the page losing the focus says that the print
+    // window is open. Back for five seconds without a print, it was cancelled.
+    const here = () => {
+      if (begun) setTimeout(() => { if (!printing) done(); }, 5000);
     };
     const done = () => {
       if (clean !== done) return;
       clean = null;
       win.removeEventListener("beforeprint", before);
       win.removeEventListener("afterprint", done);
+      win.removeEventListener("blur", opened);
+      win.removeEventListener("focus", here);
       for (const name of BACK) win.removeEventListener(name, isBack, true);
       isBack();
       for (const [e, as] of marked) e.removeAttribute(as);
@@ -76,6 +88,10 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
     clean = done;
     win.addEventListener("beforeprint", before);
     win.addEventListener("afterprint", done);
+    if (win.navigator.userAgent.includes("X11")) {
+      win.addEventListener("blur", opened);
+      win.addEventListener("focus", here);
+    }
     try {
       win.print();
     } catch {

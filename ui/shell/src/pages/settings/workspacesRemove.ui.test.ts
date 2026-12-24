@@ -93,7 +93,7 @@ describe("the remove step (ACC-08)", () => {
     expect(group.getAttribute("aria-label")).toBe("What happens to its data");
     const radios = [...group.querySelectorAll('[role="radio"]')];
     expect(radios.map((r) => r.textContent)).toEqual([
-      "Remove it, keep its dataMini keeps its name, folder and layout on this computer, so you can add it back in Settings › Workspaces.",
+      "Remove it, keep its dataMini keeps its name, folder and layout on this computer, so you can add it back in Settings › Accounts › Workspaces.",
       "Remove it and delete its dataIts layout is deleted and it cannot be added back.",
     ]);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);

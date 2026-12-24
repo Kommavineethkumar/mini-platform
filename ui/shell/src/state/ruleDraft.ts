@@ -171,23 +171,25 @@ export function hourChoices(now: string): { value: string; label: string }[] {
 }
 
 /** Rules many teams want, to start from: each opens in the form, with what only the team can say left to fill in. */
-export function ideas(place: Place): { title: string; sub: string; draft: Draft }[] {
+export function ideas(place: Place, rules: readonly RuleWords[] = []): { title: string; sub: string; draft: Draft }[] {
   const check = place.columns.find((c, i) => i > 0 && c.id !== place.done && /review|check|test|approv/i.test(c.name));
   const work = check ?? place.columns.find((c, i) => i > 0 && c.id !== place.done && /doing|progress/i.test(c.name));
   const first = (s: Partial<StepDraft>, d: Partial<Draft>): Draft => ({ ...newDraft(), ...d, steps: [{ ...newStep(s.do), ...s }] });
-  return [
-    { title: "Keep what is finished at hand", sub: "When a task is finished, put it on the team shelf", draft: first({ do: "shelf" }, { on: "done" }) },
+  const all = [
     check
       ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", text: "This is ready for you to look at" }, { on: "moved", column: check.id }) }
       : { title: "Have finished work checked", sub: "When a task is finished, add a task for whoever checks it", draft: first({ do: "task", title: "Check it", days: "1" }, { on: "done" }) },
     { title: "Begin the week with a plan", sub: "Every Monday, add a task to prepare it", draft: first({ do: "task", title: "Plan the week", days: "0" }, { on: "time" }) },
-    { title: "Hear how the week went", sub: "Every Friday, ask everybody one question", draft: first({ do: "ask", text: "How did this week go?", answers: ["Well", "So so", "It was hard"] }, { on: "time", day: { ...DAYS, week: "5" } }) },
-    { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
-    { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?" }, { on: "added" }) },
-    { title: "Get ready in time", sub: "When a task is due soon, tell whoever waits for it", draft: first({ do: "say", text: "This is due soon. Is anything in the way?" }, { on: "soon" }) },
-    ...(place.milestones?.length ? [{ title: "Learn from a milestone", sub: "When all of its tasks are finished, start a look back with everybody", draft: first({ do: "look" }, { on: "all", milestone: place.milestones[0]?.id ?? "" }) }] : []),
     ...(place.columns[0] && place.columns[0].id !== place.done ? [{ title: "Find somebody for what waits", sub: `When nobody takes a task in ${place.columns[0].name} for 3 days, ask who can`, draft: first({ do: "say", text: "Who can take this?" }, { on: "free", column: place.columns[0].id }) }] : []),
     ...(work ? [{ title: "Help with what is stuck", sub: `When nothing happens to a task in ${work.name} for 3 days, ask what is in the way`, draft: first({ do: "say", text: "Is anything in the way here?" }, { on: "still", column: work.id }) }] : []),
+    { title: "Keep what is finished at hand", sub: "When a task is finished, put it on the team shelf", draft: first({ do: "shelf" }, { on: "done" }) },
+    { title: "Hear how the week went", sub: "Every Friday, ask everybody one question", draft: first({ do: "ask", text: "How did this week go?", answers: ["Well", "So so", "It was hard"] }, { on: "time", day: { ...DAYS, week: "5" } }) },
+    { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?" }, { on: "added" }) },
+    { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
+    { title: "Get ready in time", sub: "When a task is due soon, tell whoever waits for it", draft: first({ do: "say", text: "This is due soon. Is anything in the way?" }, { on: "soon" }) },
     { title: "Notice what is late", sub: "When a task is late, tell whoever looks after the plan", draft: first({ do: "say", text: "This is late. What does it need?" }, { on: "late" }) },
+    ...(place.milestones?.length ? [{ title: "Learn from a milestone", sub: "When all of its tasks are finished, start a look back with everybody", draft: first({ do: "look" }, { on: "all", milestone: place.milestones[0]?.id ?? "" }) }] : []),
   ];
+  // One the team has a rule like already is no idea any more.
+  return all.filter(({ draft: d }) => !rules.some((r) => r.when.on === d.on && r.does[0]?.do === d.steps[0]?.do));
 }

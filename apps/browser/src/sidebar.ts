@@ -640,7 +640,7 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
   }
   // Compare pages (Labs): a group's tabs, or the ones picked in the sidebar. They are named by id and checked again here.
   if (name === "sidebar.action" && a.action === COMPARE_ACTION) {
-    if (!compareOn.value) throw new MiniApiError("conflict", "Turn on Compare pages in Settings > Labs first.");
+    if (!compareOn.value) throw new MiniApiError("conflict", "Turn on Compare pages in Settings › Advanced › Labs first.");
     const ids = (Array.isArray(a.ids) ? a.ids : [a.id]).filter((id): id is string => typeof id === "string").slice(0, 200);
     await openCompare(ids);
     schedulePublish(0);

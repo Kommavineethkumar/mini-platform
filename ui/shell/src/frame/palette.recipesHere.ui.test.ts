@@ -17,7 +17,7 @@ import { RECIPES_HERE_GROUP_KEY, RECIPES_HERE_ID, namesRecipes, placeRecipesHere
 
 const RECIPES = "dev.mini.recipes", SCREEN = "recipes.launcher.recipes.v1";
 const A = (id: string, appId: string, appName: string, title: string, sideEffect = "none") => ({ id, appId, appName, title, sideEffect, input: { type: "object", properties: {} } });
-const ACTIONS = [A(SCREEN, RECIPES, "Recipes", "Search recipes in the launcher"), A("browser.read.v1", "dev.mini.browser", "Browser", "Read the page")];
+const ACTIONS = [A(SCREEN, RECIPES, "Recipes", "Search recipes in the command bar"), A("browser.read.v1", "dev.mini.browser", "Browser", "Read the page")];
 const calls: { action: string; input: unknown }[] = [];
 let settings: Record<string, unknown> = {};
 const read = vi.fn(async (_id: string) => settings);
@@ -31,7 +31,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 const app = (id: string, name: string, manifest: object = {}) => ({ id, enabled: true, scope: { kind: "local" }, version: "1.0.0", manifest: { id, name, category: "other", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [], ...manifest } });
-const APPS = [app("dev.mini.browser", "Browser"), app("dev.mini.vault", "Vault"), app(RECIPES, "Recipes", { actions: [{ id: SCREEN, title: "Search recipes in the launcher", sideEffect: "none" }] })];
+const APPS = [app("dev.mini.browser", "Browser"), app("dev.mini.vault", "Vault"), app(RECIPES, "Recipes", { actions: [{ id: SCREEN, title: "Search recipes in the command bar", sideEffect: "none" }] })];
 let root: HTMLElement;
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const options = () => [...root.querySelectorAll<HTMLElement>('[role="option"]')];

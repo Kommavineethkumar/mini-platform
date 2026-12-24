@@ -13,9 +13,9 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
 
 const MODE_WORDS: Record<RecipeNoteDraft["mode"], { name: string; what: string }> = {
-  read: { name: "Read", what: "only steps that read run; anything that changes something is skipped." },
-  ask: { name: "Ask", what: "changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK." },
-  full: { name: "Full", what: "every step it lists runs, within your rules. A rule that asks first still waits for your OK." },
+  read: { name: "Look only", what: "only steps that read run; anything that changes something is skipped." },
+  ask: { name: "Make changes in Mini", what: "changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK." },
+  full: { name: "Run every step", what: "every step it lists runs, within your rules. A rule that asks first still waits for your OK." },
 };
 
 /** When the next run is, in words: "today at 8:00", "tomorrow at 8:00", "Tuesday at 8:00", "21 Dec at 8:00". */
@@ -115,7 +115,7 @@ export function ScheduleForm({ recipe, inputs, current, shared, busy, onSave, on
         <summary>More about this schedule</summary>
         <ul class="run-sched-facts">
           <li>{`What runs: a copy of ${parts} as the note is now. Editing the note changes nothing until you update the schedule.`}</li>
-          <li>{`${mode.name} mode: ${mode.what}`}</li>
+          <li>{`${mode.name}: ${mode.what}`}</li>
           {asking.length > 0 && <li>{asking.length === 1 ? `Step ${asking[0]} asks you first, so it is skipped when the note runs on its own.` : `Steps ${asking.join(", ")} ask you first, so they are skipped when the note runs on its own.`}</li>}
           {recipe.prompt && <li>The Agent part runs in the background; its answer shows under Recent runs.</li>}
           {given.length > 0 && <li>{`With ${given.map((i) => `${i.label}: ${inputs[i.name]}`).join(", ")}.`}</li>}

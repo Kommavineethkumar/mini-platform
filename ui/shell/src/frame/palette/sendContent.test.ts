@@ -161,7 +161,7 @@ describe("which rows can be sent", () => {
   it("a copied entry, the selected text with the app it is from, and what was typed on the rows about it", () => {
     expect(sendSource(row("clip:1", "clipboard", { text: "copied" }), words, [])).toMatchObject({ text: "copied", from: "your clipboard" });
     expect(sendSource(row("sel:note", "verb"), words, [])).toMatchObject({ text: "Gate 4", from: "Browser", appId: "dev.mini.browser", label: "Send the selected text to…" });
-    expect(sendSource(row("agent:ask", "agent"), words, [])).toEqual({ kind: "words", text: "buy milk", from: "the launcher", label: "Send what you typed to…" });
+    expect(sendSource(row("agent:ask", "agent"), words, [])).toEqual({ kind: "words", text: "buy milk", from: "the command bar", label: "Send what you typed to…" });
     expect(sendSource(row("agent:ask", "agent"), { typed: " ", selection: null }, [])).toBeNull();
   });
 });

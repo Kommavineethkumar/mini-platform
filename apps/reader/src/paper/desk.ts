@@ -67,7 +67,7 @@ export async function add(o: Order): Promise<Outcome> {
 function refusal(name: string, e: unknown): string {
   const { code, message } = rec(e), said = line(message ?? (e instanceof Error ? e.message : ""), 200);
   if (code === "timeout" || code === "network_error") return `${name} has not answered. Look in ${name} before you add this again.`;
-  if (code === "capability_not_granted" || code === "capability_not_declared") return `Reader may not add to ${name}. Allow it in Settings › Apps, then try again.`;
+  if (code === "capability_not_granted" || code === "capability_not_declared") return `Reader may not add to ${name}. Allow it in Library › Installed, then try again.`;
   if (code === "request_denied" || code === "request_expired" || code === "forbidden") return `This was not allowed, so nothing was added to ${name}.`;
   return said ? `${name} did not add this. ${said}` : `${name} did not add this. Try again.`;
 }

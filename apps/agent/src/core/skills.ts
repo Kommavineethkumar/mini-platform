@@ -170,7 +170,7 @@ export function slashMatches(text: string, skills: SkillInfo[]): { name: string;
   const m = /^\/([a-z0-9_-]*)$/.exec(text);
   if (!m) return [];
   const p = m[1];
-  const cmds = [{ name: "compact", description: "Summarize earlier messages to free up context", kind: "command" as const }];
+  const cmds = [{ name: "compact", description: "Summarise earlier messages to free up context", kind: "command" as const }];
   const sk = usable(skills).map((s) => ({ name: s.name, description: s.description, kind: "skill" as const }));
   return [...cmds, ...sk].filter((x) => x.name.startsWith(p)).slice(0, 8);
 }

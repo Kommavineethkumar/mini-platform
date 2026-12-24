@@ -193,12 +193,12 @@ async function run(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done> {
     case "browser.page.outOfDate.v1": askOldPage(forTeam(tab)); return { ok: true };
     case "browser.site.teamNote.v1": askSiteNote(forTeam(tab)); return { ok: true };
     case "browser.tabs.compare.v1":
-      if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");
+      if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings › Advanced › Labs first.");
       if (!canCompare()) throw refuse("Open at least two web pages first. Private tabs and the agent's tabs are never compared.");
       await openCompare();
       return { ok: true };
     case "browser.tabs.groupBack.v1":
-      if (!openLinksOn.peek()) throw refuse("Turn on Open links together in Settings > Labs first.");
+      if (!openLinksOn.peek()) throw refuse("Turn on Open links together in Settings › Advanced › Labs first.");
       await goBackFrom(tab?.id);
       return { ok: true };
     case "browser.readLater.ask.v1":

@@ -140,7 +140,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
   useEffect(() => mini.handle(ACTION, async (_input: unknown, ctx) => {
     const { activeId: id, looking, settings } = now.current;
     if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
-    if (!settings().labsRepeat) throw new Error("Turn on “Run again when you save” in Settings › Labs first");
+    if (!settings().labsRepeat) throw new Error("Turn on “Run again when you save” in Settings › Advanced › Labs first");
     if (!looking() || !id) throw new Error("Open Terminal first, so you can see the command");
     if (all.get(id)) { all.stop(id); return { repeats: false }; }
     const why = await latest.current(id);

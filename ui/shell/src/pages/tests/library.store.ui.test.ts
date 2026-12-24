@@ -308,7 +308,7 @@ describe("Library · grow", () => {
       act(() => render(h(Garden, { list: [entry(a), entry(b), entry(c)], tiles, counting: false,
         onOpen: (id: string) => calls.push(`open ${id}`), onRemove: (id: string) => calls.push(`remove ${id}`), onNotNow: (id: string) => calls.push(`not now ${id}`), onStartOver: () => calls.push("start over") }), env.root));
       expect([...env.root.querySelectorAll<HTMLElement>(".grow-tile")].map((t) => t.dataset.size)).toEqual(["4", "1", "1"]);
-      expect(env.root.textContent).toContain("Mini is not counting how you use it (Settings › Privacy: Suggest widgets from how I use Mini), so tiles keep the size they had.");
+      expect(env.root.textContent).toContain("Mini is not counting how you use it (Settings › Privacy and security › Privacy and data: Suggest widgets from how I use Mini), so tiles keep the size they had.");
       expect(env.root.textContent).toContain("You haven't opened this in 6 weeks. Uninstall it?");
       act(() => { env.root.querySelector<HTMLButtonElement>(".grow-open")?.click(); });
       act(() => { env.root.querySelector<HTMLButtonElement>('[aria-label="Uninstall Alpha…"]')?.click(); });
