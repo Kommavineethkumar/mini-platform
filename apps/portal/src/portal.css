@@ -476,6 +476,10 @@
 
 /* The remove button on an email chip in the invite dialog. */
 .portal-chip-x { all: unset; box-sizing: border-box; cursor: pointer; margin-left: var(--sp-05); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+.portal-chip-x:hover { color: var(--ink); }
+/* The invite field is a box round its chips and its input, so the box wears the focus ring, and a long address wraps inside it. */
+div:has(> #invite-emails:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
 .portal-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 
 /* Role help under the member filters, and the two-up role cards in the invite dialog. */
@@ -955,6 +959,8 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article):where(:not([class], [style])) { margin: var(--sp-3) 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(p, h3, h4, h5, section):where(:first-child) { margin-top: 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(p, ul, dl, section):where(:last-child) { margin-bottom: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(fieldset):where(:not([class])) { min-width: 0; margin: 0; padding: 0; border: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(legend) { padding: 0; margin-bottom: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* A column that already has a gap spaces its own children. */
 :where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-page [style*="flex-direction: column"], .mini-sheet [style*="flex-direction: column"], .mini-dialog [style*="flex-direction: column"], .portal-page [style*="display: grid"], .mini-dialog [style*="display: grid"]) > :where(p, h3, h4, h5, ul, dl, section, article) { margin-block: 0; }
 .mini-dialog :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > p:not(:first-child) { margin-top: var(--sp-2); }
