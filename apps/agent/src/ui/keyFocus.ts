@@ -37,7 +37,8 @@ export function keepFocus(root: HTMLElement, next: (left: LeftRow) => HTMLElemen
     if (!last || last.isConnected) return;
     const gone = last;
     last = undefined;
-    if (doc.activeElement && doc.activeElement !== doc.body) return;
+    // Never from another part of Mini either: focus() in a frame takes the keyboard from the shell around it.
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
     next({ gone, row: row?.isConnected ? row : undefined, at })?.focus({ preventScroll: false });
   };
   const seen = new MutationObserver(check);

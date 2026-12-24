@@ -36,7 +36,7 @@ const at = () => document.activeElement as HTMLElement;
 it("Your apps: a renamed app keeps the keyboard, and a deleted one passes it to the app that took its place", async () => {
   const Host = () => {
     const [apps, set] = useState<ProjectInfo[]>(["Alpha", "Beta", "Gamma"].map((name, i) => ({ id: name, name, updatedAt: 10 - i }) as ProjectInfo));
-    return <StartScreen model={{ access: "ready", model: "Qwen" }} onSend={() => {}} apps={apps} onOpenApp={() => {}}
+    return <StartScreen model={{ access: "ready", model: "Qwen" }} onSend={() => {}} onContinue={() => {}} apps={apps} onOpenApp={() => {}}
       onRenameApp={(id, name) => set((x) => x.map((a) => (a.id === id ? { ...a, name } : a)))} onDeleteApp={(id) => set((x) => x.filter((a) => a.id !== id))} />;
   };
   await act(async () => { render(<Host />, root); });

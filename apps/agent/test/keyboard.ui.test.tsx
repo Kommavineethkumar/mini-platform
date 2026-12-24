@@ -141,6 +141,17 @@ describe("what goes away above the message box", () => {
     expect(at()).toBe(mode);
   });
 
+  it("does not take the keyboard from the shell when a notice goes while the person is elsewhere in Mini", async () => {
+    const { put } = await composer({ ensemble: true });
+    byLabel("Turn Double-check off").focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      await put({ ensemble: false });
+      await settle();
+      expect(at()).not.toBe(box());
+    } finally { away.mockRestore(); }
+  });
+
   it("a queued message keeps the keyboard while it is moved down, more than once", async () => {
     const Host = () => {
       const [ids, set] = useState(["a", "b", "c"]);

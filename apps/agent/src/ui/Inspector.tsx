@@ -888,7 +888,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
     if (!shown || !el) return;
     if (from instanceof HTMLElement && from !== document.body && !el.contains(from)) {
       cameFrom.current = from;
-      if (sheet) el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      if (sheet && document.hasFocus()) el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     }
     return () => {
       if (!el.contains(document.activeElement)) return;
