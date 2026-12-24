@@ -599,6 +599,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-failed { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.late { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+.late-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
 .who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
