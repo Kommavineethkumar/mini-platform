@@ -14,14 +14,14 @@ describe("an engine's last day", () => {
     const say = (now: number, closed: string[] = []) => ageNotice(chr, now, closed, "en-US");
     expect(say(at(2027, 1, 7))).toBeUndefined();
     const soon = say(at(2027, 1, 8));
-    expect(soon?.text).toBe("Chromium needs an update by January 28. This version is behind on security fixes, so Mini will not start it after that. Look for a newer one in Settings › Browser engine.");
+    expect(soon?.text).toBe("Chromium needs an update by January 28, or it stops opening pages: it is behind on security fixes. Look in Settings › Browser engine.");
     const closed = [soon?.key ?? ""];
     expect([say(at(2027, 1, 8), closed), say(at(2027, 1, 21), closed)]).toEqual([undefined, undefined]);
     const last = say(at(2027, 1, 22), closed);
     expect(last?.key).not.toBe(soon?.key);
     expect(say(at(2027, 1, 22), [...closed, last?.key ?? ""])).toBeUndefined();
-    expect(say(at(2027, 1, 27))?.text).toContain("by the end of tomorrow.");
-    expect(say(at(2027, 1, 28))?.text).toContain("by the end of today.");
+    expect(say(at(2027, 1, 27))?.text).toContain("by the end of tomorrow,");
+    expect(say(at(2027, 1, 28))?.text).toContain("by the end of today,");
     // After the day the page itself says why it did not open.
     expect(say(at(2027, 1, 29))).toBeUndefined();
   });

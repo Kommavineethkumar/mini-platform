@@ -29,5 +29,5 @@ export function ageNotice(e: EngineInfo | undefined, now: number, closed: readon
   const key = `${e.id}@${e.version ?? ""}:${left > LAST_DAYS ? "soon" : "last"}`;
   if (closed.includes(key)) return undefined;
   const day = left === 0 ? "the end of today" : left === 1 ? "the end of tomorrow" : new Date(last[0], last[1] - 1, last[2]).toLocaleDateString(locale, { day: "numeric", month: "long" });
-  return { key, text: `${shortName(e)} needs an update by ${day}. This version is behind on security fixes, so Mini will not start it after that. Look for a newer one in Settings › Browser engine.` };
+  return { key, text: `${shortName(e)} needs an update by ${day}, or it stops opening pages: it is behind on security fixes. Look in Settings › Browser engine.` };
 }
