@@ -139,7 +139,6 @@ it("keeps a text with no file with its project, and never says that it is saved"
   await mount(); await go("shop");
   await act(async () => { ask({ draft: { text: "handed over", title: "Snippet" } }); }); await flush();
   expect(text()).toBe("handed over");
-  await later();
   await go(null);
   expect(names()).toEqual([]);
   expect(await checkpoint()).toEqual({ saved: false });
