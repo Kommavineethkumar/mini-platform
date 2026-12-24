@@ -112,12 +112,13 @@ const SCHEDULE_OPEN = { app: "dev.mini.schedule", view: "main" };
  */
 export const ISLANDS_PREVIEW: WidgetData = {
   kind: "timeline", title: ISLANDS_TITLE,
+  value: 45, subtitle: "min to go",
   glance: { text: "Next in 45 min", icon: "cal" },
   items: [
     { id: "design-review", title: "Design review", subtitle: "45 minutes free before the next island", time: 1700000000000, icon: "eye", private: false, open: SCHEDULE_OPEN },
     { id: "1-1", title: "Private appointment", subtitle: "30 minutes free between them", time: 1700004600000, icon: "users", private: true, open: SCHEDULE_OPEN },
   ],
-  footer: { text: "Open Schedule", open: SCHEDULE_OPEN },
+  add: { id: "schedule.event.type.v1", label: "Add an event", field: "line", placeholder: "Add: lunch tomorrow 1pm" },
 };
 
 /**

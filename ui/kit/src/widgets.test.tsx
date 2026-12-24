@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
-import { RedactedBody, Ring, WidgetBody, WidgetCard, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
+import { RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -274,6 +274,13 @@ describe("doing things in place", () => {
     expect(input.value.trim()).toBe("Call Priya");
     await send();
     expect(input.value).toBe("");
+  });
+
+  it("a medium card gives up a row for a box, and another when it has buttons too", () => {
+    const items = ["A", "B", "C"].map((title) => ({ title, subtitle: "Today" }));
+    const add = { id: "t.add.v1", label: "Add", field: "title" }, actions = [{ id: "t.join.v1", label: "Join" }];
+    const rows = (d: object) => { render(<WidgetDetail size="m" data={{ kind: "list", items, ...d }} act={{ run: () => true }} />, root); const n = root.querySelectorAll(".wv-title").length; render(null, root); return n; };
+    expect([rows({ add }), rows({ actions }), rows({ add, actions })]).toEqual([2, 2, 1]);
   });
 
   it("offers no box where nothing can be pressed", () => {

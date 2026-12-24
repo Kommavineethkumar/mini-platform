@@ -1,0 +1,41 @@
+// "Type an event" from the Up next widget (schedule.event.type.v1): one plain line ("Lunch with Sam tomorrow 1pm") becomes one of
+// the person's own events. The line is read by the reader the Labs line uses (typeEvent.ts) and written the way an ask from Chat is
+// (askedEvent.ts): an Only me event, nobody invited, never a team schedule. A line that does not say what and when is refused with
+// what to add, and the words stay in the box. What was added is said in full, day and time, with Undo, so a guess is never hidden.
+import { eventOf, newDraft } from "./form";
+import { MINUTE, addDays, dayFromKey, eventProblem, rangeLabel, repeatSaid, startOfDay, type Person, type ScheduleEvent, type WeekStart } from "./model";
+import { clean } from "./reminders";
+import { ONE_DAY, daySaid, readLine, typedDraft } from "./typeEvent";
+import { EXAMPLE } from "./typedLine";
+
+export const UNDO = "Undo";
+const LINE_MAX = 500;
+const YEAR_DAYS = 366;
+
+/** A typed line on its way to the screen. A class, so an ask from Chat can never pass for one. */
+export class TypedLine {
+  constructor(readonly line: string, readonly weekStart: WeekStart = 1) {}
+}
+
+/** The event a line says, or one plain sentence for what is missing. A name after "with" stays in the title: nobody is invited. */
+export function eventFromLine(typed: TypedLine, now: number, me: Person): { value: ScheduleEvent } | { message: string } {
+  const line = clean(typed.line, LINE_MAX);
+  if (!line) return { message: `Type what and when, like “${EXAMPLE}”.` };
+  const t = readLine(line, { now, weekStart: typed.weekStart, names: [] });
+  if (t.notes.some((n) => n.startsWith(ONE_DAY))) return { message: "Add one day at a time, or use New event in Schedule." };
+  if (t.start === null || t.day === null) return { message: `Add a time, like “${EXAMPLE}”.` };
+  if (!t.title) return { message: `Say what it is too, like “${EXAMPLE}”.` };
+  const value = eventOf(typedDraft(newDraft(now, undefined, "me"), t), me, []);
+  if (!value) return { message: "That time could not be read. Try it another way." };
+  if (value.start < now - (now % MINUTE)) return { message: "That time has already passed." };
+  if (value.start >= addDays(startOfDay(now), YEAR_DAYS)) return { message: "Pick a day within the next year." };
+  const problem = eventProblem(value);
+  return problem ? { message: problem } : { value };
+}
+
+/** "Added for Fri, Dec 25, 1 – 2 PM. Only you see it." No title: a notice may show where others look. */
+export function addedWords(e: Pick<ScheduleEvent, "start" | "end" | "repeat" | "every" | "until">, now: number, hour12: boolean): string {
+  const repeats = repeatSaid(e as ScheduleEvent)?.replace("Repeats ", "");
+  const until = e.until ? dayFromKey(e.until) : null;
+  return `Added for ${daySaid(startOfDay(e.start), now)}, ${rangeLabel(e.start, e.end, hour12)}${repeats ? `, ${repeats}` : ""}${until === null ? "" : ` until ${daySaid(until, now)}`}. Only you see it.`;
+}

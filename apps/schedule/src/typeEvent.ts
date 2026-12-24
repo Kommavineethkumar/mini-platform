@@ -32,6 +32,8 @@ export interface Typed {
 
 export interface Reading { now: number; weekStart: WeekStart; /** Names of the people a "with" may match. */ names: string[] }
 
+/** How the note starts that says a line names several days. */
+export const ONE_DAY = "The form takes one day";
 /** Whether anything but a title was understood. */
 export const understood = (t: Typed): boolean => t.day !== null || t.length !== null || t.people.length > 0 || t.repeat !== "none";
 
@@ -231,7 +233,7 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
   // Several weekdays, or a stretch of them: the form has one day.
   const days = `(?:${WEEKDAY})s?`;
   while (cut(`\\b(?:every\\s+)?${days}(?:\\s*(?:,|&|\\+|/|-|–|\\band\\b|\\bto\\b|\\bthrough\\b)\\s*(?:and\\s+)?${days})+${WORD_END}`, (_, m) => {
-    notes.push(`The form takes one day, so “${m[0]}” stays in the title.`);
+    notes.push(`${ONE_DAY}, so “${m[0]}” stays in the title.`);
     return keep(m[0]);
   })) { /* each of them */ }
 
