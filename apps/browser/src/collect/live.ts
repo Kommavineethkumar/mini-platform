@@ -464,7 +464,7 @@ onPageClosed((tabId) => { const c = collect.peek(); if (c?.tabId === tabId && c.
 /** The page moved on while the list showed: nothing in it holds any more. Once all is saved, the new page is what the person wants to see. */
 export function noteMoved(): void {
   const c = collect.peek();
-  if (!c || fresh(run)) return;
+  if (!c || !run || fresh(run)) return;
   if (c.phase === "done") closeCollect();
   else if (c.phase === "pick") change(c.id, { phase: "problem", problem: capturePageActionSource(c.tabId) ? "changed" : "gone" });
 }

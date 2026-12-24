@@ -51,7 +51,7 @@ it("believes only what is shaped like an answer", () => {
   expect(readPiece(JSON.stringify({ s: "end", b: "<script>" }))).toBeNull();
   expect(readPiece(JSON.stringify({ s: "end", b: "A".repeat(2_000_000) }))).toBeNull();
   expect(readPiece(JSON.stringify({ s: "done", b: "" }))).toBeNull();
-  expect(readTaken(JSON.stringify({ f: [["x", {}], [1, { st: 200, n: -5, m: "x" }]], t: [[0, "https://t.example/p.gif", 5, 5], [1, "data:image/svg+xml;base64,AAAA", 5, 5], [2, "data:image/jpeg;base64,AAAA", 5, 5]], left: 1e999 }))).toEqual({
+  expect(readTaken(JSON.stringify({ f: [["x", {}], [1, { st: 200, n: -5, m: "x" }]], t: [[0, "https://t.example/p.gif", 5, 5], [1, "data:image/svg+xml;base64,AAAA", 5, 5], [2, "data:image/jpeg;base64,AAAA", 5, 5]], left: "many" }))).toEqual({
     facts: [[1, { status: 200, ok: false, type: "", size: 0, at: 0, name: "" }]], thumbs: [[0, null], [1, null], [2, { src: "data:image/jpeg;base64,AAAA", w: 5, h: 5 }]], left: 0,
   });
   expect(sentName('attachment; filename="a \\"b\\".pdf"')).toBe('a "b".pdf');

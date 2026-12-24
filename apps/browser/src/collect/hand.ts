@@ -16,7 +16,7 @@ const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").repl
 const NAME = (id: string) => lit(`__mini_${id.replace(/[^a-z0-9]/gi, "")}`);
 
 /** Put the hand in the page, once. Answers whether it is there. */
-export const handScript = (id: string): string => String.raw`(() => {
+export const handScript = (id: string): string => `(() => {
   const K = ${NAME(id)};
   if (window[K]) return true;
   const jobs = new Map(), facts = [], thumbs = [], lines = { f: { q: [], n: 0 }, t: { q: [], n: 0 } };

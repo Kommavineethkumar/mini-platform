@@ -161,7 +161,7 @@ function Row({ c, x }: { c: Collect; x: Item }) {
     </span>
   );
   return (
-    <li class="clt-row" data-state={s?.state} data-off={picking && !!k?.bad ? "" : undefined}>
+    <li class="clt-row" data-state={s?.state} data-off={picking && k?.bad ? "" : undefined}>
       {picking ? <Checkbox checked={c.ticks.has(x.key)} disabled={!!k?.bad} onChange={(v) => tick([x.key], v)} label={inside} /> : inside}
       {picking && k?.bad && k.bad !== "gone" ? <Button size="sm" onClick={() => openItem(x)}><span aria-hidden="true">Open</span><span class="sr-only">{`Open ${name}`}</span></Button> : <State c={c} x={x} />}
     </li>
@@ -183,7 +183,7 @@ function Picture({ c, x }: { c: Collect; x: Item }) {
     </span>
   );
   return (
-    <li class="clt-pic" data-state={s?.state} data-on={picking && c.ticks.has(x.key) ? "" : undefined} data-off={picking && !!k?.bad ? "" : undefined} style={{ "--r": Math.min(2.6, Math.max(.6, w / h)) }}>
+    <li class="clt-pic" data-state={s?.state} data-on={picking && c.ticks.has(x.key) ? "" : undefined} data-off={picking && k?.bad ? "" : undefined} style={{ "--r": Math.min(2.6, Math.max(.6, w / h)) }}>
       {picking ? <Checkbox checked={c.ticks.has(x.key)} disabled={!!k?.bad} onChange={(v) => tick([x.key], v)} label={inside} /> : inside}
       {((picking && k?.bad && k.bad !== "gone") || (s?.state === "bad" && s.open)) && <Button size="sm" class="clt-open" onClick={() => openItem(x)}><span aria-hidden="true">Open</span><span class="sr-only">{`Open ${name}`}</span></Button>}
     </li>
