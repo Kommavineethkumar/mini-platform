@@ -6,10 +6,12 @@ import { parseEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { LINK_NOT_YOURS, parseItemLink, type ItemLink } from "@mini/types/itemLink";
 import { parseSharedItem } from "@mini/types/sharedItem";
+import { parseActivity } from "@mini/types/teamActivity";
 import { parseShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
 import { TEAM_WORDS, askedItem, channelOf, kept, linkTo, messagesOf, named, placeOf, readRoom, teamItems, whereabouts, type Asked, type Place, type TeamItem, type TeamMessage, type Untrusted } from "./team";
 import { heardFrom } from "./teamPeople";
+import { didLine, type DidLine } from "./teamRecap";
 
 export interface TeamItemAnswer extends Omit<TeamItem, "title" | "front"> {
   place: { kind: Place["kind"]; name: string };
@@ -17,6 +19,8 @@ export interface TeamItemAnswer extends Omit<TeamItem, "title" | "front"> {
   title?: string;
   /** Teammates who have it open now, as far as they show it. */
   openBy?: string[];
+  /** What each person last did to it in its app, the newest first. */
+  changed?: DidLine[];
   /** The newest messages, oldest first. */
   messages?: TeamMessage[]; before?: number;
   /** Why something is not here. */
@@ -24,6 +28,7 @@ export interface TeamItemAnswer extends Omit<TeamItem, "title" | "front"> {
   untrusted: Untrusted;
 }
 
+const CHANGED_MAX = 10;
 const quoted = (name: string, kind: Place["kind"]) => `the ${kind} “${name}”`;
 
 /** The error for a link to somewhere else: its name when the person is in that place too, or the one line that tells nothing. */
@@ -48,8 +53,8 @@ export async function teamItem(ctx: WorkerCtx, input: { link?: unknown; app?: un
   // A link without a place, which an older Mini made, is read as one for here.
   if (link?.workspace && (link.workspace !== at.workspace || (link.project ?? null) !== (at.kind === "project" ? at.id : null))) throw await elsewhere(ctx, at, link);
 
-  const [shelfDoc, itemsDoc, screen, heard] = await Promise.all([
-    readRoom(ctx, at, "shelf"), readRoom(ctx, at, "items"),
+  const [shelfDoc, itemsDoc, changeDoc, screen, heard] = await Promise.all([
+    readRoom(ctx, at, "shelf"), readRoom(ctx, at, "items"), readRoom(ctx, at, "activity").catch(() => null),
     ctx.cap<{ items?: unknown }>("portal.api", "openItems", {}).catch(() => null),
     ctx.cap<{ windows?: unknown }>("portal.api", "peopleHere", {}).catch(() => null),
   ]);
@@ -62,7 +67,8 @@ export async function teamItem(ctx: WorkerCtx, input: { link?: unknown; app?: un
   const row = teamItems(shelf.filter((e) => e.id === id), entry ? [entry] : [], at, "all")[0];
   const open = [...heardFrom(heard?.windows, at, Date.now()).values()].filter((w) => w.item && same(w.item));
   const mine = (Array.isArray(screen?.items) ? screen.items : []).find((v) => !!v && typeof v === "object" && same(v as Asked));
-  const title = row?.title ?? parseSharedItem(mine)?.title ?? open[0]?.item?.title;
+  const did = (changeDoc ? kept(changeDoc, parseActivity) : []).filter(same).sort((a, b) => b.seq - a.seq);
+  const title = row?.title ?? parseSharedItem(mine)?.title ?? open[0]?.item?.title ?? did[0]?.title;
 
   const gaps: string[] = [];
   let said: Pick<TeamItemAnswer, "messages" | "before"> = {};
@@ -71,10 +77,10 @@ export async function teamItem(ctx: WorkerCtx, input: { link?: unknown; app?: un
     if (channel) said = await messagesOf(ctx, at, channel, entry, limit);
     else gaps.push(`${at.me.name} has not opened this discussion yet, so its messages are not here. Opening it in Mini, or platform.team.discussion.join.v1, lets you read them.`);
   }
-  if (!row) gaps.push(`The team has nothing on this item in ${quoted(at.name, at.kind)}: it is not on the shelf, nobody wrote about it and nobody was handed it.`);
+  if (!row) gaps.push(`${did.length ? "Beside these changes, the" : "The"} team has nothing on this item in ${quoted(at.name, at.kind)}: it is not on the shelf, nobody wrote about it and nobody was handed it.`);
   const { title: _known, link: _link, ...facts } = row ?? { ...item, title: "" };
   return {
     place: { kind: at.kind, name: at.name }, ...facts, ...(title ? { title } : {}), ...linkTo(at, { ...item, view: link?.view }),
-    ...(open.length ? { openBy: open.map((w) => w.name) } : {}), ...said, gaps, untrusted: TEAM_WORDS,
+    ...(open.length ? { openBy: open.map((w) => w.name) } : {}), ...(did.length ? { changed: did.slice(0, CHANGED_MAX).map((e) => didLine(e, at.me.id)) } : {}), ...said, gaps, untrusted: TEAM_WORDS,
   };
 }
