@@ -18,6 +18,15 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
+  ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
+  '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',
+  ".mini-pageshot img{position: absolute;inset: 0;width: 100%;height: 100%;object-fit: cover;object-position: top;}",
+  ".mini-pageshot-was{opacity: 0;}",
+  '.mini-pageshot[data-side="was"] .mini-pageshot-was{opacity: 1;}',
+  ".mini-pageshot-spot{position: absolute;box-sizing: content-box;margin: calc(-1 * var(--sp-15));padding: var(--sp-1);border: 2px solid var(--accent);border-radius: var(--r-sm);}",
+  ".mini-pageshot:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
+  '@media (prefers-reduced-motion: no-preference){:root:not([data-motion="reduced"]) .mini-pageshot-was{transition: opacity var(--dur-slow) var(--ease);}}',
   // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
   ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
   ".wv-more-b:hover{color: var(--wv-ink);}",
