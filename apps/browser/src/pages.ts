@@ -55,7 +55,7 @@ import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, 
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
-import { darkPending } from "./darkPagesLab";
+import { darkPending, darkStart } from "./darkPagesLab";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
@@ -1315,7 +1315,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
+    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab) });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
       await wv.close(id).catch(() => {}); return "failed";

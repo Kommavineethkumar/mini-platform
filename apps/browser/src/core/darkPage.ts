@@ -26,11 +26,15 @@ export function groundOf(drawn: string): Rgb {
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
+/** The engine kept the page behind Mini's ground until now (assets/automation/page-dark-start.js): the script has taken over. */
+const LET_GO = "var w=window.__miniDarkStart;if(typeof w==='function')w();";
+export const letGoScript = () => `(function(){try{${LET_GO}}catch(e){}return null})()`;
+
 let slim: string | null = null;
 /** Put the script in the page, or find it there. Answers its state, or null when the page did not let it in. */
 export function installScript(opt: DarkOptions, key = DARK_KEY): string {
   slim ??= source.replace(/^\s*(?:\/\/.*|\/\*\*[^\n]*\*\/)$/gm, "").replace(/\n+/g, "\n").trim();
-  return `(function(){try{var d=document,t=String(d.contentType||"");if(!d.documentElement||!/^(?:text\\/(?:html|plain)|application\\/xhtml\\+xml)$/.test(t))return {mode:"own"};(${slim})(${json(key)},${json(opt)});return window[${json(key)}].state()}catch(e){return null}})()`;
+  return `(function(){try{var d=document,t=String(d.contentType||"");if(!d.documentElement||!/^(?:text\\/(?:html|plain)|application\\/xhtml\\+xml)$/.test(t))return {mode:"own"};(${slim})(${json(key)},${json(opt)});${LET_GO}return window[${json(key)}].state()}catch(e){return null}})()`;
 }
 
 type Call = "state" | "pause" | "resume" | "stop";

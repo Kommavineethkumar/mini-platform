@@ -5,6 +5,7 @@ import type { DarkMode } from "./core/darkPage";
 import type { Tab } from "./core/types";
 import { isWebUrl } from "./core/url";
 import { mini } from "./mini";
+import { siteMutedFor } from "./siteMute";
 import { settings } from "./state";
 
 export const darkPagesOn = computed(() => settings.value.labsDarkPages === true);
@@ -17,6 +18,12 @@ export const plainSites = signal<Record<string, true>>({});
 
 /** Only the person's own web pages: a private tab leaves nothing behind, and an Agent's tab sees the site as it is. */
 export const mayDarken = (t: Tab | null | undefined): t is Tab => !!t && !t.private && !t.agent && isWebUrl(t.url);
+
+/** Mini's dark ground, for a page that has not drawn anything yet (core/darkPage.ts `GROUND`). */
+const START_GROUND = "#18181b";
+/** What a new page of this tab opens with, so a white site does not flash before it is turned. */
+export const darkStart = (t: Tab): { startGround?: string } =>
+  (darkPagesOn.peek() && miniIsDark.peek() && mayDarken(t) && !siteMutedFor(plainSites.peek(), t.url) ? { startGround: START_GROUND } : {});
 
 /** The page is about to be turned, so its colours are not yet the ones to tint Mini's bar with; darkPages.ts reads them after. */
 export const darkPending = (t: Tab): boolean => {

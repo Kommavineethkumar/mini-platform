@@ -45,6 +45,12 @@ pub fn parse_eval_reply(raw: &str) -> MiniResult<Value> {
     }
 }
 
+/// `create {startGround}`: the page stands behind this ground until its app has looked at it (or for a moment, if none does).
+/// `ground` is a `#rrggbb` checked by `ops.rs`.
+pub fn dark_start_script(ground: &str) -> String {
+    include_str!("../../../assets/automation/page-dark-start.js").replace("__MINI_GROUND__", ground)
+}
+
 /// `window.find` as a fallback for in-page search (Linux, or macOS before 11).
 pub fn find_script(text: &str, backwards: bool) -> String {
     eval_wrapper(&format!("window.find({}, false, {}, true, false, false, false)", js_string(text), backwards))

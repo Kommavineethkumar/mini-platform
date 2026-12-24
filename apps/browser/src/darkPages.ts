@@ -3,7 +3,7 @@
 // what each page turned out to be. What happens inside a page is core/darkPage.page.js. The one thing kept is a list of sites
 // that always show as they made themselves; nothing is sent anywhere.
 import { effect } from "@preact/signals";
-import { callScript, type DarkMode, groundOf, installScript, readDark, SLICE_MS } from "./core/darkPage";
+import { callScript, type DarkMode, groundOf, installScript, letGoScript, readDark, SLICE_MS } from "./core/darkPage";
 import { KV } from "./core/types";
 import { hostOf } from "./core/url";
 import { darkModes, darkPagesOn, mayDarken, miniIsDark, plainSites } from "./darkPagesLab";
@@ -19,6 +19,8 @@ import { wv, type WebviewEvent } from "./webview";
 const given = new Map<string, number>();
 const docs = new Map<string, number>();
 const urls = new Map<string, string>();
+/** The document of each page that was told it stays as its site made it. */
+const letGo = new Map<string, number>();
 const asking = new Map<string, number>();
 let rulesFor: string | undefined;
 let rulesRead = false;
@@ -60,7 +62,11 @@ async function keep(tabId: string): Promise<void> {
   const doc = docOf(wvId);
   if (!wants(tabId, wvId)) {
     setMode(tabId, undefined);
-    if (given.get(wvId) !== doc) return;
+    if (given.get(wvId) !== doc) {
+      // This document may be waiting behind Mini's ground for a word that it stays as it is.
+      if (doc && letGo.get(wvId) !== doc && miniIsDark.peek()) { letGo.set(wvId, doc); await wv.eval(wvId, letGoScript()).catch(() => null); }
+      return;
+    }
     given.delete(wvId);
     await wv.eval(wvId, callScript("stop")).catch(() => null);
     if (docOf(wvId) === doc && viewOf(tabId) === wvId) pageColorAgain(tabId, true);
@@ -98,7 +104,7 @@ function follow(tabId: string, wvId: string, doc: number) {
 }
 
 function onEvent(e: WebviewEvent) {
-  if (e.event === "closed") { for (const m of [given, docs, urls, asking]) m.delete(e.id); return; }
+  if (e.event === "closed") { for (const m of [given, docs, urls, asking, letGo]) m.delete(e.id); return; }
   const starts = e.event === "loading" && e.loading !== false, moved = e.event === "navigated";
   if (!starts && !moved && e.event !== "loaded") return;
   if (e.url) urls.set(e.id, e.url);
@@ -179,6 +185,6 @@ export function startDarkPages(): () => void {
 
 /** Tests: start over. */
 export function resetDarkPagesForTests() {
-  for (const m of [given, docs, urls, asking]) m.clear();
+  for (const m of [given, docs, urls, asking, letGo]) m.clear();
   darkModes.value = {}; plainSites.value = {}; rulesFor = undefined; rulesRead = false;
 }

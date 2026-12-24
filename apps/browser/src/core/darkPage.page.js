@@ -409,7 +409,8 @@
   function add(rule) { if (paused || put(rule)) own.push(rule); }
   function clearSheet() { own.length = 0; while (sheet?.cssRules.length) sheet.deleteRule(0); }
 
-  const VEIL = `:root{background:${write(opt.ground)}!important}body{opacity:0!important;transition:none!important}`;
+  /** Mini's ground, laid over the page while it is judged and turned. It changes nothing the page says about itself. */
+  const VEIL = `:root::after{content:""!important;display:block!important;position:fixed!important;inset:0!important;width:auto!important;height:auto!important;margin:0!important;opacity:1!important;transform:none!important;z-index:2147483647!important;background:${write(opt.ground)}!important;pointer-events:none!important;animation:none!important;transition:none!important}`;
   const STILL = "*,*::before,*::after{transition:none!important}";
   let veiled = false;
   function rewrite(list) { clearSheet(); for (const r of list) add(r); }
@@ -756,14 +757,14 @@
 
   const began = clock();
   let since = 0, checks = 0;
-  /** Enough of the page to judge: a body with something in it, and the style sheets in its head. */
+  /** Enough of the page to judge: a body with something in it, and its style sheets. Until they are in, nothing it says about colour holds. */
   function readable() {
     if (!document.body) return false;
-    if (document.readyState !== "loading") return true;
-    if (!document.body.firstElementChild) return false;
+    if (document.readyState === "complete") return true;
+    if (document.readyState === "loading" && !document.body.firstElementChild) return false;
     since ||= clock();
     if (clock() - since > 1500) return true;
-    for (const l of document.head?.querySelectorAll('link[rel~="stylesheet"]') || []) if (!l.sheet && !l.disabled && !printOnly(l.media)) return false;
+    for (const l of document.querySelectorAll('link[rel~="stylesheet"]')) if (!l.sheet && !l.disabled && !printOnly(l.media)) return false;
     return true;
   }
   function settle(next) { mode = next; veiled = false; }
@@ -773,11 +774,8 @@
     if (!readable()) { timer = setTimeout(decide, document.visibilityState === "hidden" ? 100 : 12); return; }
     const t0 = clock();
     if (sees("(forced-colors: active)") || document.designMode === "on") { rewrite([]); settle("own"); return; }
-    // The veil hides, it does not change what the page says about itself, but its own ground would be read as the page's.
-    rewrite(veiled ? ["body{opacity:0!important}"] : []);
     const isDark = darkAlready();
     if (isDark) { rewrite([]); settle("own"); return; }
-    rewrite(veiled ? [VEIL] : []);
     note("ask", t0);
     begin();
   }
@@ -926,7 +924,7 @@
   openSheet();
   Object.defineProperty(window, key, { value: api, configurable: true, enumerable: false, writable: false });
   // Before the page has drawn anything, Mini's own dark ground stands in for it.
-  if (document.readyState === "loading" || (performance.getEntriesByType?.("paint").length === 0 && document.visibilityState === "visible")) { veiled = true; add(VEIL); }
+  if (typeof window.__miniDarkStart === "function" || document.readyState === "loading" || (performance.getEntriesByType?.("paint").length === 0 && document.visibilityState === "visible")) { veiled = true; add(VEIL); }
   decide();
   return true;
 })
