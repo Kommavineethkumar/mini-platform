@@ -1,3 +1,4 @@
+import type { Attributes } from "preact";
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
@@ -62,6 +63,7 @@ import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { handleOpenUrlIntent } from "../openUrlIntent";
+import { goToOpenPage, type HandoffMeta } from "../viewHandoff";
 import { peekFromIntent } from "../peekLink";
 import type { OpenedBy } from "../core/kinOpened";
 import { APP_ID } from "../widgets";
@@ -385,7 +387,8 @@ export const mainMounted = new Promise<void>((resolve) => { markMounted = resolv
 /** Set once the person puts the preview-mode note away on this device. */
 const PREVIEW_NOTE_KEY = "mini.browser.previewNote.dismissed";
 
-export function Main() {
+/** `say`: a line on the shell's toast with one button (linkNotice.ts), shared with the view's hand-offs so that only the newest button runs. */
+export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const omni = useRef<OmniApi | null>(null);
   const idleBlank = useRef<string | null>(null);
   const [addressRequest, requestAddress] = useState<{ id: string | null }>();
@@ -709,7 +712,8 @@ export function Main() {
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
-      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog });
+      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog,
+        ...(settings.peek().labsSameTab ? { goToOpen: (url, id, openedBy) => goToOpenPage(url, id, openedBy, say) } : {}) });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list. One that takes a while
     // is a live entry with its progress and Cancel instead (downloadActivity.ts), so the count steps back while that is up.
@@ -1319,7 +1323,7 @@ export function Main() {
     } catch (e) { if (current()) quietToast((e as Error).message); }
     finally { pending.delete(key); }
   }
-  const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url } });
+  const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url, ...(settings.peek().labsSameTab ? { inside: true } : {}) } });
   const ask = (q: string, article?: Article & { url: string }) => {
     const params = askParams(q, article, activeTab.value);
     if (!params) { quietToast("Private pages are not shared with other apps."); return; }

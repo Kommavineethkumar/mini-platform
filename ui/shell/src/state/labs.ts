@@ -413,6 +413,7 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "pagelinks"
+  | "sametab"
   | "newsshort"
   | "pageguide"
   | "jsonview"
@@ -3584,6 +3585,15 @@ export const LABS: readonly Lab[] = [
     sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
+  },
+  // A link goes to the page you already have open (docs/design/page-links.md): the Browser's own setting (apps/browser core/sameTab.ts,
+  // sameTab.ts). Off, a link matches only a tab at the very same address, or opens one more.
+  {
+    id: "sametab",
+    name: "A link goes to the page you already have open",
+    sentence: "Press a web link in a note, a task, an event, a chat or a terminal, and if that page is already open the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays.",
+    where: "Browser, when you press a link in another Mini app",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsSameTab" },
   },
   // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
   // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.
