@@ -125,7 +125,7 @@ it("says a teammate is writing only while they are, and drops them when they are
   expect(line()).toBeNull();
   await asha.see({ selection: ["t1"], editing: null });
   expect(line()?.textContent).toBe(""); // its place is kept, so the words move nothing
-  expect(box().getAttribute("aria-describedby")).toBe("ts-writing");
+  expect(box().getAttribute("aria-describedby")?.split(" ")).toContain("ts-writing"); // beside who will be told
   await asha.see({ editing: "t1:Write a comment" });
   expect(line()?.textContent).toBe("Asha is writing a comment");
   await priya.see({ selection: ["t2"], editing: "t2:Write a comment" });

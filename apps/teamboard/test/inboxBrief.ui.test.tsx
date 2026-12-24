@@ -483,3 +483,34 @@ describe("a line given to a bot (Labs)", () => {
     expect(host.querySelector('[data-conversation="c1"] .brief-turn')?.textContent).toBe("Scout needs you");
   });
 });
+
+describe("what moves in a brief, as the answer to a press", () => {
+  const animate = HTMLElement.prototype.animate;
+  let played: HTMLElement[] = [];
+  const moved = (selector: string) => played.filter((el) => el.matches(selector)).length;
+  beforeEach(async () => {
+    seed(); sdk.mini.settings = { labsInboxBrief: true };
+    played = [];
+    HTMLElement.prototype.animate = function (this: HTMLElement) { played.push(this); return { cancel() {}, finish() {}, onfinish: null, oncancel: null } as unknown as Animation; };
+  });
+  afterEach(async () => { HTMLElement.prototype.animate = animate; await leave(); });
+
+  it("settles a message just sent, and leaves one that comes by itself still", async () => {
+    await mount(TEAM);
+    await open("c3");
+    const box = need(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea"));
+    await type(box, "Good"); await key(box, "Enter"); await flush();
+    expect(moved(".brief-said")).toBe(1);
+    await say("c3", AVA, "See you there");
+    expect(host.textContent).toContain("See you there");
+    expect(moved(".brief-said")).toBe(1);
+  });
+
+  it("settles the questions that take the place of a conversation just done, and not when the Inbox opens", async () => {
+    await mount(TEAM);
+    expect(moved(".brief-firsts")).toBe(0);
+    await open("c1");
+    await click(host.querySelector('.tb-in-thread button[aria-label="Done"]'));
+    expect(moved(".brief-firsts")).toBe(1);
+  });
+});

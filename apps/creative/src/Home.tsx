@@ -14,6 +14,9 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { landOn } from "./landing";
+import { useWaitingFor } from "./WaitingLine";
+import type { Waiting } from "./waitingFor";
 import { TitleForm, type TitleDraft } from "./SessionTitle";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
@@ -173,12 +176,14 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, gone, onOpen, onForget, onRename }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, waiting, gone, onOpen, onForget, onRename }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** A card this person was writing in the session is not finished: new words, or an edit. */
   unfinished: boolean;
+  /** Waiting for you (waitingFor.ts): what is new or waits in the session, when something does. */
+  waiting?: Waiting | null;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -238,7 +243,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, g
           {meta}
         </div>
       ) : <>
-      <button type="button" class="session-open" title={`Started by ${row.by.name}`} aria-keyshortcuts={readOnly ? undefined : "F2"} onClick={() => { hopFrom(el.current); onOpen(row); }}
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} aria-keyshortcuts={readOnly ? undefined : "F2"} onClick={() => { hopFrom(el.current); landOn(session, waiting?.to); onOpen(row); }}
         onKeyDown={(e) => { if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); } }}>
         {mark}
         <span class="session-title">
@@ -249,6 +254,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, g
           {on && <span class="join">Join</span>}
         </span>
         {meta}
+        {waiting && <span class="session-waiting">{waiting.text}</span>}
       </button>
       {!readOnly && <span class="row-tools">
         <IconButton icon="edit" label={`Rename ${row.title}`} onClick={begin} />
@@ -308,6 +314,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  const waiting = useWaitingFor(room, all, now);
   const [query, setQuery] = useState("");
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
@@ -604,7 +611,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
+              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
