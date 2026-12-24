@@ -34,6 +34,8 @@ export interface ExportMenuProps {
   onSaveNotes?: (scope: ExportScope) => void;
   /** The rows for a frame, or with null the whole board, kept as a note or a table (Labs, useCopies.tsx); they stand in for Save to Notes there. */
   keepAs?: ((frame: ShapeId | null) => { icon: string; label: string; run(): void }[]) | null;
+  /** Open the Save to Files dialog (useSaveToFiles.tsx) for these shapes; `clear`: a see-through ground. Absent: the item is not offered. */
+  onSaveFiles?: (scope: ExportScope, clear: boolean) => void;
 }
 
 type ScopeKind = ExportScope["kind"];
@@ -75,7 +77,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes, keepAs }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes, keepAs, onSaveFiles }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -204,6 +206,12 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
     if (scope) onSaveNotes?.(scope); else say("Nothing to save. Choose what to save and try again.", false);
   };
 
+  const saveFiles = () => {
+    if (!at || busy?.id === at.id || !close(at.id)) return;
+    const scope = scopeNow(doc());
+    if (scope) onSaveFiles?.(scope, latestBackground.current); else say("Nothing to save. Choose what to save and try again.", false);
+  };
+
   const copyMermaid = () => {
     if (!at || busy?.id === at.id || !close(at.id)) return;
     const scope = scopeNow(doc());
@@ -239,6 +247,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
           {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>}
           {kept ? kept.map((k) => <MenuItem key={k.label} icon={k.icon} disabled={working !== null} onClick={() => { if (close(at.id)) k.run(); }}>{k.label}</MenuItem>)
             : onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>Save to Notes</MenuItem>}
+          {onSaveFiles && <MenuItem icon="folder" disabled={!canExport || working !== null} onClick={saveFiles}>Save to Files…</MenuItem>}
           <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>

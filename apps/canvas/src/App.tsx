@@ -175,6 +175,7 @@ import { useCopies } from "./useCopies";
 import { useLayNote } from "./useLayNote";
 import { speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
+import { useSaveToFiles } from "./useSaveToFiles";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
 import { FindBar } from "./FindBar";
 import { heldSketch } from "./sketchMade";
@@ -2876,19 +2877,26 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   // A frame or the whole board kept as a note or a table, in step both ways (useCopies.tsx, Labs).
+  const keptBoard = room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null;
+  const boardTitleNow = () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board";
   const copies = useCopies({
-    on: outAndBackOn, kv, board: room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null, workspace: workspaceNow,
-    title: () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board", shared: team && !copyBoard, readOnly, hidden: past.open || nav.presenting, layout: () => store.current, selection,
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow,
+    title: boardTitleNow, shared: team && !copyBoard, readOnly, hidden: past.open || nav.presenting, layout: () => store.current, selection,
     sourceOf: (id) => sources.current?.of(id) ?? null, frameName, marked: new Set((trailOn && madeHere ? madeHere : []).map((m) => m.frame)), tasked: tasks.on,
     layer: copyPinsRef, vp, place: () => placePins(moved()), nextId, commit: (ops) => commit(ops), undo: () => travel("undo"), history: historyLen, say: sayDone,
   });
   // One of the person's notes laid out on the board, and kept in step from then on (useLayNote.tsx, Labs).
   const layNote = useLayNote({
-    on: outAndBackOn, kv, board: room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" ? boardKey(room) : null, workspace: workspaceNow, shared: team && !copyBoard, readOnly,
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, shared: team && !copyBoard, readOnly,
     hidden: past.open || nav.presenting, layout: () => store.current, viewMiddle, nextId, commit: (ops) => commit(ops), land: showArrival, say: sayDone,
   });
+  // A frame or the board as a picture or slides in the workspace's files, and brought up to date later (useSaveToFiles.tsx, Labs).
+  const saveFiles = useSaveToFiles({
+    on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, layout: () => store.current, selection, frameName, target: readableCopyTarget, say: sayDone,
+    palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), team: () => mini.team ?? null,
+  });
   return (<>
-    <BoardView tasks={tasks} copies={copies} layNote={layNote} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} copies={copies} layNote={layNote} saveFiles={saveFiles} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

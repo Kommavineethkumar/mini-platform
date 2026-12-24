@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import type { BoardRead } from "./copyBoard";
 import type { BoardCopy, CopyColumns, CopyLine } from "./copies";
 import type { KindWords } from "./copyWords";
-import { APPS_PATH } from "./handoff";
+import { APPS_PATH, notInstalled, turnedOff } from "./handoff";
 import type { InStep, Made, Picks } from "./inStep";
 import type { ShapeId } from "./model";
 
@@ -58,6 +58,6 @@ export async function appAway(id: string, name: string): Promise<string | null> 
     const apps = await mini.request("GET", APPS_PATH);
     if (!Array.isArray(apps)) return null;
     const app = apps.find((a) => rec(a)?.id === id) as { enabled?: unknown } | undefined;
-    return !app ? `${name} is not installed here. Install it from the Library, then try again.` : app.enabled === false ? `${name} is turned off. Turn it on in the Library, then try again.` : null;
+    return !app ? notInstalled(name) : app.enabled === false ? turnedOff(name) : null;
   } catch { return null; }
 }
