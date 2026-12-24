@@ -368,7 +368,7 @@ export function MenuBarPopover() {
             {model ? (
               <>
                 <NeedsYou model={model} />
-                <WorkingNow model={model} />
+                <WorkingNow model={model} withRows />
                 {chat && (
                   <button type="button" class="mb-row is-held" onClick={() => pick(chat.with ?? null)}>
                     <Icon name="agent" size={15} />
