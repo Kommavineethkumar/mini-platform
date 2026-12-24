@@ -1816,6 +1816,17 @@ pub struct LocalTurn {
     pub conversation: Option<String>,
     /// The conversation's messages in order, each as its role and its text.
     pub messages: Vec<(String, String)>,
+    /// The project folder the person gave this conversation. `None` runs the agent in an empty folder of its own.
+    pub project: Option<LocalProject>,
+}
+
+/// A project folder a local agent works in for one conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProject {
+    /// The folder itself: found, not a link, and directly inside the workspace folder.
+    pub folder: PathBuf,
+    /// Whether the agent may change files in it without asking each time. Commands and everything outside it still ask.
+    pub edit: bool,
 }
 
 /// The document layouts that hosts can index from an app's sealed KV storage.

@@ -105,10 +105,15 @@ export type NotesActions = {
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
-  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[] } };
+  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[]; none?: string } };
+  /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
+  "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
+  "notes.widget.notes.v1": { input: { note?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.add.v1": { input: { text: string; id?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean } };
+  "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
@@ -162,7 +167,7 @@ export interface PinnedWidget {
   kind: "list" | "empty"; title: string; updatedAt: number;
   items?: { id: string; title: string; subtitle?: string; time: number; icon: string; open: { app: string; view: string; params: { noteId: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
-  empty?: { text: string };
+  empty?: { text: string; icon?: string };
   /** How many there are in all, with the word for them as the subtitle. */
   value?: number; subtitle?: string;
   glance?: { text: string; icon: string };
@@ -177,7 +182,7 @@ export const APP_ID = "dev.mini.notes";
  */
 export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const pinned = notes.filter((n) => n.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
-  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here." } };
+  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here.", icon: "pin" } };
   const items = pinned.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
@@ -193,7 +198,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
 export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
   const add = { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" };
-  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here." } };
+  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here.", icon: "note" } };
   const items = recent.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };

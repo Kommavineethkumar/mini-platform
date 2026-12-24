@@ -61,14 +61,14 @@ return {
               done: "Marked done", undo: { id: "board.reopen.v1", input: { id: t.id } } },
   })),
   actions: [{ id: "board.today.plan.v1", label: "Plan my day", icon: "wand" }],
-  add: { id: "board.create.v1", label: "Add a task", field: "title", input: { due: today }, done: "Task added" },
+  add: { id: "board.create.v1", label: "Add a task", field: "title", day: "due", input: { due: today }, done: "Task added" },
 };
 ```
 
 - **`items[].action`** is one button for the row.
 - **`items[].more`** are at most four other things to do with the row, such as "Move to tomorrow". They sit in a menu behind the row's "More" button (and a right click), so keep the one thing most people came for in `action`. Give each an `icon`, a `done` and an `undo`, offer only what the person may do with that row, and leave out what would change nothing (a row that is due tomorrow already). When a label names a time in words, say which day it is in a short `hint` ("Mon 28 Dec", at most 24 characters): it stands quietly after "Move to next week".
 - **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. Pressing that row opens up to four of the widget's rows, its other buttons and its `add` box right there; rows you mark `private: true` are counted there and never named. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
-- **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
+- **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it. When your action also takes a day, name that field in `day` (`day: "due"`): "Pay rent tomorrow" then shows "Tomorrow, Fri 25 Dec" in the box and arrives as `{ title: "Pay rent", due: "2026-12-25" }`. The person can leave the day in the words with a press, and an older Mini sends the words as they are, so do not count on it. Start the label with "Add" when each line is one thing: a list pasted into such a box is offered as several ("Add 6 to the list?") and your action runs once for each, so answer with `undo` to give the person one Undo for all of them.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
 
 What `add` made is only known once it is made, so there the action itself says how to take it back. Answer with `undo`, the same field Mini's command bar reads:
@@ -112,6 +112,8 @@ Write the words as they are now; Mini changes only the time in them. It knows "1
 - The answers are your action's input, under each option's `id`: `{ note: "n_12" }`. What was left alone is not sent. Do not list the keys in the action's own `input` schema: the command bar draws a box for each, and nobody can type a note's id. Do not name an option `url`, `href`, `path`, `cwd`, `domain` or `host`: Mini refuses undeclared keys with those names.
 - **Say what was chosen** with `chosen: { text: "Launch plan" }` in your data, and Mini puts it after the title: "To-dos in notes · Launch plan". It is only shown where your widget is shown in full, so a private title may stand there; keep it out of `glance` and `done`.
 - **When the chosen thing is gone** (deleted, over, in another workspace) answer what you show by default, with `chosen: { gone: "note" }`. Mini says so on the card and offers to choose again. A list that could not be read is an error, not something gone.
+- **When there is nothing to show until something is chosen** ("One note"), let the first of `choices` say so ("None yet") and answer an `empty` with one sentence and `chosen: { ask: "note" }`. Mini adds the button "Choose a note". If the chosen note is gone, send `gone` beside it. Such a widget belongs in the `sidebar` and the `topbar`: a Dashboard tile has no "Choose what it shows…". When your widget has something good to show by itself, give it an option instead of making a second widget.
+- **When there is nothing to choose from yet**, let `from` answer `{ choices: [], none: "Give a task a label in Board, and you can show only the tasks that have it." }`: one sentence, at most 160 characters, with the next step.
 - Let `add` and the buttons follow the choice: what is typed into the to-dos of one note belongs in that note.
 
 The same widget can be in the sidebar twice with different choices.
@@ -192,7 +194,7 @@ The first overrun slows the widget to one refresh every 5 minutes. The third in 
 
 **A large worker costs a widget more than its own work does.** Every call loads the whole of `worker.js` before your action runs: 1 ms or more for each 100 KB, and several times that on a busy machine. Keep heavy code out of its top level. When the worker is far larger than its widgets need (several hundred KB), give them one of their own: put their actions in `src/widget-worker.ts` (a default export like the worker's, importing only what a widget reads), spread it into the worker's own table (`...widgetActions`), and add `"widgetWorker": "widget-worker.js"` to the manifest's `entry`. Mini then runs your widgets' actions from that file; an older Mini goes on with `worker.js`, which has them too.
 
-A widget is always in one of these states: loading, ok, **stale** (older than two refresh periods: the last data stays, with "Updated 14 min ago"), error (with the message), paused, or off (your app is not installed or is switched off; the widget keeps its place). Write `empty` data with a plain sentence for "nothing yet" instead of failing.
+A widget is always in one of these states: loading, ok, **stale** (older than two refresh periods: the last data stays, with "Updated 14 min ago"), error (the last data stays, with how old it is and Retry; throw an `Error` whose message is a plain sentence, like "The parcel service did not answer.", and it is shown, while a program's own message is not), paused, or off (your app is not installed or is switched off; the widget keeps its place). Write `empty` data with a plain sentence for "nothing yet" instead of failing. `empty.icon` stands beside the sentence, or else your glance's icon: use `check` only when all is done, not for "Connect an account".
 
 ## Check it
 
