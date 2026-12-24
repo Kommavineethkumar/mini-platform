@@ -47,6 +47,8 @@ export interface Offer {
   defaultExpiryMs?: number;
   maxExpiryMs?: number;
 }
+/** One short list on a card: "Sends 10 requests", their names, and how many more there are. */
+export interface CardFactList { title: string; lines: string[]; more?: number }
 export interface ApprovalCard {
   v: 1;
   kind: ActionKind;
@@ -57,6 +59,9 @@ export interface ApprovalCard {
   who: { kind: "agent" | "external" | "harness" | "app"; name: string; harness?: "claude" | "codex" | "acp" };
   what: CardCell; where: CardCell; cost: CardCell; undo: UndoCell;
   preview?: { kind: "text" | "diff" | "command" | "list" | "capabilities"; text: string; more?: number };
+  /** What a call that is asked every time will do (`asks: "every-time"`, CONTRACT § 4.2): short lists, and sentences under them. */
+  facts?: CardFactList[];
+  factNotes?: string[];
   offers: Offer[];
   blocked?: string;
   flags: CardFlag[];
@@ -722,10 +727,13 @@ export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | und
   const offers = c.offers.filter((o): o is Offer => isRecord(o) && OFFER_IDS.includes(o.id as OfferId) && typeof o.label === "string"
     && DECISIONS_OF[o.id as OfferId].includes(o.decision as Decision));
   const flags = Array.isArray(c.flags) ? c.flags.filter((f): f is CardFlag => typeof f === "string") : [];
-  const { agentId, ...rest } = c;
+  const { agentId, facts, factNotes, ...rest } = c;
+  const lists = (Array.isArray(facts) ? facts : []).flatMap((f): CardFactList[] => (isRecord(f) && typeof f.title === "string" && Array.isArray(f.lines)
+    ? [{ title: f.title, lines: f.lines.filter((l): l is string => typeof l === "string"), ...(typeof f.more === "number" && f.more > 0 ? { more: f.more } : {}) }] : []));
+  const notes = (Array.isArray(factNotes) ? factNotes : []).filter((n): n is string => typeof n === "string");
   const id = isRecord(agentId) && typeof agentId.text === "string" && typeof agentId.server === "string" && typeof agentId.agent === "string"
     ? { agentId: agentId as unknown as CardAgentId } : {};
-  return { ...(rest as unknown as ApprovalCard), offers, flags, ...id }; // the shape was checked field by field above
+  return { ...(rest as unknown as ApprovalCard), offers, flags, ...id, ...(lists.length ? { facts: lists } : {}), ...(notes.length ? { factNotes: notes } : {}) }; // the shape was checked field by field above
 }
 
 /**
@@ -826,6 +834,8 @@ function hostShown(c: ApprovalCard): ApprovalCard {
     title: numbersMasked(c.title),
     what: cellShown(c.what), where: cellShown(c.where), cost: cellShown(c.cost), undo: cellShown(c.undo),
     ...(c.because && typeof c.because.text === "string" ? { because: { ...c.because, text: numbersMasked(c.because.text) } } : {}),
+    ...(c.facts ? { facts: c.facts.map((f) => ({ ...f, title: numbersMasked(f.title), lines: f.lines.map(numbersMasked) })) } : {}),
+    ...(c.factNotes ? { factNotes: c.factNotes.map(numbersMasked) } : {}),
     ...(c.preview && typeof c.preview.text === "string" ? { preview: { ...c.preview, text: linesMasked(c.preview.text) } } : {}),
   };
 }
@@ -1023,10 +1033,11 @@ export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undef
 /**
  * Whether a compact surface (a toast, the island, the menu bar) may allow once in place: a card whose cells are all known,
  * risk below high, a once offer, nothing blocked or flagged (spec 5.11). Where the lasting yes leads (an own-network address, asked
- * about once), once in place would ask again at every call, so the full card is shown.
+ * about once), once in place would ask again at every call, so the full card is shown. A card with lists is decided on what they
+ * say, so it is always shown whole.
  */
 export function inPlace(c: ApprovalCard): boolean {
-  if (c.risk === "high" || c.blocked || c.flags.length) return false;
+  if (c.risk === "high" || c.blocked || c.flags.length || c.facts?.length) return false;
   if ([c.what, c.where, c.cost, c.undo].some((x) => x.unknown)) return false;
   return c.offers.some((o) => o.id === "once") && !c.offers.some((o) => o.id === "always" && o.primary);
 }
@@ -1042,7 +1053,7 @@ export const RISK_WORD: Record<Risk, string> = { low: "Low risk", medium: "Mediu
 /** The milliseconds during which grant buttons stay disabled after the card mounts or changes (spec 5.10). */
 export const CLICK_GUARD_MS = 500;
 /** What identifies a card's content: when it changes under the pointer, the guard starts again. */
-export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(",")].join("|");
+export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(","), ...(c.facts ? [JSON.stringify([c.facts, c.factNotes])] : [])].join("|");
 
 /**
  * Whether a request's place (`detail.where`) is a site, the way the host reads it (TRUST-HOST.md "Decide"): `detail.whereKind`

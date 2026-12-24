@@ -17,7 +17,7 @@ export interface ProjectHere {
   key?: string;
   /** Only the Browser hears these: its own pages in the project, a closed one too. */
   pages: readonly ProjectPage[];
-  /** Only Files hears this: the folder the project's work is in, as a path in the workspace. */
+  /** Only Files and the Browser hear this: the folder the project's work is in, as a path in the workspace. */
   folder?: string;
 }
 
