@@ -20,7 +20,7 @@ it("opens the switch's group again when the same switch is asked for again, and 
   };
   const lab = labById("paper");
   if (!lab) throw new Error("no such lab");
-  const group = () => root.querySelector<HTMLDetailsElement>(`[data-setting="${labGroupId(labPlaceOf(lab))}"]`);
+  const group = () => root.querySelector<HTMLDetailsElement>(`[data-setting="${labGroupId(labPlaceOf(lab) ?? "")}"]`);
   const close = () => act(() => { const d = group(); if (d) { d.open = false; d.dispatchEvent(new Event("toggle")); } });
   await draw(1);
   expect(group()?.open).toBe(true);
