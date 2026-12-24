@@ -11919,7 +11919,7 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.11.0",
+          "version": "1.12.0",
           "features": [
             "answered",
             "update",
@@ -11928,7 +11928,8 @@
             "made",
             "boards",
             "talk-key",
-            "talk-board"
+            "talk-board",
+            "board"
           ]
         }
       ],
@@ -13465,7 +13466,7 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.11.0",
+          "version": "1.12.0",
           "features": [
             "answered",
             "update",

@@ -91,6 +91,15 @@
 // by the same parser. A call of its own rather than `talk-live` with another shape, because the two keys name different things (a
 // talk, a sketch) found in different records, and a Creative that knows one need not know the other: each has its feature.
 //
+// 1.12 ("The board comes back") adds `board` with exactly `{ session }`, Canvas only (feature `board`): the same session id. Canvas
+// answers `{ ok: true, notes: [{ id, text, lane, at }] }`: the sticky notes in the frames the newest "Put on a board" from that
+// session put down on the board Creative would open (the shared board, or a copy open here), each its words (one line, without
+// the label word and vote count the hand-off wrote), the name of the frame it sits in, when it was last written and an opaque id
+// that is the same for the same sticky every time; the most recently written first, at most 120, the whole answer within the
+// link's 8 KB. Creative compares them with its own cards: a sticky whose words no card has was added on the board, a card's
+// words in another lane's frame were moved there. Nothing else: no names of people, ids of people, cursors, comments or votes.
+// `{ ok: false }` when Canvas cannot tell. Creative asks only a Canvas that says `board`; an older one leaves Creative as it was.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -106,7 +115,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.11.0";
+export const WORK_FEEDBACK_VERSION = "1.12.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -947,6 +956,77 @@ export function parseWorkFeedbackReviewLiveAsk(args: unknown): WorkReviewLiveAsk
   }
 }
 
+// ------------------------------------------------------------------ 1.12 on Canvas: what the board has of a session
+
+/** 1.12: the call that asks Canvas for the sticky notes in a Creative session's frames on the board (Canvas). */
+export const WORK_FEEDBACK_BOARD_CALL = "board";
+/** The feature a 1.12 provider that answers `board` says it has. */
+export const WORK_FEEDBACK_BOARD_FEATURE = "board";
+/** At most 120 notes of 300 characters, each in a frame named in at most 120, the whole answer within the link's state size. */
+export const WORK_BOARD_NOTES_LIMITS = { notes: 120, text: 300, lane: 120 } as const;
+
+/** One sticky note in a session's frame: an opaque id, its words, the frame's name, when it was last written (ms). */
+export interface WorkBoardNote { id: string; text: string; lane: string; at: number }
+/** What came of a `board`: the notes (none is an answer too), or no answer (older, absent, late, could not tell). */
+export type WorkBoardNotes = { state: "known"; notes: WorkBoardNote[] } | { state: "absent" };
+
+/** The `board` call's args, as a provider reads them: exactly `{ session }`, as for `boards`. Null otherwise. */
+export const parseWorkFeedbackBoardAsk = (args: unknown): string | null => parseWorkFeedbackBoardsAsk(args);
+
+/** A note as it may travel, or null: an id, one line of words and a frame's name within their limits, a time. */
+function boardNote(v: unknown, strict: boolean): WorkBoardNote | null {
+  const o = rec(v);
+  if (!o || (strict && !exactly(o, ["id", "text", "lane", "at"]))) return null;
+  if (typeof o.id !== "string" || !NOTE_ID.test(o.id) || typeof o.at !== "number" || !Number.isFinite(o.at) || o.at < 0) return null;
+  if (typeof o.text !== "string" || typeof o.lane !== "string") return null;
+  const text = strict ? o.text : cut(line(o.text), WORK_BOARD_NOTES_LIMITS.text);
+  const lane = strict ? o.lane : cut(line(o.lane), WORK_BOARD_NOTES_LIMITS.lane);
+  if (!text || !lane || text !== line(text) || lane !== line(lane)) return null;
+  if (text.length > WORK_BOARD_NOTES_LIMITS.text || lane.length > WORK_BOARD_NOTES_LIMITS.lane) return null;
+  return { id: o.id, text, lane, at: Math.round(o.at) };
+}
+
+/**
+ * What a provider's handler gave, as it goes on the wire: each note cut to one line, the most recently written first, at most
+ * 120, and only as many as fit the link's state size (the newest kept).
+ */
+function boardNotesReply(v: unknown): { ok: true; notes: WorkBoardNote[] } | { ok: false } {
+  if (!Array.isArray(v)) return { ok: false };
+  const all = v.flatMap((raw) => { const n = boardNote(raw, false); return n ? [n] : []; }).sort((a, b) => b.at - a.at);
+  const notes: WorkBoardNote[] = [];
+  const budget = LINK_LIMITS.stateChars - 40;
+  let size = 0;
+  for (const n of all) {
+    if (notes.length >= WORK_BOARD_NOTES_LIMITS.notes) break;
+    const len = jsonLen(n) + 1;
+    if (size + len > budget) break;
+    notes.push(n);
+    size += len;
+  }
+  return { ok: true, notes };
+}
+
+/**
+ * A provider's reply to `board`, as the consumer reads it: exactly `{ ok: true, notes }`, at most 120, each exactly
+ * `{ id, text, lane, at }` with one-line words within their limits. Anything else is no answer; never throws.
+ */
+export function parseWorkFeedbackBoardNotes(v: unknown): WorkBoardNotes {
+  const absent: WorkBoardNotes = { state: "absent" };
+  try {
+    const o = rec(v);
+    if (o?.ok !== true || !exactly(o, ["ok", "notes"]) || !Array.isArray(o.notes) || o.notes.length > WORK_BOARD_NOTES_LIMITS.notes) return absent;
+    const notes: WorkBoardNote[] = [];
+    for (const raw of o.notes) {
+      const n = boardNote(raw, true);
+      if (!n) return absent;
+      notes.push(n);
+    }
+    return { state: "known", notes };
+  } catch {
+    return absent;
+  }
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -1032,6 +1112,12 @@ export interface WorkFeedbackHandlers {
    * never open a room to look.
    */
   reviewLive?: (ask: WorkReviewLiveAsk) => WorkTalkLiveAnswer | null | Promise<WorkTalkLiveAnswer | null>;
+  /**
+   * 1.12 on Canvas (The board comes back): the sticky notes in the frames this Creative session's newest arrival put down on the
+   * board Creative would open, as words, frame names and times. Null when it cannot tell. Says so with the feature `board`. It
+   * only reads; it should answer before `until` (ms, by `now`), or the call has already been answered `{ ok: false }`.
+   */
+  board?: (session: string, until: number) => readonly WorkBoardNote[] | null | Promise<readonly WorkBoardNote[] | null>;
 }
 
 /**
@@ -1059,6 +1145,7 @@ export function serveWorkFeedback(
   const boardOf = typeof handlers === "function" ? undefined : handlers.talkBoard;
   const liveOf = typeof handlers === "function" ? undefined : handlers.talkLive;
   const reviewOf = typeof handlers === "function" ? undefined : handlers.reviewLive;
+  const sticky = typeof handlers === "function" ? undefined : handlers.board;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -1188,12 +1275,21 @@ export function serveWorkFeedback(
     clearTimeout(timer);
     return boardsReply(out);
   };
+  const stickies = async (args: unknown): Promise<ReturnType<typeof boardNotesReply>> => {
+    const session = parseWorkFeedbackBoardAsk(args);
+    if (!session || !sticky) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const out = await Promise.race([Promise.resolve().then(() => sticky(session, now() + deadlineMs)).catch(() => null), late]);
+    clearTimeout(timer);
+    return boardNotesReply(out);
+  };
   const features = [
     ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
     ...(screens ? [WORK_FEEDBACK_SCREEN_FEATURE] : []), ...(keep || follow ? [WORK_FEEDBACK_MADE_FEATURE] : []), ...(tell ? [WORK_FEEDBACK_TALK_FEATURE] : []),
     ...(shown ? [WORK_FEEDBACK_BOARDS_FEATURE] : []), ...(backs ? [WORK_FEEDBACK_TALK_BACK_FEATURE] : []), ...(keyOf ? [WORK_FEEDBACK_TALK_KEY_FEATURE] : []),
     ...(boardOf ? [WORK_FEEDBACK_TALK_BOARD_FEATURE] : []), ...(liveOf ? [WORK_FEEDBACK_TALK_LIVE_FEATURE] : []),
-    ...(reviewOf ? [WORK_FEEDBACK_REVIEW_LIVE_FEATURE] : []),
+    ...(reviewOf ? [WORK_FEEDBACK_REVIEW_LIVE_FEATURE] : []), ...(sticky ? [WORK_FEEDBACK_BOARD_FEATURE] : []),
   ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
@@ -1210,6 +1306,7 @@ export function serveWorkFeedback(
       if (name === WORK_FEEDBACK_TALK_BOARD_CALL) return boardOf ? found(args) : null;
       if (name === WORK_FEEDBACK_TALK_LIVE_CALL) return liveOf ? counted(args) : null;
       if (name === WORK_FEEDBACK_REVIEW_LIVE_CALL) return reviewOf ? reviewCounted(args) : null;
+      if (name === WORK_FEEDBACK_BOARD_CALL) return sticky ? stickies(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -1303,6 +1400,11 @@ export interface WorkFeedbackSource {
    * no provider, a Creative without the feature `review-live`, an error or a timeout; never throws.
    */
   reviewLive(sketch: string, session?: string): Promise<WorkTalkLive>;
+  /**
+   * 1.12 on Canvas: ask for the sticky notes in this Creative session's frames on the board (`parseWorkFeedbackBoardNotes`).
+   * "absent" for a bad session id, no provider, a Canvas without the feature `board`, an error or a timeout; never throws.
+   */
+  boardNotes(session: string): Promise<WorkBoardNotes>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -1534,6 +1636,21 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_REVIEW_LIVE_FEATURE)) return absent;
         const args = session === undefined ? { sketch: k } : { sketch: k, session };
         return parseWorkFeedbackTalkLive(await held.c.call(WORK_FEEDBACK_REVIEW_LIVE_CALL, args, timeoutMs));
+      } catch {
+        return absent;
+      }
+    },
+    async boardNotes(session) {
+      const absent: WorkBoardNotes = { state: "absent" };
+      if (typeof session !== "string" || !SESSION_ID.test(session)) return absent;
+      try {
+        const held = consumer("canvas");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Canvas that says it answers `board` is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_BOARD_FEATURE)) return absent;
+        return parseWorkFeedbackBoardNotes(await held.c.call(WORK_FEEDBACK_BOARD_CALL, { session }, timeoutMs));
       } catch {
         return absent;
       }
