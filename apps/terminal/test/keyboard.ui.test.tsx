@@ -290,3 +290,27 @@ it("Chat: the conversation can be scrolled by keyboard, and answering goes on to
   expect(type).toHaveBeenCalledWith("\r");
   expect(at().tagName).toBe("TEXTAREA");
 });
+
+it("on a phone's width Broadcast keeps its mark, and Find gives its room to the tabs and waits in More", async () => {
+  const watching: ((w: number) => void)[] = [], tell = (w: number) => { for (const f of watching) f(w); };
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(cb: (e: unknown[]) => void) { watching.push((w) => cb([{ target: root.querySelector(".term"), contentRect: { width: w } }])); }
+    observe() {} unobserve() {} disconnect() {}
+  });
+  try {
+    fixture.layout = { active: "t1", tabs: [{ key: "t1", name: "", focus: "one", broadcast: true, layout: { kind: "split", dir: "row", ratio: 0.5, a: { kind: "pane", id: "one" }, b: { kind: "pane", id: "two" } } }] };
+    await startApp();
+    const find = () => root.querySelector('.acts [aria-label^="Find in this session"]');
+    expect(find()).not.toBeNull();
+    await act(async () => { tell(378); });
+    expect(root.querySelector(".acts .bcast")?.textContent).toBe("Broadcast");
+    expect(find()).toBeNull();
+    await act(async () => { root.querySelector<HTMLElement>('.acts [aria-label="More"]')?.click(); });
+    const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith("Find in this session"));
+    await act(async () => { row?.click(); });
+    await settle();
+    expect(root.querySelector(".findbar")).not.toBeNull();
+    await act(async () => { tell(600); });
+    expect(find()).not.toBeNull();
+  } finally { vi.unstubAllGlobals(); }
+});

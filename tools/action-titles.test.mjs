@@ -7,8 +7,8 @@ import fs from 'node:fs';
 
 const APPS = ['focus', 'schedule', 'notes', 'teamboard', 'capital', 'checkin', 'dashboard'];
 /** The verbs these titles start with. A new one is added here once "wants to <verb> …" was read aloud. */
-const VERBS = new Set(('Add Apply Approve Back Bring Cancel Change Check Close Comment Complete Copy Count Create Delete Draft End Export Find Finish Free Import Join Keep List Move Name Pause Plan '
-  + 'Post Prepare Preview Put Read Refresh Remind Remove Restore Resume Review Run Save Say Schedule Search Share Show Start Suggest Sum Take Tick Update Write').split(' '));
+const VERBS = new Set(('Add Apply Approve Back Bring Cancel Change Check Close Comment Complete Copy Count Create Delete Draft End Export Find Finish Free Import Join Keep List Make Move Name Pause Plan '
+  + 'Post Prepare Preview Put Read Refresh Remind Remove Resize Restore Resume Review Run Save Say Schedule Search Share Show Start Suggest Sum Take Tick Update Write').split(' '));
 /** Capitals that belong to a name. */
 const NAMES = new Set(['Board', 'Dashboard', 'Markdown', 'PDF', 'Portfolio', 'Schedule', 'To-dos', 'Trash']);
 
@@ -18,6 +18,6 @@ for (const app of APPS) test(`${app}: every action's title reads well after "wan
     const [first, ...rest] = title.split(' ');
     assert.ok(VERBS.has(first), `${id}: "wants to ${title}" does not start with a verb (a new one goes in VERBS)`);
     assert.ok(!/[.!]$/.test(title), `${id}: "${title}" ends like a sentence of its own`);
-    for (const w of rest) assert.ok(!/^[A-Z]/.test(w) || NAMES.has(w), `${id}: "${title}" is not in sentence case (${w})`);
+    for (const w of rest) assert.ok(!/^[A-Z]/.test(w) || NAMES.has(w.replace(/'s$/, '')), `${id}: "${title}" is not in sentence case (${w})`);
   }
 });
