@@ -21,6 +21,8 @@ import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
 import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
+import { StepsList, StepsStart, useSteps } from "./StepsList";
+import { keepBreaks } from "./steps";
 import { TaskProposals } from "./TaskProposals";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
@@ -36,7 +38,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -49,6 +51,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   canApprove?: boolean;
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
   onReviewCompletion?: (column: string) => void;
+  /** One change to the task's steps was saved by itself; the sheet stays open. */
+  onStepSaved?: (t: Task) => void;
+  /** "Move to Done" once every step is done: the board's own move, with its review, its checks and its undo. */
+  onMoveTo?: (column: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
   /** A personal board: start a bot's task that waits for its owner (an app or an agent wrote it). */
@@ -126,8 +132,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       else setLabels(value);
     });
   };
-  const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
-    currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due &&
+  const draftReviewed = (stepsAside = false) => composingTaskText.current.size === 0 && currentText.current.title === title &&
+    (currentText.current.notes === notes || (stepsAside && currentText.current.notes === notesReview.current)) && currentAssignee.current === assignee && currentDue.current === due &&
     currentLabels.current === labels && currentMilestone.current === milestoneId && currentColumn.current === column &&
     currentValues.current === values;
   const [bots, setBots] = useState<BotInfo[]>([]);
@@ -210,6 +216,21 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const [saving, setSaving] = useState(false);
   const savingTask = useRef(false);
+  // A changed step resets an approval, so on an approved task it waits for Save like any other edit.
+  const stepHold = !data.board.personal && task.risk === "high" && task.approvalStatus === "approved"
+    ? "An agent run is approved for this task as it is. Changed steps are saved with Save, and then need a new approval." : null;
+  const steps = useSteps({
+    api, task, canEdit, hold: stepHold, notes: () => currentText.current.notes, base: () => notesReview.current,
+    put: (next, was) => { notesReview.current = was; setNotes(next); paintSteps((n) => n + 1); },
+    ready: () => sheet.open && !savingTask.current && !currentDiscard.current && !reviewDraft && !showProposals && !composingTaskText.current.has("notes"),
+    onSaved: (t) => (onStepSaved ?? onSaved)(t),
+  });
+  const [, paintSteps] = useState(0);
+  useLayoutEffect(() => {
+    // The personal board's sheet follows its notes only: a bot may have written there since the last step was ticked.
+    if (data.board.personal && sheet.open && !savingTask.current && !steps.ahead(task) && !composingTaskText.current.has("notes") &&
+        currentText.current.notes === notesReview.current && task.notes !== notesReview.current) { notesReview.current = task.notes; setNotes(task.notes); }
+  }, [task]);
   useLayoutEffect(() => {
     const review = titleReview.current;
     if (data.board.personal || review.sheet !== sheet || !sheet.open || savingTask.current) return;
@@ -220,7 +241,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       review.value = task.title;
       setTitle(task.title);
     }
-    if (!composingTaskText.current.has("notes") && currentText.current.notes === notesReview.current && task.notes !== notesReview.current) {
+    if (!steps.ahead(task) && !composingTaskText.current.has("notes") && currentText.current.notes === notesReview.current && task.notes !== notesReview.current) {
       notesReview.current = task.notes;
       setNotes(task.notes);
     }
@@ -431,6 +452,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
+    steps.finishField();
+    // A step that is still being saved goes first, so this save starts from what the board has then.
+    if (steps.busy()) { steps.whenIdle(() => saveNow.current(force)); return; }
     if (!sheet.open || !draftReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
@@ -511,15 +535,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
       !!commentDraft.current.text.trim() || composingComment.current || heldReportEdited() || decisionDraftDirty.current ||
-      savingTask.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
+      savingTask.current || steps.busy() || steps.adding || !!steps.field.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
     return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
   });
   const requestLeave = (then: () => void) => {
+    steps.finishField();
     if (!sheet.open || savingTask.current || postingComment.current || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = composingComment.current || !!commentDraft.current.text.trim();
-    if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
+    // A step taken up just now saves by itself, so it is nothing to ask about.
+    if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed(true)) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
   useLayoutEffect(() => {
@@ -529,6 +555,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   });
   // Ctrl or Cmd and Enter saves from any field of the sheet. Not while a dialog above it has the keyboard.
   const saveOff = !canEdit || !dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion);
+  const saveNow = useRef((_force?: boolean) => {});
+  saveNow.current = (force) => { if (!saveOff) void save(force); };
   const saveKey = useRef(() => {});
   saveKey.current = () => { if (!saveOff && !discard && !deletionHere && !held && !showProposals) void save(); };
   useEffect(() => {
@@ -759,6 +787,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const compareProposals = !personal && !!task.projectId && !!api.proposals;
   const reviewEdits = canEdit && canReview;
   const closeSheetMenu = () => setSheetMenu(null);
+  // Every step done: the next place is Done, or the review column where the board asks for a review first.
+  const next = [doneColumn ?? boardDoneColumn(data.board), data.board.reviewWorkflow?.reviewColumn]
+    .find((id) => id !== undefined && id !== task.column && !reviewMoveReason(data.board, task.column, id, meId, completionAuthority));
+  const nextColumn = canEdit && onMoveTo && column === task.column && task.column !== boardDoneColumn(data.board) ? data.board.columns.find((c) => c.id === next) : undefined;
+  const moveOn = nextColumn && onMoveTo ? { name: nextColumn.name, go: () => steps.whenIdle(() => {
+    // Unsaved edits are not left behind: the sheet asks, as Close does.
+    requestLeave(() => { retire(); onMoveTo(nextColumn.id); });
+  }) } : null;
   const copyTitle = () => {
     closeSheetMenu();
     const text = task.title;
@@ -962,12 +998,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 {decision && <Button size="sm" disabled={saving || composingTaskText.current.has("notes")} onClick={() => editDraft(() => {
                   if (!composingTaskText.current.has("notes")) setNotes(applyDecisionTemplate);
                 })}>Insert decision template</Button>}
+                <StepsStart steps={steps} notes={displayedNotes.notes} decision={decision} disabled={saving || composingTaskText.current.has("notes")} />
               </div>
             )}
             {reviewDate && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
+            <StepsList steps={steps} notes={displayedNotes.notes} canEdit={canEdit} disabled={saving || !!discard} hold={stepHold} moveOn={moveOn} />
             <label class="lbl" for="ts-notes">Notes</label>
-            <textarea id="ts-notes" class="inp notes" rows={4} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))}
-              onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", e.currentTarget.value)} />
+            <textarea id="ts-notes" class="inp notes" rows={4} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes((was) => keepBreaks(was, e.currentTarget.value)))}
+              onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", keepBreaks(currentText.current.notes, e.currentTarget.value))} />
           </div>
 
           {!data.board.personal && (isDecision(task)
