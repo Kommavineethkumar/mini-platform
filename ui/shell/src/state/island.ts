@@ -1,6 +1,7 @@
 // Island state: one entry per app, the top-band island shows the winner by priority, latest wins on ties.
 // Priority (S5): Needs you › Listening › Working › Done › Admin › Rest.
 import type { ApprovalRequest } from "@mini/types";
+import type { Asked } from "./askWords";
 import { summaryShown } from "./summaryShown";
 
 export type IslandKind = "needs" | "listening" | "working" | "done" | "admin" | "rest";
@@ -76,7 +77,7 @@ export function sweepIsland(map: IslandMap, now = Date.now(), ttl = DONE_TTL_MS)
 }
 
 /** Pending requests become one synthetic "Needs you" entry (one request: its summary; several: a count). */
-export function requestEntry(reqs: Pick<ApprovalRequest, "id" | "summary" | "createdAt">[], dismissed: ReadonlySet<string> = new Set()): IslandEntry | null {
+export function requestEntry(reqs: (Pick<ApprovalRequest, "id" | "summary" | "createdAt"> & Asked)[], dismissed: ReadonlySet<string> = new Set()): IslandEntry | null {
   const live = reqs.filter((r) => !dismissed.has(r.id));
   if (!live.length) return null;
   const latest = live.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));

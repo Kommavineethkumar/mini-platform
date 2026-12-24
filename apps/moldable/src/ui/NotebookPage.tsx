@@ -4,14 +4,15 @@ import { backlinks, copyPage, copyTitle, fromMarkdown, newSnippet, toMarkdown, t
 import type { Services, SurfaceProps } from "../services";
 import type { TeamBook } from "../teamBook";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DiscussButton } from "./DiscussButton";
 import { useKeptFocus } from "./hooks";
 import { MadeViews } from "./MadeViews";
 import { MenuButton } from "./MenuButton";
 import type { PageEdits } from "./pageEdits";
-import { PeopleHere } from "./PeopleHere";
 import { SnippetView } from "./SnippetView";
 import { useSnippetRuns } from "./snippetRuns";
 import { useExamples } from "./useExamples";
+import type { Discussion } from "./useShared";
 
 interface Props {
   page: Page;
@@ -41,6 +42,8 @@ interface Props {
     team: string;
     /** Who shared it. */
     by: string;
+    /** Mini's discussion of the page, when there is one to open. */
+    talk: Discussion | undefined;
     /** Copy it among the person's own pages. */
     onKeep(): void;
     /** Take it away from everyone. */
@@ -125,7 +128,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     <article class="sf-page" aria-label={title}>
       <div class="sf-toolbar">
         <div class="sf-grow">{edits ? <Field label="Page title" value={page.title} onInput={edits.title} /> : <h2 class="sf-page-title">{title}</h2>}</div>
-        {book && <PeopleHere people={book.people(page.id)} />}
+        <DiscussButton talk={shared?.talk} />
         <Button icon="play" onClick={() => void runPage(page.snippets)}>Run page</Button>
         {edits && (
           <MenuButton icon="plus" label="Add snippet">

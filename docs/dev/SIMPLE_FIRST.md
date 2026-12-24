@@ -91,7 +91,7 @@ These are names we use while building. Show the plain words instead; the old wor
 | Lasso | Select part of the page / Selection shortcuts |
 | Rail | Icons only |
 | Launcher strip | Sidebar only |
-| Tab Zero | Inbox |
+| Tab Zero | To do |
 | Relay, Mini Relay (in menus) | Use Mini from another device / Remote |
 | Portal (as a verb or first word) | Organisation ("Join an organisation") |
 | MCP, MCP session | Connected agent / Other AI assistants |

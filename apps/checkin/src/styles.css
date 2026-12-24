@@ -70,9 +70,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* Blockers of your own latest check-in: the words, and "Make a task" at the end of their row. */
 .blocker-lines { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
-.blocker-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
-.blocker-line > p { flex: 1; min-width: 0; white-space: pre-wrap; }
-.blocker-line > .btn { flex: none; }
+.blocker-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); }
+.blocker-line > p { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; }
+.blocker-does { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); max-width: 100%; }
 .blocker-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
 .blocker-said:focus { outline: none; }
 .blocker-problem { color: var(--danger-ink); }
