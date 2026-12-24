@@ -1,6 +1,6 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
+import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
@@ -9,7 +9,6 @@ import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");
@@ -65,7 +64,7 @@ describe("toolbarState", () => {
   it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
     const s = toolbarState({ ...base, lookAgain: true });
     expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
-    expect(s.reload?.title).toContain(`${ALT}-click to only reload`);
+    expect(s.reload?.title).toContain(`${altName()}-click to only reload`);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {

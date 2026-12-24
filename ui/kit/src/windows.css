@@ -1,0 +1,113 @@
+/* Windows only: how text, hairlines, scrollbars and the browser's own form parts are drawn in Mini and in every app.
+   Everything here is held by html[data-platform="windows"] (platform.ts), so macOS and Linux never match a rule.
+   The gate sits inside :where(), which adds no weight: each rule weighs what the rule it adjusts weighs in tokens.css and wins only
+   by coming later. A theme pack, a frame, Increase contrast, Liquid Glass or a font a person picked (an inline --sans) is
+   heavier or excluded here, and still wins. windows.test.ts pins all of it. */
+
+/* ---------------------------------------------------------------- text symbols
+   ⌫ ⏎ ▶ ◀ ★ are not in Segoe UI. Without a family that has them the system fallback may answer with Segoe UI Emoji, and a small text
+   arrow turns into a coloured picture. The range leaves out every character that is an emoji by default, so 😀 ✅ ⭐ stay in colour. */
+@font-face {
+  font-family: "Mini Windows Symbols"; font-style: normal; font-weight: 400;
+  src: local("Segoe UI Symbol"), local("SegoeUISymbol");
+  unicode-range: U+2190-21FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F8-23FA, U+25A0-25FC, U+25FF, U+2605-2606, U+2610-2612, U+2713-2718, U+271A-271B, U+2726-2727, U+2731-2744, U+2794, U+2798-27AF, U+2900-297F, U+2B05-2B07, U+2B1F-2B4F;
+}
+
+/* ---------------------------------------------------------------- fonts
+   Windows 11's interface font has a cut per size: Small for captions, Text for reading, Display for headings. Windows 10 has
+   none of them and falls through to Segoe UI. Keep --sans in step with WINDOWS_STACK in textFont.ts. */
+:root:where([data-platform="windows"]) {
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Mini Windows Symbols", var(--cjk), system-ui, sans-serif;
+  --mono: "Google Sans Code", "Cascadia Mono", "Cascadia Code", Consolas, "Mini Windows Symbols", var(--cjk), monospace;
+  /* The UI cuts of the Asian faces sit on the line like Segoe UI; the plain ones are taller and push a row's text down. */
+  --cjk: "Microsoft YaHei UI", "Yu Gothic UI", "Meiryo UI", "Malgun Gothic", "Microsoft JhengHei UI", "Microsoft YaHei";
+  /* The two smallest steps, one pixel up: Windows draws no caption under 12 px, and Segoe UI at 10.5 px loses its counters on a 100 % display. */
+  --fs-micro: calc(11px * var(--text-scale)); --fs-meta: calc(12px * var(--text-scale));
+}
+:root[data-han="ja"]:where([data-platform="windows"]) { --cjk: "Yu Gothic UI", "Meiryo UI", Meiryo, "Microsoft YaHei UI", "Malgun Gothic"; }
+:root[data-han="ko"]:where([data-platform="windows"]) { --cjk: "Malgun Gothic", "Microsoft YaHei UI", "Yu Gothic UI"; }
+:root[data-han="zh-Hant"]:where([data-platform="windows"]), :root[data-han="zh-HK"]:where([data-platform="windows"]) { --cjk: "Microsoft JhengHei UI", "Microsoft JhengHei", "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI"; }
+/* Only while the text is in Segoe UI (no font picked). It has no 500, which drew as plain 400: medium takes the next weight it does
+   have. Its letters are already close: the tightening tuned for San Francisco made them touch, and a fraction of a pixel between
+   letters rounds unevenly on a 100 % display. */
+:root:where([data-platform="windows"]:not([style*="--sans"])) {
+  --fw-medium: 600;
+  --track-body: 0em; --tracking-ui: 0em; --tracking-tight: -.01em;
+}
+:where(:root[data-platform="windows"]:not([style*="--sans"])) .btn { font-weight: var(--fw-medium); }
+:where(:root[data-platform="windows"]:not([style*="--sans"])) :is(.t-head, .mini-dialog .dh .tt, .mini-sheet .dh .tt, .mk-setup-title) { font-weight: var(--fw-semibold); }
+:where(:root[data-platform="windows"]:not([style*="--sans"])) .num { letter-spacing: 0; }
+:where(:root[data-platform="windows"]:not([style*="--sans"])) :is(h1, .t-head) { font-family: "Segoe UI Variable Display", var(--sans); }
+:where(:root[data-platform="windows"]:not([style*="--sans"])) :is(.cap, .sec, .kbd, .mini-badge, .tbl th) { font-family: "Segoe UI Variable Small", var(--sans); }
+/* A chip's 11.5 px label, on a whole pixel. */
+:where(:root[data-platform="windows"]) .chip { font-size: var(--fs-sm); }
+/* Segoe UI's underline touches the letters; a little lower it clears them. */
+:where(:root[data-platform="windows"] a) { text-underline-offset: .16em; }
+
+/* ---------------------------------------------------------------- hairlines under 200 %
+   A half-pixel ring is half a pixel of grey on a 100 % or 125 % display: soft, and uneven where a box sits between pixels. There each
+   ring is one whole pixel, about a third lighter, which reads the same weight (tokens.css does this for buttons and fields). Not under
+   more contrast, whose own rings are stronger. */
+@media (max-resolution: 1.99dppx) and (prefers-contrast: no-preference) {
+  :root:where([data-platform="windows"]:not(.dark, [data-material="liquid"])) {
+    --card-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 1px 2px rgba(0,0,0,.06);
+    --card-lift: 0 0 0 1px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.06), 0 2px 10px rgba(0,0,0,.1);
+    --pop-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 2px 6px rgba(0,0,0,.05), 0 22px 56px -16px rgba(0,0,0,.26);
+    --win-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 4px 12px rgba(0,0,0,.05), 0 30px 70px -20px rgba(0,0,0,.28);
+    --canvas-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.06);
+    --ns-card-rim: 0 0 0 1px rgba(0,0,0,.07), 0 8px 24px -10px rgba(0,0,0,.07), inset 0 1px 0 rgba(255,255,255,.8);
+    --mat-rim: inset 0 1px 0 var(--highlight), inset 0 0 0 1px rgba(255,255,255,.25);
+  }
+  .dark:where([data-platform="windows"]:not([data-material="liquid"])) {
+    --card-lift: 0 0 0 1px rgba(0,0,0,.34), 0 2px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+    --pop-shadow: 0 0 0 1px rgba(255,255,255,.11), 0 0 0 2px rgba(0,0,0,.42), inset 0 1px 0 var(--highlight), 0 22px 56px -16px rgba(0,0,0,.8);
+    --win-shadow: 0 0 0 1px rgba(255,255,255,.11), 0 0 0 2px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight), 0 30px 70px -18px rgba(0,0,0,.85);
+    --mat-rim: inset 0 1px 0 var(--highlight), inset 0 0 0 1px rgba(255,255,255,.03);
+  }
+  :where(:root[data-platform="windows"]) .btn.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 1px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.12); }
+  :where(:root[data-platform="windows"]) .btn.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 0 0 1px rgba(0,0,0,.09), 0 2px 6px rgba(0,0,0,.14); }
+  :where(:root[data-platform="windows"]) .mini-switch .thumb { box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.25); }
+}
+
+/* ---------------------------------------------------------------- sharp text in menus and dialogs
+   Windows sharpens text with ClearType only over an opaque ground; over a translucent one it draws it grey and thinner, so a menu's
+   words looked weaker than the page's. At 100 % and 125 %, where ClearType is used and shows, the materials take the solid colours
+   they already have under Reduce transparency. Not when a person chose full transparency. */
+@media (max-resolution: 1.49dppx) {
+  :root:where([data-platform="windows"]:not([data-material="liquid"], [data-transparency="full"])) {
+    --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised);
+    --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+  }
+}
+
+/* ---------------------------------------------------------------- scrollbars
+   A classic bar is part of the page on Windows, and its thumb was a 24 % line colour: about 1.7:1, easy to miss. It is mixed from the
+   ink instead, 3:1 or more on every ground in both themes. A dark box in a light page (.dark) mixes its own. */
+:root:where([data-platform="windows"]), :where(:root[data-platform="windows"]) .dark { --scroll-thumb: color-mix(in srgb, var(--ink) 48%, transparent); }
+:root[data-platform="windows"], :where(:root[data-platform="windows"]) .dark { scrollbar-color: var(--scroll-thumb) transparent; }
+/* The bar takes 11 px beside the content, so a page that grew past its box jumped sideways. The main columns keep the room. */
+:where(:root[data-platform="windows"]) [data-page-scroll] { scrollbar-gutter: stable; }
+/* Strips that scroll sideways and fade at the cut edge draw no bar. The shared `*` rule for thin bars (tokens.css) weighs more than
+   their own class, so on Windows a full strip grew a bar under its tabs. The mouse wheel moves them (windowsPointer.ts). */
+:root[data-platform="windows"] :is(.mini-tabs, .mini-trail > ol, .pane-switch, .isl-cc, .ag-seg-fit, .ag-insp-tabs, .rp-wake, .bs-tabs, .portal-subtabs, .br-strip, .tb-scrub) { scrollbar-width: none; }
+
+/* ---------------------------------------------------------------- the browser's own form parts */
+/* An open <select> is a list Chromium draws from these two colours, taken from the closed control: over a translucent field the list
+   came out in the browser's grey. Rows wear the menu's. */
+:where(:root[data-platform="windows"]) :is(option, optgroup) { background-color: var(--pop); color: var(--ink); }
+:where(:root[data-platform="windows"]) option:disabled { color: var(--faint); }
+/* Edge puts its own eye in every password box. A form with its own "Show" control has one already. */
+:where(:root[data-platform="windows"]) [data-own-reveal] input::-ms-reveal { display: none; }
+/* The search box's clear mark is a bright blue cross in Chromium: Mini's own, in the text colour. The fields that hide it keep it hidden. */
+:where(:root[data-platform="windows"]) input[type="search"]:where(:not(.sb-filter *))::-webkit-search-cancel-button {
+  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin: 0 0 0 var(--sp-1); background: var(--muted);
+  -webkit-mask: var(--clear-icon) center / 14px 14px no-repeat; mask: var(--clear-icon) center / 14px 14px no-repeat;
+  --clear-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M3.5 3.5l7 7M10.5 3.5l-7 7'/%3E%3C/svg%3E");
+}
+:where(:root[data-platform="windows"]) input[type="search"]:where(:not(.sb-filter *))::-webkit-search-cancel-button:hover { background: var(--ink); }
+/* A field the browser filled in is painted pale blue, in the dark theme too, over Mini's own field. An inset shadow lays the field's
+   colour back over it; the ring, and the focus ring, are drawn as before. */
+:where(:root[data-platform="windows"]) .inp:-webkit-autofill { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); box-shadow: 0 0 0 1px var(--hair2), inset 0 0 0 100vmax var(--field); }
+:where(:root[data-platform="windows"]) .inp:-webkit-autofill:focus { box-shadow: 0 0 0 2px var(--focus-ring), inset 0 0 0 100vmax var(--field); }
+/* A touch screen flashes a grey box over whatever a finger taps; rows, links and chips answer with their own press colour. */
+:where(:root[data-platform="windows"]) :is(a, [role="option"], [role="link"], .row, .mi) { -webkit-tap-highlight-color: transparent; }

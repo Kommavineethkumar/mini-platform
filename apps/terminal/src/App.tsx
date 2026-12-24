@@ -1473,7 +1473,7 @@ export function App() {
     const epoch = pasteScope.current;
     const samePane = () => pasteScope.current === epoch && target === activeLive();
     try { await target.pasteFromClipboard(); }
-    catch { if (samePane()) mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
+    catch { if (samePane()) mini.ui.toast(`Press ${OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"} to paste`); }
     if (samePane()) target.focus();
   };
   // ---- Labs: Drop files to paste paths. The pane dropped on takes the keyboard, then the quoted paths go in through the normal
@@ -1895,9 +1895,9 @@ function TerminalMenu(p: {
   const { sk } = p;
   return (
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
-      {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
+      {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
-      <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
+      <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>

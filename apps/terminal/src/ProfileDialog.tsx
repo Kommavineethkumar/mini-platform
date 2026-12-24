@@ -1,6 +1,6 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Disclosure, LinkButton, textPx, useListMotion } from "@mini/kit";
+import { Button, Dialog, Disclosure, LinkButton, examplePath, textPx, useListMotion } from "@mini/kit";
 import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
@@ -132,8 +132,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           )}
           {edit.host === null ? (
             <>
-              {field("shell", "Program", "Empty for your login shell, or e.g. fish, node")}
-              {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
+              {field("shell", "Program", props.os === "win" ? "Empty for Command Prompt, or e.g. powershell.exe, node" : "Empty for your login shell, or e.g. fish, node")}
+              {field("cwd", "Start in", `Empty for the workspace folder, or e.g. ${examplePath("~/projects/api", props.os === "win" ? "windows" : "")}`)}
             </>
           ) : (
             <label class="pfield"><span>Host</span>
@@ -144,7 +144,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
             </label>
           )}
           <Disclosure title="More options" defaultOpen={!!(edit.args || edit.env || edit.scheme)}>
-            {edit.host === null && field("args", "Arguments", "-l")}
+            {edit.host === null && field("args", "Arguments", props.os === "win" ? "-NoLogo" : "-l")}
             {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
             <label class="pfield"><span>Colours</span>
               <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
@@ -156,10 +156,10 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
         </div>
       ) : (
         <div ref={(el) => { rows.current = body.current = el; }} class="plist">
-          <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">Your login shell in the workspace folder</span></div>
+          <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">{props.os === "win" ? "Command Prompt" : "Your login shell"} in the workspace folder</span></div>
           {list.map((p) => (
             <div class="prow" key={p.id} data-flip-key={p.id}>
-              <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
+              <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || (props.os === "win" ? "Command Prompt" : "login shell"), sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
               <LinkButton tone="danger" class="pdel" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>

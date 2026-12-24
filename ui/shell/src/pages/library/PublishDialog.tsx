@@ -9,6 +9,7 @@ import { examplePath } from "../common/hereWords";
 import { useAction } from "../common/hooks";
 import { approverFor, canSelfApprove, publishScopes } from "../common/scopes";
 import { validatePackagePath } from "./paths";
+import { typedPath } from "../../state/typedPath";
 import { packageFile, recentPackages, rememberPackage } from "./recentPackages";
 import { PermissionLines } from "./InstallFlow";
 import { ScopeCards } from "./ScopeCards";
@@ -141,7 +142,7 @@ export function PublishDialog(props: {
         {props.resubmit && <Banner tone="warn" role="note" title={`${props.resubmit.name} ${props.resubmit.version} was sent back`}>
           {props.resubmit.note ? `“${props.resubmit.note}” ` : ""}Fix it, build a newer version, then choose that package here.
         </Banner>}
-        <Field label="Package path" value={path} onInput={(v) => { setPath(v); setPathErr(undefined); }} placeholder={examplePath("notes-1.1.0.minipkg")} mono error={pathErr} autoFocus onEnter={next}
+        <Field label="Package path" value={path} onInput={(v) => { setPath(typedPath(v)); setPathErr(undefined); }} placeholder={examplePath("notes-1.1.0.minipkg")} mono error={pathErr} autoFocus onEnter={next}
           hint="Choose a package to publish, or type its path. Build one with `mini app pack <folder>`." />
         {recent.length > 0 && (
           <div role="radiogroup" aria-label="Packages used here before" data-testid="publish-recent" class="pub-list">
