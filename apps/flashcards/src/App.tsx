@@ -8,6 +8,8 @@ import { type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
+import { ExportDialog } from "./ExportDialog";
+import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
 import { SAMPLE, SAMPLE_NAME } from "./sample";
@@ -44,6 +46,8 @@ export function App() {
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const [limit, setLimit] = useState(() => perDay(mini.settings));
   const [askingLimit, setAskingLimit] = useState(false);
+  /** A file coming in or going out; `deck`: the one that is open. */
+  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
   const draft = useRef<Draft>(EMPTY_DRAFT);
@@ -204,11 +208,11 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}
@@ -228,6 +232,8 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));
         setAskingLimit(false);

@@ -13,8 +13,8 @@ function Lines({ title, part, onMore }: { title: string; part: Part; onMore: () 
   if (part.lines.length === 0) return null;
   return (
     <section class="gr-part" aria-labelledby={id}>
-      <h3 class="lbl" id={id}>{title}</h3>
-      <ul class="gr-lines">{part.lines.map((l: Line) => <li key={l.id}><bdi>{l.text}</bdi>{l.sub && <span class="gr-sub">{l.sub}</span>}</li>)}</ul>
+      <h3 class="gr-title" id={id}>{title}</h3>
+      <ul class="gr-lines">{part.lines.map((l: Line) => <li key={l.id} class="gr-line"><bdi>{l.text}</bdi>{l.sub && <span class="gr-sub">{l.sub}</span>}</li>)}</ul>
       {part.more > 0 && <Button size="sm" kind="ghost" class="gr-more" onClick={onMore}>{`${part.more} more in the event`}</Button>}
     </section>
   );
@@ -71,7 +71,7 @@ export function GetReady({ title, ready, all, load, onOpenEvent, onHide, current
         {things.items.length > 0 && (
           <section class="gr-part" aria-labelledby={id}>
             <div class="gr-head">
-              <h3 class="lbl" id={id}>Have ready</h3>
+              <h3 class="gr-title" id={id}>Have ready</h3>
               {all.length > 1 && <Button size="sm" icon="popout" busy={busy} onClick={() => void open(null)}>Open all {all.length}</Button>}
             </div>
             <ul class="bring-list">
