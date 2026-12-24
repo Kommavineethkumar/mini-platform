@@ -50,31 +50,31 @@ export function matches(q: string, ...fields: unknown[]): boolean {
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
-/** At most `PER_KIND` of `list`, those whose title says it best first; otherwise in the app's own order. */
-const best = <T>(list: T[], q: string, title: (x: T) => string): T[] =>
-  list.map((x) => ({ x, n: titleMatch(q, title(x)) })).sort((a, b) => b.n - a.n).slice(0, PER_KIND).map((r) => r.x);
+/** At most `max` of `list`, those whose title says it best first; otherwise in the app's own order. */
+const best = <T>(list: T[], q: string, title: (x: T) => string, max: number): T[] =>
+  list.map((x) => ({ x, n: titleMatch(q, title(x)) })).sort((a, b) => b.n - a.n).slice(0, max).map((r) => r.x);
 
 const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
 
 /** The Browser never lists private tabs; a row marked private is dropped anyway, so one can never reach the palette. */
-export function hitsFromTabs(out: unknown, q: string, appId: string): CrossHit[] {
-  return best(arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url)), q, (t) => str(t.title))
+export function hitsFromTabs(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return best(arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url)), q, (t) => str(t.title), max)
     .map((t) => ({ id: `tab:${appId}:${str(t.id)}`, kind: "tab" as const, title: str(t.title) || str(t.url), sub: [hostOf(str(t.url)), str(t.group)].filter(Boolean).join(" · "), url: str(t.url), appId, ref: str(t.id) }));
 }
 
-export function hitsFromBookmarks(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { bookmarks?: unknown })?.bookmarks).filter((b) => matches(q, b.title, b.url, b.folder)).slice(0, PER_KIND)
+export function hitsFromBookmarks(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return arr((out as { bookmarks?: unknown })?.bookmarks).filter((b) => matches(q, b.title, b.url, b.folder)).slice(0, max)
     .map((b) => ({ id: `bookmark:${appId}:${str(b.id) || str(b.url)}`, kind: "bookmark" as const, title: str(b.title) || str(b.url), sub: [hostOf(str(b.url)), str(b.folder)].filter(Boolean).join(" · "), url: str(b.url), appId }));
 }
 
-export function hitsFromHistory(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { entries?: unknown })?.entries).filter((h) => matches(q, h.title, h.url)).slice(0, PER_KIND)
+export function hitsFromHistory(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return arr((out as { entries?: unknown })?.entries).filter((h) => matches(q, h.title, h.url)).slice(0, max)
     .map((h) => ({ id: `history:${appId}:${str(h.url)}`, kind: "history" as const, title: str(h.title) || str(h.url), sub: hostOf(str(h.url)), url: str(h.url), appId }));
 }
 
-export function hitsFromConversations(out: unknown, q: string, appId: string): CrossHit[] {
+export function hitsFromConversations(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   const list = arr((out as { conversations?: unknown; results?: unknown })?.conversations ?? (out as { results?: unknown })?.results);
-  return best(list.filter((c) => matches(q, c.title, c.summary, c.preview)), q, (c) => str(c.title))
+  return best(list.filter((c) => matches(q, c.title, c.summary, c.preview)), q, (c) => str(c.title), max)
     .map((c) => ({ id: `chat:${appId}:${str(c.id)}`, kind: "chat" as const, title: str(c.title) || "Untitled chat", sub: str(c.preview) || str(c.summary) || "Agent conversation", appId, ref: str(c.id) }));
 }
 
@@ -84,8 +84,8 @@ const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /** `notes.search.v1` → `{ notes: [{ id, title?, text?, snippet?, updatedAt? }] }`. The app already searched; nothing is filtered again. */
-export function hitsFromNotes(out: unknown, q: string, appId: string): CrossHit[] {
-  return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text))).map((n) => {
+export function hitsFromNotes(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text)), max).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
     const snippet = clip(str(n.snippet) || str(n.text));
     return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000) };
@@ -93,9 +93,9 @@ export function hitsFromNotes(out: unknown, q: string, appId: string): CrossHit[
 }
 
 /** `files.search.v1` → `{ results: [{ path, kind, size, snippet?, match, line? }] }` (`matches` is read too). */
-export function hitsFromFiles(out: unknown, q: string, appId: string): CrossHit[] {
+export function hitsFromFiles(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   const o = out as { results?: unknown; matches?: unknown } | null;
-  return best(arr(o?.results ?? o?.matches).filter((f) => str(f.path) && (f.kind === undefined || f.kind === "file")), q, (f) => nameOf(str(f.path))).map((f) => {
+  return best(arr(o?.results ?? o?.matches).filter((f) => str(f.path) && (f.kind === undefined || f.kind === "file")), q, (f) => nameOf(str(f.path)), max).map((f) => {
     const path = str(f.path);
     const cut = path.lastIndexOf("/");
     const line = typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0 ? f.line : undefined;
@@ -105,8 +105,8 @@ export function hitsFromFiles(out: unknown, q: string, appId: string): CrossHit[
 }
 
 /** `editor.files.recent.v1` → `{ files: [{ path, active?, line? }] }`: the files open in the Editor, matched on the path. */
-export function hitsFromRecentFiles(out: unknown, q: string, appId: string): CrossHit[] {
-  return best(arr((out as { files?: unknown })?.files).filter((f) => str(f.path) && matches(q, f.path)), q, (f) => nameOf(str(f.path))).map((f) => {
+export function hitsFromRecentFiles(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return best(arr((out as { files?: unknown })?.files).filter((f) => str(f.path) && matches(q, f.path)), q, (f) => nameOf(str(f.path)), max).map((f) => {
     const path = str(f.path);
     const cut = path.lastIndexOf("/");
     const line = f.active === true && typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0 ? f.line : undefined;
@@ -116,23 +116,23 @@ export function hitsFromRecentFiles(out: unknown, q: string, appId: string): Cro
 }
 
 /** `teamboard.tasks.list.v1` → `{ tasks: [{ id, title, column, assignee?, due? }] }`. */
-export function hitsFromTasks(out: unknown, _q: string, appId: string): CrossHit[] {
-  return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, PER_KIND).map((t) => ({
+export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, max).map((t) => ({
     id: `task:${appId}:${str(t.id)}`, kind: "task" as const, title: str(t.title) || "Untitled task",
     sub: [str(t.column), str(t.assignee), str(t.due) && `due ${str(t.due)}`].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
   }));
 }
 
 /** `recipes.list.v1` → `{ recipes: [{ id, title, description, category }] }`. */
-export function hitsFromRecipes(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { recipes?: unknown })?.recipes).filter((r) => str(r.id) && matches(q, r.title, r.description, r.category)).slice(0, PER_KIND).map((r) => ({
+export function hitsFromRecipes(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return arr((out as { recipes?: unknown })?.recipes).filter((r) => str(r.id) && matches(q, r.title, r.description, r.category)).slice(0, max).map((r) => ({
     id: `recipe:${appId}:${str(r.id)}`, kind: "recipe" as const, title: str(r.title) || str(r.id), sub: clip(str(r.description)) || str(r.category) || "Recipe", appId, ref: str(r.id),
   }));
 }
 
 /** `agent.bots.list.v1` → `{ bots: [{ id, title, role, tagline, look, mode, enabled, paused, circuitState, deadLetterCount }] }`. */
-export function hitsFromBots(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { bots?: unknown })?.bots).filter((b) => str(b.id) && matches(q, b.title, b.tagline, b.role, b.mode)).slice(0, PER_KIND).map((b) => {
+export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return arr((out as { bots?: unknown })?.bots).filter((b) => str(b.id) && matches(q, b.title, b.tagline, b.role, b.mode)).slice(0, max).map((b) => {
     const dead = typeof b.deadLetterCount === "number" && b.deadLetterCount > 0 ? b.deadLetterCount : 0;
     const stopped = str(b.circuitState) === "open";
     const off = b.enabled === false || b.paused === true;
@@ -191,9 +191,10 @@ export interface CrossResult { workspace: string; hits: CrossHit[]; failed: stri
 /**
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
- * the sources for those kinds are asked; the others are not called at all.
+ * the sources for those kinds are asked; the others are not called at all. `perKind` raises how many of each kind come back,
+ * for a search that is only about one place.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -202,13 +203,13 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const find = (re: RegExp) => actions.find((a) => re.test(a.id) && a.sideEffect === "none");
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
-  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> => {
+  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string, max?: number) => CrossHit[]): Promise<CrossHit[]> => {
     if (a?.sideEffect !== "none") return [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), SEARCH_SOURCE_TIMEOUT_MS); });
       const r = await Promise.race([invoke({ action: a.id, input, ...(context ? { context } : {}) }), deadline]);
-      if (r?.status === "ok") return map(r.output, query, a.appId).map((h) => (context ? { ...h, workspace } : h));
+      if (r?.status === "ok") return map(r.output, query, a.appId, perKind).map((h) => (context ? { ...h, workspace } : h));
     } catch { /* named below */ }
     finally { if (timer !== undefined) clearTimeout(timer); }
     const name = a.appName || a.appId;
@@ -221,14 +222,14 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const sources = [
     call(want("tab", byId.get("browser.tabs.list.v1")), {}, hitsFromTabs),
     call(want("bookmark", byId.get("browser.bookmarks.list.v1")), {}, hitsFromBookmarks),
-    call(want("history", byId.get("browser.history.search.v1")), { q: query, limit: 10 }, hitsFromHistory),
+    call(want("history", byId.get("browser.history.search.v1")), { q: query, limit: Math.max(10, perKind) }, hitsFromHistory),
     call(want("recent", read("editor.files.recent.v1")), {}, hitsFromRecentFiles),
-    chatSearch ? call(want("chat", chatSearch), { q: query, limit: 10 }, hitsFromConversations) : call(want("chat", byId.get("agent.conversations.list.v1")), { limit: 100 }, hitsFromConversations),
-    call(want("note", read("notes.search.v1")), { query, limit: 8 }, hitsFromNotes),
+    chatSearch ? call(want("chat", chatSearch), { q: query, limit: Math.max(10, perKind) }, hitsFromConversations) : call(want("chat", byId.get("agent.conversations.list.v1")), { limit: 100 }, hitsFromConversations),
+    call(want("note", read("notes.search.v1")), { query, limit: Math.max(8, perKind) }, hitsFromNotes),
     call(want("file", read("files.search.v1")), { query, path: "", maxDepth: 4, byteBudget: 500000 }, hitsFromFiles),
-    call(want("task", read("teamboard.tasks.list.v1")), { query, limit: 8 }, hitsFromTasks),
+    call(want("task", read("teamboard.tasks.list.v1")), { query, limit: Math.max(8, perKind) }, hitsFromTasks),
     call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
-    call(want("bot", read("agent.bots.list.v1")), { q: query, limit: 8 }, hitsFromBots),
+    call(want("bot", read("agent.bots.list.v1")), { q: query, limit: Math.max(8, perKind) }, hitsFromBots),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.
@@ -262,7 +263,7 @@ export function failureNotice(failed: readonly string[]): string | null {
   return `Couldn't search ${names} just now, so ${failed.length === 1 ? "its" : "their"} results are missing.`;
 }
 
-export type CheckedHit = { ok: true; target: { appId: string; params: Record<string, unknown> } } | { ok: false; message: string };
+export type CheckedHit = { ok: true; target: { appId: string; params: Record<string, unknown> } } | { ok: false; message: string; /** Its app answered that it is not there any more. */ gone?: true };
 export interface CheckDeps {
   actions: readonly ActionInfo[];
   invoke: Invoke;
@@ -309,9 +310,9 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
       return { ok: false, message: `Mini couldn't check that this ${noun} is still there, so it didn't open it.` };
     }
     if (!there) {
-      if (h.kind === "tab") return { ok: false, message: `"${h.title}" is no longer available. The tab was closed.` };
-      if (h.kind === "recent") return { ok: false, message: `${h.ref} is no longer available. It was moved or deleted.` };
-      return { ok: false, message: `The conversation "${h.title}" is no longer available.` };
+      if (h.kind === "tab") return { ok: false, message: `"${h.title}" is no longer available. The tab was closed.`, gone: true };
+      if (h.kind === "recent") return { ok: false, message: `${h.ref} is no longer available. It was moved or deleted.`, gone: true };
+      return { ok: false, message: `The conversation "${h.title}" is no longer available.`, gone: true };
     }
   }
   if ((deps.context()?.workspace ?? "") !== ws) return { ok: false, message: "The workspace changed before that result opened. Search again here." };
