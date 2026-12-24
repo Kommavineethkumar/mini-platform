@@ -12,6 +12,7 @@ import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
 import { focusWidget } from "./widget";
+import { showBlock } from "./blockActivity";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
@@ -121,7 +122,7 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
  await record(c,s,now,i);
  const k=`focus.count.${new Date().toLocaleDateString()}`;
  await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
- await c.cap("notify","island",{state:"done",text:"Focus block complete"}).catch(()=>{});
+ await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
  await tellEnded(c,s,remaining(s) === 0);
  return next;
 }
@@ -155,8 +156,8 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (op === "resume") await arm(c,next); else await disarm(c);
- // The island line says where the timer stands, so Mini can follow it (Labs › Focus dims the world reads these exact words).
- await c.cap("notify","island",op === "pause" ? {state:"working",text:"Focus · paused"} : op === "resume" ? {state:"working",text:`Focus · ${Math.max(1,Math.ceil(ms/60000))}m left`} : {state:"rest",text:""}).catch(()=>{});
+ // The island's entry says where the timer stands, so Mini can follow it (Labs › Focus dims the world).
+ await showBlock(c,op === "pause" ? {state:"paused",remainingMs:ms} : op === "resume" ? {state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin} : {state:"gone"});
  // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
  const ws = c.context.workspace;
  const undo = op === "pause" ? undoPause(next, ws) : op === "resume" ? undoResume(next, ws) : undoCancel(next, s.status, ws);
@@ -182,7 +183,7 @@ async function restore(i: Input, c: WorkerCtx) {
  const next: Session = was === "paused" ? { ...rest, status: "paused" } : { ...rest, status: "active", remainingMs: undefined };
  await replaceSession(c, target, s, next, "The focus block changed since, so it was left as it is.");
  if (was === "active") await arm(c,next);
- await c.cap("notify","island",was === "paused" ? {state:"working",text:"Focus · paused"} : {state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
+ await showBlock(c,was === "paused" ? {state:"paused",remainingMs:remaining(next),fresh:true} : {state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin,fresh:true});
  return { session: next, undo: undoRestore(next, c.context.workspace) };
 }
 /** Give the running or paused block more minutes (or take them off again: the undo of that), or, with `endsAt`, let a running one
@@ -205,7 +206,9 @@ async function extend(i: Input, c: WorkerCtx) {
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (next.status === "active") {
   await arm(c,next);
-  await c.cap("notify","island",{state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
+  await showBlock(c,{state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin});
+ } else {
+  await showBlock(c,{state:"paused",remainingMs:remaining(next)});
  }
  return { session: next, undo: toEnd ? undoEnd(next, s.endsAt, c.context.workspace) : undoExtend(next, minutes as number, c.context.workspace) };
 }
@@ -321,7 +324,7 @@ function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "lin
 }
 
 export default defineWorker<Actions>({
- async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session, undo: undoStart(session, c.context.workspace)}; },
+ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); return {session, undo: undoStart(session, c.context.workspace)}; },
  async "focus.session.status.v1"(_i,c) { return withOrigin(c, await status(c)); },
  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
