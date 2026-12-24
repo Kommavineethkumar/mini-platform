@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  addProject, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS,
+  addItems, addProject, briefOf, hasItem, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS,
   nextColor, outside, pageUrl, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState,
 } from "./projects";
+import { itemOfHit } from "./projectSearch";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -125,6 +126,39 @@ describe("how a project shows", () => {
     expect(freeName([{ name: "untitled project" }])).toBe("Untitled project 2");
     expect(nextColor([])).toBe("blue");
     expect(nextColor([{ color: "blue" }, { color: "purple" }])).toBe("green");
+  });
+});
+
+describe("things that are not open", () => {
+  const page = (url: string) => ({ appId: B, id: `page:${url}`, kind: "tab" as const, title: "Found", url, addedAt: 9 });
+  it("go in once, a page by its address, and take the tab's id when opened", () => {
+    const { s } = withRows([tab("a", "https://a.test/")]);
+    expect(addItems(s, "pj_trip0000", [page("https://a.test/")]).state).toBe(s);
+    const r = addItems(s, "pj_trip0000", [page("https://b.test/"), page("https://b.test/")]);
+    expect(r.added).toHaveLength(1);
+    const p = r.state.projects[0];
+    if (!p) throw new Error("no project");
+    expect(hasItem(p, page("https://b.test/"))).toBe(true);
+    expect(followLive(r.state, [tab("t9", "https://b.test/")], true).projects[0]?.items[1]).toMatchObject({ id: "t9" });
+  });
+
+  it("are found by the palette's search, only as things a project can point at", () => {
+    const hit = (kind: string, x: object) => ({ id: "h", kind, title: " A  thing ", appId: "app", ...x }) as never;
+    expect(itemOfHit(hit("note", { ref: "n1" }), 5)).toEqual({ appId: "app", id: "n1", kind: "item", title: "A thing", addedAt: 5 });
+    expect(itemOfHit(hit("history", { url: "https://a.test/?token=1" }), 5)).toMatchObject({ kind: "tab", url: "https://a.test/", id: "page:https://a.test/" });
+    expect(itemOfHit(hit("history", { url: "file:///x" }), 5)).toBeNull();
+    expect(itemOfHit(hit("bot", { ref: "b" }), 5)).toBeNull();
+    expect(itemOfHit(hit("chat", {}), 5)).toBeNull();
+  });
+});
+
+describe("what the Agent is handed when the person asks about a project", () => {
+  it("is names and addresses, never what is inside, and a bounded list", () => {
+    const { p } = withRows([tab("a", "https://a.test/?session=1&q=tram"), note("n")]);
+    expect(briefOf({ ...p, about: "A week away" }, () => "Notes")).toBe("Project: trip\nWhat it is for: A week away\nIn it, by name only:\n- Page: a (https://a.test/?q=tram)\n- Notes: n");
+    const many = withRows(Array.from({ length: 70 }, (_, i) => note(`n${i}`))).p;
+    expect(briefOf(many, () => "Notes").split("\n").at(-1)).toBe("and 10 more");
+    expect(briefOf(project("x"), () => "")).toContain("Nothing is in it yet.");
   });
 });
 

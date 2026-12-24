@@ -1,6 +1,7 @@
 // Projects in the palette (labs.projects; docs/design/projects.md). Spread into frame/commands.ts; with the lab off none is listed.
 import { labProjects } from "../state/labSignals";
 import { currentProject, enterProject, leaveProject, newProject, projectPick, projects, projectsLocked } from "../state/projectsStore";
+import { askAboutProject, canAskAboutProject } from "./sidebar/projectAsk";
 import { insideWords } from "../state/projects";
 import { appName, entries } from "../state/sidebar";
 import { isRuntimeWindow, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -17,12 +18,14 @@ export const PROJECT_OPEN = "projects.open:";
 export const PROJECTS_COMMANDS: Record<string, () => void> = {
   "projects.new": () => { close(); if (!on()) return; show(); newProject([], { enter: true, rename: true }); },
   "projects.add": () => { close(); const e = on() ? front() : undefined; if (e) projectPick.value = { rows: [e], x: Math.max(8, window.innerWidth / 2 - 122), y: 120 }; },
+  "projects.ask": () => { close(); const p = on() ? currentProject.value : null; if (p && canAskAboutProject()) askAboutProject(p); },
   "projects.leave": () => { close(); leaveProject(); },
 };
 
 export const PROJECTS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "projects.new", title: "New project", sub: "Group pages, notes and chats that belong together", keywords: ["project", "projects", "group", "folder", "collect", "space"], icon: "plus", available: on },
   { name: "projects.add", get title() { const e = front(); return e && !e.redacted ? `Add ${e.title} to a project…` : "Add this to a project…"; }, sub: "It stays where it is, and can be in several projects", keywords: ["project", "projects", "add", "group", "put", "file"], icon: "folder", available: () => on() && !!front() },
+  { name: "projects.ask", get title() { return `Ask the Agent about ${currentProject.value?.name ?? "this project"}…`; }, sub: "It gets the names of what is in it, and you see that before it is sent", keywords: ["project", "ask", "agent", "about", "question"], icon: "agent", available: () => on() && !!currentProject.value && canAskAboutProject() },
   { name: "projects.leave", get title() { return `Leave ${currentProject.value?.name ?? "this project"}`; }, sub: "Show everything in the sidebar again", keywords: ["project", "projects", "leave", "everything", "all", "back"], icon: "left", available: () => on() && !!currentProject.value },
 ];
 
