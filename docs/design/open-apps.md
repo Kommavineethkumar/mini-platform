@@ -26,7 +26,9 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 | **One row per app, the ones on screen opened out** | Bounded by the number of apps, one press to any app, two to any item. |
 | Most recent first | The row under the pointer would change with every switch. "The last app" has a key instead. |
 
-The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. The icon rail shows the open apps that are not pinned, up to five.
+**The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
+
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. The icon rail shows the open apps that are not pinned, up to five.
 
 ## Keys
 
@@ -66,6 +68,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | The rows | `ui/shell/src/frame/sidebar/OpenApps.tsx` |
 | Items under their app | `rowsByApp` in `ui/shell/src/state/sidebarModel.ts`, `ArcList` in `ui/shell/src/frame/sidebar/Arc.tsx` |
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
+| The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |
