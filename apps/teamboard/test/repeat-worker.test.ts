@@ -94,12 +94,14 @@ describe("finished through an action", () => {
     expect(await update({ id: task.id, column: "To do" }, p.ctxFor())).toMatchObject({ note: expect.stringContaining("This portal cannot take it away.") });
     expect(p.tasks.filter((t) => repeatOf(t.notes))).toHaveLength(1);
   });
-  it("leaves the next one that a note was added to", async () => {
-    const p = fakePortal(), { task } = await create({ title: "Report", repeat: "every day", due: today }, p.ctxFor());
-    const r = await update({ id: task.id, column: "Done" }, p.ctxFor()), next = String(r.next?.id);
+  it.each(["prj_1", "prj_2"])("leaves the next one that a note was added to, on the board of %s", async (project) => {
+    // The other project's links are kept with that project, not with the board that is open.
+    const on = project === "prj_1" ? {} : { project };
+    const p = fakePortal(), { task } = await create({ title: "Report", repeat: "every day", due: today, ...on }, p.ctxFor());
+    const r = await update({ id: task.id, column: "Done", ...on }, p.ctxFor()), next = String(r.next?.id);
     const link = must(linkOf(next, { from: "notes", title: "Numbers", back: { noteId: "n1" } }, 1));
-    p.rooms.set("orgs/org_1/collab/project/prj_1/dev.mini.teamboard/board.work", { [link.key]: { value: stored(link), seq: 1, by: "u", at: 1 } });
-    expect(await update({ id: task.id, column: "To do" }, p.ctxFor())).toMatchObject({ note: expect.stringContaining("stays. It was already changed.") });
+    p.rooms.set(`orgs/org_1/collab/project/${project}/dev.mini.teamboard/board.work`, { [link.key]: { value: stored(link), seq: 1, by: "u", at: 1 } });
+    expect(await update({ id: task.id, column: "To do", ...on }, p.ctxFor())).toMatchObject({ note: expect.stringContaining("stays. It was already changed.") });
     expect(p.tasks.map((t) => t.id)).toContain(next);
   });
   it("does nothing for a task that does not repeat, or that only moved along", async () => {
