@@ -11,6 +11,8 @@ import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
 import { focusWidget } from "./widget";
+import { AWAY_LAB, labOn } from "./labs";
+import { packPauses, parsePauses, pauseOf, PAUSES_KEY, withPause } from "./pauses";
 import { showBlock } from "./blockActivity";
 
 type Input = Record<string, unknown>;
@@ -127,6 +129,12 @@ async function status(c: WorkerCtx, completeExpired = true) {
  const last=digestRows[0];
  return {status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
 }
+/** What pulled you away (Labs): a pause is noted wherever it was made, for the question Focus asks. Best effort; it never fails a pause. */
+async function notePause(c: WorkerCtx, s: Session) {
+ const pause = pauseOf(s), at = c.context.workspace;
+ if (!pause || !at || !labOn(c.settings, AWAY_LAB)) return;
+ await changeKey(c, PAUSES_KEY, at, (v) => { const was = parsePauses(v), next = withPause(was, pause); return next === was ? v : packPauses(next); }).catch(()=>{});
+}
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
  const target = { ...i, expectedWorkspace: c.context.workspace };
@@ -141,6 +149,7 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (op === "resume") await arm(c,next); else await disarm(c);
+ if (op === "pause") await notePause(c,next);
  // The island's entry says where the timer stands, so Mini can follow it (Labs › Focus dims the world).
  await showBlock(c,op === "pause" ? {state:"paused",remainingMs:ms} : op === "resume" ? {state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin} : {state:"gone"});
  // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.

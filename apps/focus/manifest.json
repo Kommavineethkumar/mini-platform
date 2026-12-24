@@ -773,6 +773,13 @@
       "title": "Labs: A focus goal for the week",
       "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsPulledAway",
+      "type": "boolean",
+      "title": "Labs: What pulled you away",
+      "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }

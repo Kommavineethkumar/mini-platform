@@ -4,8 +4,10 @@ import { mini } from "@mini/sdk";
 import { Disclosure, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { copyText } from "./copyText";
+import { countsOf, countWords, pausesSaid, type Pause } from "./pauses";
 import { DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./spentTime";
 
+const hourOf = (hour: number): string => new Date(2026, 0, 5, hour).toLocaleTimeString([], { hour: "numeric" });
 const dateOf = (ms: number): string => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
 function Line(props: { title: string; said: string; share: number; quiet?: boolean }) {
@@ -17,7 +19,7 @@ function Line(props: { title: string; said: string; share: number; quiet?: boole
 }
 
 /** `changed` names the recent blocks Focus last read, so the list is read again only when they differ. */
-export function TimeByTask(props: { workspace: string | undefined; changed: string; say: (minutes: number) => string }) {
+export function TimeByTask(props: { workspace: string | undefined; changed: string; say: (minutes: number) => string; /** What pulled the person away (labs): said for the week, from five pauses up. */ pauses?: readonly Pause[] }) {
   const { workspace, changed, say } = props;
   const [open, setOpen] = useState(false);
   const [which, setWhich] = useState<"this" | "last">("this");
@@ -41,7 +43,9 @@ export function TimeByTask(props: { workspace: string | undefined; changed: stri
     const sentence = weekSaid(which, spent, at, say), { rows, other } = shownRows(week.rows);
     // Every bar is measured against the longest one, so "Other" never runs past the edge.
     const most = Math.max(1, ...rows.map((r) => r.minutes), other?.minutes ?? 0);
-    const copy = async () => setSaid(await copyText(weekText(week, sentence, say, dateOf)) ? "Copied." : "It could not be copied.");
+    const paused = (props.pauses ?? []).filter((p) => p.at >= week.from && p.at < (which === "this" ? Number.POSITIVE_INFINITY : monday)), pausedLine = pausesSaid(paused, which, hourOf);
+    const pausedCounts = pausedLine ? countsOf(paused).map(countWords).join(" · ") : "";
+    const copy = async () => setSaid(await copyText([weekText(week, sentence, say, dateOf), ...(pausedLine ? ["", pausedLine, pausedCounts] : [])].join("\n")) ? "Copied." : "It could not be copied.");
     body = <>
       <Segmented kind="choice" label="Which week" value={which} onChange={setWhich} items={[{ value: "this", label: "This week" }, { value: "last", label: "Last week" }]} />
       <p class="spent-say">{sentence}</p>
@@ -52,6 +56,9 @@ export function TimeByTask(props: { workspace: string | undefined; changed: stri
           {rows.map((r) => <Line key={r.key} title={r.title} said={rowSaid(r, say)} share={r.minutes / most} />)}
           {other && <Line key="other" title={`Other (${other.things} more)`} said={rowSaid(other, say)} share={other.minutes / most} quiet />}
         </ul>
+      </>}
+      {pausedLine && <div class="away-week"><p class="spent-say">{pausedLine}</p><p class="away-counts">{pausedCounts}</p></div>}
+      {(rows.length > 0 || pausedLine) && <>
         <p><LinkButton tone="muted" onClick={() => void copy()}>Copy as text</LinkButton> <span role="status">{said}</span></p>
       </>}
     </>;

@@ -9,6 +9,9 @@
 //   5. tasks       the person's open tasks (FocusTasksView.tsx). When something above speaks they fold into one row, still a press away
 //   6. goal        the goal for the week (WeekGoal.tsx). When something above speaks it stands with the week's bars further down
 //
+// While a block is paused, "What pulled you away?" (PulledAway.tsx) is asked first: the field to park a thought waits until "A thought" is
+// pressed or a line in it is half written, and the row of sites until the question is answered or the block goes on (`underPause`).
+//
 // Not counted: the ways to set up a block (Plan a few blocks, Custom preset, and the row of sites that wait, SitesWait.tsx, last of all);
 // they are part of the form, as the lengths are. Nor is an answer to the person's own press ("Put aside for today. Undo"),
 // or what they opened themselves: they asked for it.
@@ -24,6 +27,11 @@ export interface UnderTimer {
   /** The open tasks as a list, or folded into one row. */
   tasks: "list" | "folded";
   goal: "under" | "below";
+}
+
+/** What stands under a block that runs or is paused. `asks`: the question about the pause is up; `writing`: a thought is half written. */
+export function underPause(p: { asks: boolean; reason: string | undefined; writing: boolean }): { park: boolean; sites: boolean } {
+  return { park: !p.asks || p.reason === "thought" || p.writing, sites: !p.asks || p.reason !== undefined };
 }
 
 /** `has`: which of them have something to say. */

@@ -256,6 +256,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   siteswait: "Pages on sites you choose wait until your focus block ends, and Focus keeps them for you.",
   plannednext: "Starts a focus block from what you planned for now or next, with its length.",
   focusgoal: "Set hours to focus this week, and see calmly what it takes from here.",
+  pulledaway: "Say in one press why you paused, and see what interrupts you most.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",

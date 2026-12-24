@@ -79,7 +79,7 @@ export function createLabHost() {
     call: async (name: string, input: Args = {}): Promise<unknown> => {
       state.calls.push({ name, input });
       const own = (worker as unknown as Record<string, (i: Args, c: WorkerCtx) => Promise<unknown>>)[name];
-      if (own) return structuredClone(await own(input, { actor: { kind: "user" }, context: { ...state.context }, settings: {}, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
+      if (own) return structuredClone(await own(input, { actor: { kind: "user" }, context: { ...state.context }, settings: { ...state.settings }, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
       const other = state.actions.get(name);
       if (!other) throw new Error(`No app provides ${name}.`);
       return other(input);

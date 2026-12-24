@@ -672,7 +672,7 @@ body {
 .spent-body p { margin: 0; text-wrap: pretty; }
 .spent-say { font-size: var(--fs-body); color: var(--ink2); }
 .recent .spent { width: 100%; gap: var(--sp-2); }
-.spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
+:is(.recent, .week-goal) .spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
 .spent-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
 .spent-m { font-variant-numeric: tabular-nums; }
 .spent-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
@@ -772,4 +772,16 @@ body {
 @media (forced-colors: active) {
   .goal-chart i { background: CanvasText; forced-color-adjust: none; }
   .goal-chart [data-when="today"] i { background: Highlight; }
+}
+
+/* What pulled you away: one row of small buttons under a paused timer, and the week in words (PulledAway.tsx, TimeByTask.tsx). */
+.away { display: grid; justify-items: center; gap: var(--sp-2); width: 100%; max-width: 340px; }
+.away-ask { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.away-chips { justify-content: center; }
+.away-chips .mini-chip { max-width: 100%; }
+.done-row .done-paused { flex-basis: 100%; max-width: none; }
+.away-week { display: grid; gap: var(--sp-05); }
+.away-counts { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .away { animation: mini-fade var(--dur-base) var(--ease); }
 }
