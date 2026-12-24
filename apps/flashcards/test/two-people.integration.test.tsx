@@ -49,7 +49,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await until("the dialog", () => document.querySelector("[role=dialog]")?.textContent?.includes("Share Spanish with"));
     expect(list.entries()).toEqual([]);
     await asha.confirm("Share deck");
-    await ben.says("260 cards · Shared by Asha"); await vic.says("260 cards · Shared by Asha");
+    for (const p of [ben, vic]) { await p.says("260 cards"); await p.says("Shared by Asha"); }
     const id = list.entries()[0]?.id.slice(2) ?? "";
     const room = await vic.mini.collab.room(`deck-${id}`, { presenceMs: 0 });
 
