@@ -43,7 +43,7 @@ describe("a model that does not answer", () => {
     expect(ms).toBeLessThanOrEqual(PATIENCE_MS + 5_000);
     // One try every half minute at most, and a record that stays small.
     expect(p.requests.length).toBeLessThan(40);
-    expect(r.run.attempts!.length).toBeLessThanOrEqual(30);
+    expect(r.run.attempts?.length).toBeLessThanOrEqual(30);
   });
 
   it("does not wait for a quota that is used up", async () => {

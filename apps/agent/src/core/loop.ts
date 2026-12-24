@@ -63,7 +63,7 @@ import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, p
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
@@ -4073,10 +4073,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     const asked = retryAfterMs(failure);
     outage.since ??= Date.now();
-    let delayMs = Math.max(decision.delayMs, asked ?? 0);
+    let delayMs = asked ?? decision.delayMs;
     const worked = run.steps.some((s) => s.status === "ok");
-    if (worked ? remedy === undefined || delayMs > decision.delayMs : remedy === "retry" && delayMs > FIRST_CALL_WAIT_MS) {
-      const patient = worked && silent && remedy !== "fallback" && !compacted ? patientDelayMs(cls, failure, { tried: outage.waits, waitedMs: Date.now() - outage.since, wait: asked }) : undefined;
+    // The quick tries are used up, or the provider asks for more time than a quick try takes.
+    if ((worked && remedy === undefined) || (remedy === "retry" && delayMs > (worked ? QUICK_WAIT_MS : FIRST_CALL_WAIT_MS))) {
+      const patient = worked && silent && !compacted ? patientDelayMs(cls, failure, { tried: outage.waits, waitedMs: Date.now() - outage.since, wait: asked }) : undefined;
       // A worker's call ends at the host's deadline: a wait that would pass it is no use.
       const fits = patient !== undefined && (p.deadlineAt === undefined || Date.now() + patient < p.deadlineAt - 10_000);
       if (fits) { remedy = "retry"; delayMs = patient; outage.waits++; }
