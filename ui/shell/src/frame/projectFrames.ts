@@ -6,7 +6,8 @@
 // Beside that, the Browser hears the ids of its own tabs that are in any project (`labs.projectPages`), so what it keeps of a page that
 // closes is there when the project is opened again. Ids it made itself, with no name, address or project, and nothing it shows: so
 // they are said while presenting too, when a tab closes like at any other time.
-// Files hears one thing more: the folder the project's work is in, when that is inside the workspace's own (`projectFolder`).
+// Files and the Browser hear one thing more: the folder the project's work is in, when that is inside the workspace's own
+// (`projectFolder`): Files for its tray, the Browser to say where a copy of a download would go. Files hears it with nothing in the project.
 // The Agent is not told: it looks names up when it needs them (frame/projectNamesFrames.ts, D158).
 import { effect } from "@preact/signals";
 import { labProjects } from "../state/labSignals";
@@ -44,7 +45,7 @@ function workspaceFolder(): string | undefined {
 /** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. `root`: the workspace's folder. */
 export function projectWord(p: Project | null, appId: string, root?: string): Record<string, unknown> {
   const mine = p && TOLD.has(appId) ? p.items.filter((i) => i.appId === appId) : [];
-  const folder = p && appId === FILES_APP ? projectFolder(p.env?.folder, root) : "";
+  const folder = p && (appId === FILES_APP || (appId === BROWSER_APP && mine.length)) ? projectFolder(p.env?.folder, root) : "";
   if (!p || (!mine.length && !folder)) return {};
   return {
     name: p.name, color: projectColor(p), ids: mine.map((i) => i.id),
