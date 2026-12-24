@@ -81,6 +81,10 @@ it("say when tonight's dinner is ready, once whoever cooks said so", async () =>
   const said = await ask() as { summary: string; dinners: object[] };
   expect(said.dinners[0]).toMatchObject({ cooks: ["Asha"], readyAbout: "19:30" }); expect(said.summary).toMatch(/Leek soup \(Asha cooks, ready about 7:30\sPM\)/);
 });
+it("count the guests that come along", async () => {
+  kept("dinners", "e:one:u2", { name: "Ben", date: TODAY, in: true, guests: 2 }, "u2");
+  expect(((await ask()) as { dinners: object[] }).dinners[0]).toMatchObject({ eatAlong: ["You"], guests: 2 });
+});
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toEqual({
     summary: "Tonight in Studio: Leek soup (Asha cooks). 2 dinners in the next 7 days, 2 shared dishes, nothing to buy. This is how it was read here on 20 December 2026.",

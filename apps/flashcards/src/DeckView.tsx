@@ -8,7 +8,7 @@ import { isAsked } from "./checks";
 import { capital, counted, dayOf } from "./days";
 import { Before, TakenOutCards, useEarlier } from "./EarlierView";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
-import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
+import { EditCard, editNote, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
 import { KnowByLine, SetDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
@@ -30,7 +30,6 @@ type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { 
 const SEARCH_FROM = 8;
 
 const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined) => <>{what === "changed" ? "Changed" : "Added"}{who && <> by <bdi>{who}</bdi></>}</>;
-const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
 export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport }: {
