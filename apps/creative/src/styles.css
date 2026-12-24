@@ -451,6 +451,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .top-mark { background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 .creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
 /* A card someone else just added: the word New with a dot, for a few seconds. */
+/* A place by votes: one figure in a mark as wide as it is tall; the second and the third are quieter than the first. */
+.creative-app .rank-mark { justify-content: center; min-width: 1.6em; padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
+.creative-app .rank-mark[data-rank="2"], .creative-app .rank-mark[data-rank="3"] { background: var(--fill2); color: var(--ink2); }
 .creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .new-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .card.arrived { border-color: var(--k); }

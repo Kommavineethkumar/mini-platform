@@ -15,7 +15,7 @@ import {
 } from "@mini/kit";
 import {
   appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
-  spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
+  spentText, STARTERS, tallyOf, topOf, ranksOf, RANK_WORDS, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
@@ -571,6 +571,8 @@ interface CardProps {
   dragged?: boolean;
   /** The lane's clear leader by votes (see topOf). */
   top?: boolean;
+  /** While the lane goes by votes: the card's place among its first three (see ranksOf), in place of "Top". */
+  rank?: Rank;
   /** The card has just arrived in this lane from another one. */
   landed?: boolean;
   /** This person moved it here: the lane scrolls so it is in sight. */
@@ -638,7 +640,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOptions, lane, readonly, onScreen, canShow, act, onDrag, picked = false, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stuck, stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false, ownAnon = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOptions, lane, readonly, onScreen, canShow, act, onDrag, picked = false, dragged = false, top = false, rank, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, coins = false, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stuck, stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn, sealed, fixed = false, ownAnon = false }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -1101,7 +1103,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         {/* One from last time says so already, and beside its day "New" would cut both short. */}
         {arrived && !card.last && !calm && <span class="new-mark" title={card.anon && !card.by ? "Just added, without a name" : `Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && !arrived && !calm && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
-        {top && !arrived && !landed && !calm && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
+        {rank && !arrived && !landed && !calm && <span class="top-mark rank-mark" data-rank={rank} title={RANK_WORDS[rank]}><span aria-hidden="true">{rank}</span><span class="sr-only">{RANK_WORDS[rank]}</span></span>}
+        {top && !rank && !arrived && !landed && !calm && <span class="top-mark" title={RANK_WORDS[1]}><Icon name="star" size={12} />Top</span>}
         {sealed && <SealMark sealed={sealed} />}
         {/* Closing the loop (Trail, Labs): dealt with in Builder. */}
         <ChangedMark mark={card.changed} />
@@ -1241,6 +1244,8 @@ interface LaneProps {
   away?: ReadonlyMap<string, string>;
   /** The votes are hidden (see CardProps.veiled). */
   veiled?: boolean;
+  /** The cards go by their votes, so the first three say their place. */
+  byVotes?: boolean;
   /** This person has no votes left, and why (see CardProps.spent). */
   spent?: string;
   /** Several votes on a card (see CardProps.coins). */
@@ -1290,7 +1295,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, readonly: viewOnly, lock, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, onSort, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, picked, writing, called = false, namesOff = false, mineAnon, writingCount }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, readonly: viewOnly, lock, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, onSort, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, byVotes = false, spent, coins = false, revealing = false, most, hues, marks, pulse, reacts, stuck, meId, onTheBoard = ON_BOARD, stacks, stackNames, sealed, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, picked, writing, called = false, namesOff = false, mineAnon, writingCount }: LaneProps) {
   // Keep the room calm (Labs): a lane the host locked takes no new cards and no changes from anyone else, but its cards
   // can still be voted on and reacted to. The host's own board stays open.
   const shut = lock !== undefined && !lock.free;
@@ -1397,6 +1402,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
   const inLane = every ?? cards;
   const still = hidden || every !== undefined;
   const top = useMemo(() => topOf(inLane), [inLane]);
+  const ranks = useMemo(() => (byVotes && !veiled ? ranksOf(inLane) : undefined), [inLane, byVotes, veiled]);
   // The card Tab stops on in this lane: the last one focused while it is still here, else the first.
   const [focused, setFocused] = useState<string | null>(null);
   const current = focused !== null && visibleCards.some((c) => c.id === focused) ? focused : visibleCards[0]?.id ?? null;
@@ -1594,7 +1600,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
           {visibleCards.map((c, i) => (
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} laneKeys={laneKeys} lane={lane} readonly={viewOnly} fixed={shut} onScreen={spot === c.id} canShow={canShow} act={act}
-              top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
+              top={top === c.id} rank={ranks?.get(c.id)} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
               onDrag={readonly ? undefined : onDrag} picked={picked?.has(c.id)} dragged={drag?.id === c.id || drag?.all?.has(c.id) === true} away={away.get(c.id)}
               veiled={veiled} spent={spent} coins={coins} reveal={revealing ? i : undefined} most={most} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
@@ -5771,7 +5777,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 marks={marks} pulse={pulse} picked={pickedIds} reacts={reacts} stuck={stuck} meId={me.id} onTheBoard={onTheBoard}
                 every={found ? lanesShown.lanes[i]?.cards : undefined}
                 stacks={found ? undefined : stacks} stackNames={stackNames} sealed={agreeLabOn ? agreement.sealed : undefined} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
-                veiled={veiled} spent={spent} coins={coinsOn} revealing={revealing}
+                veiled={veiled} byVotes={byVotes} spent={spent} coins={coinsOn} revealing={revealing}
                 pile={piles.get(l.lane.id)} turning={turning.size > 0 ? turning : undefined} writing={writers.lanes.get(l.lane.id)} called={running && l.lane.id === calledId} writingCount={writingIn.get(l.lane.id)}
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
                 namesOff={namesOff} mineAnon={mineAnon}

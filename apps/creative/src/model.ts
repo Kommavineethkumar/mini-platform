@@ -925,6 +925,23 @@ export function lanesOf(board: Board): Map<string, string> {
   const out = new Map<string, string>();
   for (const l of board.lanes) for (const c of l.cards) out.set(c.id, l.lane.id);
   return out;
+/** A card's place by votes in its lane, said on the first three. */
+export type Rank = 1 | 2 | 3;
+export const RANK_WORDS: Record<Rank, string> = { 1: "Most votes in this lane", 2: "Second most votes in this lane", 3: "Third most votes in this lane" };
+/**
+ * The first three of a lane that goes by votes, in a lane big enough for a top card (see topOf). Cards with as many votes as
+ * another have no place of their own, and what comes after them keeps its true place: 3, 3 and 2 votes give only a third.
+ */
+export function ranksOf(cards: readonly CardView[]): ReadonlyMap<string, Rank> {
+  const out = new Map<string, Rank>();
+  if (cards.length < TOP_MIN_CARDS) return out;
+  const by = cards.filter((c) => c.votes > 0).sort((a, b) => b.votes - a.votes);
+  by.slice(0, 3).forEach((c, i) => {
+    if (c.votes !== by[i - 1]?.votes && c.votes !== by[i + 1]?.votes) out.set(c.id, (i + 1) as Rank);
+  });
+  return out;
+}
+
 }
 
 /** A board at a glance in plain words: "12 cards · 5 votes". Nothing for an empty board. */
