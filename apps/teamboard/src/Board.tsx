@@ -61,6 +61,7 @@ import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
 import { applyQuiet } from "./quiet";
 import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
+import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
@@ -877,7 +878,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const quietOnly = quiet.only;
   const since = useSinceYou({ on: labs.since, store: prefs, storeKey: seenKey(ctx), boardId: data?.board.id, tasks, columns, doneColumn, meId, readAt: syncedAt }); // Labs
   const sinceOnly = since.only;
-  const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api });
+  const commentsOnce = useCommentsOnce(api, tasks);
+  const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api: commentsOnce });
+  const going = useBoardGoing({ on: !personal, store: prefs, org: ctx.org, meId, boardId: data?.board.id, api, reads: commentsOnce, tasks, columns, doneColumn, people, canWrite: can.write, onAsked: () => void sync(true) });
   const room = useColumnRoom({ on: labs.column, store: prefs, storeKey: columnRoomKey(ctx), doneColumn, onUnsaved: () => mini.ui.toastError("This number could not be kept on this device. It holds until you close the board.") }); // Labs
   const planned = useToday({ on: labs.plan, store: prefs, storeKey: todayKey(ctx), workspace: ctx.workspace, today, onUnsaved: () => mini.ui.toastError("What you picked for today could not be kept on this device. It holds until you close the board.") }); // Labs
   const picksNow = planned.kept ? picksOn(planned.kept, planned.day) : [];
@@ -2067,7 +2070,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {/* One line at a time: this one waits while a notice is up, and speaks for the strip of days under it. */}
       {data && !empty && notices.length === 0 && <TodayLine list={todays} onOpen={() => labs.show("plan")} />}
       {data && !empty && <DueStrip due={due} part={filteringBy} quiet={todays.length > 0 || rounds.asking} />}
-      {data && !empty && <div ref={viewArea} class="tb-view"><NewBy.Provider value={reads}>
+      {data && !empty && <div ref={viewArea} class="tb-view"><NewBy.Provider value={reads}><GoingBy.Provider value={going}>
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
@@ -2104,12 +2107,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </OpenBy.Provider>
         </div>
       )}
-      </NewBy.Provider></div>}
+      </GoingBy.Provider></NewBy.Provider></div>}
 
       {data && labs.view === "walk" && (
-        <WalkBoard tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} filtering={filtering}
+        <GoingBy.Provider value={going}><WalkBoard tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} filtering={filtering}
           checkin={labs.checkin && can.write ? { ctx, project: data.board.project?.name } : undefined}
-          stale={!!boardReadError} covered={labCovered} store={prefs} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
+          stale={!!boardReadError} covered={labCovered} store={prefs} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} /></GoingBy.Provider>
       )}
       {data && labs.view === "plan" && (
         <PlanToday tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} stale={!!boardReadError} canWrite={can.write} today={planned} todos={noteTodos}
@@ -2162,7 +2165,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onOpen={(id) => { labs.show(null); setOpenId(id); }} onClose={closeLab} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} reads={reads} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} reads={reads} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={<>{openFrom && <OriginLine from={openFrom} />}{surface.strip(open.id)}</>}
@@ -2611,6 +2614,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
       {alsoOn && <span class="t-also"><Icon name="link" size={11} /> {alsoOn}</span>}
       <SinceLine words={since} />
       <QuietLine days={quietDays} comments={task.commentCount} />
+      <HowLine taskId={task.id} />
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
       {(!quietOwner || milestone || task.work || targetDate || due || steps || task.commentCount > 0 || linked > 0) && <span class="t-meta">
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
@@ -2633,6 +2637,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
     </button>
     <PickBox several={several} task={task} />
     {isBotTask(task) && <BotRun taskId={task.id} />}
+    {quietDays !== undefined && <AskQuiet task={task} />}
     <button type="button" class="t-run" aria-label={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : "Approval needed before running with Agent"} aria-describedby={titleId}
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={13} />

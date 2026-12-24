@@ -35,6 +35,7 @@ export interface Tags {
   /** The way in, for the notes list. */
   row: ComponentChildren;
   page: ComponentChildren;
+  close: () => void;
 }
 
 let Page: ComponentType<TagsPageProps> | undefined;
@@ -213,9 +214,9 @@ export function useTags(
     other.close();
     setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null };
+  if (!on) return { shown: false, row: null, page: null, close: () => {} };
   return {
-    shown,
+    shown, close: () => setOpen(null),
     row: notes && (
       <div class="tags-way" data-mini-region="note-list/tidy-tags" data-mini-region-label="Tags">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>

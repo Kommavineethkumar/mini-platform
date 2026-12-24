@@ -42,7 +42,7 @@ A submission candidate requires an authorized publisher, a reserved Partner Cent
 
 ## Mobile Relay
 
-Keep Mini running on the desktop. In **Relay**, choose **Pair another device**. Open the pairing link on the phone, or add the computer’s persistent link in the Relay launcher and enter a fresh pairing code. The computer hosts the workspace. On iPhone or iPad, use Safari’s **Share → Add to Home Screen**. On Android, use Chrome’s **Add to Home screen** or **Install app**. This adds a browser launcher for the paired desktop. [Mini Relay](https://mini-relay.web.app/)
+Keep Mini running on the desktop. In **Relay**, choose **Connect another device**. Open the pairing link on the phone, or add the computer’s persistent link in the Relay launcher and enter a fresh pairing code. The computer hosts the workspace. On iPhone or iPad, use Safari’s **Share → Add to Home Screen**. On Android, use Chrome’s **Add to Home screen** or **Install app**. This adds a browser launcher for the paired desktop. [Mini Relay](https://mini-relay.web.app/)
 
 ## Preparing a public release
 
@@ -50,7 +50,7 @@ A workflow rehearsal produces private candidate artifacts for review. Maintainer
 
 ## Run your own Portal
 
-An organization's catalog, members, policies, templates and audit log live on a **Portal**. `mini portal` is the whole server: one process, SQLite and a blob folder under `--data`. Anyone with the Mini app connects through Settings > Accounts > Connect a portal.
+An organization's catalog, members, policies, templates and audit log live on a **Portal**. `mini portal` is the whole server: one process, SQLite and a blob folder under `--data`. Anyone with the Mini app connects through Settings > Accounts > Join an organisation.
 
 Things that hold for every way of running it:
 
@@ -146,7 +146,7 @@ People and bots in different organizations can exchange mail and direct messages
    `flush_interval -1` sends event streams on as they arrive. Caddy gets the certificate by itself and passes the `Host` header and WebSockets through by default. For nginx, see "The Host header" below. A server that cannot reach its own public address (some home routers and firewalls) can skip the check with `--no-wait`.
 5. **Open the link it prints.** It works for 5 minutes, once; run `mini setup` again for a new one. The page asks who signs in here: enter the accounts server's address, and an account's email and password. From then on, that email and password open this Mini at `https://mini.example.com` from any browser. The link is a key to this Mini, so open it yourself and do not send it on.
 
-The same steps one by one, for a script or to change one of them later: `mini relay start --direct https://mini.example.com --auto` saves the address and starts Relay, `mini relay pair` prints a link, and Settings > Accounts > Connect a portal connects the account. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to `mini relay start --direct ...`. With exactly one connected account, nothing more is needed.
+The same steps one by one, for a script or to change one of them later: `mini relay start --direct https://mini.example.com --auto` saves the address and starts Relay, `mini relay pair` prints a link, and Settings > Accounts > Join an organisation connects the account. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to `mini relay start --direct ...`. With exactly one connected account, nothing more is needed.
 
 Connecting a second account or disconnecting one is refused from a browser session. Do it on the server: `mini accounts list` shows each connected account's id, then `mini accounts disconnect <id>` removes it (run both as the service user with the same `MINI_HOME`, like `mini relay`). Changing the sign-in account signs out every browser session and forgets remembered devices.
 

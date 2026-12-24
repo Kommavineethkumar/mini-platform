@@ -138,6 +138,8 @@ describe("Run Details run-level timing", () => {
     expect(traceHeader()).toContain("4s · 1 tokens in · 1 out");
     if (status === "done") {
       expect(receipt().Started).toContain("finished");
+      // Tokens are counted once on the page, beside the Trace.
+      expect(receipt().Cost).toBe("$0.00");
       expect(receipt()["Last recorded"]).toBeUndefined();
       expect(receiptSummary()).toContain("1 action in 4s.");
     } else expect(root.querySelector(".run-receipt")).toBeNull();
