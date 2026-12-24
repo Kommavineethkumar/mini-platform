@@ -13,3 +13,28 @@
 @container (min-width: 533px) and (max-width: 803px) { .act-pair { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; } }
 /* What the list leaves out: the reads made in the person's own name. */
 .act-folded { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+
+/* The search and its filters. In a narrow pane the search takes its own line and the filters share the next ones. */
+.act-find, .act-list { container-type: inline-size; min-width: 0; }
+.act-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
+@container (max-width: 480px) {
+  /* biome-ignore lint/complexity/noImportantStyles: the kit's field and select carry their width inline */
+  .act-bar > :first-child { flex: 1 0 100%; width: 100% !important; }
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
+  .act-bar > :not(:first-child, .btn, span) { flex: 1 1 130px; width: auto !important; min-width: 0; }
+  .act-bar > span { display: none; }
+  .act-bar > .btn { flex: 1 1 130px; }
+  .act-folded > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
+  /* The list: who and when on one line, then what happened in full, then how it went, so nothing hides past the edge. */
+  .act-list .tbl, .act-list .tbl tbody { display: block; }
+  .act-list .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .act-list .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding: var(--sp-25) var(--sp-2); border-top: 1px solid var(--hair); }
+  .act-list .tbl tbody tr:first-child { border-top: 0; }
+  .act-list .tbl tbody tr td { display: block; max-width: 100%; height: auto; padding: 0; border: 0; border-radius: 0; background: none; }
+  .act-list .tbl tbody tr td:nth-child(1) { order: 2; }
+  .act-list .tbl tbody tr td:nth-child(2) { order: 1; flex: 1 1 0; min-width: 0; }
+  .act-list .tbl tbody tr td:nth-child(3) { order: 3; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+  .act-list .tbl tbody tr td:nth-child(4) { order: 4; }
+  .act-list .tbl tbody tr:not(.sel):hover { background: var(--hover); }
+  .act-list .tbl tbody tr.sel { background: var(--sel); }
+}

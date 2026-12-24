@@ -6,6 +6,10 @@
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
 /* An error said inside a card stands clear of the row above it and of the card's edge below it. */
 .set-group > .mini-error-note { margin: var(--sp-1) 0 var(--sp-35); }
+/* A list that could not load says so as part of its card, on the card's own edge, not in a second card floating inside it. */
+/* biome-ignore lint/complexity/noImportantStyles: ErrorState carries its own room and place inline */
+.set-group .mini-error-state { padding: var(--sp-2) 0 var(--sp-3) !important; justify-content: flex-start !important; }
+.set-group .mini-error-state .mini-error-card { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 /* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face and spacing of the row it
    always was, not the browser's heading margins or the kit's display face for headings. */
 .set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -157,6 +161,8 @@
 @container (max-width: 620px) {
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout .set-row > :last-child { max-width: 100%; justify-content: flex-start !important; }
+  /* A quiet button moved under the words starts where they do: its words, not the padding it keeps for its hover. */
+  .set-layout .set-row > .btn.ghost:last-child:not(:first-child) { margin-inline-start: calc(-1 * var(--sp-3)); }
   .set-layout .set-row .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .set-layout .set-row .mini-seg::-webkit-scrollbar { display: none; }
   .set-layout .set-row .mini-seg > button { padding: 0 var(--sp-2); }

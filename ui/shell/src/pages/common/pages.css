@@ -5,3 +5,6 @@
 /* Back to the page before (BackLink): quiet at rest, ink under the pointer. */
 .pg-back { color: var(--muted); border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease); }
 .pg-back:hover { color: var(--ink); }
+
+/* A page's picture stays beside its title: centred on the head, it slid down to the middle of a line that wraps on a phone. */
+.mini-pagehead > .mini-tile:first-child { align-self: flex-start; margin-top: var(--sp-1); }

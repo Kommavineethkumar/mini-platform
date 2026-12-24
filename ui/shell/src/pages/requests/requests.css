@@ -1,3 +1,14 @@
 /* The Requests page (pages/requests/index.tsx). A row is the kit's `.row` on a button: the button's own grey is dropped here, at no
    weight, and not in the row's style attribute, which would win over the kit's hover and pressed fills too. */
 :where(.row[data-request]) { background: transparent; }
+
+/* The filters on a phone: one line that scrolls sideways, its cut edge fading as the kit's tabs do. */
+.rq-one-line { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: var(--sp-4); }
+.rq-one-line::-webkit-scrollbar { display: none; }
+.rq-one-line > .mini-chips { flex-wrap: nowrap; width: max-content; }
+.rq-one-line .mini-chip { flex: none; max-width: 220px; }
+.rq-one-line[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+.rq-one-line[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
+.rq-one-line[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
+:root[data-contrast="more"] .rq-one-line[data-more-x] { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .rq-one-line[data-more-x] { -webkit-mask-image: none; mask-image: none; } }

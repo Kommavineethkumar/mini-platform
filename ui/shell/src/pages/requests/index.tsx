@@ -157,7 +157,8 @@ export function RequestsPage(props: PageProps) {
   useBump(count, pending.length);
   // With many askers the filters take a few rows and scroll, so the requests themselves stay in sight.
   const filterBox = useRef<HTMLDivElement>(null);
-  useScrollEdges(filterBox, `${chips.length}:${showList}`);
+  // On a phone they are one line that scrolls sideways: a chip there is as wide as the page, so rows of them hid the requests.
+  useScrollEdges(filterBox, `${chips.length}:${showList}:${narrow}`, narrow ? "x" : "y");
   const stainOn = stainLabOn.value;
   const words = (r: ApprovalRequest) => rowWords(r, names, now, stainOn);
 
@@ -181,7 +182,7 @@ export function RequestsPage(props: PageProps) {
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); letGo(); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
-          {chips.length > 0 && <div ref={filterBox} class="rq-filters mini-scroll-fade" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-2)", marginTop: "calc(-1 * var(--sp-1))", flex: "none", maxHeight: "calc(4.5 * (var(--hit) + var(--sp-1)))", overflowY: "auto" }}>
+          {chips.length > 0 && <div ref={filterBox} class={`rq-filters mini-scroll-fade${narrow ? " rq-one-line" : ""}`} style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-2)", marginTop: "calc(-1 * var(--sp-1))", flex: "none", ...(narrow ? {} : { maxHeight: "calc(4.5 * (var(--hit) + var(--sp-1)))", overflowY: "auto" }) }}>
             <ChipGroup label="Filter requests">
               <Chip pressed={!filtered} onClick={() => setFilter({})}>All</Chip>
               {chips.map((c) => <Chip key={`${c.kind}:${c.key}`} pressed={filter[c.kind] === c.key} count={c.count}
