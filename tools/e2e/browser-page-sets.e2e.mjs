@@ -89,7 +89,7 @@ try {
   await until("the group closed", async () => (await state()).tabs.length === 1, 5_000);
   await page.getByTestId("band-more").first().click();
   await page.getByRole("menuitem", { name: "More…" }).click();
-  await page.getByRole("menuitem", { name: /^Opens by itself/ }).click();
+  await page.getByRole("menuitem", { name: /^Comes back by itself/ }).click();
   await sleep(300);
   await page.getByRole("menuitem", { name: /^Morning/ }).click();
   const at = minute(75);

@@ -128,7 +128,7 @@ export function liveRefusalText(reason: string): string {
 export function liveHandsText(hands: Pick<LivePersonLike, "name" | "me">[]): string {
   const names = hands.map((h) => (h.me ? "You" : h.name));
   if (names.length === 0) return "";
-  if (names.length === 1) return hands[0]!.me ? "You have a hand up" : `${names[0]} has a hand up`;
+  if (names.length === 1) return hands[0].me ? "You have a hand up" : `${names[0]} has a hand up`;
   if (names.length === 2) return `${names[0]} and ${names[1]} have hands up`;
   return `${names.length} hands up: ${names.join(", ")}`;
 }

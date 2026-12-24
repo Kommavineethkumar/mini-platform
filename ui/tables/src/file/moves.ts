@@ -48,6 +48,8 @@ export interface FormulaIn { shift: Shift; /** The name of the sheet that change
 
 const STRING = /"(?:[^"]|"")*"/y, PREFIX = /(?:'((?:[^']|'')+)'|((?:\[\d+\])?[\p{L}\p{N}_.]+(?::[\p{L}\p{N}_.]+)?))!/uy;
 const AREA = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7}):(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_.(])/uy, CELL = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_.(![])/uy;
+/** Every area of a formula that names no sheet. */
+const AREAS = new RegExp(`(?<![\\p{L}\\p{N}_.$!])${AREA.source}`, "gu");
 const COLUMNS = /(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![\p{L}\p{N}_.(!])/uy, LINES = /(\$?)(\d{1,7}):(\$?)(\d{1,7})(?![\p{L}\p{N}_.(])/uy;
 const WORD = /[\p{L}_\\][\p{L}\p{N}_.\\?]*\(?/uy, NUMBER = /\d+(?:\.\d*)?(?:[eE][-+]?\d+)?/y;
 /** Functions that work out where to look while they run, or that look at where they stand. */
@@ -69,13 +71,17 @@ export function formulaTo(formula: string, at: Where, { shift, sheet, names }: F
     if (cols.isGone(n)) throw cannotSave(USED);
     return lettersOf(cols.to(n));
   };
+  // A total under (or over) its column goes on adding up all of it when a row is put in at the edge.
+  const sums = (c1: number, r1: number, c2: number, r2: number): boolean => at.col >= Math.min(c1, c2) && at.col <= Math.max(c1, c2) && (at.row > Math.max(r1, r2) || at.row < Math.min(r1, r2));
+  // SUMIF and its like go through several lists row by row, so the others beside such a one must take in the same rows.
+  const beside = new Set<string>();
+  if (at.own && !at.rule && rows.added.length) for (const m of formula.replace(/"(?:[^"]|"")*"/g, '""').matchAll(AREAS)) if (sums(colOf(m[2].toUpperCase()), Number(m[4]), colOf(m[6].toUpperCase()), Number(m[8]))) beside.add(`${m[4]}:${m[8]}`);
   const ref = (): string | null => {
     let m = next(AREA);
     if (m) {
       const c1 = colOf(m[2].toUpperCase()), c2 = colOf(m[6].toUpperCase()), r1 = Number(m[4]), r2 = Number(m[8]);
       if (at.rule && (!m[3] || !m[7])) return `${m[1]}${col(m[2], m[1])}${m[3]}${row(r1, m[3])}:${m[5]}${col(m[6], m[5])}${m[7]}${row(r2, m[7])}`;
-      // A total under (or over) its column goes on adding up all of it when a row is put in at the edge.
-      const total = !at.own || !!at.rule || (at.col >= Math.min(c1, c2) && at.col <= Math.max(c1, c2) && (at.row > Math.max(r1, r2) || at.row < Math.min(r1, r2)));
+      const total = !at.own || !!at.rule || sums(c1, r1, c2, r2) || beside.has(`${r1}:${r2}`);
       const down = rows.span(Math.min(r1, r2), Math.max(r1, r2), total), over = cols.span(Math.min(c1, c2), Math.max(c1, c2));
       if (!down || !over) throw cannotSave(USED);
       return `${m[1]}${lettersOf(over[0])}${m[3]}${down[0]}:${m[5]}${lettersOf(over[1])}${m[7]}${down[1]}`;

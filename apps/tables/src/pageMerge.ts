@@ -26,6 +26,8 @@ export interface Followed {
   out: string[];
   /** What the file calls the column that says what happened. "": the person took it out. Left out: it did not have one yet. */
   mark?: string;
+  /** Short sums of the marks that Mini wrote and that are in the file: what the person wrote behind one makes it theirs. */
+  wrote?: string[];
 }
 export interface Said {
   changed: number; added: number; gone: number; back: number;
@@ -41,6 +43,7 @@ export type Merged = { why: Pause; words: string } | { why?: undefined; changes:
 
 export const MARK = "On the page";
 const MARKED = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} /, OUT_MAX = 5000;
+const sum = (s: string): string => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const fold = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
 const quoted = (names: readonly string[]): string => { const some = names.slice(0, 3).map((n) => `“${n.length > 40 ? `${n.slice(0, 39)}…` : n}”`); return names.length > 3 ? `${some.join(", ")} and ${names.length - 3} more` : some.length > 1 ? `${some.slice(0, -1).join(", ")} and ${some.at(-1)}` : some.join(""); };
 
@@ -245,9 +248,13 @@ export function merge(sheet: FileSheet, was: Followed, page: PageRows, stamp: st
   let mark = was.mark, at = mark ? placesOf([MARK], names, { as: { [MARK]: mark }, names: was.names })[0] : -1, columns: SheetChanges["columns"];
   if (mark) mark = at < 0 ? "" : names[at];
   if (marks.size && mark === undefined) { at = names.length; mark = namesApart([...names, MARK])[at]; columns = [...sheet.columns.map((c, col) => ({ col, name: c.name })), { col: at, name: mark }]; }
-  if (at >= 0) for (const [row, words] of marks) {
-    const have = columns || row >= sheet.rows ? "" : sheet.text(row, at).trim();
-    if (!have || MARKED.test(have)) cells.push({ row, col: at, text: `${stamp} ${words}` });
+  const ours = was.wrote && new Set(was.wrote), wrote = new Set<string>(), isOurs = (have: string): boolean => MARKED.test(have) && (!ours || ours.has(sum(have)));
+  if (at >= 0) {
+    if (!columns) for (let row = 0; row < sheet.rows; row++) { const have = marks.has(row) ? "" : sheet.text(row, at).trim(); if (have && isOurs(have)) wrote.add(sum(have)); }
+    for (const [row, words] of marks) {
+      const have = columns || row >= sheet.rows ? "" : sheet.text(row, at).trim(), text = `${stamp} ${words}`.trim();
+      if (!have || isOurs(have)) { cells.push({ row, col: at, text }); wrote.add(sum(text)); }
+    }
   }
   const file = columns ? columns.map((c) => c.name) : names;
   // A page's row with nothing in its key is not followed, and one that is only partly read keeps what it had.
@@ -256,7 +263,7 @@ export function merge(sheet: FileSheet, was: Followed, page: PageRows, stamp: st
     changes: cells.length ? { sheet: 0, cells, ...(columns ? { columns } : {}) } : null, said,
     next: {
       ...was, columns: keep.map((i) => ({ page: followed[i].page, file: followed[i].file })), header: page.header, all: namesApart(page.columns), rows: [...now, ...goneNow].map((r) => keep.map((i) => r[i])), gone: goneNow.length,
-      key: was.key.map((k) => keep.indexOf(k)), names: file, out: [...left].slice(-OUT_MAX), ...(mark === undefined ? {} : { mark }),
+      key: was.key.map((k) => keep.indexOf(k)), names: file, out: [...left].slice(-OUT_MAX), ...(mark === undefined ? {} : { mark, wrote: [...wrote] }),
     },
   };
 }

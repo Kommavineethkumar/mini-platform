@@ -175,7 +175,7 @@ export function planTogether(asked: readonly (AskedChange & { action: ActionInfo
   const place = new Map(order.map((from, to) => [from + 1, to + 1]));
   return {
     changes: order.map((i) => {
-      const c = asked[i]!;
+      const c = asked[i];
       return { action: c.action, tool: c.tool, asked: i + 1, stays: !hasWayBack(c.action), input: mapRefs(c.input, (n, path) => `{{${place.get(n)}.${path.join(".")}}}`) as Record<string, unknown> };
     }),
   };
@@ -243,7 +243,7 @@ export async function putGroupBack(o: {
   const needed = new Set<number>();
   together.status = "putting-back";
   for (let i = together.changes.length - 1; i >= 0; i--) {
-    const c = together.changes[i]!;
+    const c = together.changes[i];
     const keep = (reason: string) => {
       c.reason = reason;
       for (const from of c.builtOn ?? []) needed.add(from);

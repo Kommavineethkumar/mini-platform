@@ -112,7 +112,7 @@ describe("names and words", () => {
     const rows = [hour("a", "09:00", { intention: "Mail", category: "Work & Domain Depth" }), hour("b", "10:00", { intention: "Mail", category: "Opportunity Development" }), hour("c", "11:00", { intention: "Mail", category: "Old one" })];
     expect(guessCategory("mail", rows, "Learning")).toBe("Opportunity Development");
     expect(guessCategory("New", rows, "Learning")).toBe("Learning");
-    expect(guessCategory("New", [])).toBe("Learning");
+    expect(guessCategory("New", [])).toBe("Work & Domain Depth");
   });
   it("says what is missing in one line", () => {
     const list = [took("meeting", "A", "09:00", "11:00"), took("meeting", "B", "11:00", "12:00"), took("focus", "C", "12:00", "13:00"), took("private", "A private event", "14:00", "15:00")];

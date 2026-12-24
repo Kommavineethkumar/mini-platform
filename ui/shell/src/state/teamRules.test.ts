@@ -130,10 +130,19 @@ describe("what rules did", () => {
     expect([a, b, c].map((r) => r && undoable(r))).toEqual([true, false, false]);
   });
   it("keeps the newest, for a month, and lets the rest go with the next one", () => {
-    const now = 100 * RUNS_MS, all = Array.from({ length: RUNS_MAX }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 1000, i + 1));
+    const now = 100 * RUNS_MS, all = Array.from({ length: RUNS_MAX }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 1000 - (i ? 2 * 864e5 : 0), i + 1));
     expect(oldRuns(all, now).map((e) => e.id)).toHaveLength(10);
     expect(oldRuns(all, now)).not.toContainEqual(expect.objectContaining({ id: "run-0" }));
     expect(oldRuns([entry("run-old", run(), "u_ben", now - RUNS_MS - 1), entry("junk", 5, "u_ben", now)], now).map((e) => e.id)).toEqual(["run-old", "junk"]);
+  });
+  it("remembers what it did in the last day, however much that is, for a Mini that sees to it later", () => {
+    const now = 100 * RUNS_MS, all = Array.from({ length: 300 }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 60_000, i + 1));
+    expect(oldRuns(all, now)).toEqual([]);
+    expect(oldRuns(all, now + 24 * 3600_000).map((e) => e.id)).toContain("run-299");
+  });
+  it("ran when it ran, also after it was taken back, and never in the future", () => {
+    const at = (o: object) => runsOf([entry("run-1", run(o), "u_ben", 100 * RUNS_MS)])[0]?.at;
+    expect([at({ at: 100 * RUNS_MS - 5000 }), at({ state: "undone", at: 100 * RUNS_MS - 5000 }), at({ state: "undone", at: 100 * RUNS_MS + 1 }), at({ state: "undone", at: 5 })].map((t) => 100 * RUNS_MS - (t ?? 0))).toEqual([0, 5000, 0, 0]);
   });
   it("remembers what it did about a late task until that is past, or it would be done again", () => {
     const now = 100 * RUNS_MS, many = Array.from({ length: RUNS_MAX }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 1000, i + 1)), late = (days: number) => entry(`run-late${days}`, run({ late: true }), "u_ben", now - days * 864e5);

@@ -31,7 +31,7 @@ export function parseColor(css: string): Rgba | null {
   const parts = fn.includes(",") ? fn.split(",").map((p) => p.trim()) : fn.replace("/", " / ").split(/\s+/).filter((p) => p && p !== "/");
   if (parts.length !== 3 && parts.length !== 4) return null;
   const [r, g, b] = parts.slice(0, 3).map((p) => channel(p, 255));
-  const alpha = parts.length === 4 ? channel(parts[3]!, 1) : 1;
+  const alpha = parts.length === 4 ? channel(parts[3], 1) : 1;
   return r == null || g == null || b == null || alpha == null ? null : { rgb: [r, g, b], alpha };
 }
 

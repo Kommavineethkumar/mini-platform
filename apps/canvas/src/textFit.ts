@@ -84,7 +84,7 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
     para += p.length + 1;
   }
   if (!rows.length) return 0;
-  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / (px * LINE))))]!;
+  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / (px * LINE))))];
   const left = side + (centre ? (inner - measure(row.line)) / 2 : 0);
   let best = 0, gap = Infinity;
   for (let k = 0; k <= row.line.length; k++) {

@@ -44,7 +44,7 @@ export function oldResults(store: KvStore, run: Run): OldResults {
       const doc: SpilledOutput = {
         v: 1, action: step.action ?? "tool", text: body.slice(0, SPILL_MAX_CHARS), chars: body.length,
         ...(body.length > SPILL_MAX_CHARS ? { truncated: true } : {}),
-        ...(page ? { untrusted: { source: page[1]!, ...(page[2] ? { flagged: true } : {}) } } : {}),
+        ...(page ? { untrusted: { source: page[1], ...(page[2] ? { flagged: true } : {}) } } : {}),
         ...(report ? { report } : {}),
       };
       step.keptRef = ref;

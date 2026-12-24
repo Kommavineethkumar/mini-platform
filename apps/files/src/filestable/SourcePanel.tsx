@@ -76,6 +76,8 @@ function PageSource({ source, page, at, onPick, onDrawn }: { source: Source & { 
   if (drawn?.page !== page) return <p class="ft-blank" role="status"><Spinner size={14} label="" />Drawing the page…</p>;
   return <div class="ft-page" style={{ aspectRatio: String(drawn.ratio) }}>
     <img src={drawn.url} alt={`Page ${page + 1}`} onLoad={onDrawn} />
+    {/* The page is a picture, so its words are here for a screen reader. */}
+    <div class="sr-only">{source.paper.lines.filter((l) => l.page === page).map((l, i) => <p key={i}>{l.text}</p>)}</div>
     {/* Pressing words is a shortcut for the pointer; the field beside it takes the same by typing. */}
     {onPick && words.map(({ line, cell, place }, i) => /* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a shortcut for the pointer, the field beside takes the same */ <span key={i} class="ft-word" style={boxOf(place.box, 0.003)} title="Use these words" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(pickFrom(source.paper, line, cell, (e.clientX - r.left) / Math.max(1, r.width))); }} />)}
     {mark && <mark class="ft-mark" data-here="" style={boxOf(mark, 0.006)}><span class="sr-only">Read from here</span></mark>}

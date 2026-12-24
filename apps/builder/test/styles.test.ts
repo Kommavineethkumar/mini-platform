@@ -18,7 +18,7 @@ describe("styles.css", () => {
   });
   it("every radius is a token, a calc of tokens or 50%", () => {
     // A look hook `var(--c-x-r, fallback)` is read through: its fallback is the radius this rule has with no look, and that must be a token too.
-    const radii = [...css.matchAll(/border-radius\s*:\s*([^;]+);/g)].map((m) => m[1]!.trim().replace(/^var\(--c-[a-z-]+-r,\s*(.+)\)$/, "$1"));
+    const radii = [...css.matchAll(/border-radius\s*:\s*([^;]+);/g)].map((m) => m[1].trim().replace(/^var\(--c-[a-z-]+-r,\s*(.+)\)$/, "$1"));
     expect(radii.length).toBeGreaterThan(20);
     for (const r of radii) expect(r, r).toMatch(/^(var\(--[a-z-]+\)|calc\(var\(--[a-z-]+\) [+-] var\(--[a-z-]+\)\)|50%|0)$/);
   });
@@ -30,7 +30,7 @@ describe("styles.css", () => {
     expect(css).toMatch(/\.bp-tile \{[^}]*border-radius: var\(--c-tile-r, var\(--r-tile\)\)/);
   });
   it("only animates opacity (and colour), never size or position", () => {
-    const t = [...css.matchAll(/transition\s*:\s*([^;]+);/g)].map((m) => m[1]!);
+    const t = [...css.matchAll(/transition\s*:\s*([^;]+);/g)].map((m) => m[1]);
     expect(t.length).toBeGreaterThan(0);
     for (const x of t) expect(x, x).toMatch(/^(opacity|background-color|none)\b/);
     expect(css).not.toMatch(/@keyframes/);

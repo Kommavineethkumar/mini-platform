@@ -74,7 +74,7 @@ export function parseBoard(raw: unknown): OnBoard {
 }
 
 export interface ShelfThing { id: string; title: string; note?: string }
-export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** A teammate gave it to them, and the row says who. */ given?: true; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string });
+export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** A teammate gave it to them, and the row says who. */ given?: true; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string } | { kind: "meeting"; eventId: string } | { kind: "item"; app: string; itemKey: string; view?: string });
 
 const byDue = (a: BoardTask, b: BoardTask) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
 /**

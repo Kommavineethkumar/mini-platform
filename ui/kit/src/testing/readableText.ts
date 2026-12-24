@@ -14,7 +14,7 @@ const tokens = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../to
 function block(selector: string, has: string): Map<string, string> {
   for (let at = tokens.indexOf(`\n${selector} {`); at >= 0; at = tokens.indexOf(`\n${selector} {`, at + 1)) {
     const open = tokens.indexOf("{", at), out = new Map<string, string>();
-    for (const m of tokens.slice(open + 1, tokens.indexOf("}", open)).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+    for (const m of tokens.slice(open + 1, tokens.indexOf("}", open)).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1], m[2].trim());
     if (out.has(has)) return out;
   }
   throw new Error(`tokens.css has no "${selector}" with ${has}`);
@@ -53,13 +53,13 @@ export function unreadableIn(source: string, file = "css"): Unreadable[] {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
   const out: Unreadable[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selector = m[1]!.replace(/\s+/g, " ").trim(), body = m[2]!;
+    const selector = m[1].replace(/\s+/g, " ").trim(), body = m[2];
     if (/^(?:from|to|[\d.]+%)/.test(selector) || selector.startsWith("@")) continue;
     if (/:disabled|\[aria-disabled|\.disabled/.test(selector.replace(/:not\([^)]*\)/g, ""))) continue;
     const last = (re: RegExp) => [...body.matchAll(re)].at(-1)?.[1]?.replace(/!important/, "").trim();
     const color = last(/(?:^|[;\s])color\s*:\s*([^;]+)/g);
     if (!color) continue;
-    const at = `${file}:${css.slice(0, m.index + m[1]!.length).split("\n").length}`;
+    const at = `${file}:${css.slice(0, m.index + m[1].length).split("\n").length}`;
     const mark = selector.split(",").every((s) => MARK.test(s.trim().replace(/::?(?:hover|active|focus(?:-visible)?|before|after)$/, "")));
     const need = mark ? 3 : 4.5;
     const token = /^var\((--[\w-]+)/.exec(color)?.[1] ?? "";
