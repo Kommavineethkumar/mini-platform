@@ -87,8 +87,14 @@ impl Member {
     }
     /// Opens the app's screen in the team's workspace and starts its server the way `createHelper` does.
     async fn open(&self) -> (String, Resp) {
-        let t = call("POST", self.url(&format!("/api/v1/apps/{APP}/token")), &self.host.shell_token, json!({"instance": "i1", "context": self.context})).await;
-        let token = t["token"].as_str().unwrap().to_string();
+        let body = json!({"instance": "i1", "context": self.context}).to_string().into_bytes();
+        let t = send("POST", self.url(&format!("/api/v1/apps/{APP}/token")), &self.host.shell_token, "application/json", body).await;
+        // Once Mini has heard that this person left the workspace, the screen itself is refused.
+        if t.0 == 403 {
+            return (String::new(), t);
+        }
+        assert!(t.0 < 300, "{} {}", t.0, t.1);
+        let token = t.1["token"].as_str().unwrap().to_string();
         let r = self.cap(&token, "start", json!({"id": "server", "command": "python3", "args": ARGS})).await;
         (token, r)
     }
