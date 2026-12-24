@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import { useLabSwitch } from "../labSwitch";
 import { canRedraw } from "../pictures/host";
-import { addNotes, askHere, type Added } from "./desk";
+import { addNotes, askHere, NotSeen, type Added } from "./desk";
 import { PictureKeeper } from "./keepPictures";
 import { TOOLS, count, notesWord, type LastImport } from "./model";
 import { readMemory } from "./pictureMemory";
@@ -105,9 +105,9 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       ? new PictureKeeper(reading.pictures.found, workspace, { stopped: () => stop.current, onTurn: () => say() }) : undefined;
     if (total) say();
     /** Nothing was added, so the window stays: what is in the folder by now is said, and found there by the next try. */
-    const nothing = (why?: string): void => {
+    const nothing = (why?: string, seen = true): void => {
       const there = keeper?.there.size ?? 0;
-      (why === undefined ? setHalted : setError)(`${why === undefined ? "Stopped. No notes were added." : `No notes were added. ${why}`}${there ? ` ${count(there, "picture")} ${there === 1 ? "is" : "are"} in your Pictures folder already, and ${there === 1 ? "is" : "are"} not kept twice when you try again.` : ""}`);
+      (why === undefined ? setHalted : setError)(`${why === undefined ? "Stopped. No notes were added." : seen ? `No notes were added. ${why}` : why}${there ? ` ${count(there, "picture")} ${there === 1 ? "is" : "are"} in your Pictures folder already, and ${there === 1 ? "is" : "are"} not kept twice when you try again.` : ""}`);
       setBusy(false); setProgress(null); setPart(undefined);
       // The button that was pressed is gone by now: the keyboard goes back to the one that tries again.
       requestAnimationFrame(() => { if (why === undefined || document.activeElement === document.body) box.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".btn.primary")?.focus(); });
@@ -117,7 +117,10 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       if (done.stopped && !done.added) { nothing(); return; }
       onAdded(done);
       onClose();
-    } catch (e) { nothing(explain(e)); }
+    } catch (e) {
+      if (e instanceof NotSeen) nothing("Mini did not answer, so it is not known whether notes were added. Open this window again in a moment: it says what is here and can take it back.", false);
+      else nothing(explain(e));
+    }
   };
 
   const adds = plan?.adds.length ?? 0, waiting = progress !== null || (!!ready && !checked && !error);

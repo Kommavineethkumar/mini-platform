@@ -155,7 +155,21 @@ describe("importing notes", () => {
     const real = sdk.call.getMockImplementation();
     sdk.call.mockImplementation(async (action: string, input: unknown) => { if (action === "notes.import.add.v1") throw Object.assign(new Error("x"), { code: "network_error" }); return real?.(action, input); });
     await press(button("Add 1 note"));
-    expect(said()).toContain("No notes were added. Can't reach Mini right now. Is it still running?");
+    await vi.waitFor(() => { expect(said()).toContain("No notes were added. Can't reach Mini right now. Is it still running?"); }, 3_000);
+  });
+
+  it("says so, with the way back, when they were added and only the answer was lost", async () => {
+    await mount();
+    await openImport();
+    await choose(file("a.md", "# A"));
+    const real = sdk.call.getMockImplementation();
+    sdk.call.mockImplementation(async (action: string, input: unknown) => { const r = await real?.(action, input); if (action === "notes.import.add.v1") throw Object.assign(new Error("x"), { code: "timeout" }); return r; });
+    await press(button("Add 1 note"));
+    expect(dialog()).toBeNull();
+    expect(sdk.toast).toHaveBeenLastCalledWith("1 note added from your files", expect.anything());
+    expect(live()).toHaveLength(1);
+    await toastAction("Take them back");
+    expect(live()).toHaveLength(0);
   });
 });
 
