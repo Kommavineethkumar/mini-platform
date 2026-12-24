@@ -56,6 +56,7 @@ Each kind has three lanes, and a card always starts in the first:
 - **Moving and Undo.** A card moved to another lane, from its menu, with a key or dragged, shows `Card moved to <lane>` with `Undo` in the same place for 6 seconds. Undo moves it back, with the keyboard; a stack goes back whole (`Card stacks`, Labs). If someone else has moved or deleted the card meanwhile, their change stays and the notice says so. Only the latest step (a move, a delete, a label, an edit, a rename or a pasted list) can be undone.
 - **Finding a card.** Once the board holds more than 12 cards, a `Find a card` search shows over the lanes (S goes to it), with a chip for each label in use and its count. It matches every word in a card's text or its writer's name, in any order, ignoring case and accents. The lanes then show only the cards that match, on your screen alone (`2 of 9` beside the lane, `3 of 24 cards match` under the search; `No matches in this lane` where there are none), and stacks lie flat. Enter goes to the first card found; Escape clears the words, then the label. A card you add meanwhile always shows. The recap and the summary stay whole.
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop does what `Move to` does, and the status line says `Moved to <lane>.`
+- **Order.** A lane shows its cards in the order they were written. While it does (not under `Most votes first`, and not while a card is being looked for), a card can be dragged up or down its own lane, with a line where it will land, or moved one place with Alt+↑ and Alt+↓ (Option on a Mac). `Card moved in <lane>` shows with `Undo` for 6 seconds, also for several presses in a row on one card. Everyone sees the new order, a card written later still goes to the foot, and the recap and what is copied follow it among cards with as many votes. The place is kept in the room's arrangement (`place:<card>`, `src/places.ts`), not on the card, so an older copy of Creative reads the board as before and shows it as written.
 
 ### Voting
 
@@ -320,6 +321,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Enter | Answer | Send it |
 | Escape | Answer | Cancel; the keyboard goes back to the card |
 | `1`, `2`, `3` | On a card | Move it to the first, second or third lane, with `Undo` for 6 seconds; the keyboard goes with it |
+| Alt+↑, Alt+↓ (Option on a Mac) | On a card, while the lanes go by when cards were written | Put it one place up or down in its lane, with `Undo` for 6 seconds |
 | Delete or Backspace | On a card | Delete it, with `Undo` for 6 seconds |
 | F | Anywhere outside a field, while a card is on screen | Open or close Full view |
 | Escape | While cards are selected | Clear the selection |
@@ -331,7 +333,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Escape | While dragging a card | Put it back |
 | Escape | People | Return to what opened it |
 
-A lane is one Tab stop: Tab lands on the last card focused there, or its first card. Apart from Ctrl+C, the card keys never act with a modifier held; none acts in a field or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
+A lane is one Tab stop: Tab lands on the last card focused there, or its first card. Apart from Ctrl+C, Shift+X and Alt with Up or Down, the card keys never act with a modifier held; none acts in a field or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
 
 ## Rules for contributors
 
@@ -367,6 +369,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Title and save word | `apps/creative/src/SessionTitle.tsx` |
 | Who is here, reactions, Reconnecting | `apps/creative/src/PeopleHere.tsx`, `liveSignals.tsx`, `Reconnecting.tsx` |
 | Several cards at once | `apps/creative/src/picked.ts`, `PickedBar.tsx`, `Session.tsx` (`changeMany`, `moveMany`, `labelMany`, `removeMany`) |
+| Order of a lane's cards by hand | `apps/creative/src/places.ts`, `Session.tsx` (`putAfter`) |
 | Small choices kept on this device | `apps/creative/src/kept.ts`, `App.tsx` (`openKept`), `main.tsx` |
 | Unfinished cards kept on this device | `apps/creative/src/unfinished.ts`, `App.tsx`, `Session.tsx` |
 | Undo and notices | `apps/creative/src/undo.tsx`, `slide.ts` |

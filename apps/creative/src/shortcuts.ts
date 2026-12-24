@@ -38,8 +38,8 @@ export function laneOfKey(key: string, lanes: number): number | null {
  *  Comment pins (Labs), and this works for people who can only read the board too. */
 export const COPY_KEYS = "Mod+C";
 
-/** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere. */
-export const keyLabel = (key: string): string => (key.startsWith("Mod+") ? formatShortcut(key) : key);
+/** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere, "Alt+Up" "⌥↑" there. */
+export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : key);
 
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
@@ -76,6 +76,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
       { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },
       { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
+      { keys: ["Alt+Up", "Alt+Down"], what: "Put the card one place up or down in its lane", writes: true },
       { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
   },

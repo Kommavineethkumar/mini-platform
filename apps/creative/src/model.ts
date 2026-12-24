@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
+import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
@@ -490,7 +491,8 @@ export const sessionCount = (list: SessionList): number => list.now.length + lis
 
 export const voteId = (card: string, person: string): string => `v:${card}:${person}`;
 
-export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[] }
+/** `place`: where people put the card by hand among its lane's cards (places.ts); absent, it goes by when it was written. */
+export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[]; place?: number }
 export interface LaneView { lane: Lane; cards: CardView[] }
 export interface Board { lanes: LaneView[]; cards: number; votes: number }
 
@@ -603,7 +605,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? 1 : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -722,7 +724,7 @@ export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n =
 export function veil(board: Board): Board {
   const lanes = board.lanes.map((l): LaneView => ({
     lane: l.lane,
-    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] })),
+    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [], ...(c.place !== undefined ? { place: c.place } : {}) })),
   }));
   return { lanes, cards: board.cards, votes: 0 };
 }
@@ -780,7 +782,7 @@ export interface Recap {
 }
 
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
-const byVotesThenWritten = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byVotesThenPlace = (a: CardView, b: CardView) => b.votes - a.votes || byPlace(a, b);
 const recapCard = (c: CardView, lane: string, answers = NO_ANSWERS): RecapCard => {
   const origin = appCardSource(c.card), said = answers(c.id);
   return {
@@ -794,7 +796,7 @@ export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARD
   const groups: Recap["groups"] = [];
   const lanes = board.lanes.map(({ lane, cards }) => {
     for (const c of cards) if (c.votes > 0) all.push({ ...recapCard(c, lane.title), at: c.card.at });
-    const sorted = [...cards].sort(byVotesThenWritten);
+    const sorted = [...cards].sort(byVotesThenPlace);
     const shown = sorted.slice(0, Math.max(0, perLane));
     groups.push({ id: lane.id, title: lane.title, cards: shown.map((c) => recapCard(c, lane.title, answers)), more: sorted.length - shown.length });
     return { id: lane.id, title: lane.title, cards: cards.length };
@@ -847,7 +849,7 @@ function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS)
   return [...head, ...mostVotesFirst(cards).flatMap((c) => [cardLine(c), ...answers(c.id).map((a) => `  - ${a}`)])];
 }
 
-export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenWritten);
+export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenPlace);
 /** One card of an outline: its label, its words on one line, and its votes when it has any. */
 export function cardLine(c: CardView): string {
   const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";

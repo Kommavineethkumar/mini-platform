@@ -118,7 +118,8 @@ export class Kept {
     if (same && kv) return this.settled ? null : this.reading;
     this.close();
     if (!kv) return null;
-    const drawer = this.here = new Drawer(who, kv, this.clock);
+    const drawer = new Drawer(who, kv, this.clock);
+    this.here = drawer;
     this.settled = false;
     this.reading = drawer.read().catch(() => undefined).then(() => {
       if (this.here !== drawer) return;

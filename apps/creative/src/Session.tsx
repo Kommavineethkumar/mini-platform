@@ -39,6 +39,7 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
+import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickRange, togglePick, type Picks } from "./picked";
 import { PickedBar } from "./PickedBar";
 import { unsentKey, type CardDraft } from "./unfinished";
@@ -111,6 +112,10 @@ export const listKept = (kept: number): string =>
   kept === 1 ? "1 card was changed or voted on since you added it, so it stays." : `${kept} cards were changed or voted on since you added them, so they stay.`;
 const UNDO_FAILED = "The card was not moved back";
 const MOVE_FAILED = "The card was not moved";
+/** Undo of a card put in another place of its lane, when someone has moved it since: their place stays. */
+export const PLACE_PASSED = "Someone moved this card after you did, so it stays where it is.";
+/** Alt with an arrow key while the cards go by votes, an order nobody sets by hand. */
+export const BY_VOTES_SAID = "The cards go by their votes now. Choose Oldest first in More to put them in your own order.";
 const LIST_UNDO_FAILED = "The cards were not taken off the board";
 const EDIT_FAILED = "The card was not changed";
 const EDIT_UNDO_FAILED = "The card was not put back as it was";
@@ -206,6 +211,8 @@ interface CardActions {
   /** Card reactions (Labs): adds this person's reaction of that kind, or takes it back when it is already theirs. */
   react(c: CardView, kind: ReactionKind): void;
   move(c: CardView, lane: string): void;
+  /** Puts the card one place up (-1) or down (1) in its lane. */
+  step(c: CardView, by: -1 | 1): void;
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
   /** Copies the card's words. Settles true once they are on the clipboard; the board says why when they are not. */
@@ -294,14 +301,14 @@ export const dropsOn = (drag: Dragging | null, lane: string, readonly: boolean):
   drag !== null && !readonly && drag.from !== lane;
 
 /**
- * Where a card dropped on a lane will stand among its cards: how many come before it in the board's order (by when they
- * were written, or by votes). The drop line is drawn there, so it shows where the card really goes.
+ * Where a card dropped on another lane will stand among its cards: how many come before it in the board's order (by when
+ * they were written or where they were put by hand, or by votes). The drop line is drawn there, so it shows where the card really goes.
  */
 export function dropIndex(cards: readonly CardView[], c: CardView, byVotes: boolean): number {
   let n = 0;
   for (const o of cards) {
     if (o.id === c.id) continue;
-    const first = byVotes && o.votes !== c.votes ? o.votes > c.votes : o.card.at !== c.card.at ? o.card.at < c.card.at : o.id < c.id;
+    const first = byVotes && o.votes !== c.votes ? o.votes > c.votes : byPlace(o, c) < 0;
     if (first) n++;
   }
   return n;
@@ -595,6 +602,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       copyWords();
       return;
     }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !readonly) {
+      e.preventDefault();
+      if (!e.repeat) act.step(view, e.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const next = cardStep(self, e.key);
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
@@ -668,7 +680,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     <li
       ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}${picked ? " picked" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
-      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? " X" : " X V E L 1 2 3 Delete"}`}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? " X" : " X V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ }} onClick={onPress}
@@ -884,6 +896,9 @@ interface LaneProps {
   drag?: Dragging | null;
   onDrag?: (c: CardView | null) => void;
   onDrop?: (lane: string) => void;
+  /** A card of this lane was let go in another place in it: after the card `after`, or first (null). Left out where the lane is
+   *  not in an order people can change (by votes, or while a card is being looked for). */
+  onSort?: (id: string, after: string | null) => void;
   /** A card carried by a finger is over this lane (Move cards by holding them, Labs): it shows as a pointer drop would. */
   holdOver?: boolean;
   /** Where the dragged card would stand among this lane's cards (see dropIndex): the drop line is drawn there. */
@@ -936,7 +951,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, picked }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, onSort, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, picked }: LaneProps) {
   const keptAt = unsentKey(session, view.lane.id);
   const [text, setText] = useState(() => unsent?.get(keptAt) ?? "");
   useLayoutEffect(() => {
@@ -956,7 +971,25 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const [overByPointer, setOver] = useState(false);
   const over = overByPointer || holdOver;
   useEffect(() => { if (!takes) setOver(false); }, [takes]);
+  // A card of this lane, dragged within it: the gap the pointer is over, unless that is where the card already is.
+  const sorts = !!onSort && !readonly && drag?.from === lane.id && !stacks?.under.has(drag.id);
+  const [gap, setGap] = useState<number | null>(null);
+  useEffect(() => { if (!sorts) setGap(null); }, [sorts]);
+  const gapUnder = (e: DragEvent): number | null => {
+    const ul = list.current;
+    if (!ul || !drag || stackClaims.has(e)) return null;
+    const at = visibleCards.findIndex((c) => c.id === drag.id), n = gapAt(ul, e.clientY);
+    return n === at || n === at + 1 ? null : n;
+  };
   const onDragOver = (e: DragEvent) => {
+    if (sorts) {
+      const n = gapUnder(e);
+      if (n !== gap) setGap(n);
+      if (n === null) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      return;
+    }
     if (!takes) return;
     // Over the middle of a card, the drop goes into a stack with that card (Card stacks), not into the lane.
     if (stackClaims.has(e)) { if (overByPointer) setOver(false); return; }
@@ -968,9 +1001,20 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     const to = e.relatedTarget;
     if (to instanceof Node && (e.currentTarget as HTMLElement).contains(to)) return;
     setOver(false);
+    setGap(null);
   };
   const onLaneDrop = (e: DragEvent) => {
     setOver(false);
+    if (sorts && drag) {
+      const n = gapUnder(e);
+      setGap(null);
+      if (n === null) return;
+      e.preventDefault();
+      // The card before the gap; one under a stack's top card stands for its stack.
+      const id = visibleCards[n - 1]?.id;
+      onSort?.(drag.id, id === undefined ? null : stacks?.under.get(id) ?? id);
+      return;
+    }
     if (!takes || stackClaims.has(e)) return;
     e.preventDefault();
     onDrop?.(lane.id);
@@ -1102,7 +1146,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   // Where the dragged card's stack is: a card can't be dropped into the stack it is already in.
   const dragTop = drag && stacks ? stacks.under.get(drag.id) ?? drag.id : null;
   // The lane under a dragged card draws a line where the card will go; it glides (transform only) if that place moves.
-  const lineAt = takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
+  const lineAt = sorts ? gap : takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
   const [lineY, setLineY] = useState<number | null>(null);
   useLayoutEffect(() => {
     const ul = list.current;
@@ -2141,11 +2185,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const occasionMoments = useMemo(() => (occasionsOn
     ? occasionMomentsOf({ entries: rs.entries, lanes: laneIds, here: hereIds, veiled, occasion, yearOf: (at) => localDay(new Date(at), deviceZone()).year })
     : NO_OCCASION_MOMENTS), [occasionsOn, rs.entries, laneIds, hereIds, veiled, occasion]);
+  // The order people gave a lane's cards by hand (places.ts), kept in the room's arrangement.
+  const lastPlaces = useRef<Places>(NO_PLACES);
+  const places = useMemo(() => placesOf(rs.arrangement, lastPlaces.current), [rs.arrangement]);
+  lastPlaces.current = places;
+  const readBoard = () => arranged(boardOf(entries, kind, me.id), places);
   const lastBoard = useRef<Board | null>(null);
   const board = useMemo(() => {
-    const read = boardOf(entries, kind, me.id, byVotes);
+    const read = arranged(boardOf(entries, kind, me.id, byVotes), places, byVotes);
     return keepViews(lastBoard.current, veiled ? veil(read) : read);
-  }, [entries, kind, me.id, byVotes, veiled]);
+  }, [entries, kind, me.id, byVotes, veiled, places]);
   lastBoard.current = board;
   // Find a card (FindCards.tsx): the lanes show only the cards that match, on this screen alone. The board, the recap and
   // what is copied stay whole.
@@ -2498,6 +2547,50 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     });
     if (outOf.length > 0) track(r.batch(outOf.map((e) => ({ op: "del" as const, id: e.id })))).catch(failed(STACK_FAILED));
   }, [offerUndo, dropUndo, patchCard, track, failed]);
+  /** Whether cards can be put in order by hand now: not while they go by votes or only some of them show. */
+  const canSort = room !== null && !rs.readOnly && room.capabilities.canArrange && !byVotes && !found;
+  const sortNow = useRef(false);
+  sortNow.current = canSort;
+  const votesOrder = useRef(false);
+  votesOrder.current = byVotes;
+  /** The steps of one card up or down its lane while their Undo is offered: the places as they were before the first. */
+  const sortRun = useRef<{ id: string; was: Record<string, number | null>; put: number; offered: () => boolean } | null>(null);
+  // A lane's cards as they are put in order: one under a stack's top card (Card stacks, Labs) goes with that card.
+  const sortedIn = useCallback((id: string) => {
+    const lane = lastBoard.current?.lanes.find((l) => l.cards.some((c) => c.id === id));
+    return lane && { title: lane.lane.title, cards: lane.cards.filter((c) => !stacksNow.current.under.has(c.id)) };
+  }, []);
+  /** Puts a card after another one of its lane, or first (null), for everyone. */
+  const putAfter = useCallback((id: string, after: string | null) => {
+    const r = ctxRef.current.room, lane = sortedIn(id);
+    if (!r || r.readOnly || !sortNow.current || !lane) return;
+    const others = lane.cards.filter((c) => c.id !== id), at = after === null ? 0 : others.findIndex((c) => c.id === after) + 1;
+    if (others.length === lane.cards.length || (after !== null && at === 0)) return;
+    const put = placeAt(others, id, at), mine = put[id], had = lastPlaces.current;
+    if (mine === undefined) return;
+    const last = sortRun.current?.id === id && sortRun.current.put === had.get(id) && sortRun.current.offered() ? sortRun.current.was : {};
+    const was: Record<string, number | null> = { ...Object.fromEntries(Object.keys(put).map((k) => [k, had.get(k) ?? null])), ...last };
+    const keyed = (of: Record<string, number | null>) => Object.fromEntries(Object.entries(of).map(([k, v]) => [placeKey(k), v]));
+    setSaid("");
+    const offered = offerUndo(r, {
+      text: `Card moved in ${lane.title}`, items: [], said: true, failed: UNDO_FAILED,
+      restore: async () => {
+        if (r.get(id) === undefined || placesOf(r.arrangement()).get(id) !== mine) { setNotice({ text: PLACE_PASSED, tone: "ok" }); return false; }
+        setSaid("");
+        await r.arrange(keyed(was));
+        followFocus.current = { id, sure: true };
+        setSaid(`Put back in its place in ${lane.title}`);
+        return true;
+      },
+    });
+    sortRun.current = { id, was, put: mine, offered };
+    setNotice((n) => (n?.tone === "ok" || (n?.what === MOVE_FAILED && n.of === id) ? null : n));
+    // The places of cards that have left the board go too.
+    const gone = Object.fromEntries([...had.keys()].filter((k) => r.get(k) === undefined).slice(0, 20).map((k) => [k, null]));
+    track(r.arrange(keyed({ ...gone, ...put }))).then(() => setSaid(`Moved to ${at + 1} of ${lane.cards.length} in ${lane.title}`),
+      (e: unknown) => { if (offered()) dropUndo(); failed(MOVE_FAILED, id)(e); });
+  }, [offerUndo, dropUndo, track, failed, sortedIn]);
+  const onSort = useCallback((id: string, after: string | null) => { setDragging(null); putAfter(id, after); }, [putAfter]);
   const act = useMemo<CardActions>(() => ({
     vote(c, say) {
       const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
@@ -2602,6 +2695,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
       for (const v of pile) void patchCard(v, { lane }, MOVE_FAILED);
       if (stackRow) track(r?.batch([{ op: "del" as const, id: stackRow.id }]) ?? Promise.resolve()).catch(failed(STACK_FAILED, c.id));
+    },
+    step(c, by) {
+      if (!sortNow.current) { if (votesOrder.current) setNotice({ text: BY_VOTES_SAID, tone: "ok" }); return; }
+      const lane = sortedIn(c.id), cards = lane?.cards ?? [], i = cards.findIndex((o) => o.id === c.id);
+      if (!lane || i < 0) return;
+      if (!cards[i + by]) { setSaid(""); setTimeout(() => setSaid(by < 0 ? `Already first in ${lane.title}` : `Already last in ${lane.title}`), 0); return; }
+      followFocus.current = { id: c.id, sure: true };
+      putAfter(c.id, (by < 0 ? cards[i - 2] : cards[i + 1])?.id ?? null);
     },
     rewrite(c, text) {
       const r = ctxRef.current.room, was = c.card.text;
@@ -2756,7 +2857,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, host, patchCard, changeMany, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session]);
+  }), [failed, retried, host, patchCard, changeMany, putAfter, sortedIn, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -2938,7 +3039,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const copyRecap = () => copyOutline(summaryText);
   // One lane alone, from the recap: hidden votes stay hidden in it, as in the summary.
   const copyLane = (lane: string) => copyOutline(() => {
-    const read = boardOf(entries, kind, me.id);
+    const read = readBoard();
     return laneText(veiled ? veil(read) : read, lane, answerLines(answers.q.answers));
   });
   // One card's words, from its key or its menu, for people who can only look too.
@@ -2964,7 +3065,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   // The summary, as Copy summary and Save as file give it: hidden votes stay hidden in it too.
   const summaryText = () => {
-    const read = boardOf(entries, kind, me.id);
+    const read = readBoard();
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now()), answerLines(answers.q.answers)) + (awardsNow.current ? awardsText(awardsNow.current) : "")
@@ -3023,14 +3124,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Where this session is (Trail, Labs; SessionWhereChip.tsx): the session's own chip opens where it connects, once one is known.
   const where = useSessionWhere({ session: opening.session, title: opening.title, kind, trail, entries: rs.entries, onOpen: (to, p) => { void openSource(to, p); } });
   const putOnBoard = () => sendFromSession("canvas", () => {
-    const read = boardOf(entries, kind, me.id);
+    const read = readBoard();
     // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
     // later which of the session's cards it already has.
     const ids = (() => { try { return trailLab(mini.settings); } catch { return false; } })() ? (entry: string) => cardIdOf(opening.session, entry) : undefined;
     return withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now(), ids), trail);
   });
   const makeApp = (card: CardView | null) => sendFromSession("builder", () => {
-    const read = boardOf(entries, kind, me.id);
+    const read = readBoard();
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
     return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
@@ -3713,7 +3814,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={addHere} onAddList={addList} unsent={unsent} session={opening.session}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
-                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
+                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} onSort={canSort ? onSort : undefined} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
                 marks={marks} pulse={pulse} picked={pickedIds} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 every={found ? lanesShown.lanes[i]?.cards : undefined}
