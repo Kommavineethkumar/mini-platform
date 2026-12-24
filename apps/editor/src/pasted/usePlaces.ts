@@ -23,6 +23,8 @@ export interface PlacesDeps {
   index: { files: string[]; loading: boolean; error?: string };
   loadIndex(retry?: boolean): Promise<void>;
   open(path: string, at: { line: number; column?: number }): Promise<unknown>;
+  /** How many lines an open file has. */
+  lines(path: string): number | undefined;
   /** Another panel is open over the text: this one goes, and comes back from the status bar. */
   other: boolean;
   /** Make room for the panel. */
@@ -93,7 +95,11 @@ export function usePlaces(d: PlacesDeps): Places {
     const p = now.current.here?.list[i];
     if (!p) return;
     setAt(i); setShown(false);
-    void now.current.d.open(p.file, { line: p.line, ...(p.column ? { column: p.column } : {}) }).catch(() => { /* the Editor said why it could not be opened */ });
+    void now.current.d.open(p.file, { line: p.line, ...(p.column ? { column: p.column } : {}) }).then(() => {
+      const lines = now.current.d.lines(p.file);
+      // The text is from another version of the file: say so instead of leaving the person at some last line.
+      if (lines !== undefined && p.line > lines) mini.ui.toast(`${p.file.split("/").pop()} has only ${lines} ${lines === 1 ? "line" : "lines"} here, so line ${p.line} is not in it. The text may be from another version.`);
+    }, () => { /* the Editor said why it could not be opened */ });
   }, []);
   const step = useCallback((dir: 1 | -1) => {
     const { here, at } = now.current, n = here?.list.length ?? 0;

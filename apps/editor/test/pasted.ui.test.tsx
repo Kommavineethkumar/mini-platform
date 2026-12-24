@@ -66,7 +66,7 @@ it("a trace pasted into Quick open is a list of the places that are here, file b
   await key("ArrowDown"); await key("Enter");
   await at("cart.ts:17");
   expect(panel()).toBeNull();
-  expect(status()).toContain("2 of 3 from pasted text");
+  expect(status()).toContain("2 of 3: Cannot find name 'totl'.");
   await key("F8", {}, window); await at("price.ts:2");
   await key("F8", {}, window); await at("cart.ts:11");
   await key("F8", { shiftKey: true }, window); await at("price.ts:2");
@@ -103,6 +103,14 @@ it("a selection from Terminal opens the same list, under its own name", async ()
   await act(async () => { for (const fn of m.heard.get("intent") ?? []) fn({ intent: "open.places", data: { text: LOG, cwd: "/home/pat/shop" } }); });
   await listed();
   expect(panel()?.querySelector("h2")?.textContent).toBe("3 places from Terminal");
+});
+
+it("a line past the end of the file is said, because the text may be from another version", async () => {
+  m.toast.mockClear();
+  await paste(await quick(), "price.ts:2:1\nprice.ts:90:1"); await listed();
+  await key("Enter"); await at("price.ts:2"); expect(m.toast).not.toHaveBeenCalled();
+  await press("Next place");
+  await vi.waitFor(() => expect(m.toast).toHaveBeenCalledWith("price.ts has only 4 lines here, so line 90 is not in it. The text may be from another version."), slow);
 });
 
 it("another panel takes its place, and the status bar brings it back", async () => {

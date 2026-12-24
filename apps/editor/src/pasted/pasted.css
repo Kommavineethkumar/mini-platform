@@ -15,7 +15,13 @@
 .ed .pasted-notes { padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); flex: none; }
 .ed .pasted-wait { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3); }
 .ed .pasted-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); min-height: 0; }
-.ed .pasted-ask textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: calc(96px * var(--text-scale)); font-family: var(--mono); font-size: var(--fs-meta); }
+.ed .pasted-ask textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: calc(96px * var(--text-scale)); padding: var(--sp-2); font-family: var(--mono); font-size: var(--fs-meta); }
 .ed .pasted-go { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .ed .pasted-go button { flex: none; }
 @media (forced-colors: active) { .ed .pasted .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* In the status bar: what the text says of the place gives way first, never the arrows and the way out. */
+.ed .status .sb.ed-places { flex: 0 1 auto; min-width: 0; }
+.ed .ed-places .ed-lastrun-next { min-width: 0; max-width: calc(360px * var(--text-scale)); }
+.ed .ed-places .ed-lastrun-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .ed-places svg { flex: none; }
+@media (max-width: 760px) { .ed .status:has(.ed-places) .sb:is(.lines, .pick, .lang) { display: none; } }
