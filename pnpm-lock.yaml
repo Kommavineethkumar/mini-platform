@@ -584,6 +584,9 @@ importers:
 
   apps/files:
     dependencies:
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../../ui/filetext
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -938,6 +941,9 @@ importers:
 
   apps/recipes:
     dependencies:
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../../ui/filetext
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit

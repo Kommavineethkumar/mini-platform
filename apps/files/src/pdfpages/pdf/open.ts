@@ -1,6 +1,6 @@
 // Opens a PDF: finds its objects through its own tables (classic, packed, both at once, and one table after another as a
 // file is added to), or by looking through the whole file when those are wrong, and lists its pages in order.
-import { inflate, undoRows } from "./inflate";
+import { inflate, inTime, undoRows } from "./inflate";
 import { isDict, nameOf, numberOf, PdfProblem, Ref, Stream, type Dict, type Value } from "./objects";
 import { isDigit, isSpace, Parser } from "./parse";
 
@@ -8,6 +8,9 @@ import { isDigit, isSpace, Parser } from "./parse";
 export const MOST_PAGES = 5000;
 /** The most one packed list may come to, and all of them. Pages and pictures are never unpacked, so this is only lists. */
 const MOST_LIST = 64 << 20, MOST_LISTS = 256 << 20;
+/** How much may be unpacked, and until when it may be worked on. A worker has less room than a window, and nobody there to press Stop. */
+export interface OpenLimits { list: number; lists: number; until?: number }
+const USUAL: OpenLimits = { list: MOST_LIST, lists: MOST_LISTS };
 const DAMAGED = "The file is damaged, or it is not a PDF.";
 
 /** Where an object is: at a place in the file, or the n-th in a packed one. */
@@ -45,7 +48,7 @@ export class PdfFile {
   /** Pages the file speaks of that are not there. */
   lost = 0;
 
-  constructor(bytes: Uint8Array) {
+  constructor(bytes: Uint8Array, private readonly limits: OpenLimits = USUAL) {
     const head = indexOf(bytes, "%PDF-", 0, Math.min(bytes.length, 2048));
     // What stands before the first line counts for nothing, and places are counted from that line.
     this.src = head > 0 ? bytes.subarray(head) : bytes;
@@ -78,7 +81,7 @@ export class PdfFile {
       if (place) {
         try { value = "at" in place ? this.at(place.at, num) : this.inside(place.inside, num); }
         catch (e) {
-          if (e instanceof PdfProblem && e.kind === "large") throw e;
+          if (e instanceof PdfProblem && (e.kind === "large" || e.kind === "slow")) throw e;
           // The table points at something else: the file is looked through, once, and that answer holds.
           if (this.searched) value = null;
           else { this.search(); this.opening.delete(num); return this.object(num); }
@@ -115,6 +118,7 @@ export class PdfFile {
       while (isSpace(src[after.at]) && after.at < from + said + 4) after.at++;
       if (after.word("endstream")) return { value: new Stream(value, src.subarray(from, from + said)), end: after.at };
     }
+    inTime(this.limits.until);
     let to = indexOf(src, "endstream", from);
     if (to < 0) { to = indexOf(src, "endobj", from); if (to < 0) to = src.length; }
     const end = to;
@@ -135,7 +139,7 @@ export class PdfFile {
         continue;
       }
       if (way !== "FlateDecode" && way !== "Fl") throw new PdfProblem("damaged", DAMAGED);
-      data = inflate(data, Math.min(MOST_LIST, MOST_LISTS - this.unpackedBytes));
+      data = inflate(data, Math.min(this.limits.list, this.limits.lists - this.unpackedBytes), this.limits.until);
       this.unpackedBytes += data.length;
       const how = this.dict(Array.isArray(parms) ? parms[i] : parms), n = (key: string, or: number) => Math.min(1 << 16, Math.max(1, numberOf(this.get(how?.get(key))) ?? or));
       if (how && n("Predictor", 1) >= 10) data = undoRows(data, n("Columns", 1), n("Colors", 1), n("BitsPerComponent", 8));
@@ -249,7 +253,8 @@ export class PdfFile {
     this.places.clear(); this.read.clear(); this.packed.clear();
     let trailer: Dict = new Map(), catalog: number | undefined;
     const boxes: number[] = [], heads: Dict[] = [];
-    for (let i = 0; i < src.length;) {
+    for (let i = 0, looked = 0; i < src.length;) {
+      if ((++looked & 0xffff) === 0) inTime(this.limits.until);
       const c = src[i];
       if (c === 0x74 && indexOf(src, "trailer", i, i + 7) === i) {
         const p = new Parser(src, i + 7), dict = p.value();
@@ -265,7 +270,7 @@ export class PdfFile {
       p.space();
       if (num === undefined || gen === undefined || p.at === spaced || !p.word("obj")) { i = mark; continue; }
       let value: Value = null, end = p.at;
-      try { ({ value, end } = this.body(p)); } catch (e) { if (e instanceof PdfProblem && e.kind === "large") throw e; }
+      try { ({ value, end } = this.body(p)); } catch (e) { if (e instanceof PdfProblem && (e.kind === "large" || e.kind === "slow")) throw e; }
       this.places.set(num, { at: i, gen });
       this.read.delete(num);
       const dict = value instanceof Stream ? value.dict : isDict(value) ? value : undefined, type = nameOf(dict?.get("Type"));
@@ -281,7 +286,7 @@ export class PdfFile {
     this.trailer = trailer;
     this.refuseLocked();
     for (const box of boxes) {
-      try { this.inside(box, -1); } catch (e) { if (e instanceof PdfProblem && e.kind === "large") throw e; }
+      try { this.inside(box, -1); } catch (e) { if (e instanceof PdfProblem && (e.kind === "large" || e.kind === "slow")) throw e; }
       for (const num of this.packed.get(box)?.keys() ?? []) { const had = this.places.get(num); if (!had || !("at" in had)) this.places.set(num, { inside: box, index: 0 }); }
     }
     if (!isDict(this.get(trailer.get("Root")))) {
@@ -298,6 +303,7 @@ export class PdfFile {
     const HANDED = ["Resources", "MediaBox", "CropBox", "Rotate"];
     const top = this.root.get("Pages"), waiting: { value: Value | undefined; from: Dict }[] = [{ value: top, from: new Map() }];
     while (waiting.length) {
+      inTime(this.limits.until);
       const one = waiting.pop();
       if (!one) break;
       const num = one.value instanceof Ref ? one.value.num : undefined, dict = this.get(one.value);

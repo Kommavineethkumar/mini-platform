@@ -109,7 +109,8 @@ folder" and keeps no recipe.
   list once there is a routine of it; one for a folder stays, for another folder.
 * All run in Ask mode with actions that stay inside Mini and need no view open. That rules some out: a task on the Board is
   shared, so a run nobody watches would skip it (the to-do goes into a note), and a PDF is read by the Reader's view, so the
-  agent is only given text files.
+  agent is only given text files. With Labs' "Let a recipe read what a document says" on, three more read PDF and Word files with
+  no view: [recipes-read-inside.md](recipes-read-inside.md).
 * Nothing starts itself: "Keep a folder sorted" moves files one folder down, which is not watched. Taking a sort back puts the
   files where they arrive, so its sheet says to pause the routine first.
 * The folder chooser can make a folder ("New folder…", `files.folder.create.v1`).

@@ -15,6 +15,7 @@ import { StepFail } from "./StepFail";
 import { StepMore } from "./StepMore";
 import type { StepWhen } from "../stepEach";
 import { useLab } from "./useLab";
+import { FILE_TEXT, TEXT_FIND } from "../readInside";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
 import { useEditedRows } from "./editedRows";
@@ -81,6 +82,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
 }) {
   const base = recipe ?? BLANK;
   const failLab = useLab("labsStepRetry");
+  const readsInside = useLab("labsReadInside");
   const [saved] = useState(() => formOf(base));
   const [asSaved] = useState(() => JSON.stringify(idea || starter ? { ...formOf(base), ...draft } : formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
@@ -190,9 +192,11 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
-    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
+    // The steps that read a document are offered with their switch in Labs on, and where a recipe has one already.
+    const offered = (a: ActionInfo) => readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND) || start.picked.includes(a.id);
+    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own].filter(offered)) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
     return [...m.entries()];
-  }, [actions]);
+  }, [actions, own, readsInside]);
   const patterns = picked.filter((p) => p.endsWith(".*") || !actions.some((a) => a.id === p) && !own.some((o) => o.id === p));
   const actionTitle = (id: string) => known.find((a) => a.id === id)?.title ?? id;
   const patternLabel = (p: string) => {

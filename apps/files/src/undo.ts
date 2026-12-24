@@ -11,6 +11,7 @@
 // - A bookmark added or removed: the other one, only when it changed the list.
 // - A move to Trash: put it back from Trash (a name taken since then keeps both).
 // - A move to another folder: move it back, only when it kept its name there.
+// - A move that gave a new name as well: back where it was, under the old one. A folder it made stays, empty.
 // - A tidy: every file it moved goes back where its old name is still free, from the list Files kept (tidyActions.ts).
 // - A new file (created, or written where there was none): to Trash, only while it still holds what was written. Folders
 //   the write made on the way stay, empty.
@@ -90,6 +91,12 @@ export function undoTrash(item: Pick<TrashItem, "id" | "name">): FilesUndo {
 export function undoMove(from: string, to: string): FilesUndo | undefined {
   if (!from || !to || from === to || (from.split("/").at(-1) ?? from) !== (to.split("/").at(-1) ?? to)) return undefined;
   return { action: "files.move.v1", input: { path: to, to: parentPath(from) }, title: `Move ${quoted(to, 28)} back to ${quoted(parentPath(from), 28)}` };
+}
+
+/** Put a file that was moved and named in one go back where it was, under its old name. */
+export function undoNamedMove(from: string, to: string): FilesUndo | undefined {
+  if (!from || !to || from === to) return undefined;
+  return { action: "files.move.v1", input: { path: to, to: parentPath(from), name: from.split("/").at(-1) ?? from }, title: `Put ${quoted(from, 28)} back in ${quoted(parentPath(from), 28)}` };
 }
 
 /** Put back what one tidy moved. The list of moves stays in Files' own storage; the hint carries only its id. */

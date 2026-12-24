@@ -22,6 +22,9 @@ export const MISSING = [
 
 /** Files that may name one: the file, then the names. */
 export const ALLOWED = {
+  // Both are handed another way in a worker, before they come to these (ui/filetext/src/headless.ts).
+  "ui/filetext/src/office.ts": ["DOMParser"],
+  "ui/filetext/src/zip.ts": ["ReadableStream"],
   // Asks first (`typeof performance`) and has another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
   // Tries it, and keeps the value in memory where there is none; inside Mini it uses the app's own storage.

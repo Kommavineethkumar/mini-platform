@@ -120,6 +120,7 @@ import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
 import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
+import { FILE_TEXT, ONLY_YOUR_RUNS, TEXT_FIND, type TextFindInput, dayOrderOf, documentBlocks, documentSteps, hideDocuments, mayReadHere, nothingRead, saveRefused, textFind, withoutDocuments, withoutFound } from "./readInside";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
@@ -745,14 +746,14 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         if (itself ?? command) throw new Error(itself ?? command ?? "");
         const answers = event && eventAnswers(recipe, routine, event);
         used = answers?.values ?? resolveInputs(recipe, routine.inputs);
-        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
+        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(by === "you" && !routine.note && !f.alone && !runNow?.alone ? { documents: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
         rec = { ...skip(errText(e)), status: "error", error: errText(e) };
       }
     }
   }
-  let out = rec!;
+  let out = withoutDocuments(rec!);
   if (!held && routine.botTrigger && out.status !== "error") {
     out = await routineBot(ctx, routine, { ...out, via }, mode, { ...templateVars(used, started, tz), routine: routine.label }, manual ? undefined : slot);
   }
@@ -902,6 +903,12 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
   return out;
 }
 
+/** The routines for whoever asks: only the person gets what a run found in a document. */
+async function listedFor(ctx: WorkerCtx) {
+  const all = await reconciledRoutines(ctx);
+  return mayReadHere(ctx.actor, ctx.task, false) ? all : all.map((r) => ({ ...r, history: r.history.map(withoutFound) }));
+}
+
 /** This app's id: the host's scheduler and Recipes' own view call its actions as it. */
 const RECIPES_ID = "dev.mini.recipes";
 /**
@@ -1020,12 +1027,16 @@ async function tzFor(ctx: WorkerCtx, given: unknown) {
   return resolveTz(given, given === undefined || given === null ? await kv.get<{ tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => undefined) : undefined);
 }
 
+/** The facts in a text, with days read the way the person writes theirs. */
+const findIn = async (input: TextFindInput, ctx: WorkerCtx) => textFind(input, dayOrderOf(await kv.get<unknown>(ctx, KEY.device).catch(() => null)));
+
 /** This app's own step actions run in-process (no round trip through the dispatcher). */
 const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx, tz: number) => Promise<unknown> }> = {
   "recipes.activity.v1": { side: "none", run: activityDigest },
   [TEXT_LIST]: { side: "none", run: async (input, _ctx, tz) => textList(input, { tz, now: Date.now() }) },
   [TEXT_LINES]: { side: "none", run: async (input) => textLines(input) },
   [TEXT_JOIN]: { side: "none", run: async (input, _ctx, tz) => textJoin(input, { tz, now: Date.now() }) },
+  [TEXT_FIND]: { side: "none", run: (input, ctx) => findIn(input, ctx) },
 };
 
 interface ExecOpts {
@@ -1034,6 +1045,8 @@ interface ExecOpts {
   slot?: number;
   /** Someone other than the person made or fired it: its agent part runs no looser than Ask. */
   untrusted?: boolean;
+  /** It is the person's own run, so it may read what documents say (readInside.ts). Absent: such a step is skipped. */
+  documents?: boolean;
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
   /** Something happened and started it: what a step may use, the same quoted for the agent, and the answers taken from it. */
@@ -1194,6 +1207,11 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
+    if (step.action === FILE_TEXT && !o.documents) {
+      steps.push({ ...base, status: "skipped", error: ONLY_YOUR_RUNS, ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
     const own = OWN[step.action];
     if (!own && !sides) {
       host = await hostActions(ctx);
@@ -1336,15 +1354,19 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     // The prompt names a value from an event and never says it; the event itself follows, quoted, and is not a template.
     const ev = o.event;
     const own = recipe.inputs.some((i) => i.name === "event");
+    // What a document says goes quoted as well, with whatever was made of it (readInside.ts).
+    const read = documentSteps(recipe.steps), text = hideDocuments(recipe.prompt, read);
     const named = ev ? steps.map((s) => (s.label ? { ...s, label: hideEvent(s.label, own) } : s)) : steps;
-    const notes = named.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(named));
-    const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...templateVars(ev.answers.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}${ev.answers.note}` : render(recipe.prompt, vars);
-    const prompt = composePrompt(recipe, asked, notes);
-    out.prompt = prompt;
-    if (o.headless) {
+    const notes = named.filter((s, i) => s.status === "ok" && !read.has(i)).map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(named));
+    const asked = ev ? `${render(hideEvent(text, own), { ...templateVars(ev.answers.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}${ev.answers.note}` : render(text, vars);
+    const prompt = composePrompt(read.size ? { ...recipe, mode: recipe.mode === "full" ? "ask" : recipe.mode, actions: recipe.actions.filter((a) => a !== FILE_TEXT) } : recipe, asked + documentBlocks(read, done), notes);
+    const nothing = nothingRead(steps);
+    if (nothing === undefined) out.prompt = prompt;
+    if (nothing !== undefined) out.summary = nothing; // no words, so nothing to ask the agent about
+    else if (o.headless) {
       o.onStep?.(recipe.steps.length);
       try {
-        const r = (await ctx.invoke("agent.ask.v1", { prompt, ...(o.untrusted ? { mode: "ask" } : {}) })) as unknown as { text?: string; status?: string };
+        const r = (await ctx.invoke("agent.ask.v1", { prompt, ...(o.untrusted || read.size ? { mode: "ask" } : {}) })) as unknown as { text?: string; status?: string };
         out.text = (r?.text ?? "").slice(0, 20_000);
         if (r?.status === "error") {
           out.error = out.text || "The agent stopped with an error.";
@@ -1356,12 +1378,12 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       }
     } else {
       out.status = "handoff";
-      out.handoff = handoffFor(prompt, recipe, steps);
+      out.handoff = handoffFor(prompt, read.size && recipe.mode === "full" ? { ...recipe, mode: "ask" } : recipe, steps.filter((_, i) => !read.has(i)));
     }
   }
   status = out.status;
   out.durationMs = Date.now() - started;
-  out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
+  out.summary = out.summary || (out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe));
   // Every step that would have changed something had nothing to do, and that is all there is to say.
   if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
   out.summary = watchSaid(out)?.summary ?? out.summary;
@@ -1371,8 +1393,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
-  const { handoff: _h, ...plain } = rec as RunOutput;
-  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
+  const { handoff: _h, ...plain } = withoutDocuments(rec) as RunOutput;
+  const slim: RunRecord = { ...plain, steps: plain.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
   const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
   const runs = [slim, ...list];
   await kv.set(ctx, key, lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now()));
@@ -1432,6 +1454,8 @@ export default defineWorker<RecipesActions>({
     if (isBuiltin && raw?.builtin === true) r.builtin = true;
     const now = Date.now();
     const prev = await kv.get<Recipe>(ctx, KEY.recipe + r.id);
+    const refused = saveRefused(ctx.actor, ctx.task, r, prev);
+    if (refused) throw Object.assign(new Error(refused), { code: "forbidden", detail: { recipe: r.id } });
     r.createdAt = prev?.createdAt ?? r.createdAt ?? now;
     r.updatedAt = now;
     // Saving over one's own recipe keeps the version it replaces first, for its way back (undo.ts).
@@ -1523,7 +1547,7 @@ export default defineWorker<RecipesActions>({
     const mayConfirm = ctx.actor.kind === "user" || (ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID);
     const confirmed = mayConfirm && Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
     try {
-      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
+      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(mayReadHere(ctx.actor, ctx.task, input?.alone) ? { documents: true } : {}) });
       const started = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? await startNext(nextDeps(ctx), out, recipe, values, { by: "you" }) : [];
       if (started.length) out.started = started;
       await remember(ctx, KEY.recent, out);
@@ -1780,11 +1804,11 @@ export default defineWorker<RecipesActions>({
   },
 
   async "recipes.routines.list.v1"(_input, ctx) {
-    return { routines: await reconciledRoutines(ctx) };
+    return { routines: await listedFor(ctx) };
   },
 
   async "recipes.routine.list.v1"(_input, ctx) {
-    return { routines: await reconciledRoutines(ctx) };
+    return { routines: await listedFor(ctx) };
   },
 
   /** A routine from a recipe, or a heartbeat that continues a chat, on a schedule. What an agent makes starts in Ask and is marked as the agent's. */
@@ -2057,6 +2081,10 @@ export default defineWorker<RecipesActions>({
   async "recipes.text.lines.v1"(input) {
     return textLines(input);
   },
+  async "recipes.text.find.v1"(input, ctx) {
+    return findIn(input, ctx);
+  },
+
   async "recipes.text.join.v1"(input, ctx) {
     return textJoin(input, { tz: (await tzFor(ctx, undefined)).tz, now: Date.now() });
   },

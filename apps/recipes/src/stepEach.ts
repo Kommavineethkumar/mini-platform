@@ -157,6 +157,9 @@ function saysSo(value: string): boolean {
   return field !== undefined && !/^(?:text|markdown|content|body|count|total|size|\d+)$/i.test(field) && !/s$/.test(field);
 }
 
+/** A step that looks for certain things says in `complete` whether it found all of them (readInside.ts). */
+const allFound = (value: string): boolean => (wholePath(value) ?? "").split(".").pop() === "complete";
+
 /** "only if step 1 found something", as part of a step's line. With `at` (the step's index), one about the step just before is "only if there are any". */
 export function whenWords(w: StepWhen, inputs: Named = [], at?: number): string {
   const l = looksAt(w.value, inputs);
@@ -165,6 +168,7 @@ export function whenWords(w: StepWhen, inputs: Named = [], at?: number): string 
     const n = `“${l.name}”`;
     return `only if ${n} is ${w.is === "some" ? "filled in" : w.is === "none" ? "empty" : `${w.is} ${than}`}`;
   }
+  if ((w.is === "some" || w.is === "none") && allFound(w.value)) return `only if step ${l.step + 1} ${w.is === "some" ? "found all of it" : "missed something"}`;
   if (w.is === "some" || w.is === "none") { if (saysSo(w.value)) return `only if step ${l.step + 1} ${w.is === "some" ? "says so" : "does not say so"}`; }
   if (at !== undefined && l.step === at - 1) return `only if there are ${w.is === "some" ? "any" : w.is === "none" ? "none" : `${w.is === "above" ? "more" : "fewer"} than ${than}`}`;
   return `only if step ${l.step + 1} found ${w.is === "some" ? "something" : w.is === "none" ? "nothing" : `${w.is === "above" ? "more" : "fewer"} than ${than}`}`;
@@ -175,6 +179,7 @@ export function whenFound(w: StepWhen, value: unknown, inputs: Named = []): stri
   const l = looksAt(w.value, inputs);
   const n = w.is === "above" || w.is === "below" ? amount(value) : undefined;
   if ("name" in l) return `“${l.name}” is ${n !== undefined ? n : some(value) ? "filled in" : "empty"}`;
+  if (allFound(w.value)) return `step ${l.step + 1} ${some(value) ? "found all of it" : "did not find all of it"}`;
   if (n === undefined && saysSo(w.value)) return `step ${l.step + 1} ${some(value) ? "says so" : "had nothing to say"}`;
   return `step ${l.step + 1} found ${n ? n : some(value) ? "something" : "nothing"}`;
 }
