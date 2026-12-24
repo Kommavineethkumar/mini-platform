@@ -2,17 +2,19 @@
 // and Mini may offer the one step that follows from it, in another app. Shared by `@mini/sdk/firstDone` and the shell, which checks
 // every message with `parseFirstDone` and decides alone whether anything shows (ui/shell/src/frame/nextSteps.ts).
 
+import * as MINI from "./appIds.ts";
+
 /** App → shell message type. */
 export const FIRST_DONE = "first.done";
 
 /** What can be finished, and the one app that may say so. */
 export const FIRST_THINGS = {
-  "trip.dates": "dev.mini.trips",
-  "bills.few": "dev.mini.bills",
-  "project.made": "dev.mini.teamboard",
-  "todos.typed": "dev.mini.notes",
-  "dinners.planned": "dev.mini.cookbook",
-  "habit.made": "dev.mini.habits",
+  "trip.dates": MINI.trips,
+  "bills.few": MINI.bills,
+  "project.made": MINI.teamboard,
+  "todos.typed": MINI.notes,
+  "dinners.planned": MINI.cookbook,
+  "habit.made": MINI.habits,
 } as const;
 export type FirstThing = keyof typeof FIRST_THINGS;
 
