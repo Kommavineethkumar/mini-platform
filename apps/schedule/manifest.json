@@ -569,6 +569,7 @@
         "properties": {
           "line": {
             "type": "string",
+            "title": "Event",
             "description": "What and when, like \"Lunch with Sam tomorrow 1pm\"."
           }
         },
