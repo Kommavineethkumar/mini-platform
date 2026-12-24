@@ -77,6 +77,16 @@ describe("by its import", () => {
     expect(await folder({ ...files, "a.ts": "import { Named } from './lib';\n‸Named;\n" }).said("a.ts")).toBe("lib/row.ts:1 sure");
     expect(await folder({ ...files, "a.ts": "import { ring } from './lib';\n‸ring;\n" }).said("a.ts")).toBe("lib/index.ts:1 guess");
   });
+  it("through an index of many files, and from the line that hands a name on", async () => {
+    const many = Object.fromEntries(Array.from({ length: 90 }, (_, i) => [`kit/p${i}.ts`, `export const part${i} = 1;\n`]));
+    const files = { ...many, "kit/index.ts": Object.keys(many).map((f) => `export * from "./${f.slice(4, -3)}";\n`).join(""), "a.ts": "import { part88 } from './kit';\n‸part88;\n" };
+    expect(await folder(files).said("a.ts")).toBe("kit/p88.ts:1 sure");
+    expect(await folder({ ...files, "a.ts": "export { part1, ‸part3 as Third } from './kit/p3';\n" }).said("a.ts")).toBe("kit/p3.ts:1 sure");
+  });
+  it("a member far down a long class", async () => {
+    const body = Array.from({ length: 300 }, (_, i) => `  m${i}() { return ${i}; }\n`).join("");
+    expect(await folder({ "s.ts": `export class Store {\n${body}  last(a: string): void {}\n}\n`, "a.ts": "import type { Store } from './s';\nconst f = (s: Store) => s.‸last('');\n" }).said("a.ts")).toBe("s.ts:302 sure");
+  });
   it("by the paths of tsconfig.json, through the one it extends", async () => {
     expect(await folder({ "tsconfig.base.json": "{ // shared\n  \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"~/*\": [\"src/*\"], }, },\n}", "app/tsconfig.json": "{ \"extends\": \"../tsconfig.base\" }", "src/state/store.ts": "export const store = 1;\n", "app/a.ts": "import { store } from '~/state/store';\n‸store;\n" }).said("app/a.ts")).toBe("src/state/store.ts:1 sure");
   });
@@ -178,7 +188,8 @@ describe("the pieces", () => {
     const m = mask(text, "js");
     expect(m.length).toBe(text.length);
     expect(m.split("\n").length).toBe(text.split("\n").length);
-    expect(m.replace(/\s+/g, " ")).toBe("a(' ') ` d(` `) ` / 2 / g; <b>don' h");
+    expect(m.replace(/\s+/g, " ")).toBe("a(' ') ` d(` `) ` / 2 / g; <b>don't</b> h");
+    expect(mask("<p>Don't {a && (\n'x')}</p>", "js")).toBe("<p>Don't {a && (\n' ')}</p>");
     expect(mask("let a: &'a str = \"fn x\"; let c = '\"'; r#\"fn \"y\"\"#;", "rust").replace(/ +/g, " ")).toBe("let a: &'a str = \" \"; let c = ' '; r#\" \"#;");
   });
   it("what is pointed at", () => {

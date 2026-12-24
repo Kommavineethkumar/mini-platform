@@ -635,7 +635,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .lines-pre { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; overflow: hidden; }
 .ed .lines-pre .l { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .ed .lines-pre .more { color: var(--muted); font-family: var(--font); }
-.ed .status .lines-said { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.ed .status .lines-said { display: block; flex: 0 1 auto; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 560px) {
   .ed .lines-in { flex-direction: column-reverse; }
   .ed .lines .qo-list { flex: 0 1 auto; width: auto; border-right: 0; border-top: 1px solid var(--hair); }
@@ -684,7 +684,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-peek-t .l { display: flex; gap: var(--sp-25); }
 .ed .ed-peek-t .n { flex: none; min-width: 3ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .ed-peek-t .x { min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.ed .ed-peek-t .more { padding-left: calc(3ch + var(--sp-25)); color: var(--muted); }
 .ed .ed-peek-go .kbd { margin-left: var(--sp-05); }
 .ed .goto h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .ed .goto .fif-status { padding-bottom: var(--sp-1); }
@@ -697,6 +696,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .goto-row .n { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed .goto-row .d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed .goto-row .num { flex: none; }
-.ed .fif-scope { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3) 0 var(--sp-35); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.ed .fif-scope { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3) 0 var(--sp-35); font-size: var(--fs-meta); color: var(--muted); }
 @media (max-width: 560px) { .ed .status:has(.lines-said) .sb:is(.lines, .lang) { display: none; } }
 @media (forced-colors: active) { .ed .cm-goto { color: LinkText; } .ed .goto [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }

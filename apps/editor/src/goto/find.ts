@@ -171,11 +171,11 @@ class Finder {
   /** Where the file `path` defines what others take from it as `name`. */
   private async given(path: string, name: string, seen = new Set<string>()): Promise<Place | null> {
     const key = `${path}\n${name}`;
-    if (seen.has(key) || seen.size > 40) return null;
+    if (seen.has(key) || seen.size > 400) return null;
     seen.add(key);
     if (name === "*") return { path, line: 1, column: 1, text: "", sure: true };
     const code = await this.code(path);
-    if (!code) return null;
+    if (!code || (!code.text.includes(name) && !/\*/.test(code.text))) return null;
     if (name === "default") {
       const own = /\bexport\s+default\s+(?:abstract\s+)?(?:async\s+)?(?:function\s*\*?|class)\s*([\w$]*)|\bmodule\.exports\s*=\s*/.exec(code.clean);
       if (own) return this.place(path, code.text, own[1] ? own.index + own[0].length - own[1].length : own.index, true);
@@ -193,7 +193,10 @@ class Finder {
         const t = takenBy(code).find((x) => x.local === e.name), got = t ? await this.taken(t, path, seen) : null;
         if (got) return got;
       }
-      for (const e of on) if (e.local === "*" && name !== "default") { const to = await this.site(e.from, path), got = to ? await this.given(to, name, seen) : null; if (got) return got; }
+      // An index can hand on a hundred files: they are read together, and the first that has the name counts.
+      const all = name === "default" ? [] : on.filter((e) => e.local === "*");
+      const got = (await Promise.all(all.map(async (e) => { const to = await this.site(e.from, path); return to ? this.given(to, name, seen) : null; }))).find((x) => x !== null);
+      if (got) return got;
       if (name === "default") { const any = /\bexport\s+default\b/.exec(code.clean); if (any) return this.place(path, code.text, any.index, true); }
     } else if (code.family === "py" || code.family === "rust") {
       const t = takenBy(code).find((x) => x.local === name) , got = t ? await this.taken(t, path, seen) : null;
@@ -279,6 +282,9 @@ class Finder {
       const t = own ? undefined : takenBy(code).find((x) => x.local === name);
       const near = own ? null : defAt(defs, pos, name);
       if (near && !(t && near.kind === "outer") && !(near.slight && family === "c")) return go(this.place(path, code.text, near.at, true));
+      // `export { a as b } from "./x"`: a and b are both the a of that file.
+      const on = family === "js" && !t && !near && !own ? handedOn(code).find((e) => (e.local === name || e.name === name) && e.at <= pos && pos < e.at + 4000 && !code.clean.slice(e.at, pos).includes("}")) : undefined;
+      if (on) { const got = on.from ? await this.taken(on, path) : null; if (got) return go(got); }
       if (t) {
         const got = await this.taken(t, path);
         if (got) return go(got);

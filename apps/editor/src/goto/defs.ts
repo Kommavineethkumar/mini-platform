@@ -173,7 +173,8 @@ function js(c: Code, name: string, at: number): Def | null {
     return { at, kind: "local", shared: false, from: at, to: end > 0 ? end : at + LOOK };
   }
   const prev = /(\S)\s*$/.exec(before)?.[1] ?? "", openers = c.openers(at), first = openers[0];
-  const opener = first === undefined ? "" : s[first] ?? "";
+  // In a long class its own bracket is out of reach: then it is the block's.
+  const opener = first === undefined ? (block ? "{" : "") : s[first] ?? "";
   // Bound in a list: const { a, b: name } = …, function f({ name }), (a, name) => …
   const binds = /^\s*(?:,|\}|\]|\)|=(?![=>])|\??\s*:|\?\s*[,)])/.test(after);
   if (binds && (/[,{[(:.]/.test(prev) || /\b(?:public|private|protected|readonly)\s+$/.test(before))) {
@@ -215,7 +216,7 @@ function js(c: Code, name: string, at: number): Def | null {
       return close > 0 && (/^\s*\{/.test(s.slice(close + 1, close + 60)) || /^\s*:/.test(s.slice(close + 1, close + 60))) ? member() : null;
     }
     // `name: value` in an object says less than in a type or a class, where it is the only place.
-    if (/^\s*[?!]?\s*:(?!:)/.test(after)) return member(!/\b(?:interface|class|type)\b[^;]*$/.test(head) && !/^\s*(?:[?!]|:\s*(?:readonly\s+)?(?:string|number|boolean|unknown|bigint|symbol)\b)/.test(after));
+    if (/^\s*[?!]?\s*:(?!:)/.test(after)) return member(!/\b(?:interface|class)\s+[\w$][^;=]*$|\btype\s+[\w$]+[^;]*=[^;]*$/.test(head) && !/^\s*(?:[?!]|:\s*(?:readonly\s+)?(?:string|number|boolean|unknown|bigint|symbol)\b)/.test(after));
     if (/^\s*=(?![=>])/.test(after) || /^\s*;/.test(after)) return mods[1] || /\bclass\b/.test(head) ? member() : null;
   }
   return null;

@@ -61,8 +61,9 @@ function draw(view: EditorView, c: Card): HTMLElement {
   add(head, "span", "ed-peek-w", c.where).title = c.where;
   if (c.guess) add(head, "span", "ed-peek-g", "Best guess");
   const pre = add(el, "div", "ed-peek-t");
-  c.lines.forEach((l, i) => { const row = add(pre, "div", "l"); add(row, "span", "n", String(c.first + i)); add(row, "span", "x", l || " "); });
-  if (c.more) add(pre, "div", "more", "…");
+  const line = (n: string, text: string) => { const row = add(pre, "div", "l"); add(row, "span", "n", n); add(row, "span", "x", text || " "); };
+  c.lines.forEach((l, i) => { line(String(c.first + i), l); });
+  if (c.more) line("", "…");
   const go = add(el, "button", "btn sm ed-peek-go", "Go there") as HTMLButtonElement;
   go.type = "button";
   if (c.keys) add(go, "span", "kbd", "↵");

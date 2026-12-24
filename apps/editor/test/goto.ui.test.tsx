@@ -122,6 +122,12 @@ it("F12 follows the import, reading no other file, and Back returns to the name"
   expect(root.querySelector(".status")?.textContent).not.toContain("guess");
   await back(); expect(place()).toBe("src/cart.ts:9");
 });
+it("F12 on a name of the same file goes up to it, and Back down again", async () => {
+  await flip(true); await open("src/cart.ts"); await caretOn("total", "receipt");
+  await key("F12");
+  await vi.waitFor(() => expect(place()).toBe("src/cart.ts:4"), slow);
+  await back(); expect(place()).toBe("src/cart.ts:9");
+});
 it("a name found by its text is called a best guess; several are listed, and one is picked with the keys", async () => {
   await flip(true); await open("src/cart.ts"); await caretOn("shopName");
   await key("F12");

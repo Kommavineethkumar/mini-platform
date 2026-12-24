@@ -53,6 +53,8 @@ export function mask(text: string, family: Family): string {
       if (letter) { blank(i + 1, i + letter[0].length - 1); i += letter[0].length; continue; }
       if (c === "r") { i++; continue; }
     }
+    // The words on a page between tags ("Don't show") hold a lone quote: right after a letter it opens nothing.
+    if (family === "js" && c !== "`" && m.quotes.includes(c) && /[\p{L}\p{N}]/u.test(text[i - 1] ?? "") && !/\b(?:return|case|in|of|typeof|from|import|as|default|else)$/.test(text.slice(Math.max(0, i - 8), i))) { i++; continue; }
     if (m.quotes.includes(c)) { const end = quoteEnd(i, c, !!m.long?.includes(c)); blank(i + 1, end); i = end + 1; continue; }
     if (m.template) {
       const top = templates.length - 1;
