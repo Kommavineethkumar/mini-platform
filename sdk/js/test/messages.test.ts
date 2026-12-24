@@ -438,8 +438,8 @@ describe("mini.messages delivery", () => {
     const held = new Promise<void>((r) => { release = r; });
     const request = t.portal.request;
     let gets = 0;
-    t.portal.request = async (method: string, path: string, body?: any) => {
-      if (method === "GET" && gets++ === 0) { const answer = await request(method, path, body); await held; return answer as any; }
+    t.portal.request = async (method: string, path: string, body?: unknown) => {
+      if (method === "GET" && gets++ === 0) { const answer = await request(method, path, body); await held; return answer as never; }
       return request(method, path, body);
     };
     const big = t.portal.store("cnv_1", { body: "y".repeat(9000) });
@@ -490,7 +490,7 @@ describe("mini.messages delivery", () => {
     expect(c.names?.["user:u2"]).toBe("u2");
     const after = await t.messages.open("cnv_1").members({ remove: ["bot:u1/triage"] });
     expect(after.members.sort()).toEqual(["user:u1", "user:u2"]);
-    await expect(t.messages.open("cnv_1").members({ add: ["u3" as any] })).rejects.toThrow(/add\[0\]/);
+    await expect(t.messages.open("cnv_1").members({ add: ["u3" as never] })).rejects.toThrow(/add\[0\]/);
   });
 
   it("mail creates its conversation and sends, both on retry keys, also from the queue", async () => {
@@ -515,8 +515,8 @@ describe("mini.messages delivery", () => {
     await expect(chat.send({ body: "é".repeat(8 * 1024 + 1) })).rejects.toThrow(/at most 16 KB/);
     await expect(chat.send({ body: "  " })).rejects.toThrow(/Write a message/);
     await expect(chat.send({ body: "x", subject: "s".repeat(257) })).rejects.toThrow(/subject/);
-    await expect(chat.send({ body: "x", from: "u1" as any })).rejects.toThrow(/from must be/);
-    await expect(t.messages.mail.send({ to: ["bot:u2"] as any, subject: "s", body: "x" })).rejects.toThrow(/to\[0\]/);
+    await expect(chat.send({ body: "x", from: "u1" as never })).rejects.toThrow(/from must be/);
+    await expect(t.messages.mail.send({ to: ["bot:u2"] as never, subject: "s", body: "x" })).rejects.toThrow(/to\[0\]/);
     await expect(t.messages.mail.send({ to: [], subject: "s", body: "x" })).rejects.toThrow(/at least one/);
     expect(t.queued()).toEqual([]);
   });
@@ -566,7 +566,7 @@ describe("mini.messages.at", () => {
     t.portal.add("cnv_1");
     const paths: string[] = [];
     const request = t.portal.request.bind(t.portal);
-    t.portal.request = async <R,>(method: string, path: string, body?: any): Promise<R> => {
+    t.portal.request = async <R,>(method: string, path: string, body?: unknown): Promise<R> => {
       paths.push(`${method} ${path}`);
       // the lists are not in the fake portal: an empty one says where the call went
       if (method === "GET" && /\/(conversations|mailbox)\?/.test(path)) return { conversations: [], mail: [] } as R;

@@ -13,6 +13,7 @@ import { checkPart, type Part, partId, partsIn, staleParts } from "./parts";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { checkTop, MAX_TOP, staleTop, type Top, topOf } from "./top";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
+import { checkWatch, staleWatches, type Watch, watchesIn, watchId } from "./watch";
 
 /** The list's room: the parts of it used here. */
 export interface ListRoom extends CopyRoom {
@@ -445,6 +446,27 @@ export async function dropTop(desk: Desk, room: ListRoom, chatId: string): Promi
 export async function sweepTop(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+}
+
+// ------------------------------------------------------------------ who hears of an update
+
+/** Follow a teammate's chat, or stop that. Doing the same twice changes nothing. */
+export async function watchChat(desk: Desk, room: ListRoom, chatId: string, on: boolean): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const id = watchId(chatId, desk.me.id), row = room.get(id), there = !!row && checkWatch(id, row.value) === null && row.by === desk.me.id;
+  if (!on) { if (there) await change(desk, { op: "del", id, ifSeq: row.seq ?? 0 }, room); return; }
+  if (listed(desk, chatId).by.id === desk.me.id) throw new ShareProblem("This is your own chat, so you know when it is updated.");
+  if (there) return;
+  const value: Watch = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
+  // One that someone else wrote in this person's place gives way.
+  if (row) return change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 }, room);
+  await add(room, id, value, "new");
+}
+export const clearWatches = (room: ListRoom, chatId: string): Promise<void> => hush(room, watchesIn(room.entries(), chatId)).catch(() => {});
+export async function sweepWatches(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleWatches(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares

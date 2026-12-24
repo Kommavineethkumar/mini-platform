@@ -5100,7 +5100,7 @@
     },
     {
       "id": "collab.messages",
-      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you. Also tell a teammate in their inbox when you suggest a message for their shared chat, finish a part of its checklist, say an answer in it isn't right, or answer their question: one short message to them in your team's messages, with a link and none of the words, only when you press the button. Their own notices are marked read once they deal with it"
+      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you. Also tell a teammate in their inbox when you suggest a message for their shared chat, finish a part of its checklist, say an answer in it isn't right, answer their question, or change a shared chat that they follow: one short message to them in your team's messages, with a link and none of the words, only when you press the button. Their own notices are marked read once they deal with it"
     },
     { "id": "schedule", "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device." },
     {
