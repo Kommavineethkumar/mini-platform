@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { ICONS } from "../../../ui/kit/src/icons";
 import { BUILTIN, KEY, OWN_ACTIONS, type Recipe, type RunRecord, mayRun, resolveInputs, templateVars, validateRecipe, validateSchedule } from "../src/core";
 import { fitInput } from "../src/fitInput";
-import { recipesFor } from "../src/forThing";
+import { type ForThing, recipesFor } from "../src/forThing";
+import { recipesForAll } from "../src/forThings";
 import { practise } from "../src/practice";
 import { previewLine, whatFound, wouldWrite } from "../src/previewWords";
 import { TIDY } from "../src/ready/tidy";
@@ -162,6 +163,25 @@ describe("the ones for notes and files", () => {
     expect(ids("note")).toEqual(["carry-open-todos", "checklist-again", "save-note-as-file"]);
     expect(ids("folder")).toEqual(["backup-notes", "big-old-files", "copy-folder-today", "folder-list", "save-note-as-file", "tidy-folder"]);
     expect(ids("file")).toEqual(["copy-file-today"]);
+  });
+  it("take several at once in one run: a new folder of copies, a list in a note, a reading list", async () => {
+    const things = (kind: ForThing["kind"], values: string[]) => values.map((value) => ({ kind, title: "T", value }));
+    const ids = (l: ForThing[]) => recipesForAll(BUILTIN, l, new Set()).fits.map((f) => `${f.recipe.id} ${f.way.how}`);
+    expect(ids(things("file", ["a.md", "b.md"])).slice(0, 2)).toEqual(["files-to-folder together", "files-list-note together"]);
+    expect(ids(things("page", ["https://a.example"]))).toContain("bookmarks-to-note together");
+    expect(ids(things("note", ["n_1", "n_2"]))).toEqual(expect.arrayContaining(["save-note-as-file each", "checklist-again each"]));
+    expect(ids(things("task", ["t_1"]))).toContain("task-note each");
+
+    const trash = (path: string) => ({ action: "files.trash.v1", input: { path }, title: `Move “${path}” to Trash` });
+    const copies = await run("files-to-folder", { files: "docs/a.md\ndocs/b.md" }, { "files.folder.create.v1": { path: "Copies 2", undo: trash("Copies 2") }, "files.copy.v1": { path: "Copies 2/a.md", undo: trash("Copies 2/a.md") } });
+    expect(copies.out.status).toBe("ok");
+    expect(copies.invoked.map((i) => i.input)).toEqual([{ path: expect.stringMatching(/^Copies \d{4}-\d\d-\d\d$/), ifTaken: "number" }, { path: "docs/a.md", to: "Copies 2" }, { path: "docs/b.md", to: "Copies 2" }]);
+    expect(copies.kept[0]?.steps.map((s) => [s.undo?.action, s.undos?.length])).toEqual([[undefined, undefined], ["files.trash.v1", undefined], [undefined, 2]]);
+    const list = await run("files-list-note", { files: "docs/a.md\nb.md" }, { "notes.create.v1": { id: "n_1", undo: { action: "notes.delete.v1", input: { id: "n_1" } } } });
+    expect(list.invoked[0]?.input.text).toMatch(/^Files, [^\n]+\n\n- \[ \] docs\/a\.md\n- \[ \] b\.md$/);
+    const reading = await run("bookmarks-to-note", { pages: "https://a.example/x\nhttps://b.example" }, { "browser.bookmarks.list.v1": { count: 2, text: "- [A](https://a.example/x)" }, "notes.create.v1": { id: "n_1" } });
+    expect(reading.invoked[0]?.input).toEqual({ urls: ["https://a.example/x", "https://b.example"] });
+    expect(reading.invoked[1]?.input.text).toMatch(/^Reading list, \d{4}-\d\d-\d\d\n\n- \[A\]/);
   });
   it("wear icons the kit has", () => { for (const r of TIDY) expect(Object.keys(ICONS), r.id).toContain(r.icon); });
 });

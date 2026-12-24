@@ -302,6 +302,31 @@
               "type": "integer"
             },
             "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
+          },
+          "list": {
+            "type": "object",
+            "description": "The list this run is one of, so that all of its runs are kept to undo together (taken only from the person or Recipes' own view)",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Its place in the list, from 0"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What this run is for, by name"
+              }
+            },
+            "required": [
+              "id",
+              "n",
+              "name"
+            ]
           }
         },
         "required": [
