@@ -333,6 +333,7 @@ const out = await ctx.invoke("recipes.text.join.v1", { parts: [] });
 | `parts[].items` | any | In place of text, a list to turn into one, with line, where, sortBy, newestFirst, groupBy, limit and dateFields as in recipes.text.list.v1. |
 | `parts[].line` | string | How a line of the list reads: "- {{item.title}}". |
 | `empty` | string | What to write when every part is empty. Nothing when left out. |
+| `level` | 2, 3 | 3 for a text that goes under a heading of a note, 2 when left out. |
 
 **What comes back**
 
@@ -460,6 +461,8 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 | `handoff.app` | string |  |
 | `handoff.view` | string |  |
 | `handoff.params` | object |  |
+| `message` | string | What the bar says of it, in one line. |
+| `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Save a recipe
 
@@ -759,6 +762,7 @@ const out = await ctx.invoke("recipes.routines.pause.v1", {});
 | `paused.until` | number |  |
 | `on` | number | How many routines are on and wait for the end of the pause. |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `message` | string | What the bar says of it, in one line. |
 
 ## Turn all routines back on
 
@@ -784,6 +788,7 @@ const out = await ctx.invoke("recipes.routines.resume.v1", {});
 | --- | --- | --- |
 | `on` | number | How many routines are on. |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `message` | string | What the bar says of it, in one line. |
 
 ## Run a routine now
 
@@ -813,6 +818,8 @@ const out = await ctx.invoke("recipes.routine.run.v1", { id: "<its id>" });
 | `skipped` | boolean |  |
 | `reason` | string |  |
 | `record` | object |  |
+| `message` | string | What the bar says of it, in one line. |
+| `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Put back a routine
 
