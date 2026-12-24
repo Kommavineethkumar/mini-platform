@@ -20,6 +20,7 @@ import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy 
 import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
 import { liveAhead, type LiveAhead } from "./liveAhead";
+import { labsOf } from "./labs";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
@@ -362,7 +363,7 @@ export default defineWorker<ScheduleActions>({
   async "schedule.about.list.v1"(input, ctx) {
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { own: true });
-    return plannedFor(events, input, Date.now(), capped);
+    return { ...plannedFor(events, input, Date.now(), capped), ...(labsOf(ctx.settings).dateTime ? { dates: true as const } : {}) };
   },
 
   // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { problem } from "./thing";
+import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
@@ -103,6 +104,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   }, [waits, scope?.key]);
 
   const viewOnly = here && rs.status !== "access-removed" && rs.readOnly, live = here && rs.status === "live", can = live && !viewOnly;
+  useNews(here ? scope?.key : undefined, live, entries, me, today, scope ? placeName(scope) : "");
   // My asks that are over go away by themselves: only I may say that I no longer ask.
   const over = can ? leftOver(entries, me.id).map((e) => e.id).join("\n") : "";
   useEffect(() => { if (room) for (const id of over.split("\n").filter(Boolean)) void room.remove(id).catch(() => { /* the next time it is read */ }); }, [room, over]);
