@@ -4,13 +4,21 @@
 // Prices and stock have a file of their own (core/shop.ts). A reader of dates adds its own kind to `Rule`, a pattern to PATTERNS and a case to `judge`.
 import { postsWord } from "../posts/words";
 import { figureChange, meaningfulChanges, noiseKey, wordCount } from "../../core/lookAgain";
+import { foldLetters, IN_WORD } from "../../core/letters";
+import { askIn } from "./askWords";
 import { clean, cut } from "./page";
 import { judgeShop, readShopRule, shopNow, shopRuleOf, shopRuleWords } from "./shop";
 import type { PriceNews, Reading, Rule } from "./types";
 
 export const QUOTE_MAX = 200, LINES_TOLD = 6;
 
-const QUOTED = /["“”„«]\s*([^"“”„«»]{1,120}?)\s*["“”»]/;
+/** Words in quotes, in the ways they are written: “ ”, „ “, « », » «, ‹ ›, 「 」, and a pair of single ones that are no apostrophe. */
+const QUOTED = /["“”„«»‹›「『]\s*(?<a>[^"“”„«»‹›「」『』]{1,120}?)\s*["“”«»‹›」』]|(?<![\p{L}\p{M}\p{N}])['‘‚]\s*(?<b>[^'‘’‚]{1,120}?)(?<!\s)['’‘](?![\p{Script=Latin}\p{N}])/u;
+/** The words in quotes, and what stands before and behind them. */
+export function quotedIn(s: string): { words: string; before: string; after: string } | null {
+  const m = QUOTED.exec(s), words = m?.groups?.a ?? m?.groups?.b;
+  return m && words ? { words, before: s.slice(0, m.index).trim(), after: s.slice(m.index + m[0].length).trim() } : null;
+}
 const SAYS = "(?:says?|shows?|mentions?|contains?|includes?|reads?|has the words?|displays?)";
 /** "tell me when", "let me know if", "notify me once": what comes before what is asked for. */
 const LEAD = /^(?:please\s+)?(?:(?:tell|notify|alert|ping|remind|inform)\s+me|let\s+me\s+know|notify|watch(?:\s+for)?)?\s*(?:when(?:ever)?|if|once|as soon as|that)?\s*/i;
@@ -31,22 +39,29 @@ const THERE = /^(?:appears?|shows\s+up|is\s+(?:there|on\s+(?:it|the\s+page|this\
 /** Whether it waits for something to happen, again and again, and not for something to be so. */
 export const goesOn = (rule: Rule): rule is Extract<Rule, { kind: "change" | "details" | "posts" }> => rule.kind === "change" || rule.kind === "details" || rule.kind === "posts";
 
-/** What the words come to. Without quotes only a short, plain phrase is taken as words to look for; the rest is for a reader. */
-export function ruleOf(ask: string): Rule {
-  const said = clean(ask).replace(/[.!?]+$/, "");
+/** What the words come to: read as English first, then as the other languages Mini knows the wordings of (core/askWords.ts). */
+export const ruleOf = (ask: string): Rule => ruleIn(ask, false);
+/** "If it goes under 20" names no money: only on a page that sells something is that a price. The form offers it as one there. */
+export const priceMeant = (ask: string): Extract<Rule, { kind: "price" }> | null => { const r = ruleIn(ask, true); return r.kind === "price" && r.below !== undefined ? r : null; };
+function ruleIn(ask: string, sells: boolean): Rule {
+  const said = clean(ask).replace(/[\s.!?।॥۔؟]+$/, ""), rule = englishRule(said, sells);
+  return rule.kind === "meaning" ? askIn(said, quotedIn(said), { question: /[?؟]\s*$/.test(ask), sells }) ?? rule : rule;
+}
+/** Without quotes only a short, plain phrase is taken as words to look for; the rest is for a reader. */
+function englishRule(said: string, sells: boolean): Rule {
   const core = said.replace(LEAD, "").trim();
   if (!core || CHANGE.test(core)) return { kind: "change" };
   if (DETAILS.test(core)) return { kind: "details" };
   if (POSTS.test(core)) return { kind: "posts" };
-  const shop = shopRuleOf(core);
+  const shop = shopRuleOf(core, sells);
   if (shop) return shop;
-  const quoted = QUOTED.exec(core);
-  if (quoted?.[1]) {
+  const quoted = quotedIn(core);
+  if (quoted) {
     // "says “Sold out”", "“Sold out” disappears": only the words, and what is to become of them.
-    const before = core.slice(0, quoted.index).trim(), after = core.slice(quoted.index + quoted[0].length).trim();
-    if (!before && GONE.test(after)) return { kind: "says", words: quoted[1], not: true };
-    if (!before && (!after || THERE.test(after))) return { kind: "says", words: quoted[1] };
-    for (const p of PATTERNS) if (!after && p.re.test(`${before} x`)) return { kind: "says", words: quoted[1], ...(p.not ? { not: true as const } : {}) };
+    const { words, before, after } = quoted;
+    if (!before && GONE.test(after)) return { kind: "says", words, not: true };
+    if (!before && (!after || THERE.test(after))) return { kind: "says", words };
+    for (const p of PATTERNS) if (!after && p.re.test(`${before} x`)) return { kind: "says", words, ...(p.not ? { not: true as const } : {}) };
     return { kind: "meaning" };
   }
   for (const p of PATTERNS) {
@@ -84,9 +99,9 @@ export function readRule(raw: unknown): Rule | null {
 
 // ------------------------------------------------------------------ looking for words
 
-/** Letters as they are compared: no case, no accents, one kind of quote, dash and space. */
-export const same = (s: string): string => s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[‘’‚‛′`´]/g, "'").replace(/[“”„«»″]/g, '"').replace(/[‐-―−]/g, "-").replace(/\s+/g, " ").trim();
-const LETTER = /[\p{L}\p{N}]/u, DENSE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+/** Letters as they are compared (core/letters.ts), with one kind of quote, dash and space. */
+export const same = (s: string): string => foldLetters(s).replace(/[‘’‚‛′`´]/g, "'").replace(/[“”„«»″]/g, '"').replace(/[‐-―−]/g, "-").replace(/\s+/g, " ").trim();
+const LETTER = new RegExp(IN_WORD, "u"), DENSE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
 
 /** Whether `words` stand in `text` (both through `same`) as whole words: "sale" is not in "wholesale". */
 function stands(text: string, words: string): boolean {

@@ -1,0 +1,52 @@
+# Watches in more languages
+
+What a watch understands without an AI service, beside English: the sentence a person writes, and the words, numbers and dates on the
+page. It belongs to the page watcher ([page-watch.md](page-watch.md)), the shop reader ([shop-prices.md](shop-prices.md)) and the
+offers to watch ([watch-offers.md](watch-offers.md)).
+
+**Mini itself is in English only.** It has no language setting, so there is no list of supported languages to follow. The languages here
+are those the shop reader already knew some words of (German, French, Spanish, Italian, Portuguese, Dutch) and the large ones of India:
+Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi and Urdu. What Mini says back stays in English.
+
+## The sentence
+
+`watch/core/askLanguages.ts` holds the words, `watch/core/askWords.ts` reads them, and `ruleOf` asks it when a sentence is no English one.
+
+* **A set of known words, not a pattern.** A verb stands first in Spanish, last in Hindi and in two parts in German. So each word is
+  looked up by what it does: carries nothing, names the page, a price, a change, a fall, the stock, a size, a time, "no longer". The set
+  gives the rule.
+* **One unknown word and it is left to a reader.** "Wenn der *blaue* Stuhl verfügbar ist" is not a watch on any stock. The same goes for
+  a rise, "more than", "by 200 rupees", a second condition, and a question ("Was hat sich geändert?"). A wrong watch is worse than none.
+* **Languages mix.** English words count in every language, Hindi is read in both its scripts, and an ending may be joined to a word of
+  another script: `price 1000 se kam ho to batao`, `stockல வந்தா சொல்லு`.
+* **Two languages that disagree about a sentence cancel each other out.**
+* **Words to look for need quotes** in these languages. Any style will do: “ ”, „ “, « », » «, ‹ ›, 「 」, ‘ ’.
+* **Numbers** may have Indian digits, `1.299,50`, `1 299 €`, `1,00,000`, हज़ार, লাখ or కోటి. টাকা and روپے name no one country, so such an
+  amount is in the money the page uses.
+* **An amount without a word for money** ("if it goes under 1500") is no price by itself. On a page that sells something the form offers it
+  as one, in English too.
+
+## The page
+
+* **Letters** (`core/letters.ts`). Accents are left out when words are compared, as before. The vowel signs of Indian scripts no longer are:
+  without them कम and काम were one word. Digits, the dot of ज़, and the letters Malayalam and Urdu have two codes for are one.
+* **Whole words.** Tamil, Malayalam, Kannada and Telugu join endings to a word. Words in quotes are still found only as they stand.
+
+## How sure each language is
+
+Nobody who speaks these languages has read the lists. The samples in `test-support/watchAsks.ts` were written apart from them, which
+catches gaps, not odd wording.
+
+| | Languages |
+| --- | --- |
+| Good | German, French, Spanish, Italian, Portuguese, Dutch, Hindi, Hindi in Latin letters |
+| Fair: the usual ways to say it | Bengali, Marathi, Tamil, Urdu, Telugu, Gujarati |
+| Plain wordings only | Kannada, Malayalam, Punjabi |
+| Not judged, so left out | Tamil, Telugu and other languages in Latin letters; Assamese, Odia, Nepali; right-to-left and East Asian languages other than Urdu |
+
+A sentence that is not understood is never lost: words in quotes work in every language, and a reader (the person's AI service) takes the rest.
+
+## Adding words
+
+Add a word to one list of its language and a sentence to the samples. A word that narrows, turns round or adds to what is meant must not go
+into `fill`. A test refuses a word that stands in two lists.
