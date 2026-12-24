@@ -239,7 +239,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 4 && printRow}
           {!long && fileRows}
           {!blank && onForSomeone && <MenuItem icon="file" disabled={!draft.trim()} onClick={() => { close(); setTimeout(onForSomeone, 0); }}>Make a page for someone…</MenuItem>}
-          <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
+          {!blank && <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>}
           {wait < 3 && makeRows}
           {!long && stickyRow}
           {!long && makeCardsRow}
