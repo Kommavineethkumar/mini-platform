@@ -80,9 +80,12 @@ export function requestIn(n: OrgNotification): Request | null {
 /** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
-  // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf);
-  return words.replace(/^@you\b[,:]?\s*/, "").replace(/: @you$/, "") || words || undefined;
+  // The row already says they wrote to the reader, so a leading "@you" only takes room. What is left starts like the sentence it now is,
+  // and so does the note of a hand-over, which was written after "over to you:".
+  const over = handedOver(n, me);
+  const words = plainWords((over ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf);
+  const rest = words.replace(/^@you\b[,:]?\s*/, ""), first = [...rest][0] ?? "";
+  return (rest === words && !(over && /^\p{Ll}+(?=[\s,.!?]|$)/u.test(rest)) ? rest : first.toUpperCase() + rest.slice(first.length)).replace(/: @you$/, "") || words || undefined;
 }
 
 /** A task's comment as the Portal answers it, or null for anything else. */
@@ -210,6 +213,9 @@ export function givenTarget(n: OrgNotification, task: TaskNow, comments: readonl
 /** Asking a teammate about a task the reader gave them. Closed once it is with somebody else. */
 export const heldTarget = (who: { id: string; name: string }, task: TaskNow): Target =>
   personOf(task.assignee) === who.id ? { to: who, reads: tells(who) } : { reads: "", closed: `${who.name} does not have this task any more.` };
+/** Asking a teammate again to look at something. Closed once they answered. */
+export const lookTarget = (who: { id: string; name: string }, answered: boolean): Target =>
+  answered ? { reads: "", closed: `${who.name} already answered this.` } : { to: who, reads: tells(who) };
 
 // ---------------------------------------------------------------- what is sent
 
