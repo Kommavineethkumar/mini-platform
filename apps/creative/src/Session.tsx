@@ -32,7 +32,7 @@ import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
-import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
+import { CardField, PASTE_CARDS, pastedCards, pasteGroup, pasteOffer } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
@@ -940,16 +940,19 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     if (shortcut) input.setAttribute("aria-keyshortcuts", "/");
     else input.removeAttribute("aria-keyshortcuts");
   }, [shortcut, readonly]);
-  // A paste of a few lines offers to add them as separate cards; typing after it, or sending, puts the offer away.
-  const [offer, setOffer] = useState<string[] | null>(null);
+  // A paste of several lines offers to add them as separate cards, a group at a time when the list is long; typing after
+  // it, or sending, puts the offer away. `cut`: the field could not hold the whole list, so sending adds the cards too
+  // rather than one card that stops mid-list. `more`: a group of this list is on the board already.
+  const [offer, setOffer] = useState<{ lines: string[]; cut: boolean; more?: boolean } | null>(null);
   const pasting = useRef(false);
   const onPaste = (e: ClipboardEvent) => {
     const input = field();
     const replacesDraft = input !== null && input.selectionStart === 0 && input.selectionEnd === input.value.length;
-    const lines = replacesDraft && !e.defaultPrevented ? pastedCards(e.clipboardData?.getData("text/plain") ?? "") : [];
-    const fits = lines.length >= PASTE_CARDS.min && lines.length <= PASTE_CARDS.max;
-    pasting.current = fits;
-    setOffer(fits ? lines : null);
+    const pasted = replacesDraft && !e.defaultPrevented ? e.clipboardData?.getData("text/plain") ?? "" : "";
+    const lines = pastedCards(pasted);
+    const list = lines.length >= PASTE_CARDS.min;
+    pasting.current = list;
+    setOffer(list ? { lines, cut: pasted.length > LIMITS.text } : null);
   };
   const onType = (v: string) => {
     if (pasting.current) pasting.current = false;
@@ -959,15 +962,19 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const addAll = () => {
     if (!offer) return;
     wrote.current = true;
-    for (const line of offer) onAdd(lane.id, line, about?.about);
+    const n = pasteGroup(offer.lines.length), rest = offer.lines.slice(n);
+    for (const line of offer.lines.slice(0, n)) onAdd(lane.id, line, about?.about);
     if (about) onAboutClear?.();
-    setOffer(null);
-    setText("");
+    // What is left of a long list stays in the field, and the offer goes on to its next group.
+    const left = rest.join("\n");
+    setOffer(rest.length > 0 ? { lines: rest, cut: left.length > LIMITS.text, more: true } : null);
+    setText(left.slice(0, LIMITS.text));
     field()?.focus();
   };
   const add = () => {
     const t = text.trim();
     if (t === "") return;
+    if (offer?.cut) { addAll(); return; }
     wrote.current = true;
     onAdd(lane.id, t, about?.about);
     if (about) onAboutClear?.();
@@ -1110,7 +1117,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
         <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
           <CardField
             ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : lane.add} placeholder={lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
-            offer={offer && <Button size="sm" onClick={addAll}>{`Add ${offer.length} cards`}</Button>}
+            offer={offer && <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button>}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
           {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
@@ -2552,6 +2559,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { for (const remove of off) remove?.(); retire(); };
   }, [room, opening.session, me.id]);
 
+  // Cards added in the same moment (a pasted list) keep the order they were given in: each is written a little later.
+  const lastAdd = useRef(0);
   const add = useCallback((lane: string, text: string, about?: CardAbout) => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
@@ -2559,7 +2568,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
     // or in a build session Build an app together's, whose stage points at parts too.
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
-    const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}) };
+    const at = Math.max(Date.now(), lastAdd.current + 1);
+    lastAdd.current = at;
+    const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}) };
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
     void track(r.update(id, card)).then(() => { if (addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
