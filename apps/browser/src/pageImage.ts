@@ -64,6 +64,9 @@ const live: PageImageDeps = {
   fail: (text) => { mini.ui.toastError(text); },
 };
 
+/** The moment of a press on this tab, for `readPageImage`. */
+export const pageMoment = (tabId: string): Moment | null => live.moment(tabId);
+
 /** The same page, address and visit as when the person pressed: a reload can replace the picture without changing the address. */
 function same(d: PageImageDeps, was: Moment): boolean {
   const now = d.moment(was.tabId);

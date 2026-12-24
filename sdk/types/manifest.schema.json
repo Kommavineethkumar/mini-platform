@@ -280,7 +280,8 @@
               "host.desktop",
               "skills.write",
               "shell.launcher",
-              "web.pdf"
+              "web.pdf",
+              "net.listen"
             ]
           },
           "reason": {
@@ -951,7 +952,8 @@
           "host.desktop",
           "skills.write",
           "shell.launcher",
-          "web.pdf"
+          "web.pdf",
+          "net.listen"
         ]
       },
       "type": "array",

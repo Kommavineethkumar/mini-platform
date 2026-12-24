@@ -99,7 +99,9 @@ describe("platform.team.item.done and platform.team.discussion.resolve", () => {
     expect(p.channels[0].messages.map((m) => m.body)).toEqual(["@{user:u_asha} over to you", "Top row finished"]);
     expect(talkEntry(p, "a")).toMatchObject({ count: 2, lastSeq: 2, last: ASHA });
     expect(talkEntry(p, "a")?.with).toBeUndefined();
+    expect(talkEntry(p, "a")?.done, "whoever handed it over is told who is done").toMatchObject({ by: ASHA, from: BEN, via: "Claude" });
     expect(await run("item.done", item("b"), p)).toEqual({ changed: true });
+    expect(talkEntry(p, "b")?.done, "taken back, not done").toBeUndefined();
     expect(p.channels, "no note, no discussion opened").toHaveLength(1);
     expect(await run("item.done", item("b", { note: "Again" }), p)).toEqual({ changed: false, note: "It is not with anyone." });
     expect(p.channels).toHaveLength(1);

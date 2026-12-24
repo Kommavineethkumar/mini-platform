@@ -142,12 +142,32 @@ it("alone, it gives the app as a file and shares with nobody", async () => {
   const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
   await open(alone);
-  expect(text()).toContain("Give Team lunch to someone outside");
-  expect(text()).toContain("never your records");
+  expect(text()).toContain("Share Team lunch as a file");
+  // Nothing about a team to someone who has none.
+  expect(text()).not.toMatch(/outside|workspace/);
+  expect([...document.querySelectorAll(".sha-list li")].map((l) => l.textContent)).toEqual([
+    "Press Save the file. You get Team lunch.minipkg in your downloads.", "Send that file to the person, for example by mail or chat.",
+    "In their Mini, they open Library, press More, then Install from file, and choose it.",
+  ]);
+  expect(text()).toContain("Your records are not in the file. Words written into the app itself are, so look the app over first.");
+  expect(text()).toContain("A file you have sent cannot be taken back.");
+  expect(document.querySelector('p[role="status"]')?.textContent).toBe("");
   await press("Save the file");
+  expect(document.querySelector('p[role="status"]')?.textContent).toBe("Team lunch.minipkg is in your downloads. Now send it to the person.");
   expect(saved).toHaveBeenCalledTimes(1);
   expect((saved.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe("Team lunch.minipkg");
   expect(calls).toEqual([]);
+});
+
+it("in a team, the file is one press away, says who it is for, and goes back", async () => {
+  await open();
+  await press("Send as a file");
+  expect(text()).toContain("Share Team lunch as a file");
+  expect(text()).toContain("For someone who is not in Sales. Anyone who has Mini can add the app from a file.");
+  expect(text()).toContain("Your records are not in the file, and nothing else from Sales is.");
+  expect(publish).not.toHaveBeenCalled();
+  await press("Back");
+  expect(text()).toContain("Who gets it");
 });
 
 it("a workspace with nobody else in it says so", async () => {

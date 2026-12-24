@@ -5,6 +5,7 @@ import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
 import { bringUpdateSpec, broughtBlock, readBotUpdates } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
+import { deepCopy } from "./copy";
 import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
 import { costPlatform, CostLimit, addCost, offCostLimit, onCostLimit, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
@@ -77,7 +78,7 @@ import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, 
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { UNSURE_CHOICES, afterCut, callAgain, helpersAfterCut, lookFirst, lookers, mayRepeat, unsureQuestion, wentOnLine, wentOnNote } from "./after-restart";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -474,7 +475,7 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   if (name === "bash_background") {
     const cmd = [str(i.command), ...(Array.isArray(i.args) ? i.args.map(String) : [])].filter(Boolean).join(" ");
-    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : "";
+    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : ", in this workspace only";
     return `Run in the background${reach}: ${clip(cmd || "a command")}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
   }
   if (name === "task_kill") return `Stop background task ${str(i.taskId)}?`;
@@ -3576,7 +3577,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const question = virtualApprovalPrompt(tu.name, input);
         const long = tooLongToAsk(question);
         if (long) return { type: "tool_result", toolUseId: tu.id, content: long, isError: true };
-        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
+        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Don't allow" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
         approvedVirtual.add(tu.id);
       }
@@ -3748,7 +3749,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return { type: "tool_result", toolUseId: tu.id, content: `Not run: this would ${need.what} on ${need.host}, a different site than where the task began (${guard.firstSite}), and Mini cannot ask the person here. Continue without it or tell the person what you could not do.`, isError: true };
       }
       const q: AskQuestion = {
-        prompt: `The agent wants to ${need.what} on ${need.host}, a different site than where this task began (${guard.firstSite}). Allow sensitive actions on ${need.host} for this task?`,
+        prompt: `Let the agent ${need.what} on ${need.host}? This task started on ${guard.firstSite}. Your yes also covers other steps on ${need.host} that send something or sign in, until this task ends.`,
         choices: [{ id: "allow", label: `Allow on ${need.host}` }, { id: "deny", label: "Don't allow" }],
         allowText: false,
       };
@@ -4580,7 +4581,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
     const cls = classifyError(failure);
-    const decision = shouldRetryError(cls, sameModelAttempt);
+    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
@@ -4724,6 +4725,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** What the model hears once when a cut-off run goes on, after the results of the turn it was cut off in. */
   let wentOn = "";
   if (input.resume?.resume) {
+    // Its helpers hold to the same doubts: the very same list, so an answer to one of them counts for all.
+    if (run.resume?.unsure) opts.unsure = run.resume.unsure;
     const at = Date.now(), gap = at - (input.resume.resume.cutAt ?? at);
     wentOn = wentOnNote(gap);
     run.segments.push({ type: "notice", kind: "info", text: wentOnLine(gap) });
@@ -5319,7 +5322,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       turnHeld = "";
       planGate?.batch(uses.map((u) => changeKey(u.name, resolveTool(tools, u.name), u.input)));
       const cutTitle = (use: ToolUse) => resolveTool(tools, use.name)?.title ?? toolNameWords(use.name);
-      const unsure = (steps: UnsureStep[]) => { if (run.resume && steps.length) run.resume.unsure = [...(run.resume.unsure ?? []), ...steps].slice(-20); };
+      const unsure = (steps: UnsureStep[]) => {
+        if (!run.resume || !steps.length) return;
+        run.resume.unsure = [...(run.resume.unsure ?? []), ...steps].slice(-20);
+        opts.unsure = run.resume.unsure;
+      };
       /** What became of a call that was sent before the run was cut off, found out without the person where that is possible. */
       const findAfterCut = async (use: ToolUse, pending: ResumeTool): Promise<Extract<ContentBlock, { type: "tool_result" }> | "run" | undefined> => {
         const result = (content: string, isError = false) => ({ type: "tool_result" as const, toolUseId: use.id, content, ...(isError ? { isError } : {}) });
@@ -5378,13 +5385,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       /** A step that may already have happened is not done a second time on the agent's word alone, in any mode. */
       const askBeforeRepeat = async (use: ToolUse): Promise<ContentBlock | undefined> => {
         const id = resolveTool(tools, use.name)?.id ?? virtualActionId(use.name);
-        const step = run.resume?.unsure?.find((u) => mayRepeat(u, id, use.input));
+        const doubts = run.resume?.unsure ?? opts.unsure;
+        const step = doubts?.find((u) => mayRepeat(u, id, use.input));
         if (!step) return undefined;
         if (step.left) return notRun(use, "Not run: the person said to leave this one out.");
         if (!p.ask) return notRun(use, "Not run: this may already have happened, and nobody is here to say. Leave it, and say so in your answer.");
         const { res } = await askPerson({ prompt: unsureQuestion(cutTitle(use), use.input), choices: UNSURE_CHOICES, allowText: false }, `Asked you: did "${cutTitle(use)}" happen?`, false);
         const choice = res?.status === "answered" ? res.choiceId : undefined;
-        if (choice === "retry" || choice === "done") run.resume!.unsure = run.resume!.unsure!.filter((u) => u !== step);
+        if (choice === "retry" || choice === "done") doubts!.splice(doubts!.indexOf(step), 1);
         else step.left = true;
         await saveRun();
         if (choice === "retry") return undefined;
@@ -5696,14 +5704,12 @@ function wordCount(s: string): number {
 }
 
 function structuredCopy<T>(v: T): T {
-  if (typeof globalThis.structuredClone === "function") {
-    try {
-      return globalThis.structuredClone(v);
-    } catch {
-      // Values carrying optional function fields cannot be structured-cloned; fall back to JSON cloning.
-    }
+  try {
+    return deepCopy(v);
+  } catch {
+    // Values carrying optional function fields cannot be copied as they are; JSON leaves those out.
+    return JSON.parse(JSON.stringify(v)) as T;
   }
-  return JSON.parse(JSON.stringify(v)) as T;
 }
 
 /** From how long a result is worth pointing back to, against the words that say so. */

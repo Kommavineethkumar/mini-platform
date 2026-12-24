@@ -27,12 +27,17 @@ r.sizes;      // [{ name: "M", n, u, stock, left? }]
 plansOn(page); // [{ plan: "Family", amount: 17900, currency: "INR", every: 1, unit: "month", intro?, tax?, each?, guessed? }]
 ```
 
+Another app asks the Browser: `browser.prices.read.v1` with `{ url }` answers `{ title, prices }`, where `prices` is what `plansOn` says of that
+public page. It is read without the person's cookies, once, and nothing is kept. A page that can't be read is the error `unavailable` with a
+`detail.reason` from [page-watch.md](page-watch.md), `blocked` among them for a site the organisation does not allow, or one the page
+sends on to; `conflict` means that Mini is busy with other pages, so ask again later.
+
 | Input (`ShopPage`) | |
 | --- | --- |
 | `url` | The address after redirects. Settles whose "$", "Rs" or "kr" it is, and which variant ("?variant=2") is shown |
 | `lines` | The words people see, one line for each part of the page |
 | `data` | JSON-LD as written, or schema.org objects |
-| `lang`, `title`, `heading`, `meta`, `struck`, `sizes` | Optional. Each settles more; an open tab gives all of them (`shopScript`, `shopPage` in `shopScript.ts`) |
+| `lang`, `title`, `heading`, `meta`, `struck`, `sizes` | Optional. Each settles more; an open tab gives all of them (`shopScript`, `shopPage` in `shopScript.ts`), and a page fetched as text most of them (`Reading.shop`, from `watch/core/shopHtml.ts`) |
 
 Everything in it is a stranger's text. Draw names and quotes as text; nothing in them is ever followed.
 

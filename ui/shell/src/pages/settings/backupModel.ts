@@ -1,5 +1,5 @@
 // Settings, Privacy and data: the words and choices of a backup, a restore and its undo. Pure (tested in backupModel.test.ts).
-import type { RestoreChoice, RestorePreview, RestoreReport, RestoreSectionName, RestoreUndoInfo, RestoreUndone } from "../../api/client";
+import type { AutoBackupStatus, RestoreChoice, RestorePreview, RestoreReport, RestoreSectionName, RestoreUndoInfo, RestoreUndone } from "../../api/client";
 
 const DAY_MS = 86_400_000;
 /** After this long the backup row says it is time for a new one. */
@@ -25,6 +25,31 @@ export function lastBackupLine(at: number | null, now: number): string {
   return sentences([`Last backup: ${when}.`, days > BACKUP_OLD_DAYS && "It may be time for a new one."]);
 }
 
+const clock = (at: number, locale?: string) => new Date(at).toLocaleTimeString(locale, { timeStyle: "short" });
+
+/** "Last automatic backup: today, 09:12, in Backups. Next: tomorrow." */
+export function autoBackupLine(s: AutoBackupStatus, now: number, locale?: string): string {
+  if (!s.on) return "Mini can save an encrypted backup in a folder you choose, every day or every week.";
+  const { last } = s;
+  if (s.running && !last) return "Making the first backup now.";
+  if (!last) return s.problem ? "No automatic backup yet." : `The first backup is made soon, in ${s.folderName}.`;
+  const days = daysBetween(last.at, now);
+  const day = days === 0 ? "today" : days === 1 ? "yesterday" : new Date(last.at).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return sentences([
+    `Last automatic backup: ${day}, ${clock(last.at, locale)}, in ${last.folderName}.`,
+    last.vault === "locked" && "Your vault was locked, so it is not in it.",
+    !s.problem && s.nextAt !== null && `Next: ${nextDay(s.nextAt, now, locale)}.`,
+  ]);
+}
+function nextDay(at: number, now: number, locale?: string): string {
+  if (at <= now) return "soon";
+  const days = daysBetween(now, at);
+  return days === 0 ? "later today" : days === 1 ? "tomorrow" : new Date(at).toLocaleDateString(locale, days < 7 ? { weekday: "long" } : { day: "numeric", month: "short" });
+}
+
+/** Trouble that a new try cannot mend: something has to be entered first. */
+export const needsSecret = (s: AutoBackupStatus): boolean => s.problem?.reason === "recovery_key_changed" || s.problem?.reason === "key_missing";
+
 /** "24 Dec, 14:10", in the order and clock of the person's own language. */
 export const dayAndTime = (at: number, locale?: string) => new Date(at).toLocaleString(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -44,12 +69,21 @@ export function undoneLine(r: RestoreUndone): string {
   ]);
 }
 
-/** The workspaces a restore adds: nobody looks for their notes in another workspace unasked. `did` once it has happened. */
-export function workspaceLine(w: { names?: string[] } | undefined, did = false): string | undefined {
+const OFFERED = 3;
+/** The workspaces a restore added, to switch to with a button. None when there are too many for a row of buttons. */
+export function restoredWorkspaces(r: RestoreReport): { id: string; name: string }[] {
+  const { names = [], ids = [] } = r.workspaces ?? {};
+  return names.length > OFFERED ? [] : names.flatMap((name, i) => { const id = ids[i]; return id ? [{ id, name }] : []; });
+}
+
+/** The workspaces a restore adds: nobody looks for their notes in another workspace unasked. `did` once it has happened; `offered`
+ *  when buttons that switch to them stand beside it. */
+export function workspaceLine(w: { names?: string[] } | undefined, did = false, offered = false): string | undefined {
   const names = w?.names ?? [];
   if (!names.length) return undefined;
   const more = names.length - 3;
   const what = names.length === 1 ? `the workspace ${names[0]}` : `the workspaces ${names.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  if (offered) return `Added ${what}.`;
   return `${did ? "Added" : "Adds"} ${what}. Switch workspaces at the top of the sidebar to see what is in ${names.length === 1 ? "it" : "them"}.`;
 }
 
@@ -136,7 +170,7 @@ export function restoreSummary(r: RestoreReport): string {
     replaced > 0 && `Replaced ${count(replaced, "older entry", "older entries")}.`,
     kept > 0 && `${count(kept, "entry differs and stays", "entries differ and stay")} as ${kept === 1 ? "it was" : "they were"} here.`,
     ...(r.kv?.appsLeftOut ?? []).map((l) => l.why),
-    workspaceLine(r.workspaces, true),
+    workspaceLine(r.workspaces, true, restoredWorkspaces(r).length > 0),
   ]);
 }
 

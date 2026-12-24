@@ -2040,6 +2040,8 @@ export type RunOwnerView = "panel" | "main" | "worker";
 export interface UnsureStep { action: string; title: string; input: unknown; at: number; left?: true }
 /** How a call the host has a receipt for went (CONTRACT "Invoke body"). */
 export interface CallOutcome { state: "not_started" | "running" | "done" | "unknown"; outcome?: "ok" | "error"; errorCode?: string; startedAt?: number }
+/** `unsure`: for a helper, the steps of its parent that may already have happened (`ResumePoint.unsure`). */
+export interface RunOptions { unsure?: UnsureStep[] }
 export interface AgentPlatform {
   /** How this run's own call with that retry key went, asked without sending it again. Undefined when the host cannot tell. */
   callOutcome?(task: string, idempotencyKey: string): Promise<CallOutcome | undefined>;

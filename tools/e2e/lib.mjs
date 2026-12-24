@@ -359,3 +359,23 @@ export async function openLabsMore(page) {
   const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
   for (let n = await closed.count(); n > 0; n--) await closed.first().click();
 }
+
+/**
+ * A row of the Browser's More menu, which is open already: `scope` is the page (the top bar's menu) or the app's frame (its own). A row
+ * that is not in sight waits behind "More…", and most of those in a named group (docs/design/browser-menus.md), so each group is opened
+ * in turn until the row is there. Answers undefined when the menu does not have it.
+ */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function browserMenuRow(scope, name) {
+  const row = scope.getByRole("menuitem", { name }), more = scope.getByRole("menuitem", { name: "More…", exact: true });
+  const there = async () => (await row.count()) > 0;
+  if (await there()) return row.first();
+  if (await more.count()) { await more.first().click(); await sleep(300); }
+  if (await there()) return row.first();
+  for (const id of await scope.locator("[data-menu-group]").evaluateAll((all) => all.map((g) => g.getAttribute("data-menu-group")))) {
+    const head = scope.locator(`[data-menu-group="${id}"] > [aria-expanded]`);
+    if ((await head.getAttribute("aria-expanded")) !== "true") { await head.click(); await sleep(150); }
+    if (await there()) return row.first();
+  }
+  return undefined;
+}
