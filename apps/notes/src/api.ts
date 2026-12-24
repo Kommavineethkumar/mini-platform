@@ -2,6 +2,7 @@
 import { mini } from "@mini/sdk";
 import type { AgentAccess, NoteKind, NotesActions } from "./core";
 import type { AddInput } from "./bring/model";
+import type { WorkCheckInput, WorksAddInput } from "./highlights/serve";
 
 // region client
 const notes = mini.typed<NotesActions>();
@@ -32,6 +33,8 @@ export const api = {
   /** Notes from other tools (bring/): which are here already and what the last import was, add some, take the last import back. */
   importCheck: (marks: string[], expectedWorkspace?: string) => notes.call("notes.import.check.v1", { marks, expectedWorkspace }),
   importAdd: (input: AddInput) => notes.call("notes.import.add.v1", input),
+  highlightsCheck: (input: WorkCheckInput) => notes.call("notes.highlights.check.v1", input),
+  highlightsAdd: (input: WorksAddInput) => notes.call("notes.highlights.add.v1", input),
   importUndo: (id: string, expectedWorkspace?: string) => notes.call("notes.import.undo.v1", { import: id, expectedWorkspace }),
   /** Every note as files that import brings back exactly, a piece at a time. */
   exportAll: (cursor?: string) => notes.call("notes.export.all.v1", cursor ? { cursor } : {}),

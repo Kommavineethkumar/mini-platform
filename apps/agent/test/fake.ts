@@ -1,3 +1,4 @@
+import { forgetTroubles } from "../src/core/backup-model";
 import { OPEN_ITEMS } from "../src/core/unresolved";
 import { MemoryKv } from "../src/core/store";
 import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, RunContext, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
@@ -52,6 +53,7 @@ export class FakePlatform implements AgentPlatform {
   private t = 1_000;
 
   constructor(opts: { actions?: ActionInfo[]; script?: Script[]; invoke?: FakePlatform["invokeImpl"] } = {}) {
+    forgetTroubles(); // a model that failed in one test is not down in the next
     this.actions = opts.actions ?? [];
     this.script = opts.script ?? [];
     this.invokeImpl = opts.invoke ?? ((a) => ({ status: "ok", output: { ok: true, action: a }, invocation: "inv" }));

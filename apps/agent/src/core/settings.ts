@@ -119,6 +119,12 @@ function backgroundBudget(v: unknown): number {
   return Math.max(n, 0); // 0 or less: off
 }
 
+/** The backup model of a run: the bot's own, else the person's for every chat. */
+export const backupOptions = (own: string | undefined, setting: string | undefined): { fallbackModel?: string } => {
+  const model = own?.trim() || setting?.trim();
+  return model ? { fallbackModel: model } : {};
+};
+
 export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
   const s = raw ?? {};
   const steps = num(s.maxSteps);

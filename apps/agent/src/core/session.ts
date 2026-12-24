@@ -457,6 +457,10 @@ export class AgentSession {
     return this.drainP;
   }
 
+  /** Whether the run in this session can still be moved to another model, and the move (`Control.useModel`). */
+  get running() { return !!this.ctl && this.state.running; }
+  useModel(m: { provider?: string; model: string }) { this.ctl?.useModel(m); }
+
   resumeRun() {
     this.ctl?.resume();
     if (this.state.pauseRequested) this.set({ pauseRequested: false });
@@ -517,6 +521,7 @@ export class AgentSession {
         ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
         ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
         ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
+        ...(bot.botFallbackModel ? { fallbackModel: bot.botFallbackModel } : {}),
       };
     }
     return q.reviewedGoalRoute
