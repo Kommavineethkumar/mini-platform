@@ -77,6 +77,21 @@ describe("following", () => {
     expect([...f.schedules.values()]).toEqual([expect.objectContaining({ id: "refresh", action: "articles.refresh.v1", every: "1h", input: {} })]);
   });
 
+  it("brings many sites quietly: one new post of each at most, and none that is not fresh", async () => {
+    const web: Record<string, string> = { "https://today.example/f": rss([{ n: 3, daysAgo: 0.2 }, { n: 2, daysAgo: 0.5 }, { n: 1, daysAgo: 1 }]), "https://week.example/f": rss(many(4).map((p) => ({ ...p, daysAgo: p.daysAgo + 3 }))), "https://undated.example/f": rss([{ n: 1 }, { n: 2 }]) };
+    const f = fake({ web });
+    for (const feed of Object.keys(web)) await f.worker["articles.site.follow.v1"]({ feed, quiet: true }, f.ctx);
+    const sites = (await f.worker["articles.sites.list.v1"]({}, f.ctx)).sites;
+    const today = sites.find((s) => s.feed === "https://today.example/f");
+    expect((await listed(f)).map((p) => [p.siteId, p.title])).toEqual([[today?.id, "Post 3"]]);
+    expect(await listed(f, "site", today?.id)).toHaveLength(3);
+    // What it publishes from now on comes in as new, like that of any other site.
+    web["https://week.example/f"] = rss([{ n: 9, daysAgo: 0 }, ...many(4).map((p) => ({ ...p, daysAgo: p.daysAgo + 3 }))]);
+    f.web["https://week.example/f"] = web["https://week.example/f"];
+    await f.worker["articles.refresh.v1"]({ force: true }, f.ctx);
+    expect(titles(await listed(f)).sort()).toEqual(["Post 3", "Post 9"]);
+  });
+
   it("follows a site once, by any spelling of its address", async () => {
     const { f, site } = await setUp();
     const again = await f.worker["articles.site.follow.v1"]({ feed: "http://www.river.example/feed/" }, f.ctx);

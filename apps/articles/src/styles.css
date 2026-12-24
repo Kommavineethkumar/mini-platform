@@ -205,3 +205,31 @@ body { overflow: hidden; }
 .keys { margin: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
 .keys > div { display: grid; grid-template-columns: 76px 1fr; align-items: center; }
 .keys dt { display: flex; gap: var(--sp-1); } .keys dd { margin: 0; color: var(--ink2); }
+
+/* ------------------------------------------------------------------ bringing sites from another reader */
+.bring { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); }
+.bring-drop { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); padding: var(--sp-8) var(--sp-4) var(--sp-6); text-align: center; border: 1px dashed var(--hair3); border-radius: var(--r-xl); color: var(--muted); transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.bring-drop[data-over] { background: var(--a-drop); border-color: var(--a-drop-edge); color: var(--ink); }
+.bring-small { font-size: var(--fs-sm); color: var(--muted); }
+.bring-paste { display: flex; flex-direction: column; align-items: start; gap: var(--sp-25); padding-top: var(--sp-2); }
+.bring-paste > div { width: 100%; }
+.bring-found { font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); }
+.bring-found:focus { outline: none; }
+.bring-note { color: var(--muted); padding-top: var(--sp-1); text-wrap: pretty; }
+.bring-limit { display: flex; gap: var(--sp-2); margin-block: var(--sp-1); color: var(--ink2); }
+.bring-limit > svg { flex: none; height: 1lh; }
+.bring-all { margin: 0 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); }
+.bring-list { list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); overflow-wrap: anywhere; }
+.bring-list .mini-check { line-height: var(--lh); }
+.bring-list .mini-check > span:last-child { min-width: 0; }
+.bring-sub { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.bring-here { display: flex; gap: var(--sp-2); line-height: var(--lh); color: var(--muted); }
+.bring-here > svg { flex: none; width: 16px; height: 1lh; } /* style-ok: as wide as the box of a checkbox, so the names line up */
+.bring-missed { line-height: var(--lh); color: var(--ink); }
+.bring-line { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) var(--sp-4) var(--sp-1) var(--edge); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.bring-line > .mini-pline { position: absolute; inset: auto 0 0; }
+/* The words have the line to themselves; what can be done about it is under them. */
+.side > .bring-end { flex: none; flex-wrap: wrap; column-gap: var(--sp-2); row-gap: 0; padding: var(--sp-1) var(--sp-4) var(--sp-2) var(--edge); background: none; }
+.bring-end > .mini-banner-text { flex-basis: 60%; }
+.bring-end > .mini-banner-actions { order: 1; flex-basis: 100%; max-width: none; justify-content: flex-start; padding-inline-start: calc(14px + var(--sp-2)); } /* style-ok: the 14px mark before the words */
+.welcome .btn + .btn { margin-top: calc(-1 * var(--sp-1)); }

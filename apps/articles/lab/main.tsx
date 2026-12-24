@@ -7,7 +7,11 @@ import { useEffect, useState } from "preact/hooks";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
 import "./lab.css";
+import { BROUGHT } from "./lists";
 import { fake, query } from "./mini";
+
+// For the scripts that take pictures of it: a list to paste.
+Object.assign(window, { BROUGHT });
 
 const again = (change: Record<string, string>) => { const q = new URLSearchParams(location.hash.slice(1)); for (const [k, v] of Object.entries(change)) if (v) q.set(k, v); else q.delete(k); location.hash = q.toString(); location.reload(); };
 function Lab() {

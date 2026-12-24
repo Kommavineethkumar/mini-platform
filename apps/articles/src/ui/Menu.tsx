@@ -3,7 +3,7 @@ import { Button, IconButton, Popover } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 
-const WIDTH = 236;
+const WIDTH = 268;
 export function MoreMenu({ label = "More", text, children }: { label?: string; /** Written on the button instead of the three dots, where a second menu is near. */ text?: string; children: (close: () => void) => ComponentChildren }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const close = () => setAt(null);
