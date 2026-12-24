@@ -78,7 +78,7 @@ import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView, focusHome } from "./focusReturn";
-import { madeNotice, readQuickMade, type QuickMade } from "./palette/quickAddMade";
+import { madeNotice, readQuickMade, sayStarts, type QuickMade } from "./palette/quickAddMade";
 import { showForAction } from "./showForAction";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
@@ -774,6 +774,7 @@ export async function runDispatchedAction(actionId: string, input: Record<string
   let r: InvokeResponse;
   const owner = apps.peek().find((x) => x.manifest.actions?.some((a) => a.id === actionId));
   if (owner) showForAction({ appId: owner.id, id: actionId });
+  sayStarts(opts.made);
   try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);

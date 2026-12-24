@@ -27,7 +27,7 @@ import { noteProjectBarMove } from "./projectMoves";
 import { noteStainBarRename } from "./stainRenames";
 import { barUndo, barUndoAsk, forgetBarUndo, recordBarUndo, undoAction, type BarUndo } from "./palette/barUndo";
 import { isRisky, riskSentence } from "./palette/barRows";
-import { madeNotice, type QuickMade } from "./palette/quickAddMade";
+import { madeNotice, sayStarts, type QuickMade } from "./palette/quickAddMade";
 import { showForAction } from "./showForAction";
 
 /**
@@ -134,6 +134,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
     // Before the call, so the person sees the app at once and its page there is the one that answers.
     if (opts.viaBar && !opts.undoId) showForAction(a);
     const session = opts.viaBar && labBar.peek() && labBarAnswers.peek() ? answerSession : null;
+    sayStarts(opts.made);
     const r = await api.invoke({ action: a.id, input });
     // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
     if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);

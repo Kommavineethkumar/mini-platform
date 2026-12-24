@@ -1,20 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
-import { ADDRESS_ID, SNOOZE_LINK, isLinkRow, linkOf, linkRows, linkVerb, pickForm, readLink, readUntil, rowFromPick, snoozeRows } from "./linkChoices";
+import { ADDRESS_ID, SNOOZE_LINK, WATCH_LINK, type WatchRow, isLinkRow, linkOf, linkRows, linkVerb, pickForm, readLink, readUntil, readWatch, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows } from "./linkChoices";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 /** A Thursday. */
 const NOW = at(2026, 12, 24, 11, 20);
 const SNOOZE = { id: SNOOZE_LINK, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local" } as unknown as ActionInfo;
+const WATCH = { id: WATCH_LINK, appId: "dev.mini.browser", appName: "Browser", title: "Watch a page", sideEffect: "external" } as unknown as ActionInfo;
 const URL_ = "https://example.com/plans";
 const rows = (typed: string, actions = [SNOOZE]) => { const ask = readLink(typed); return ask ? linkRows(ask, actions, NOW) : []; };
 const titles = (typed: string, actions?: ActionInfo[]) => rows(typed, actions).map((r) => r.title);
 
 describe("a link in the launcher", () => {
   it("is a web address alone, or a job and a web address", () => {
-    expect(readLink(` ${URL_} `)).toEqual({ url: URL_, job: null, when: "" });
-    expect(readLink(`snooze ${URL_}`)).toEqual({ url: URL_, job: "snooze", when: "" });
-    expect(readLink(`Snooze ${URL_} until friday 9am`)).toEqual({ url: URL_, job: "snooze", when: "until friday 9am" });
+    expect(readLink(` ${URL_} `)).toEqual({ url: URL_, job: null, rest: "" });
+    expect(readLink(`snooze ${URL_}`)).toEqual({ url: URL_, job: "snooze", rest: "" });
+    expect(readLink(`Snooze ${URL_} until friday 9am`)).toEqual({ url: URL_, job: "snooze", rest: "until friday 9am" });
   });
   it("is nothing else: a sentence with a link, another kind of address, a word", () => {
     for (const t of [`lunch tomorrow 1pm ${URL_}`, `${URL_} is nice`, "javascript:alert(1)", "file:///etc/hosts", "mini://open?app=x", "snooze", "snooze friday", "snooze javascript:alert(1)", "example.com"]) expect(readLink(t), t).toBeNull();
@@ -25,8 +26,8 @@ describe("a link in the launcher", () => {
   });
   it("gives the action the link and the moment, and nothing more", () => {
     const r = linkOf(rows(URL_)[1]);
-    expect(r).toMatchObject({ do: "run", action: SNOOZE, input: { url: URL_, until: new Date(at(2026, 12, 25, 9)).toISOString() }, made: { kind: "link", appId: "dev.mini.browser", made: "Snoozed until tomorrow at 9:00 AM: example.com/plans" } });
-    expect(Object.keys(r?.do === "run" ? r.input : {})).toEqual(["url", "until"]);
+    expect(r).toMatchObject({ do: "snooze", action: SNOOZE, input: { url: URL_, until: new Date(at(2026, 12, 25, 9)).toISOString() }, made: { kind: "link", appId: "dev.mini.browser", made: "Snoozed until tomorrow at 9:00 AM: example.com/plans" } });
+    expect(Object.keys(r?.do === "snooze" ? r.input : {})).toEqual(["url", "until"]);
   });
   it("only opens it when the Browser cannot snooze a link", () => {
     expect(titles(URL_, [])).toEqual(["Open example.com/plans"]);
@@ -36,7 +37,7 @@ describe("a link in the launcher", () => {
     expect(titles(`snooze ${URL_}`)).toEqual(["Snooze until tomorrow at 9:00 AM", "Snooze until 8:00 PM", "Snooze until Saturday at 9:00 AM", "Snooze until Monday at 9:00 AM", "Choose when it comes back…", "Open example.com/plans"]);
   });
   it("offers one moment once: on a Friday the weekend is tomorrow", () => {
-    const until = snoozeRows(URL_, [SNOOZE], at(2026, 12, 25, 10)).map((r) => linkOf(r)).flatMap((r) => (r?.do === "run" ? [r.until] : []));
+    const until = snoozeRows(URL_, [SNOOZE], at(2026, 12, 25, 10)).map((r) => linkOf(r)).flatMap((r) => (r?.do === "snooze" ? [r.until] : []));
     expect(new Set(until).size).toBe(until.length);
   });
   it("snoozes until the time that was typed, and asks when it could not read one", () => {
@@ -61,6 +62,44 @@ describe("a link in the launcher", () => {
     expect(all.every(isLinkRow)).toBe(true);
     expect(isLinkRow({ id: "verb:note", kind: "verb", title: "" })).toBe(false);
     expect(all.flatMap((r) => { const l = linkOf(r); return l ? [linkVerb(l)] : []; })).toEqual(["snooze it", "snooze it", "snooze it", "snooze it", "choose a time"]);
+  });
+});
+
+describe("watching a link", () => {
+  const both = [SNOOZE, WATCH], of = (typed: string) => linkOf(rows(typed, both)[0]) as WatchRow;
+  it("stands under opening it once the watcher is here; what this person uses more takes its place", () => {
+    expect(titles(URL_, both)).toEqual(["Open example.com/plans", "Watch this page for changes"]);
+    const ask = readLink(URL_);
+    if (!ask) throw new Error("not a link");
+    expect(linkRows(ask, both, NOW, new Map([[`action:${SNOOZE_LINK}`, 3], [`action:${WATCH_LINK}`, 1]])).map((r) => r.title)).toEqual(["Open example.com/plans", "Snooze until tomorrow at 9:00 AM"]);
+  });
+  it("reads what to look for and how often", () => {
+    expect(readWatch("")).toEqual({ ask: "", every: "hour" });
+    expect(readWatch("daily")).toEqual({ ask: "", every: "day" });
+    expect(readWatch("when it says “Book now” every week")).toEqual({ ask: "when it says “Book now”", every: "week" });
+    expect(readWatch("when every seat is sold")).toEqual({ ask: "when every seat is sold", every: "hour" });
+    expect(of(`watch ${URL_} when it says "Sold out" every day`).input).toEqual({ url: URL_, ask: 'when it says "Sold out"', every: "day" });
+    expect(of(`watch ${URL_}`).input).toEqual({ url: URL_, every: "hour" });
+  });
+  it("says what will happen before it starts, and asks for the AI service only where it is needed", () => {
+    const plain = watchQuestion(of(`watch ${URL_}`), null);
+    expect(plain).toEqual({ sentence: "Mini looks at this page on example.com every hour, as a visitor who is not signed in, for 90 days or until you stop it. It tells you when something on it changes.", input: { url: URL_, every: "hour" } });
+    const words = of(`watch ${URL_} when tickets go on sale`);
+    expect(watchQuestion(words, { means: "Tells you when the page says “x”.", needsModel: false, modelReady: null })).toMatchObject({ input: words.input });
+    const model = watchQuestion(words, { means: "Reads the page for “x”, with your AI service.", needsModel: true, modelReady: true });
+    expect(model).toMatchObject({ sentence: expect.stringMatching(/The page’s text goes to that service\.$/), input: { ...words.input, allowModel: true } });
+    expect(watchQuestion(words, { means: "x", needsModel: true, modelReady: false })).toMatch(/^This needs an AI service/);
+    expect(watchQuestion(words, null)).toBe("Mini could not read what to look for. Try other words.");
+  });
+  it("takes both from the form too", () => {
+    const r = of(`watch ${URL_}`);
+    expect(watchForm(r).values).toEqual({ ask: "", every: "hour" });
+    expect(linkOf(watchFromForm(r, { ask: " any news ", every: "month" }))).toMatchObject({ ask: "any news", every: "month", input: { url: URL_, ask: "any news", every: "month" } });
+  });
+  it("never keeps a link that may sign someone in", () => {
+    expect(watchRows(`${URL_}?token=abc`, both)).toEqual([]);
+    expect(linkOf(rows(`watch ${URL_}?token=abc`, both)[0])?.do).toBe("say");
+    expect(titles(`watch ${URL_}`, [SNOOZE])).toEqual(["Open example.com/plans"]);
   });
 });
 

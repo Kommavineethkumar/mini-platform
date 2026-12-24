@@ -86,7 +86,7 @@ import { AGENT_APP, CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hit
 import { activeTeamScope } from "../state/itemDiscussions";
 import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
-import { ADDRESS_GROUP_KEY, ADDRESS_ID, isLinkRow, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows } from "./palette/linkChoices";
+import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
@@ -1203,7 +1203,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // So does a web address, which used to be offered only as words to ask about or search for.
     // With it stands the best thing to do with the page without opening it (palette/linkChoices.ts); the rest are in its Actions.
     const pastedLead: PaletteGroup[] = webLink
-      ? [{ kind: "web", key: ADDRESS_GROUP_KEY, title: "Address", items: linkRows(webLink, actions, Date.now()) }]
+      ? [{ kind: "web", key: ADDRESS_GROUP_KEY, title: "Address", items: linkRows(webLink, actions, Date.now(), usage) }]
       : linkItem
       ? [{ kind: linkItem.kind, key: LINK_GROUP_KEY, title: LINK_GROUP_TITLE, items: [linkItem] }]
       : pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
@@ -1837,21 +1837,34 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const own = linkOf(it), url = own?.url ?? (it.id === ADDRESS_ID ? (it.data as { url: string }).url : null);
     if (!url || own?.do === "say") return [];
     const act = (r: PaletteItem): RowAction => ({ id: r.id, title: r.title, icon: r.icon, run: () => run(r, { fromList: true }) });
-    const times = snoozeRows(url, actions, Date.now());
+    const times = snoozeRows(url, actions, Date.now()), watch = watchRows(url, actions)[0], w = own?.do === "watch" ? own : linkOf(watch);
     return [
-      ...(times[0] && own?.do !== "run" ? [act(times[0])] : []),
-      ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
+      ...(watch && own?.do !== "watch" ? [act(watch)] : []),
+      ...(w?.do === "watch" ? [{ id: "watch-for", title: "Watch for something on it…", icon: "eye", keywords: ["tell me when", "notify", "how often", "daily", "weekly"], ...(own?.do === "watch" ? { key: "Tab" } : {}), run: () => watchFor(w) }] : []),
+      ...(times[0] && own?.do !== "snooze" ? [act(times[0])] : []),
+      ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], ...(own?.do === "snooze" ? { key: "Tab" } : {}), run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
     ];
   };
-  const pickLinkTime = (it: PaletteItem | undefined) => {
-    const r = linkOf(it);
-    if (!r || r.do === "say") return;
-    push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now()), submit: "Snooze it", done: (given) => {
-      const next = rowFromPick(r, given, Date.now());
-      if (typeof next === "string") return next;
-      run(next, { fromList: true });
-    } });
+  const pickLinkTime = (r: { url: string; action: ActionInfo }) => push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now()), submit: "Snooze it", done: (given) => {
+    const next = rowFromPick(r, given, Date.now());
+    if (typeof next === "string") return next;
+    run(next, { fromList: true });
+  } });
+  /** The one question before a page is watched. Words of the person's own are read by the watcher first, which sets nothing up. */
+  const askWatch = async (r: WatchRow): Promise<string | null> => {
+    let plan: WatchPlan | null = null;
+    if (r.ask) {
+      try { const a = await api.invoke({ action: WATCH_PLAN, input: { ask: r.ask } }); plan = a.status === "ok" ? (a.output as WatchPlan | null) : null; } catch { /* said below */ }
+      if (!mounted.current) return null;
+    }
+    const next = watchQuestion(r, plan);
+    if (typeof next === "string") return next;
+    push({ kind: "ask", title: "Watch a page", icon: "eye", appId: r.action.appId, sentence: next.sentence, submit: "Watch it", done: () => run({ id: "link-do:watch", kind: "verb", title: "", data: { ...r, input: next.input } }, { asked: true }) });
+    return null;
   };
+  const watchFor = (r: WatchRow) => push({ kind: "form", title: "Watch a page", icon: "eye", appId: r.action.appId, note: shortAddress(r.url), ...watchForm(r), submit: "Go on", done: (given) => askWatch(linkOf(watchFromForm(r, given)) as WatchRow) });
+  /** Tab on a link's row: its time, or what to look for. */
+  const linkDetails = (it: PaletteItem | undefined) => { const r = linkOf(it); if (r?.do === "watch") watchFor(r); else if (r && r.do !== "say") pickLinkTime(r); };
 
   /** Put an example of "What you can type" in the field, as if it had been typed. */
   const tryExample = (e: Example) => { setSel(0); placeFilter.typed(e.text); setSaid(`${e.text} is in the field.`); input.current?.focus(); };
@@ -1930,7 +1943,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // A web link's own rows: one that needs a time asks for it, and one that says why it cannot be done does nothing.
     const ofLink = linkOf(item);
     if (ofLink?.do === "say") { setSaid(`Nothing was snoozed. ${ofLink.says}`); return; }
-    if (ofLink?.do === "pick") { pickLinkTime(item); return; }
+    if (ofLink?.do === "pick") { pickLinkTime(ofLink); return; }
+    if (ofLink?.do === "watch" && !opts.asked) { void askWatch(ofLink).then((no) => { if (no) toast(no, { icon: "warn" }); }); return; }
     // A Mini link: open what it names (the main window does the opening), or nothing when Mini cannot use it.
     if (item.id === LINK_MISS_ID) { setSaid("Nothing opens from that link."); return; }
     if (item.id === LINK_ROW_ID) {
@@ -2083,7 +2097,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const made = quickOf(item);
         if (made?.ask) { changeQuick(item); return; }
         const kept = cityOfferOf(item);
-        const quickSaid = kept ? cityMade(kept) : made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : ofLink?.do === "run" ? ofLink.made : undefined;
+        const quickSaid = kept ? cityMade(kept) : made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : linkMade(ofLink);
         // A quick verb's action that sends data out or deletes asks once first, as its own row would (SRC-06).
         if (!opts.asked && isRisky(d.action)) {
           setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: made?.label ?? `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
@@ -2265,7 +2279,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && cur && quickOf(cur)) { e.preventDefault(); changeQuick(cur); }
-    else if (e.key === "Tab" && !e.shiftKey && linkCur && linkCur.do !== "say") { e.preventDefault(); pickLinkTime(cur); }
+    else if (e.key === "Tab" && !e.shiftKey && linkCur && linkCur.do !== "say") { e.preventDefault(); linkDetails(cur); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); focusField(firstField.current); }
     else if (e.key === "Tab" && !e.shiftKey && canNarrow(cur)) { e.preventDefault(); setClue(true); }
   };
@@ -2318,7 +2332,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       : fields.length > 0 && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>,
     walk.into(cur) && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> look inside</span>,
     quickCur && !quickCur.ask && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> change it first</span>,
-    linkCur?.do === "run" && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> choose a time</span>,
+    linkCur && linkCur.do !== "pick" && linkMore(linkCur) && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {linkMore(linkCur)}</span>,
     reelOn && <span class="pal-tip"><Kbd>{`${formatShortcut("Alt+Up")}↓`}</Kbd> where to look</span>,
     agent && q.trim() && cur?.kind !== "agent" && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent</span>,
     picks.canPick(cur) && <span class="pal-tip"><Kbd>{formatShortcut("Shift+Down")}</Kbd> pick several</span>,
@@ -2500,7 +2514,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
       {(() => { const w = standalone ? undefined : widgetOfCommand((cur.data as { command?: string } | undefined)?.command); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
       <ThingDetail it={cur} />
-      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{`The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
+      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
       {cur.kind === "verb" && !quickCur && !linkCur && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
