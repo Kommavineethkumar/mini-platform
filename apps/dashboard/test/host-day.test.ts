@@ -65,7 +65,7 @@ it("and what came of the person's meetings", async () => {
   expect(calls).toEqual([]);
   await h.readOutcomes?.({ from: "2026-01-12", to: "2026-01-18" });
   expect(calls).toEqual([{ action: OUTCOMES, input: { from: "2026-01-12", to: "2026-01-18" } }]);
-  here = [];
+  here = []; askAgain(mini);
   expect(await h.readOutcomes?.({})).toBeNull();
 });
 
