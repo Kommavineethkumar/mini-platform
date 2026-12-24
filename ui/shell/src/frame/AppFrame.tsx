@@ -249,7 +249,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
   const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);
   const faultQuiet = useRef(false);
-  // An app made in Builder before 1.7.0 whose page could not save, or read what it had saved: only Mini can say so.
+  // An app made in Builder before 1.8.0 whose page could not save, or read what it had saved: only Mini can say so.
   const [oldUnsaved, setOldUnsaved] = useState<"saving" | "reading" | null>(null);
   // Pre-mended (STA-11 after start): when this frame's page was last left blank by an error, so a stop after a reload says "again".
   const lastStop = useRef<LastStop | undefined>(undefined);

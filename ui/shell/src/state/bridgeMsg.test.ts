@@ -385,7 +385,7 @@ describe("what a built app could not save", () => {
     expect(m("unsaved", { on: "yes" })).toBeNull();
     expect(m("unsaved", {})).toBeNull();
   });
-  it("hears an app made before 1.7.0, whose message is no envelope, and keeps none of its words", () => {
+  it("hears an app made before 1.8.0, whose message is no envelope, and keeps none of its words", () => {
     const win = {}, old = (data: unknown, source: unknown = win, origin = "null") => parseAppMessage({ data, source, origin }, win, "http://127.0.0.1:7410");
     expect(old({ type: "app-storage-error", message: "Could not save: <b>x</b>" })).toEqual({ type: "old.unsaved", reading: false });
     expect(old({ type: "app-storage-error", message: "Could not load saved data: offline" })).toEqual({ type: "old.unsaved", reading: true });

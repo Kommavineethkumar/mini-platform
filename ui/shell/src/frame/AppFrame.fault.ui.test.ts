@@ -83,7 +83,7 @@ it("a blank report is not downgraded by a later one that was not", async () => {
   expect(root.querySelector(".frame-fault")).toBeNull();
 });
 
-it("an app made before 1.7.0 that could not save: Mini says so each time, and a page that could not read offers Reload", async () => {
+it("an app made before 1.8.0 that could not save: Mini says so each time, and a page that could not read offers Reload", async () => {
   const frame = await open();
   const old = (reading: boolean) => act(async () => { await frame.handler({ type: "old.unsaved", reading } as never); });
   await old(false);

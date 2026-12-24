@@ -25,6 +25,9 @@ team-records.e2e.mjs
 # Added 2026-12-24 with the menu bar window (D120): chat, approve in place, note, app draft, switches and lock, in 9 checks. Needs packed
 # Agent, Builder and Notes (`pnpm build`).
 menubar.e2e.mjs
+# Added 2026-12-24 with talking in the menu bar window (D159): Chrome's microphone plays a file and a scripted speech server hears and
+# speaks, in 6 checks. Needs packed Agent and Voice (`pnpm build`).
+menubar-talk.e2e.mjs
 # Added 2026-11-24 with the bot experience: the Agent's own script (apps/agent/test/e2e/bot.e2e.mjs), run from here.
 # Passed three runs in a row on the real host with a scripted model. Needs the built Agent, Recipes and Notes
 # (`pnpm build`, an earlier gate step).

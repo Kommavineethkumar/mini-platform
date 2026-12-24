@@ -61,7 +61,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
   const waiting = new Map<string, Entry>();
   const going = new Map<string, Entry>();
   /** What Mini said no to. It stays here until the same key is stored, also while a newer value of it is on its way. */
-  const refused = new Map<string, { entry: Entry; error: SaveError }>();
+  const refused = new Map<string, { entry: Entry; error: SaveError; full?: boolean }>();
   const watchers: Array<() => void> = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
@@ -109,7 +109,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       await send(part, { ms: Math.min(limits.patienceMs * 2 ** tries, limits.patienceMax) });
       for (const [k] of part) {
         going.delete(k);
-        refused.delete(k);
+        if (!refused.get(k)?.full) refused.delete(k);
       }
     } catch (err) {
       const error = (err instanceof Error ? err : new Error(String(err))) as SaveError;
@@ -166,6 +166,10 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
     return running;
   };
   const change = (key: string, entry: Entry) => {
+    if (refused.get(key)?.full) {
+      refused.delete(key);
+      tell();
+    }
     // Taken out first, so that the newest change is the last to go.
     waiting.delete(key);
     waiting.set(key, entry);
@@ -177,6 +181,11 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
   return {
     put: (key: string, value: unknown) => change(key, { value, gone: false }),
     drop: (key: string) => change(key, { gone: true }),
+    /** Too large to send at all: the app was told at once, and what Mini has under the key stays. Kept here to be said and copied. */
+    full: (key: string, value: unknown, error: Error) => {
+      refused.set(key, { entry: { value, gone: false }, error, full: true });
+      tell();
+    },
     flush,
     /** What was saved before is known now: what waited goes out. */
     open: () => {
@@ -198,7 +207,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
     },
     /** Tries now, also what Mini refused: the person asked, or Mini is back. */
     again: (all = true): Promise<void> => {
-      if (all) for (const [k, r] of refused) if (!waiting.has(k)) waiting.set(k, r.entry);
+      if (all) for (const [k, r] of refused) if (!r.full && !waiting.has(k)) waiting.set(k, r.entry);
       return flush();
     },
     /** The page is going away: what is left goes out in calls that outlive it, without waiting for anything. */
@@ -215,8 +224,9 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
     },
     watch: (fn: () => void) => void watchers.push(fn),
     state: (): SaveState => {
-      const no = Array.from(refused.values()).pop()?.error;
-      if (no) return { unsaved: tries > 0 ? new Set([...refused.keys(), ...waiting.keys()]).size : refused.size, why: no.status === 413 || /larger than 1 MB|too large/i.test(no.message) ? "big" : "refused", message: no.message };
+      const newest = Array.from(refused.values()).pop();
+      const no = newest?.error;
+      if (no) return { unsaved: tries > 0 ? new Set([...refused.keys(), ...waiting.keys()]).size : refused.size, why: newest?.full || no.status === 413 || /larger than 1 MB|too large/i.test(no.message) ? "big" : "refused", message: no.message };
       if (!opened) return { unsaved: waiting.size, why: null, message: "" };
       if (tries === 0 && !slow) return { unsaved: 0, why: null, message: "" };
       return { unsaved: waiting.size + going.size, why: failure?.status === 401 ? "lost" : "away", message: failure && (failure.status ?? 0) >= 500 ? failure.message : "" };

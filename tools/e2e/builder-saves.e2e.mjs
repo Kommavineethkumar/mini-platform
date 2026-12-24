@@ -1,6 +1,6 @@
 // What a person sees when an app made in Builder cannot save, for real (docs/design/builder-saves.md): Asha's own Mini, an app with
 // a list and a note, and then no connection, a Mini that stops answering, a note larger than Mini takes, a view closed with
-// something unsaved in it, a window closed right after the last key, and an app that was made before 1.7.0.
+// something unsaved in it, a window closed right after the last key, and an app that was made before 1.8.0.
 //   CHROME=/path/to/chromium node tools/e2e/builder-saves.e2e.mjs [--binary target/debug/mini] [--out DIR] [--old FILE.minipkg]
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page). `--old`: a package that an earlier
 // Builder really made; without it, the same app sends what such a page sends.

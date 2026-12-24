@@ -39,6 +39,8 @@ export const KV_PREFIX = "ls:";
 export const PRELOAD_LIMIT = 2000;
 /** Writes inside this window go out as one `setMany` / `deleteMany`. */
 export const FLUSH_MS = SAVE_LIMITS.everyMs;
+/** The most the host keeps under one key, as JSON (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). */
+export const VALUE_MAX = 1024 * 1024;
 
 import { reachBootSource } from "./reach";
 
@@ -74,13 +76,14 @@ interface BootConfig {
   records: string;
   limit: number;
   save: typeof SAVE_LIMITS;
+  valueMax: number;
   /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
   notes: Record<string, string>;
 }
 
 /** The source the generated page runs before the model's script. */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
   return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
@@ -116,7 +119,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
 
   // Storage-like object over a Map. `onWrite` / `onRemove` let localStorage persist; sessionStorage
   // passes neither.
-  const storage = (map: Map<string, string>, onWrite?: (k: string, v: string) => void, onRemove?: (k: string) => void) => {
+  const storage = (map: Map<string, string>, onWrite?: (k: string, v: string) => void, onRemove?: (k: string) => void, refuse?: (k: string, v: string) => void) => {
     const own = Object.freeze({
       get length() {
         return map.size;
@@ -131,6 +134,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       setItem(k: string, v: unknown) {
         const key = String(k);
         const value = String(v);
+        refuse?.(key, value);
         map.set(key, value);
         onWrite?.(key, value);
       },
@@ -244,6 +248,14 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       values,
       (k, v) => queue.put(config.prefix + k, v),
       (k) => queue.drop(config.prefix + k),
+      // As a browser's own localStorage does when it is full: the app is told at once, and what was kept before stays.
+      (k, v) => {
+        if (v.length * 6 + 2 <= config.valueMax || new TextEncoder().encode(JSON.stringify(v)).length <= config.valueMax) return;
+        const err = new Error(`"${k}" is larger than the 1 MB Mini keeps under one key, so it was not saved. Keep a list this long as records, with mini.table.`);
+        err.name = "QuotaExceededError";
+        queue.full(config.prefix + k, v, err);
+        throw err;
+      },
     );
     ready = read(async () => {
       const call = async (op: string, args: Record<string, unknown>) => (h ? h.cap("storage.kv", op, args) : null);

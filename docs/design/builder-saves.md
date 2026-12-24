@@ -31,7 +31,7 @@ or for a call that works at the second try.
 | When | What it says | What it offers |
 | --- | --- | --- |
 | Mini does not answer | "Your latest change isn't saved. Mini isn't answering. Keep this open: it saves it by itself when Mini is back." | Try again, Copy it, Hide |
-| Too large (one value holds 1 MB) | "It is more than Mini can keep in one place. Shorten it or remove something, and it is saved by itself." | The same |
+| Too large (one value holds 1 MB). `setItem` throws a `QuotaExceededError` at once, so the app can say it too, and what was saved before stays | "It is more than Mini can keep in one place. Shorten it or remove something, and it is saved by itself." | The same |
 | Mini says no | "Mini says: …" with Mini's own reason | The same |
 | The page lost its connection, such as after an update | "Copy what you need, then close the app and open it again." | The same |
 | What was saved is not here yet | "Nothing is lost: it opens by itself when Mini is back." The app waits, so nothing typed can go over it | Try again |
@@ -56,14 +56,15 @@ change is saved. Its frame is not dropped to save memory, and an update of the a
 - The script goes into the app's page as text when the app is made into a package, so its functions name nothing outside
   themselves.
 
-## Apps published before Builder 1.7.0
+## Apps published before Builder 1.8.0
 
 The script is part of the app, so an older app keeps the old one until it is published again: **Publish**, then **Add again**, or **Share** for those
 who have it from a workspace. No change to the app is needed, and records stay.
 
 Until then Mini's window helps with what it can see: it hears the old `app-storage-error`, and shows "Your latest change in Site
 visits may not be saved. Keep it open, copy what you need, then make the change again." or, when the saved data could not be read,
-that it did not open, with **Reload**. It cannot try again or copy for such an app, and it is not told of records that failed.
+that it did not open, with **Reload**. It cannot try again or copy for such an app, and it is not told of records that failed. An app from Builder 1.7.0 tries again and says so
+itself; it is missing the rest of this page, such as staying open when it is closed.
 
 ## Not done
 

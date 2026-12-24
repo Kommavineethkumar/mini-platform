@@ -231,6 +231,12 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
+    expect(ids(base)).not.toContain("menu:translate");
+    expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
+    const on = ids({ ...base, translate: true });
+    expect(on.indexOf("menu:translate")).toBe(on.indexOf("menu:find") + 1);
+  });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
     const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
