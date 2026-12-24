@@ -85,7 +85,7 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules
     <section ref={(e) => { line.current = e; }} class="after-line" aria-label="After the last command">
       <button type="button" class="after-said" data-kind="danger" title={`${git ? `${git.words}. ` : ""}${ended}. Show where it started.`} aria-label={`${git?.words ?? ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{git?.words ?? rules.endedWords(ms)}</span></button>
       {refused && <Button size="sm" title={`Puts this at the prompt, for you to start: ${refused.command}. The Editor lists what is set aside, to bring back`} onClick={() => onPut(refused.command)}>Set them aside first</Button>}
-      {clash && <Button size="sm" title="Opens the first one in the Editor, at its first conflict" onClick={onSettle}>Settle them</Button>}
+      {clash && <Button size="sm" title={`Opens ${clash.files.length === 1 ? "it" : "the first one"} in the Editor, at its first conflict`} onClick={onSettle}>Settle {clash.files.length === 1 ? "it" : "them"}</Button>}
       {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={tests.toggle} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
       {!tests && errors && next && (
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
