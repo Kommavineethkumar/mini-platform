@@ -13,6 +13,7 @@ import { type Answer, type Collection, type NamedValue, type Req, type ValueSet,
 import { type Lookup, lookIn } from "./core/values";
 import { readCurl, looksLikeCurl } from "./core/curl";
 import { type LabsOn, type Services, explain } from "./host";
+import { Compare, type Comparison } from "./compare";
 import { type Grid, type InRow, Rows } from "./rows";
 
 /** The collection that is never saved: what another app or an agent filled in, until the person keeps it. */
@@ -23,9 +24,11 @@ export interface State {
   ready: boolean; error?: string; saveError?: string;
   sets: Collection[]; books: Record<string, Book>; values: Values;
   /** What is shown: a request, a collection's run, or nothing yet. */
-  set?: string; request?: string; view: "request" | "run";
+  set?: string; request?: string; view: "request" | "run" | "compare";
   labs: LabsOn;
   /** Labs, "Run once for each row": each collection's table, the grid of the last run, and the row a request is looked at with. */
+  /** Labs, "Compare two servers". */
+  compare?: Comparison;
   tables: Record<string, Tabled>; grid?: Grid; inRow?: InRow;
   outcomes: Record<string, Outcome>; sending: Record<string, number>; run?: Live;
   kept: Record<string, Kept>;
@@ -48,6 +51,7 @@ export class Tests {
   private runs = 0;
   private stop = false;
   readonly rows = new Rows(this);
+  readonly compare = new Compare(this);
   constructor(readonly host: Services, private saveMs = 500) { this.state = { ...this.state, labs: host.labs((labs) => this.put({ labs })) }; }
 
   subscribe = (fn: () => void): (() => void) => { this.heard.add(fn); return () => this.heard.delete(fn); };
@@ -319,7 +323,7 @@ export class Tests {
   cancel(id: string): void { this.put({ sending: without(this.state.sending, id) }); this.say(this.find(id)?.req.page ? "Stopped waiting. The page check may still go on in the Browser." : "Stopped waiting. The server may still have received it."); }
 
   /** Is a run of any kind going on? One at a time. */
-  busy(): boolean { return (!!this.state.run && !this.state.run.result) || !!this.state.grid?.live; }
+  busy(): boolean { return (!!this.state.run && !this.state.run.result) || !!this.state.grid?.live || !!this.state.compare?.live; }
   async runAll(id: string): Promise<void> {
     const c = this.setOf(id);
     if (!c?.requests.length || this.busy()) return;

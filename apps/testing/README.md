@@ -39,6 +39,10 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
   column value that every failing row has and no other row does; it is not claimed from a single failure, nor while a row with
   that value was not run in full. Rows go four at a time only when every request reads, keeps nothing for the next one and needs
   no Browser; after a 429 they go one at a time. A table is stored without the cells that hold a password or key.
+- **Compare two servers** (`labsCompare`): `core/compare.ts` sends the collection to the first set of values, the second, and the
+  first again, and compares by meaning. Places that differ between the two calls to the first server change by themselves and are
+  left out; `Req.ignore` keeps the places a person left out, never a value. Requests other than GET, HEAD and OPTIONS are listed
+  and need a yes each time. Nothing of a comparison is stored. `src/compare.ts` is its part of the model, `ui/Compare.tsx` the view.
 
 ## Try it
 

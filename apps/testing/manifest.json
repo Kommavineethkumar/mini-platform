@@ -97,6 +97,13 @@
       "title": "Labs: Run once for each row",
       "description": "Give a collection a table of values, pasted from a spreadsheet or from a .csv file, and Run all goes through it once for each row. The result is a grid, and one sentence says what the failing rows have in common, when they do. Up to 200 rows, with a stop button. Passwords and keys in a table are not kept. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: Compare two servers",
+      "description": "Send the same collection to two servers, such as the test server and the live one, and see which answers differ and how, in sentences. Answers are compared by what they mean, and what changes on every call is left out by itself. Only requests that read are sent, unless you say yes to the others each time. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [

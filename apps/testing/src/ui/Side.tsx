@@ -72,7 +72,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                   <MenuItem icon="trash" danger onClick={() => { close(); m.removeSet(c.id); }}>Delete collection</MenuItem>
                 </>}</More>}
               </div>
-              {!draft && said && open && <button type="button" class="ts-set-said" data-tone={said.ok ? "ok" : said.part ? "skip" : "bad"} title={said.detail} aria-current={view === "run" && at === c.id ? "page" : undefined} onClick={() => { m.showRun(c.id); onOpen(); }}>{running ? "Running now" : said.text}</button>}
+              {!draft && said && open && <button type="button" class="ts-set-said" data-tone={said.ok ? "ok" : said.part ? "skip" : "bad"} title={said.detail} aria-current={view !== "request" && at === c.id ? "page" : undefined} onClick={() => { m.showRun(c.id); onOpen(); }}>{running ? "Running now" : said.text}</button>}
               {open && (c.requests.length ? (
                 <ul>{c.requests.map((r, i) => (
                   <li key={r.id} class="ts-req" data-over={over === r.id ? "" : undefined} draggable={!draft}

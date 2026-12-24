@@ -137,6 +137,61 @@ if (!only || only === "rows") {
   await page.close();
 }
 
+if (!only || only === "compare") {
+  const { page, frame } = await open();
+  const differs = (name) => frame.locator(".ts-cmp", { has: frame.getByRole("button", { name: new RegExp(`^${name}:`) }) });
+  A.seen.length = 0; B.seen.length = 0;
+  await check("compare: what changes data is listed, and left out unless there is a yes", async () => {
+    await ways(frame, "Tea shop"); await button(frame, "Compare two servers").click();
+    await frame.getByRole("heading", { name: "What differs?" }).waitFor(); await snap(page, "compare-ready");
+    await button(frame, "Compare").click();
+    await frame.getByRole("dialog").getByText("twice to Test server and once to Live server", { exact: false }).waitFor(); await snap(page, "compare-ask");
+    assert.equal(A.seen.length + B.seen.length, 0);
+    A.site.wait = 300; await button(frame, "Leave it out").click(); await frame.getByText(/^[1-5] of 6 sent\.$/).waitFor(); await snap(page, "compare-going"); A.site.wait = 0;
+    await frame.getByRole("heading", { name: "1 of 2 answers differs." }).waitFor();
+    assert.deepEqual([A.seen.length, B.seen.length, [...A.seen, ...B.seen].every((x) => x.method === "GET")], [4, 2, true]);
+  });
+  await check("compare: each difference is a sentence, order and ids say nothing, and what always changes is left out", async () => {
+    const teas = differs("See the teas");
+    for (const w of ["Header cache-control was max-age=60, now no-store", "count was 3, now 2", "teas[id 1].price was 12.5, now 12.50 as text", "teas no longer has id 3", "teas has its entries in another order"]) await teas.locator(".ts-diff", { hasText: w }).waitFor();
+    assert.equal(await teas.locator(".ts-diff").count(), 5);
+    await teas.getByText("Changes on every call, so not compared: requestId, at.").waitFor();
+    await differs("About the shop").getByText("The same", { exact: true }).waitFor();
+    await snap(page, "compare-done");
+  });
+  await check("compare: one press ignores a difference from now on, and it is kept with the request", async () => {
+    await button(frame, "Ignore teas[].price from now on").click();
+    await differs("See the teas").getByText("You ignore: teas[].price").waitFor();
+    assert.equal(await differs("See the teas").locator(".ts-diff").count(), 4);
+    await snap(page, "compare-ignored"); await frame.waitForTimeout(700);
+    assert.deepEqual((await kept("set:shop")).requests[0].ignore, ["$.teas[].price"]);
+    await button(frame, "Compare teas[].price again").click();
+    assert.equal(await differs("See the teas").locator(".ts-diff").count(), 5);
+  });
+  await check("compare: after a yes the request that changes data goes to both", async () => {
+    await button(frame, "Compare again").click(); await button(frame, "Send to both servers").click();
+    await frame.getByRole("heading", { name: "1 of 3 answers differs." }).waitFor();
+    assert.deepEqual([A, B].map((s) => s.seen.filter((x) => x.method === "POST").length), [2, 1]);
+  });
+  await check("compare: the same address for both is said before anything is sent, and one set of values is not enough", async () => {
+    const n = A.seen.length; await keep("set:reads", { id: "reads", name: "Health", requests: [req("teas2", "See the teas", "/teas", { url: `${A.url}/teas` })] });
+    const f = await open({ w: 1000, h: 640 }); await ways(f.frame, "Health"); await button(f.frame, "Compare two servers").click();
+    await f.frame.getByText("Both sets lead to the same addresses", { exact: false }).waitFor(); await snap(f.page, "compare-same-address");
+    assert.equal(await button(f.frame, "Compare").isDisabled(), true); assert.equal(A.seen.length, n); await f.page.close();
+    const v = await kept("values"); await keep("values", { ...v, sets: v.sets.slice(0, 1) });
+    const g = await open({ w: 1000, h: 640 }); await ways(g.frame, "Tea shop"); await button(g.frame, "Compare two servers").click();
+    await g.frame.getByText("Two servers need two sets of values").waitFor(); await snap(g.page, "compare-no-sets"); await g.page.close();
+    await keep("values", v);
+  });
+  await check("compare: dark and narrow", async () => {
+    for (const [name, o] of [["dark", { theme: "dark" }], ["narrow", { w: 360, h: 760 }]]) {
+      const f = await open(o); await ways(f.frame, "Tea shop"); await button(f.frame, "Compare two servers").click(); await button(f.frame, "Compare").click(); await button(f.frame, "Leave it out").click();
+      await f.frame.getByRole("heading", { name: "1 of 2 answers differs." }).waitFor(); await snap(f.page, `compare-done-${name}`); await f.page.close();
+    }
+  });
+  await page.close();
+}
+
 await t.close();
 A.close(); B.close();
 done(t.errors.filter((e) => !/Failed to load resource|Permissions policy|preload/.test(e)));
