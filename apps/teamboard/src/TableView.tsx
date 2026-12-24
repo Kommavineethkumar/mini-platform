@@ -99,7 +99,7 @@ export function TableView(p: {
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
-                    <NewMark taskId={t.id} />
+                    <NewMark taskId={t.id} alone />
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />

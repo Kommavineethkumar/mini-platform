@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { OrgNotification } from "@mini/types";
 import { Button, ErrorNote, Field, Skeleton, useFocusScope } from "@mini/kit";
-import { askedBody, sentBackBody } from "@mini/briefs/handover";
+import { approvalSaid, askedBody, sentBackBody } from "@mini/briefs/handover";
 import { viewClient } from "./api";
 import { bare } from "./core";
 import type { BoardData, Comment, Task } from "./core";
 import { CommentText } from "./LinkedText";
 import type { BoardApi } from "./portal";
-import { REASON_MAX, askerOf, checkSentBack, decidedAlready, reasonProblem, saidWith, sendBack, type Sent } from "./sendBack";
+import { REASON_MAX, askerOf, checkSentBack, decidedAlready, reasonProblem, sendBack, type Sent } from "./sendBack";
 import { tellOnce } from "./tellOnce";
 import "./approvalWords.css";
 
@@ -158,6 +158,6 @@ function WhyBox({ onEscape, children }: { onEscape: () => void; children: Compon
 
 /** What was said with the request, for whoever decides; or why it came back, for whoever asks again. */
 export function ApprovalSaid({ task, comments, data }: { task: Task; comments: Comment[] | null; data: BoardData }) {
-  const said = saidWith(comments, task.approvalStatus);
-  return said ? <p class="ap-said"><span class="muted">{task.approvalStatus === "pending" ? "What to check" : "Why it came back"}</span> <CommentText text={said.words} people={data.people} /> <span class="muted">· {said.by}</span></p> : null;
+  const said = approvalSaid(comments ?? [], task.approvalStatus);
+  return said ? <p class="ap-said"><span class="muted">{task.approvalStatus === "pending" ? "What to check:" : "Why it came back:"}</span> <CommentText text={said.words} people={data.people} /> <span class="muted">· {said.by}</span></p> : null;
 }

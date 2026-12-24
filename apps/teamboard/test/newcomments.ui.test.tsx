@@ -146,6 +146,9 @@ it("brings the line into sight, but not past a card that hands the task over or 
     await vi.waitFor(() => expect(root.querySelector(".ho-card")).not.toBeNull());
     expect(list(root)[0]).toBe("NEW");
     expect(sheet().scrollTop).toBe(0);
+    await press(root, "1 new comment"); // the way there, since closing now would leave it unseen
+    expect(sheet().scrollTop).toBe(788);
+    expect(document.activeElement?.className).toBe("cm-line");
   } finally { rect.mockRestore(); }
 });
 

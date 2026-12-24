@@ -31,7 +31,7 @@ import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
-import { NewLine, useNewLine, type NewComments } from "./NewComments";
+import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
@@ -561,7 +561,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     onCheck: () => setCommentRefresh((n) => n + 1),
   });
   handWords.current = hand.words;
-  const newFrom = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
+  const news = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
@@ -811,7 +811,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
       ? (
         <>
           <Button icon="check" onClick={() => void decide("approve")} disabled={decisionBlocked || words.busy()}>Approve for Agent</Button>
-          {task.approvalStatus !== "rejected" && !words.open && <Button onClick={words.ask} disabled={decisionBlocked}>Send back</Button>}
+          {task.approvalStatus !== "rejected" && !words.open && <Button class="ts-back" onClick={words.ask} disabled={decisionBlocked}>Send back</Button>}
         </>
       )
       : gate === "pending"
@@ -884,6 +884,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
           {hand.top}
+          <NewBelow line={news} />
           <FinishedNote task={task} data={data} comments={comments} />
           <ReadyNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
@@ -1068,7 +1069,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
             {!!comments?.length && (
             // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
             <ul class="cm-list" role="list" aria-label="Comments">{comments.map((c) => (<Fragment key={c.id}>
-              {c.id === newFrom && <NewLine />}
+              {c.id === news.at && <NewLine />}
               <li class="cm">
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">

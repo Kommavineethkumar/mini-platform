@@ -230,7 +230,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
                     <span class="mine-title" title={t.title}>{t.title}</span>
                     <span class="mine-meta"><span class="ell">{t.scope.project?.name ?? parent?.name}{parentName && <> · {parentName}</>} · {t.columnName}</span>{d && <><span class="mine-sep"> · </span><span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
-                  <NewMark taskId={t.id} by={reads} />
+                  <NewMark taskId={t.id} by={reads} alone />
                   <Icon name="right" size={12} />
                 </button>{isBotTask(t) && <BotRun taskId={t.id} />}</div>
               );

@@ -2,9 +2,8 @@
 // read, whose end is always known or said to be unknown. Portal decides the same way (apps/portal/src/answerHere.ts). Pure:
 // the caller passes the reads and the writes in. The portal checks again who may decide.
 import type { OrgNotification } from "@mini/types";
-import { askedNote, sentBackNote } from "@mini/briefs/handover";
 import { bare } from "./core";
-import type { Approver, Comment, Person, Task } from "./core";
+import type { Approver, Person, Task } from "./core";
 import { approvalError } from "./plan";
 import type { BoardApi } from "./portal";
 import { mayHaveSaved } from "./severalTasks";
@@ -57,11 +56,4 @@ export function decidedAlready(task: Pick<Task, "approvalStatus" | "approvedBy">
   if (task.approvalStatus !== "approved" && task.approvalStatus !== "rejected") return undefined;
   const id = decider(task.approvedBy), who = id && id === meId ? "You" : people.find((p) => p.id === id)?.name ?? "Someone";
   return task.approvalStatus === "approved" ? `${who} already approved this.` : `${who} already sent this back.`;
-}
-
-/** What was said with the request that waits, or with the decision that sent it back: the newest of the two, when it fits. */
-export function saidWith(comments: readonly Comment[] | null, status: Task["approvalStatus"]): { words: string; by: string } | undefined {
-  const last = (comments ?? []).filter((c) => askedNote(c) !== undefined || sentBackNote(c) !== undefined).sort((a, b) => a.createdAt - b.createdAt).at(-1);
-  const words = last && (status === "pending" ? askedNote(last) : status === "rejected" ? sentBackNote(last) : undefined);
-  return last && words ? { words, by: last.author.name } : undefined;
 }

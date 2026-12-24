@@ -317,6 +317,14 @@ it("shows what would be approved first, then approves that version once", async 
   await vi.waitFor(() => expect(root.querySelector(".pt-need")).toBeNull(), { timeout: 4000 });
 });
 
+it("shows what to check, as it was written with the request in Board", async () => {
+  asked();
+  say(ANA, "Asked for approval.\nThe price in step 2");
+  await mount(session("approver"));
+  await press("Review");
+  expect(text()).toContain("What to check: The price in step 2");
+});
+
 it("does not decide a task that changed: it says so and shows it as it is now", async () => {
   asked();
   await mount(session("approver"));

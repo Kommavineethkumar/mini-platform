@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBody, type HandoverComment } from "../src/handover";
+import { approvalSaid, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, readyBody, readyNote, sentBackBody, sentBackNote, takeBody, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -86,5 +86,15 @@ describe("a review that is asked for, and an approval", () => {
     expect(sentBackNote(back)).toBe("No budget yet");
     expect(sentBackBody(undefined, "Why")).toBe("Sent back.\nWhy");
     expect([sentBackNote(asked), askedNote(back)]).toEqual([undefined, undefined]);
+  });
+  it("tells an approver only what belongs to the request that waits, and the asker why it came back this time", () => {
+    const rows = [say(asha, askedBody("Step 2")), say(ben, sentBackBody(asha.id, "No budget"))];
+    expect(approvalSaid(rows.slice(0, 1), "pending")).toEqual({ words: "Step 2", by: "Asha" });
+    expect(approvalSaid(rows, "pending")).toBeUndefined(); // asked again without a line
+    expect(approvalSaid(rows, "rejected")).toEqual({ words: "No budget", by: "Ben" });
+    rows.push(say(asha, askedBody("Now cheaper")));
+    expect(approvalSaid(rows, "pending")?.words).toBe("Now cheaper");
+    expect(approvalSaid(rows, "rejected")).toBeUndefined();
+    expect(approvalSaid(rows, "approved")).toBeUndefined();
   });
 });

@@ -78,6 +78,16 @@ export const askedNote = (c: HandoverComment): string | undefined => noteOf(ASKE
 export const sentBackNote = (c: HandoverComment): string | undefined => noteOf(SENT_BACK, c);
 
 /**
+ * The words of the request that waits (`pending`), or of the decision that sent the task back (`rejected`). Only the newest of
+ * both kinds counts: a line from an earlier round says nothing about this one.
+ */
+export function approvalSaid(comments: readonly HandoverComment[], status: string | null | undefined): { words: string; by: string } | undefined {
+  const last = comments.filter(c => askedNote(c) !== undefined || sentBackNote(c) !== undefined).sort((a, b) => a.createdAt - b.createdAt).at(-1);
+  const words = last && (status === "pending" ? askedNote(last) : status === "rejected" ? sentBackNote(last) : undefined);
+  return last && words ? { words, by: last.author.name } : undefined;
+}
+
+/**
  * Where the newest hand-over stands, for the person who holds the task now. Without a written hand-over (the task was only
  * assigned), `taken` still says that its holder answered "I have this".
  */

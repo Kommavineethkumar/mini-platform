@@ -6,6 +6,7 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
+import { Button, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { whoAmI } from "./api";
 import { bare } from "./core";
@@ -166,14 +167,26 @@ export function useNewCommentsMine(ctx: Ctx, tasks: readonly Task[] | null, api:
   return useNewComments({ on: !!tasks, store, org: ctx.org, meId, tasks: mine, api });
 }
 
-/** "2 new", beside the number of comments. */
-export function NewMark({ taskId, by }: { taskId: string; by?: NewComments }) {
+/** "2 new", beside the number of comments; `alone`, where no number stands, the sign for comments says what is new. */
+export function NewMark({ taskId, by, alone }: { taskId: string; by?: NewComments; alone?: boolean }) {
   const around = useContext(NewBy), n = (by ?? around).of(taskId);
-  return n ? <span class="new-cm" title={`${n} ${n === 1 ? "comment" : "comments"} you have not read`}>{n} new<span class="sr-only"> {n === 1 ? "comment" : "comments"}</span></span> : null;
+  return n ? <span class={`new-cm${alone ? " alone" : ""}`} title={`${n} ${n === 1 ? "comment" : "comments"} you have not read`}>{alone && <Icon name="chat" size={12} />}{n} new<span class="sr-only"> {n === 1 ? "comment" : "comments"}</span></span> : null;
 }
 
 /** The line above the first new comment. */
-export const NewLine = () => <li class="cm-line">New since you looked</li>;
+export const NewLine = () => <li class="cm-line" tabIndex={-1}>New since you looked</li>;
+
+/** At the top of the sheet when a card there kept it from going to the new comments: they are not missed under the fold. */
+export function NewBelow({ line }: { line: NewLineState }) {
+  return line.below ? <div><Button size="sm" kind="ghost" icon="chat" onClick={line.go}>{line.count} new {line.count === 1 ? "comment" : "comments"}</Button></div> : null;
+}
+export interface NewLineState {
+  /** The comment the line stands above. */
+  at: string | null;
+  count: number;
+  /** The sheet stayed at its top. */
+  below: boolean; go: () => void;
+}
 
 /**
  * In an opened task: which comment the line stands above, and that what is drawn is read. The first time it also brings the line
@@ -181,8 +194,9 @@ export const NewLine = () => <li class="cm-line">New since you looked</li>;
  */
 export function useNewLine({ reads = NOTHING, task, comments, meId, end, busy }: {
   reads: NewComments | undefined; task: Task; comments: Comment[] | null; meId: string; end: RefObject<HTMLElement>; busy: () => boolean;
-}): string | null {
-  const [at, setAt] = useState<string | null>(null);
+}): NewLineState {
+  const [{ at, count }, setAt] = useState<{ at: string | null; count: number }>({ at: null, count: 0 });
+  const [below, setBelow] = useState(false);
   const [back, setBack] = useState(0);
   // Until when a new comment gets the line: the first look, and a moment after coming back to the open task.
   const until = useRef(Infinity), landed = useRef(false);
@@ -192,22 +206,25 @@ export function useNewLine({ reads = NOTHING, task, comments, meId, end, busy }:
     if (!comments || read === undefined || mini.visible === false) return;
     if (Date.now() <= until.current) {
       const first = read === null ? null : firstNew(comments, meId, read);
-      if (first) { setAt(first); until.current = 0; } else if (until.current === Infinity) until.current = 0;
+      if (first) { setAt({ at: first, count: newAmong(byOthers(comments, meId), read ?? 0) }); until.current = 0; } else if (until.current === Infinity) until.current = 0;
       if (!first) landed.current = true; // a line that comes later stands there, and moves nothing
     }
     if (read === null || read < comments.length) reads.looked(task, comments);
   }, [reads, task.id, task.boardId, comments, meId, back]);
 
+  const parts = () => { const sheet = end.current?.closest<HTMLElement>(".mini-sheet > .db"); return { sheet, line: sheet?.querySelector<HTMLElement>(".cm-line") }; };
+  const bring = (sheet: HTMLElement, line: HTMLElement) => { sheet.scrollTop += line.getBoundingClientRect().top - sheet.getBoundingClientRect().top - 12; };
   useLayoutEffect(() => {
-    const sheet = end.current?.closest<HTMLElement>(".mini-sheet > .db"), line = sheet?.querySelector<HTMLElement>(".cm-line");
+    const { sheet, line } = parts();
     if (!at || landed.current || !sheet || !line) return;
     landed.current = true;
-    if (sheet.scrollTop > 0 || sheet.querySelector(".ho-card") || busy()) return;
+    if (sheet.querySelector(".ho-card")) { setBelow(true); return; }
+    if (sheet.scrollTop > 0 || busy()) return;
     const land = () => {
       const from = sheet.getBoundingClientRect(), to = line.getBoundingClientRect();
       // Already in sight with the start of its comment.
       if (sheet.scrollTop === 0 && to.bottom + 2 * to.height <= from.bottom) return;
-      sheet.scrollTop += to.top - from.top - 12;
+      bring(sheet, line);
     };
     land();
     const body = sheet.firstElementChild;
@@ -218,7 +235,7 @@ export function useNewLine({ reads = NOTHING, task, comments, meId, end, busy }:
     for (const e of MINE) sheet.addEventListener(e, stop, { passive: true });
     return stop;
   }, [at]);
-  return at;
+  return { at, count, below, go: () => { const { sheet, line } = parts(); if (sheet && line) { bring(sheet, line); line.focus({ preventScroll: true }); } } };
 }
 /** The person moves or types: the sheet stays where they put it. */
 const MINE = ["wheel", "pointerdown", "touchstart", "keydown"] as const;

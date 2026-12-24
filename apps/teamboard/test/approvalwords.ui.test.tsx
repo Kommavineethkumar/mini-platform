@@ -93,7 +93,7 @@ it("asks why, says who is told, records the decision first and then posts the re
   expect(posted.map((c) => c.body)).toEqual(["Sent back. @{u-asha}\nNo budget yet"]);
   expect(said).toBe(1);
   expect(text()).toContain("Sent back. An agent will not run this task.");
-  await vi.waitFor(() => expect(text()).toContain("Why it came back No budget yet · Me"));
+  await vi.waitFor(() => expect(text()).toContain("Why it came back: No budget yet · Me"));
   expect(root.querySelector(".ap input")).toBeNull();
   expect(document.activeElement?.classList.contains("approval")).toBe(true);
 });
@@ -193,7 +193,7 @@ it("carries what to check with a request, and asks without one in a single press
   expect(calls).toEqual(["request-approval", "comments"]);
   expect(bodies[0]).toEqual({ note: "The price in step 2" });
   expect(posted.map((c) => c.body)).toEqual(["Asked for approval.\nThe price in step 2"]);
-  await vi.waitFor(() => expect(text()).toContain("What to check The price in step 2 · Me"));
+  await vi.waitFor(() => expect(text()).toContain("What to check: The price in step 2 · Me"));
   await act(() => render(null, root));
   task = { ...task, approvalStatus: "rejected" }; calls = []; bodies = [];
   await open({ approver: false });
