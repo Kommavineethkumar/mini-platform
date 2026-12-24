@@ -263,7 +263,7 @@ export function App() {
             <p class="sr-only" role="status">{(searching || here) && found.length > 0 ? `${peopleWord(found.length)} found` : ""}</p>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
             <div ref={lists} class="kt-groups" onKeyDown={moveRows}>
-              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} /> : <>
+              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody${here ? ` in ${here}` : ""} fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} /> : <>
                 {!searching && coming.length > 0 && <ComingList coming={coming} today={today} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && promises.length > 0 && <PromiseList promises={promises} openId={on.openId} onOpen={setOpenId} onDone={done} />}
