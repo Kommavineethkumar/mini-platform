@@ -79,7 +79,7 @@ function Copy({ page }: { page: PracticePage }) {
         {steps.length > 0 && (
           <section aria-label="How it would go" style={{ display: "grid", gap: "var(--sp-2)" }}>
             <span class="lbl" aria-hidden="true" style={{ marginBottom: 0 }}>If the site</span>
-            <Segmented kind="choice" label="If the site" items={REPLIES} value={reply} onChange={setReply} />
+            <Segmented label="If the site" items={REPLIES} value={reply} onChange={setReply} />
             {reply !== "signin" && <Field label="What the page says then" value={says} onInput={setSays} placeholder={reply === "works" ? "Ticket created" : "You have reached your limit"} hint="An example of yours. Mini doesn't know what the site really answers." />}
             <p role="status" style={{ margin: 0 }}>{tried.result}</p>
           </section>

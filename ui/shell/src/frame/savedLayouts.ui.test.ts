@@ -30,7 +30,7 @@ let root: HTMLElement;
 const show = (l: ShellLayout) => act(() => { layout.value = l; });
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => (root.querySelector<T>(sel) ?? document.querySelector<T>(sel))!;
 const click = (el: Element | null) => act(() => { (el as HTMLElement).click(); });
-const picker = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Arrange and saved layouts"]');
+const picker = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]');
 const openPicker = () => click($('.tb-layouts [aria-label="Arrange and saved layouts"]'));
 
 beforeEach(() => {
@@ -59,40 +59,13 @@ describe("the band's arrange picker", () => {
     expect(labels[0]).toBe(layout.value.mode === 1 ? "2 panes" : "1 pane");
     expect(labels[1]).toBe("Arrange and saved layouts");
     const btn = $('[aria-label="Arrange and saved layouts"]');
-    expect(btn.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(btn.getAttribute("aria-haspopup")).toBe("menu");
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     openPicker();
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     const panes = picker()?.querySelector(".lp-panes");
     expect([...(panes?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["1 pane", "2 panes", "3 panes"]);
-    expect(panes?.querySelector(`[aria-pressed="true"]`)?.getAttribute("aria-label")).toBe(layout.value.mode === 1 ? "1 pane" : `${layout.value.mode} panes`);
-  });
-
-  it("is a dialog of named parts, not a menu: headings, plain buttons, saved layouts as a list", () => {
-    savedLayouts.value = [{ id: "s1", name: "Pair", kind: "structure", pinned: false, mode: 1, weights: [1], createdAt: 1, updatedAt: 1 } as never];
-    openPicker();
-    const p = picker()!;
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(p.querySelector('[role^="menuitem"]')).toBeNull();
-    expect([...p.querySelectorAll("h3")].map((x) => x.textContent)).toEqual(["Panes", "Split & pane arrangements", "Saved layouts"]);
-    expect(p.querySelectorAll('ul[aria-label="Saved layouts"] > li')).toHaveLength(1);
-    // The name is said once: no `title` repeats it.
-    expect($('.tb-layouts [aria-label="Arrange and saved layouts"]').hasAttribute("title")).toBe(false);
-    expect(p.querySelector('[aria-label="Single stage"]')?.hasAttribute("title")).toBe(false);
-  });
-
-  it("opens on the pane count, and the arrow keys, Home and End still go from button to button, but not out of a field", async () => {
-    openPicker();
-    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
-    const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
-    const key = (k: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
-    expect(at()).toBe("1 pane");
-    key("ArrowDown"); expect(at()).toBe("2 panes");
-    key("End"); expect(at()).toBe("Save layout");
-    key("ArrowDown"); expect(at()).toBe("1 pane");
-    act(() => { document.querySelector<HTMLInputElement>('.lp-save [aria-label="Layout name"]')?.focus(); });
-    key("Home"); expect(at()).toBe("Layout name");
-    key("Escape"); expect(picker()).toBeNull();
+    expect(panes?.querySelector(`[aria-checked="true"]`)?.getAttribute("aria-label")).toBe(layout.value.mode === 1 ? "1 pane" : `${layout.value.mode} panes`);
   });
 
   it("marks the retained arrangement rather than an action that would close hidden panes", () => {
@@ -106,7 +79,7 @@ describe("the band's arrange picker", () => {
       act(() => { winW.value = width; });
       openPicker();
       expect(currentChoice('[data-on="1"]')).toBe("3 panes");
-      expect(currentChoice('[aria-pressed="true"]')).toBe("3 panes");
+      expect(currentChoice('[aria-checked="true"]')).toBe("3 panes");
       expect(choices()?.querySelector<HTMLButtonElement>('[aria-label="3 panes"]')?.disabled).toBe(true);
       expect(choices()?.querySelector<HTMLButtonElement>(`[aria-label="${fits}"]`)?.disabled).toBe(false);
       expect(widthNote()?.textContent).toBe(`Your 3-pane layout is kept. You can choose up to ${fits} at this width.`);
@@ -116,7 +89,7 @@ describe("the band's arrange picker", () => {
     act(() => { winW.value = 1400; });
     openPicker();
     expect(currentChoice('[data-on="1"]')).toBe("3 panes");
-    expect(currentChoice('[aria-pressed="true"]')).toBe("3 panes");
+    expect(currentChoice('[aria-checked="true"]')).toBe("3 panes");
     expect(choices()?.querySelector<HTMLButtonElement>('[aria-label="3 panes"]')?.disabled).toBe(false);
     expect(widthNote()).toBeNull();
     expect(layout.value).toEqual(retained);
@@ -187,19 +160,18 @@ describe("the band's arrange picker", () => {
     click(rename());
     const edit = () => picker()!.querySelector<HTMLInputElement>('[aria-label="New name for Review layout"]')!;
     const input = edit();
+    const commit = picker()!.querySelector<HTMLButtonElement>('.lp-rename .lp-savebtn')!;
     act(() => {
       input.focus();
       input.value = "Weekly review";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const key = (target: Element, k: string, shiftKey = false) => {
-      const e = new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true });
-      act(() => { target.dispatchEvent(e); });
-      return e.defaultPrevented;
-    };
-    // The picker is a dialog: Tab is the browser's own between its fields and buttons, and neither way closes it.
-    expect(key(input, "Tab")).toBe(false);
-    expect(key(input, "Tab", true)).toBe(false);
+    const key = (target: Element, k: string, shiftKey = false) => act(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true }));
+    });
+    key(input, "Tab");
+    expect(document.activeElement).toBe(commit);
+    key(commit, "Tab", true);
     expect(picker()).toBeTruthy();
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe("Weekly review");

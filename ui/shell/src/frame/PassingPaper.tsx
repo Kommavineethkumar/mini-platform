@@ -146,7 +146,7 @@ function PassDialog() {
     return () => { live = false; clearTimeout(t); };
   }, [q]);
   useFocusScope(box, { trap: true, autofocus: false });
-  useEffect(() => { box.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
+  useEffect(() => { box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
 
   const here = currentRoomId.value;
   const others = rooms.value.filter((r) => r.id !== here);
@@ -234,7 +234,7 @@ function PassDialog() {
         <h2 id="pp-t">Pass “{d.pane.title}”</h2>
 
         <div class="sl-h">How</div>
-        <Segmented<PassMode> kind="choice" label="How to pass it" value={mode} onChange={(m) => { setMode(m); setMsg(null); }}
+        <Segmented<PassMode> label="How to pass it" value={mode} onChange={(m) => { setMode(m); setMsg(null); }}
           items={(["lend", "give", "copy"] as const).map((m) => ({ value: m, label: MODE_WORDS[m].label }))} />
         <div class="sl-sub" aria-live="polite" data-pp-means="">{MODE_WORDS[mode].means}</div>
 

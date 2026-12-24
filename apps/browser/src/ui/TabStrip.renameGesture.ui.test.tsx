@@ -14,7 +14,7 @@ const context = { account: "a", org: "o", workspace: "w", project: "p" };
 vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
-vi.mock("../pages", () => ({ pages: signal({}), audible: signal<ReadonlySet<string>>(new Set()), tabMuteStatus: signal({}), owners: signal({}), setTabMuted: vi.fn(async () => {}), retryTabMute: vi.fn(async () => {}), engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ audible: signal<ReadonlySet<string>>(new Set()), tabMuteStatus: signal({}), owners: signal({}), setTabMuted: vi.fn(async () => {}), retryTabMute: vi.fn(async () => {}), engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn(async () => {}) }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
@@ -43,7 +43,7 @@ it("a double-click on a tab opens its rename dialog", async () => {
   expect(dialog()).not.toBeNull();
 });
 it("a double-click on the close button does not rename", async () => {
-  await dbl(must(chip("b").parentElement?.querySelector("button.x")));
+  await dbl(must(chip("b").querySelector("button.x")));
   expect(dialog()).toBeNull();
 });
 it("a double-click with a modifier held does not rename", async () => {

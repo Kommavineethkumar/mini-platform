@@ -189,7 +189,7 @@ describe("Bot Studio v2: Builder", () => {
     await show(c);
     const b = panel("builder");
     expect(b.querySelector(".bs-count")!.textContent).toBe("10 / 500");
-    const persona = b.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Tone preset"]')!;
+    const persona = b.querySelector<HTMLElement>('[role="tablist"][aria-label="Tone preset"]')!;
     expect([...persona.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Concise", "Thorough", "Friendly", "Skeptical", "Custom"]);
     await act(() => { btn("Skeptical", persona)!.click(); });
     await act(() => { btn("Insert tone snippet", b)!.click(); });
@@ -228,7 +228,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await act(() => { c.openBotStudio(id, "triggers"); });
     await show(c);
     const p = panel("triggers");
-    const how = p.querySelector<HTMLElement>('[role="radiogroup"][aria-label="How often"]')!;
+    const how = p.querySelector<HTMLElement>('[role="tablist"][aria-label="How often"]')!;
     expect([...how.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Repeating", "Daily", "Weekdays", "Custom days"]);
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Weekdays at 09:00");
     await act(() => { btn("Custom days", how)!.click(); });
@@ -461,7 +461,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect([...table.querySelectorAll("th")].map((x) => x.textContent)).toEqual(["Status", "Trigger", "Started", "Duration", "Steps", "Tokens", "Trace"]);
     expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
     expect(table.querySelector("tbody tr")!.textContent).toContain("deadletter:dlq_alpha");
-    const filter = panel("runs").querySelector<HTMLElement>('[role="radiogroup"][aria-label="Filter runs"]')!;
+    const filter = panel("runs").querySelector<HTMLElement>('[role="tablist"][aria-label="Filter runs"]')!;
     await act(() => { btn("Failed", filter)!.click(); });
     expect(panel("runs").textContent).toContain("No runs match this filter.");
   });

@@ -219,8 +219,8 @@ describe("Widget Preview tab", () => {
     const tab = tabEls().find((t) => t.textContent!.trim() === "Widget preview")!;
     await act(async () => { tab.click(); });
     await settle();
-    expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Tile size"] [role="radio"]')].map((b) => b.textContent)).toEqual(["sm", "md", "lg"]);
-    expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Widget data"] [role="radio"]')].map((b) => b.textContent)).toEqual(["Live", "Sample"]);
+    expect([...root.querySelectorAll('[aria-label="Tile size"] button')].map((b) => b.textContent)).toEqual(["sm", "md", "lg"]);
+    expect([...root.querySelectorAll('[aria-label="Widget data"] button')].map((b) => b.textContent)).toEqual(["Live", "Sample"]);
   });
   it("is absent when there are no widgets", async () => {
     await open("botpack", {}, "Code");
@@ -235,7 +235,7 @@ describe("Widget tool", () => {
     await vi.waitFor(() => expect(root.querySelector("[data-widget-sim]")).toBeTruthy());
     expect(root.querySelector('[role="tablist"][aria-label="Preview"]')).toBeNull();
     expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Widget");
-    expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Tile size"] [role="radio"]')].map((b) => b.textContent)).toEqual(["sm", "md", "lg"]);
+    expect([...root.querySelectorAll('[aria-label="Tile size"] button')].map((b) => b.textContent)).toEqual(["sm", "md", "lg"]);
   });
   it("says there is no widget yet and offers to add one when the blueprint can have one", async () => {
     const host: Host = { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };

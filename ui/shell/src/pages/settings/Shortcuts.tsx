@@ -366,7 +366,7 @@ export function Shortcuts(props: PageProps) {
             <Setting id="hyper-caps" title="Caps Lock is Hyper" sub={`Hold Caps Lock instead of ${hyperKeys(os)}. Typing in capitals then needs Shift.`}
               control={<Toggle label="Caps Lock is Hyper" on={prefs.capsHyper} onChange={(v) => { void saveShortcutPrefs({ ...shortcutPrefs.peek(), capsHyper: v }).then((ok) => { if (ok) say(v ? "Caps Lock is Hyper inside Mini." : "Caps Lock is Caps Lock again."); }); }} />} />
             <div class="sc-notes">
-              <Segmented<Os> kind="choice" label="Notes for" value={notesOs} onChange={setNotesOs} items={(["mac", "windows", "linux"] as Os[]).map((v) => ({ value: v, label: OS_NAME[v] }))} />
+              <Segmented<Os> label="Notes for" value={notesOs} onChange={setNotesOs} items={(["mac", "windows", "linux"] as Os[]).map((v) => ({ value: v, label: OS_NAME[v] }))} />
               <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
                 {HYPER_NOTES[notesOs].map((n) => <p key={n}>{n}</p>)}
                 <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it shows the command behind an action" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>

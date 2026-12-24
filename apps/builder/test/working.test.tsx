@@ -81,8 +81,6 @@ const frame = () => root.querySelector<HTMLIFrameElement>('iframe[title="Your ap
 const srcdoc = () => frame()?.getAttribute("srcdoc") ?? "";
 const tab = (name: string) =>
   [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
-const choice = (name: string) =>
-  [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name);
 const button = (name: string) =>
   [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
 
@@ -142,11 +140,11 @@ describe("Working screen", () => {
     const empty = srcdoc();
     expect(empty).not.toContain("Milk");
 
-    await act(async () => { choice("With sample data")?.click(); });
+    await act(async () => { tab("With sample data")?.click(); });
     await until(() => srcdoc().includes("Milk"), "the sample records");
-    expect(choice("With sample data")?.getAttribute("aria-checked")).toBe("true");
+    expect(tab("With sample data")?.getAttribute("aria-selected")).toBe("true");
 
-    await act(async () => { choice("Empty")?.click(); });
+    await act(async () => { tab("Empty")?.click(); });
     await until(() => !srcdoc().includes("Milk"), "the empty app");
   });
 
@@ -167,7 +165,7 @@ describe("Working screen", () => {
     await act(async () => { render(h(App, { initial: draft, host: host({ model: fakeModel([]), smoke }) }), root); });
     await until(() => srcdoc().includes("<h1>Tally</h1>"), "the stored app");
     expect(smoke).not.toHaveBeenCalled();
-    await act(async () => { choice("With sample data")?.click(); });
+    await act(async () => { tab("With sample data")?.click(); });
     await until(() => srcdoc().includes("Bread"), "the sample records");
     expect(smoke).toHaveBeenCalledTimes(1);
   });
@@ -179,9 +177,9 @@ describe("Working screen", () => {
     await until(() => frame() !== null, "the stage");
     const view = () => root.querySelector(".bd-stage-view");
     expect(view()?.classList.contains("phone")).toBe(false);
-    await act(async () => { choice("Phone")?.click(); });
+    await act(async () => { tab("Phone")?.click(); });
     expect(view()?.classList.contains("phone")).toBe(true);
-    await act(async () => { choice("Wide")?.click(); });
+    await act(async () => { tab("Wide")?.click(); });
     expect(view()?.classList.contains("phone")).toBe(false);
   });
 

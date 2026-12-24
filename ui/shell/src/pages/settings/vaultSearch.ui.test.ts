@@ -11,7 +11,7 @@ import { Vault } from "./Vault";
 let root: HTMLElement;
 const item = (id: string, kind: VaultItemMeta["kind"], title: string, more: Partial<VaultItemMeta> = {}) => ({ id, kind, title, createdAt: 1, updatedAt: 1, ...more }) as VaultItemMeta;
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
-const tabs = () => [...root.querySelectorAll('[role="radio"]')].map((t) => t.textContent);
+const tabs = () => [...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
 const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.row")];
 const box = () => must(root.querySelector<HTMLInputElement>('input[placeholder="Search vault"]'), "the search");
 const search = async (v: string) => { act(() => { box().value = v; box().dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
@@ -43,7 +43,7 @@ it("Escape clears the search and shows the kind of the item that was picked", as
   act(() => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await settle();
   expect(box().value).toBe("");
-  expect(root.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe("Notes 1");
+  expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Notes 1");
   expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual(["true"]);
 });
 

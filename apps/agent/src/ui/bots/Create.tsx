@@ -258,7 +258,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
               </div>
               <div class="bot-create-field">
                 <div class="lbl">Tone</div>
-                <Segmented kind="choice" label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
+                <Segmented label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
               </div>
               <Select label="Model" value={models.some((o) => o.value === d.model) ? d.model : ""} options={models} onChange={(model) => edit({ model })}
                 hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />

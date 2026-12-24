@@ -51,7 +51,7 @@ describe("Your apps order", () => {
     expect(orderApps(APPS, "name").map((a) => a.name)).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
     expect(orderApps(APPS, "recent").map((a) => a.id)).toEqual(["a", "b", "c", "d"]);
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
-    const az = [...root.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Sort apps"] [role="radio"]')].find((b) => b.textContent === "A–Z")!;
+    const az = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Sort apps"] button')].find((b) => b.textContent === "A–Z")!;
     await act(async () => { az.click(); });
     expect(names()).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
   });

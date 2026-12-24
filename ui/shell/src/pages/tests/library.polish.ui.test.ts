@@ -188,7 +188,7 @@ describe("Widget preview in Glass or Flat (LIB-20)", () => {
   it("a picker beside the size switches the preview between the glass and the flat look; Glass first", () => {
     act(() => render(h(GalleryGrid, { widgets: [W], tree: undefined, toast: () => {} }), root));
     const group = must(root.querySelector('[aria-label="Preview Recent notes as"]'));
-    expect([...group.querySelectorAll("button")].map((b) => `${b.textContent}:${b.getAttribute("aria-checked")}`)).toEqual(["Glass:true", "Flat:false"]);
+    expect([...group.querySelectorAll("button")].map((b) => `${b.textContent}:${b.getAttribute("aria-selected")}`)).toEqual(["Glass:true", "Flat:false"]);
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("glass");
     act(() => { (group.querySelectorAll("button")[1] as HTMLButtonElement).click(); });
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("flat");

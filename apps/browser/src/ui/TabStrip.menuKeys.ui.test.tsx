@@ -23,7 +23,7 @@ const activate = vi.fn(async () => {});
 const closeTabWithUndo = vi.fn(async () => true);
 const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
-vi.mock("../pages", () => ({ pages: signal({}), audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));

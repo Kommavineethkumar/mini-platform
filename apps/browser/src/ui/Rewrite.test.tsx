@@ -323,7 +323,7 @@ it.each([
       change.click();
       if (newerFocus) outside.focus();
     });
-    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="radio"][aria-checked="true"]'));
+    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="tab"][aria-selected="true"]'));
     expect(selected.textContent).toBe(label);
     expect(change.isConnected).toBe(false);
     expect(document.activeElement === (newerFocus ? outside : selected)).toBe(true);

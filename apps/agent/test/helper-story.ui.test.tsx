@@ -103,12 +103,8 @@ describe("the story", () => {
   });
   it("the arrows go to the next helper and keep the keyboard, and Escape goes back to the list", async () => {
     await setup();
-    const spoken = () => the('.hs-nav [role="status"]').textContent;
-    expect(spoken()).toBe("");
-    expect(the(".hs-name").tagName).toBe("H3");
     await press(button("Next agent"));
     expect(the(".hs-name").textContent).toBe("Explore");
-    expect(spoken()).toBe("Explore, 2 of 2");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Next agent");
     expect(the('.ag-strip-chip[aria-current="true"]').textContent).toContain("Explore");
     await act(async () => { the(".hs-name").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });

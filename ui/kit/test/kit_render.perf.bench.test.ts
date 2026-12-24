@@ -26,7 +26,7 @@ describe("@mini/kit render performance benchmark and regression guard", () => {
     // Warm up and verify permanent invariants:
     render(tree(), host);
     expect(host.querySelectorAll("svg path").length).toBeGreaterThanOrEqual(300);
-    expect(host.querySelectorAll("button.mini-ib").length).toBe(100);
+    expect(host.querySelectorAll("button[title]").length).toBe(100);
     expect(document.querySelectorAll(".mini-tooltip").length).toBe(0);
     render(null, host);
 

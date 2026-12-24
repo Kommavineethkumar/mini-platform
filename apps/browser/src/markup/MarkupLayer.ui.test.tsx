@@ -75,16 +75,12 @@ describe("the mark-up editor", () => {
 
   it("covers the personal details in one press, and each can be shown again", async () => {
     await show();
-    const line = root.querySelector('.sr-only[role="status"]');
-    expect(line?.textContent).toBe("");
     await press("Cover personal details (1)");
-    expect(line?.textContent).toBe("0 remarks, 1 place covered");
     expect(marks()).toMatchObject([{ kind: "cover", found: expect.stringContaining("email") }]);
     expect(root.querySelector(".mkp-offer")).toBeNull();
     expect(root.textContent).toContain("1 place covered. What is under a cover is never sent.");
     await act(async () => { root.querySelector<SVGGElement>('[data-mark][role="button"]')?.focus(); }); await settle();
     await press("Uncover this place");
-    expect(line?.textContent).toBe("0 remarks, 0 places covered");
     expect(marks()).toEqual([]);
     expect(root.querySelector(".mkp-offer")).toBeNull(); // shown on purpose: not offered again
   });
@@ -107,10 +103,7 @@ describe("the mark-up editor", () => {
     expect(now.x).toBeGreaterThan(x.x); expect(now.w).toBeGreaterThan(x.w);
     await key("z", { ctrlKey: true }); // the run of arrows is one step
     expect(marks()).toMatchObject([{ rect: x }]);
-    const said = () => root.querySelector('.sr-only[role="status"]')?.textContent;
-    expect(said()).toBe("1 remark, 0 places covered");
     await key("Delete");
-    expect(said()).toBe("0 remarks, 0 places covered");
     expect(marks()).toEqual([]);
     await key("z", { ctrlKey: true });
     expect(marks()).toHaveLength(1);

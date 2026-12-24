@@ -31,7 +31,7 @@ const b = encodeBundle({ name: "Release week", parts: { shell: { shell: { "shell
 let root: HTMLElement;
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel);
 const click = (el: Element | null) => act(() => { (el as HTMLElement).click(); });
-const picker = () => $('[role="dialog"][aria-label="Arrange and saved layouts"]');
+const picker = () => $('[role="menu"][aria-label="Arrange and saved layouts"]');
 const openPicker = () => click($('.tb-layouts [aria-label="Arrange and saved layouts"]'));
 
 beforeEach(() => {

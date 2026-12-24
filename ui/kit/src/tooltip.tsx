@@ -23,13 +23,6 @@ let obstacles: (() => DOMRect[]) | null = null;
 export function setTooltipObstacles(get: (() => DOMRect[]) | null): void { obstacles = get; }
 export const getTooltipObstacles = (): (() => DOMRect[]) | null => obstacles;
 
-/** The OS tooltip of an icon-only control whose tip is only its name: there while a pointer is over the control, gone after. A `title`
- *  that stays is read out as the control's description, so a screen reader says the name twice. Spread it in place of `title={name}`. */
-export const nameTip = (name: string) => ({
-  onPointerMove: (e: PointerEvent) => { const el = e.currentTarget as HTMLElement; if (el.title !== name) el.title = name; },
-  onPointerLeave: (e: PointerEvent) => { (e.currentTarget as HTMLElement).removeAttribute("title"); },
-});
-
 /** How long the pointer rests on a control before its tooltip opens. */
 export const TOOLTIP_REST_MS = 500;
 /** After a tooltip closes, the next one opens at once for this long (moving along a row of buttons). */

@@ -104,9 +104,7 @@ describe("Welcome and the opening steps", () => {
     await key(radio("org"), "Enter");
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
     expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
-    // The description is the sentence alone, not the button under it.
-    expect(document.getElementById(radio("org").getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^[A-Z][^.]*\..*\.$/);
-    expect(document.getElementById("onb-org-what")?.querySelector("button")).toBeNull();
+    expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
     expect(text()).toContain("Welcome to Mini");
     await key(radio("org"), "End");
     expect(radio("portal").getAttribute("aria-checked")).toBe("true");
@@ -577,7 +575,7 @@ describe("Team portal: 1-click launcher", () => {
     expect(text()).toContain("Use your portal’s HTTPS address");
     expect(register).not.toHaveBeenCalled();
     await click(button("Back"));
-    expect(button("Team server")?.getAttribute("aria-checked")).toBe("true");
+    expect(button("Team server")?.getAttribute("aria-selected")).toBe("true");
     expect(start).not.toHaveBeenCalled();
   });
 

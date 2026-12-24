@@ -327,7 +327,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
     <div ref={c.root} style={{ display: "contents" }}
       onCompositionStart={() => { c.composing.current = true; }}
       onCompositionEnd={() => { c.composing.current = false; }}>
-      <Segmented<ConnectForm["mode"]> kind="choice" label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
+      <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
       {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/…" error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />

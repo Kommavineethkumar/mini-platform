@@ -3,7 +3,7 @@
    when transparency is reduced); only the hairlines use the --ns-* tokens. */
 .mini-menu:has(.lp) { padding: var(--sp-2); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border: 1px solid var(--ns-glass-border, var(--hair)); }
 .lp { display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
-.lp-h { margin: 0; padding: var(--sp-1) var(--sp-1) 0; font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
+.lp-h { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
 .lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: 1.35; }
 
 /* the glyph: columns and dock as soft tiles */
@@ -27,7 +27,6 @@
 .lp-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* saved layouts */
-.lp-saved, .lp-shared { margin: 0; padding: 0; list-style: none; }
 .lp-saved { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow-y: auto; }
 .lp-row { display: flex; align-items: center; gap: 1px; border-radius: var(--c-row-r, var(--r-md)); }
 .lp-row:hover, .lp-row:focus-within { background: var(--ns-row-active, var(--hover)); }

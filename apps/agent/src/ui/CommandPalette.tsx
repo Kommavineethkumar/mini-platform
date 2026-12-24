@@ -17,7 +17,6 @@ import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { DICTATE_CHORD, dictationOffered, recognitionCtor, shadesOn } from "./shadesModel";
 import { keepMore, keepSpot, pinChat } from "./chatPlace";
 import type { ChatFilter, Controller, UiState } from "./controller";
-import { WAITING_KEYS } from "./waitingCard";
 
 export interface PaletteCommand {
   id: string;
@@ -57,7 +56,6 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },
   { keys: "mod+shift+l", label: "Show this chat's timeline", group: "Workspace" },
   { keys: "mod+shift+enter", label: "Review the request the run is waiting on", group: "Run" },
-  { keys: WAITING_KEYS, label: "Go to the request or question the run is waiting on", group: "Run" },
   { keys: "mod+.", label: "Stop the run", group: "Run" },
   { keys: "enter", label: "Send, or queue or steer while a run is going", group: "Message box" },
   { keys: "alt+enter", label: "While a run is going, steer instead of queue, or the reverse", group: "Message box" },

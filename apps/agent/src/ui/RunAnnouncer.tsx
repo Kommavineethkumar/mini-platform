@@ -4,15 +4,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, Run } from "../core/types";
 import { runSaid } from "./runSaid";
 import type { UiState } from "./uiState";
-import { goToWaitingCard, isWaitingKey, waitingCard, waitingKeysSaid } from "./waitingCard";
 
 /** Steps closer together than this are not all said: the one still running when it has passed is. */
 export const STEP_GAP_MS = 4000;
 
 const JUST_ENDED_MS = 3000;
-
-/** The key that goes to the card, said only where it works: the card is on screen and the keyboard is in this view. */
-const wayTo = (step: string | undefined) => (step && document.hasFocus() && waitingCard(step) ? ` Press ${waitingKeysSaid()} to go to it.` : "");
 
 export function RunAnnouncer({ s, conv, run, name }: { s: UiState; conv: Conversation | undefined; run: Run | undefined; name?: string | undefined }) {
   const [said, setSaid] = useState("");
@@ -27,15 +23,6 @@ export function RunAnnouncer({ s, conv, run, name }: { s: UiState; conv: Convers
 
   useEffect(() => () => clearTimeout(later.current), []);
 
-  // One key goes to the card the run waits with, in every view that says it waits.
-  const asked = now?.step;
-  useEffect(() => {
-    if (!asked) return;
-    const key = (e: KeyboardEvent) => { if (!e.defaultPrevented && isWaitingKey(e) && goToWaitingCard(asked)) e.preventDefault(); };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [asked]);
-
   useEffect(() => {
     // A run that had already ended when its chat was opened is read in the thread, not announced. One that works or waits is.
     const opened = chat.current !== conv?.id;
@@ -49,7 +36,7 @@ export function RunAnnouncer({ s, conv, run, name }: { s: UiState; conv: Convers
       return;
     }
     going.current = now.kind === "end" ? undefined : run.id;
-    const say = () => { last.current = { key: now.key, at: Date.now() }; setSaid(now.text + wayTo(now.step)); };
+    const say = () => { last.current = { key: now.key, at: Date.now() }; setSaid(now.text); };
     const wait = now.kind === "step" ? last.current.at + STEP_GAP_MS - Date.now() : 0;
     if (wait > 0) later.current = setTimeout(say, wait);
     // Between two steps the run is only "working" again: nothing new to say.

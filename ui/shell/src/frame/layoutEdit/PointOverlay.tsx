@@ -224,10 +224,10 @@ function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: s
       const el = ref.current;
       if (!el || el.contains(document.activeElement)) return;
       const row = key.slice(key.indexOf("/") + 1);
-      el.querySelector<HTMLElement>(`[data-point-setting="${row}"] [role="radio"][aria-checked="true"], [data-point-setting="${row}"] select, .pt-ctl select, .pt-link, button`)?.focus({ preventScroll: true });
+      el.querySelector<HTMLElement>(`[data-point-setting="${row}"] [role="tab"][aria-selected="true"], [data-point-setting="${row}"] select, .pt-ctl select, .pt-link, button`)?.focus({ preventScroll: true });
     });
   };
-  useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl [role="radio"][aria-checked="true"], .pt-ctl select, .pt-link' });
+  useFocusScope(ref, { trap: true, restore: false, first: '.pt-ctl [role="tab"][aria-selected="true"], .pt-ctl select, .pt-link' });
   useEffect(() => {
     announce(`${name}.${splitSaid(split)} ${partStyleWords(part.settings.length)}.${live ? ` ${live === 1 ? "One changes" : `${live} change`} here at once.` : ""}`, { key: "point" });
   }, [name]);
@@ -269,7 +269,7 @@ function ControlRow({ s, c }: { s: PartSetting; c: PartControl }) {
       <div class="pt-row-t" aria-hidden="true"><span class="pt-title">{s.title}</span><span class="pt-sub">{s.sub}</span></div>
       <div class="pt-ctl">
         {c.kind === "segmented"
-          ? <Segmented<string> kind="choice" label={s.title} value={value} onChange={pick} items={options.map((o) => ({ value: o.value, label: o.label }))} />
+          ? <Segmented<string> label={s.title} value={value} onChange={pick} items={options.map((o) => ({ value: o.value, label: o.label }))} />
           : <Select<string> ariaLabel={s.title} value={value} onChange={pick} options={options.map((o) => ({ value: o.value, label: o.label }))} />}
       </div>
     </div>

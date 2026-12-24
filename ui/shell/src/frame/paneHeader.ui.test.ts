@@ -28,8 +28,6 @@ it("retains the Settings label and tooltip on its gear button", () => {
   const click = vi.fn();
   act(() => render(h(IconButton, { icon: "gear", label: "Settings", onClick: click }), root));
   const button = root.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
-  expect(button.title).toBe(""); // only under the pointer, so the name is not read twice
-  act(() => { button.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", bubbles: true })); });
   expect(button.title).toBe("Settings");
   expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   expect(button.querySelector("svg")?.innerHTML).toBe(ICONS.gear);

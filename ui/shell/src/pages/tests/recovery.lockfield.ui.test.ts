@@ -12,7 +12,7 @@ afterEach(() => { if (root) render(null, root); root?.remove(); root = undefined
 
 const st = { state: "locked", reason: "needs_passphrase", canUsePassphrase: true, canUseRecovery: true, canRetryOs: false } as unknown as DataProtectionStatus;
 const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLElement;
-const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="radiogroup"][aria-label="Unlock with"] [role="radio"]')].find((b) => b.textContent?.trim() === label) as HTMLElement;
+const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tablist"][aria-label="Unlock with"] [role="tab"]')].find((b) => b.textContent?.trim() === label) as HTMLElement;
 const click = async (el: HTMLElement) => { await act(() => { el.click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const type = async (v: string) => { await act(() => { const i = document.querySelector("input") as HTMLInputElement; i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
 
@@ -33,16 +33,16 @@ describe("locked panel errors", () => {
     expect(said.length).toBeGreaterThan(10);
     expect(input.getAttribute("aria-describedby")).toContain(alert?.id ?? "none");
     await click(tab("Recovery key"));
-    expect(tab("Recovery key").getAttribute("aria-checked")).toBe("true");
-    expect(tab("Passphrase").getAttribute("aria-checked")).toBe("false");
+    expect(tab("Recovery key").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Passphrase").getAttribute("aria-selected")).toBe("false");
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(document.body.textContent).not.toContain(said);
   });
 
   it("offers the two ways to unlock as one labelled tab list, with Unlock the only primary button", async () => {
     await open();
-    expect(document.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Unlock with");
-    expect(tab("Passphrase").getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Unlock with");
+    expect(tab("Passphrase").getAttribute("aria-selected")).toBe("true");
     expect(document.querySelectorAll(".btn.primary").length).toBe(1);
     expect(button("Unlock").classList.contains("primary")).toBe(true);
     await click(tab("Recovery key"));

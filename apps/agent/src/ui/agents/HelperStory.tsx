@@ -252,10 +252,6 @@ function HelperPlan({ c, s, plan, node, who, masked, conversationId }: { c: Cont
 /** The way back and the helpers either side: the same row for every helper, so the keyboard stays on it while they change. */
 function StoryNav({ above, node, order, onOpen, onBack }: { above: readonly AgentNode[]; node: AgentNode; order: readonly AgentNode[]; onOpen: (id: string) => void; onBack: () => void }) {
   const at = order.findIndex((n) => n.id === node.id);
-  // The keyboard stays on the arrow while the helper under it changes: the one that came up is said, not the one opened first.
-  const from = useRef(node.id);
-  const moved = useRef(false);
-  if (from.current !== node.id) moved.current = true;
   const step = (by: number) => { const to = order[(at + by + order.length) % order.length]; if (to) onOpen(to.id); };
   return (
     <nav class="ag-agent-back hs-nav" aria-label="Agents">
@@ -267,7 +263,6 @@ function StoryNav({ above, node, order, onOpen, onBack }: { above: readonly Agen
           <span class="num muted" aria-hidden="true">{at + 1} of {order.length}</span>
           <IconButton icon="up" size={13} label="Previous agent" onClick={() => step(-1)} />
           <IconButton icon="down" size={13} label="Next agent" onClick={() => step(1)} />
-          <span class="visually-hidden" role="status">{moved.current ? `${node.name}, ${at + 1} of ${order.length}` : ""}</span>
         </span>
       )}
     </nav>
@@ -428,7 +423,7 @@ export function HelperStory({ c, s, node: given, above, order, conversationId, o
         <StoryNav above={above} node={node} order={order} onOpen={onOpen} onBack={onBack} />
         <header class="hs-who">
           <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} queued={node.queued} size="md" />
-          <h3 class="hs-name" style={{ margin: 0 }}>{node.name}</h3>
+          <b class="hs-name">{node.name}</b>
           {!quiet && <Pill kind={node.state === "waiting" && !node.queued ? "agent" : node.state === "failed" || node.state === "lost" || node.state === "interrupted" ? "danger" : "neutral"}>{agentStateWord(node)}</Pill>}
           <span class="hs-gap" />
           {goingRun && <Button size="sm" icon="stop" onClick={() => void c.requestStop(goingRun)}>Stop</Button>}

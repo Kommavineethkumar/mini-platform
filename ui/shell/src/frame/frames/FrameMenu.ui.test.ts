@@ -31,7 +31,7 @@ vi.mock("../../state/layoutEdit", async () => {
   return { isEditing: sig(false), toggleEditMode: s.toggleEditMode, editShortcut: () => "⇧⌘E" };
 });
 vi.mock("../../state/stageMode", () => ({ openOnStage: (f: () => void) => f() }));
-vi.mock("../LayoutPicker", () => ({ LayoutPicker: () => h("div", { role: "dialog", "aria-label": "Arrange and saved layouts" }) }));
+vi.mock("../LayoutPicker", () => ({ LayoutPicker: () => h("div", { role: "menu", "aria-label": "Arrange and saved layouts" }) }));
 vi.mock("../sidebar/WorkspaceMenu", () => ({ WorkspaceMenu: () => h("div", { role: "menu", "aria-label": "Switch workspace" }) }));
 
 import { FRAME_MENU_LABEL, FrameMenuButton, anchorOf, type FrameMenuEntry } from "./FrameMenu";

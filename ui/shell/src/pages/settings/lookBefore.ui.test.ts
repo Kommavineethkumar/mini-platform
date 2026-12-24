@@ -15,7 +15,7 @@ import { lookChanges, lookNow, putLookBack, sampleStyle } from "./lookBeforeMode
 
 let root: HTMLElement;
 const card = () => root.querySelector<HTMLElement>('[data-testid="look-before"]');
-const rows = () => [...(card()?.querySelectorAll(".lb-row") ?? [])].map((r) => [...r.querySelectorAll(":scope > span")].map((s) => s.textContent).join(": "));
+const rows = () => [...(card()?.querySelectorAll(".lb-row") ?? [])].map((r) => [...r.querySelectorAll("span")].map((s) => s.textContent).join(": "));
 const button = (name: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name), name);
 const press = (name: string) => act(() => { button(name).focus(); button(name).click(); });
 const reset = () => { accentPref.value = "system"; densityPref.value = "comfortable"; sidebarCollapsed.value = false; setThemePack(null); setTextSize("default"); setTextFont("default"); document.documentElement.removeAttribute("style"); };
@@ -37,7 +37,7 @@ describe("before and now", () => {
     expect(card()).toBeNull();
     act(() => { accentPref.value = "green"; });
     act(() => setTextSize("large"));
-    expect(rows()).toEqual(["Accent colour: System →  to Green", "Text size: Default →  to Large"]);
+    expect(rows()).toEqual(["Accent colour: System → Green", "Text size: Default → Large"]);
   });
 
   it("keeps the sample of before as it was while the other follows the look", () => {
@@ -53,7 +53,7 @@ describe("before and now", () => {
     act(() => { accentPref.value = "green"; densityPref.value = "compact"; });
     press("Put back Accent colour");
     expect([accentPref.value, densityPref.value]).toEqual(["system", "compact"]);
-    expect(rows()).toEqual(["Density: Comfortable →  to Compact"]);
+    expect(rows()).toEqual(["Density: Comfortable → Compact"]);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Put back Density");
     expect([...root.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain("Accent colour is back to System.");
     press("Put back Density");
@@ -70,7 +70,7 @@ describe("before and now", () => {
     expect(card()).toBeNull();
     expect(accentPref.value).toBe("pink");
     act(() => { accentPref.value = "blue"; });
-    expect(rows()).toEqual(["Accent colour: Pink →  to Blue"]);
+    expect(rows()).toEqual(["Accent colour: Pink → Blue"]);
   });
 });
 

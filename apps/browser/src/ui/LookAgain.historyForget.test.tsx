@@ -136,7 +136,7 @@ describe("forgetting a page from its History row", () => {
     expect(await L.snapshots().read(OTHER)).toBeDefined();
     expect(chips()).toEqual([]);
     expect(forgetButton("Harbour story")).toBeNull();
-    expect(root.querySelector('.la-hist-ask [role="status"]')?.textContent).toContain("Mini forgot the text it kept of this page.");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini forgot the text it kept of this page.");
     expect(rows()).toEqual(expect.arrayContaining(["Harbour story", "Other start"]));
     expect(onOpen).not.toHaveBeenCalled();
     expect(onOpenAtChange).not.toHaveBeenCalled();

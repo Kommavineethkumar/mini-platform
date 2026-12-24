@@ -46,7 +46,7 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
 
   return (
     <section class="it" aria-labelledby="it-h">
-      <h3 class="lp-h" id="it-h">Describe what you're about to do</h3>
+      <div class="lp-h" id="it-h">Describe what you're about to do</div>
       <form class="it-bar" role="search" aria-label="Arrange for what you're doing" onSubmit={(e) => { e.preventDefault(); arrange(); }}>
         <input id={TILE_FIELD_ID} class="lp-input" type="text" value={text} maxLength={160} autoComplete="off" spellcheck={false}
           placeholder="write the reply while reading the thread" aria-describedby="it-because"
@@ -87,7 +87,7 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
 
       {why && (
         <div class="it-plan it-done">
-          <h3 class="lp-h">Why it looks like this</h3>
+          <div class="lp-h">Why it looks like this</div>
           <p class="it-because">{why.because}</p>
           <Why lines={why.lines} id="it-done-lines" />
           {undoOffered() && <div class="lp-quick"><button type="button" class="lp-chip" onClick={() => { if (undoIntent()) onDone(); }}>Undo arrangement</button></div>}

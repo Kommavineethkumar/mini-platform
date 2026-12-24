@@ -27,7 +27,7 @@ const q = <T extends Element = HTMLElement>(s: string) => document.querySelector
 const flush = () => act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); });
 const panel = () => q<HTMLElement>('.pt-panel[role="dialog"]');
 const rowEl = (id: string) => must(panel()?.querySelector<HTMLElement>(`[data-point-setting="${id}"]`), id);
-const tab = (id: string, label: string) => must([...rowEl(id).querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === label), label);
+const tab = (id: string, label: string) => must([...rowEl(id).querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label), label);
 const setting = (part: string, row: string): PartSetting => must(PARTS[part]?.settings.find((s) => s.row === row), `${part} ${row}`);
 const kept = () => toasts.value.filter((t) => t.text.startsWith("Changed from pointing"));
 
@@ -82,7 +82,7 @@ describe("pointing alone only shows and opens", () => {
     await openOn("shell.topband.right");
     const link = rowEl("topbar-relay");
     expect(link.classList.contains("pt-link")).toBe(true);
-    expect(link.querySelector('[role="radio"]')).toBeNull();
+    expect(link.querySelector('[role="tab"]')).toBeNull();
     // A change pressed for a row that is not live is refused.
     act(() => { changePartSetting(setting("shell.topband.right", "topbar-relay"), "off"); });
     expect(topbarRelayChip.value).toBe(true);
@@ -99,8 +99,8 @@ describe("with Change it in place", () => {
 
   it("each is an On and Off control showing what is set now", async () => {
     await openOn("shell.topband.right");
-    expect(tab("topbar-search", "Off").getAttribute("aria-checked")).toBe("true");
-    expect(tab("topbar-relay", "On").getAttribute("aria-checked")).toBe("true");
+    expect(tab("topbar-search", "Off").getAttribute("aria-selected")).toBe("true");
+    expect(tab("topbar-relay", "On").getAttribute("aria-selected")).toBe("true");
     expect(panel()?.textContent).toContain("Changes apply at once");
   });
 
@@ -146,7 +146,7 @@ describe("with Change it in place", () => {
 
   it("turning Change it in place off makes the rows links again", async () => {
     await openOn("shell.topband.right");
-    expect(rowEl("topbar-search").querySelector('[role="radio"]')).not.toBeNull();
+    expect(rowEl("topbar-search").querySelector('[role="tab"]')).not.toBeNull();
     act(() => { labPointLive.value = false; });
     await flush();
     expect(rowEl("topbar-search").classList.contains("pt-link")).toBe(true);

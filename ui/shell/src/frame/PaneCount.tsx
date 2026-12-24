@@ -9,16 +9,17 @@ import { layout, maxPanes, setMode } from "../state/store";
 export const BAND_ICON = 15;
 
 /** One pane-count button: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode).
- *  The one the window has is pressed, in the band and in the layout menu alike. */
-export function PaneCountButton({ m, on, autoFocus }: { m: 1 | 2 | 3; on: boolean; autoFocus?: boolean }) {
+ *  In the layout menu (`inMenu`) it is a menu radio item, so the menu's keyboard and screen-reader rules hold. */
+export function PaneCountButton({ m, on, inMenu = false }: { m: 1 | 2 | 3; on: boolean; inMenu?: boolean }) {
   const label = `${m} pane${m > 1 ? "s" : ""}`;
   const disabled = m > maxPanes.value;
   const { anchor, tip } = useTooltip({ label, shortcut: `Mod+${m}`, disabled });
   const picked = layout.value.mode === m;
+  const state: { role?: "menuitemradio"; "aria-checked"?: boolean; "aria-pressed"?: boolean } =
+    inMenu ? { role: "menuitemradio", "aria-checked": picked } : { "aria-pressed": picked };
   return (
     <>
-      {/* biome-ignore lint/a11y/noAutofocus: the first button of the layout dialog, which a press opened: focus belongs inside it, and not in its name field */}
-      <button type="button" class="ib" aria-label={label} aria-pressed={picked} autoFocus={autoFocus} {...anchor}
+      <button type="button" class="ib" aria-label={label} {...state} {...anchor}
         disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
         <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2" />{m === 2 && <path d="M12 4v16" />}{m === 3 && <path d="M9 4v16M15 4v16" />}

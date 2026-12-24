@@ -29,7 +29,7 @@ const panel = () => q<HTMLElement>('.pt-panel[role="dialog"]');
 const panelName = () => { const id = panel()?.getAttribute("aria-labelledby"); return id ? document.getElementById(id)?.textContent ?? "" : ""; };
 const rowEl = (id: string) => must(panel()?.querySelector<HTMLElement>(`[data-point-setting="${id}"]`), id);
 const rowIds = () => [...(panel()?.querySelectorAll<HTMLElement>("[data-point-setting]") ?? [])].map((r) => r.dataset.pointSetting);
-const tab = (id: string, label: string) => must([...rowEl(id).querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === label), label);
+const tab = (id: string, label: string) => must([...rowEl(id).querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label), label);
 const kept = () => toasts.value.filter((t) => t.text.startsWith("Changed from pointing"));
 const box = (el: Element, x: number, y: number, w: number, hh: number) => { el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width: w, height: hh, right: x + w, bottom: y + hh, toJSON() {} }) as DOMRect; };
 
@@ -100,7 +100,7 @@ describe("the whole top bar lists what shows in it", () => {
     expect(rowIds().slice(0, 3)).toEqual(["topbar-search", "topbar-relay", "topbar-voice"]);
     for (const r of ["topbar-search", "topbar-relay", "topbar-voice"]) {
       expect(rowEl(r).classList.contains("pt-link"), r).toBe(true);
-      expect(rowEl(r).querySelector('[role="radio"]'), r).toBeNull();
+      expect(rowEl(r).querySelector('[role="tab"]'), r).toBeNull();
     }
     act(() => { rowEl("topbar-voice").click(); });
     await flush();
@@ -117,8 +117,8 @@ describe("the whole top bar lists what shows in it", () => {
 
     it("each is an On and Off control on the whole bar, a press changes it through Settings' own signal, and Undo puts it back", async () => {
       await openOn(el('[data-mini-region="shell.topband"]'));
-      expect(tab("topbar-search", "Off").getAttribute("aria-checked")).toBe("true");
-      expect(tab("topbar-voice", "On").getAttribute("aria-checked")).toBe("true");
+      expect(tab("topbar-search", "Off").getAttribute("aria-selected")).toBe("true");
+      expect(tab("topbar-voice", "On").getAttribute("aria-selected")).toBe("true");
       act(() => { tab("topbar-voice", "Off").click(); });
       expect(topbarVoiceButton.value).toBe(false);
       expect(pointUndo.value.map((s) => s.title)).toEqual(["Voice button"]);

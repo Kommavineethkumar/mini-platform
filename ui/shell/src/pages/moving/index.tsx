@@ -67,7 +67,7 @@ export function MovingPage(props: PageProps) {
       <PageHead icon="box" title="Move in from another browser" sub={`Mini only reads. Nothing in ${src.kind === "file" ? "the file or your old browser" : src.name} is changed or removed.`} />
       <div class="mv-src">
         <span class="cap" id="mv-src-label">Moving in from</span>
-        <Segmented<SourceId> kind="choice" label="Moving in from" value={m.source} onChange={(v) => chooseSource(v)} items={SOURCES.map((s) => ({ value: s.id, label: s.name }))} />
+        <Segmented<SourceId> label="Moving in from" value={m.source} onChange={(v) => chooseSource(v)} items={SOURCES.map((s) => ({ value: s.id, label: s.name }))} />
       </div>
       <ul ref={boxes} class="mv-boxes" aria-label={`Boxes from ${src.name}`}>
         {m.boxes.map((b) => <BoxCard key={`${m.source}-${b.kind}`} b={b} busy={busy} onLibrary={b.kind === "bookmarks" && needsBrowser ? () => props.navigate("library") : undefined} />)}

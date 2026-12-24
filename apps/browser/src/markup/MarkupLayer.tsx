@@ -93,10 +93,6 @@ function Editor({ m }: { m: Markup }) {
   const shown = useMemo(() => (shot ? shownWords(shot.words, area, rects) : []), [shot, doc]);
   const offer = useMemo(() => (shot ? openDetails(shot.details, area, rects, doc.shown) : []), [shot, doc]);
   const hidden = coveredCount(doc, area), away = outside(doc, area);
-  // Drawing, covering, removing and Undo change only the picture, so what is on it now is said, once something was put on it.
-  const drawn = useRef(false);
-  if (list.length || hidden) drawn.current = true;
-  const onIt = drawn.current ? `${plural(list.length, "remark")}, ${plural(hidden, "place")} covered` : "";
   const mark = picked ? doc.marks.find((x) => x.id === picked) : undefined;
   const change = (next: Doc, tag?: string) => editDoc(m.tabId, next, tag);
   const ids = list.map((x) => x.mark.id).join();
@@ -233,7 +229,6 @@ function Editor({ m }: { m: Markup }) {
           )}
         </aside>
       </div>
-      <div class="sr-only" role="status">{onIt}</div>
       <div class="mkp-foot">
         <p class="mkp-said" role="status" data-kind={m.problem ? "problem" : undefined}>
           {m.problem ? m.problem.text : busy ? <><Spinner color="var(--muted)" label="" /> {m.busy ? BUSY[m.busy] : "Taking a picture of the whole page…"}</> : m.done ?? ""}

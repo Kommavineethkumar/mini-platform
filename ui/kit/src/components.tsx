@@ -14,7 +14,7 @@ import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
-import { getTooltipMode, nameTip, useTooltip } from "./tooltip";
+import { getTooltipMode, useTooltip } from "./tooltip";
 import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops, useKeepFocus } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
@@ -133,9 +133,8 @@ export function IconButton(props: IconButtonProps) {
   if (getTooltipMode() === "kit") return <KitIconButton {...props} />;
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
-  const tip = tipTitle === label && !disabled ? nameTip(label) : { title: tipTitle };
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} {...tip} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <Icon name={icon} size={size} />
     </button>
@@ -1419,20 +1418,17 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  * ("Open the chat that found it, Queues chat"; on screen only a margin parts them). A `shortcut` that is a key chord ("⌘K",
  * "Ctrl+Shift+P", "K") is drawn at the end as before and told to assistive technology as `aria-keyshortcuts` ("Meta+K"),
  * not read into the name; a hint that is not a key (a time, a count, "50%") stays words, after a comma, as `sub` does.
- * `plain` is for the same row in a dialog or a list, where nothing around it is a menu: it is then a button.
  */
-export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled, plain }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean; plain?: boolean }) {
+export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
   const tip = longTip(plainLabel(children));
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
   // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
   const stack = typeof sub === "string" && sub.length > 24;
-  // Said as one name where the words are plain: a comma of its own, as the richer rows have, is read with a space before it.
-  const words = typeof sub === "string" && sub ? plainLabel(children) : undefined;
   return (
-    <button type="button" role={plain ? undefined : "menuitem"} class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
-      aria-label={words && `${words}, ${sub}${shortcut && !keys ? `, ${shortcut}` : ""}`} aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
+    <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
+      aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
