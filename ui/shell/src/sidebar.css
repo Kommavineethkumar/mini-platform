@@ -64,6 +64,9 @@
   :root:where([data-platform="windows"]:not(.dark)) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 65%, transparent); }
   .dark:where([data-platform="windows"]) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 65%, transparent), inset 0 1px 0 var(--highlight); }
 }
+/* Under a theme pack the plane is the pack's own, often tinted, and a share of the ink does not hold 4.5:1 on it. Its muted ink does: every
+   pack is checked for it on the sidebar (state/themePack.ts, checkContrast). */
+:root[data-theme-pack] .sidebar { --sb-dim: var(--muted); }
 /* Increase Contrast (the system setting or Mini's own): the selected row's keyline goes from a half pixel to a full
    hairline in --sel-strong-line, which the kit raises to --hair3 in both contrast blocks. */
 @media (prefers-contrast: more) { :root .sidebar { --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line); } }
