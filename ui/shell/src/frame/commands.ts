@@ -594,6 +594,17 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
 handleCentrally("request.review", (ctx, msg) => { void reviewFromApp(ctx, msg); });
 handleCentrally("question.answer", (ctx, msg) => { void answerFromApp(ctx, msg); });
 
+/** Ask the agent app a question from the bar: in its view beside what is open, once. */
+export function askAgent(text: string): boolean {
+  const ag = agentApp.value;
+  if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return false; }
+  openView({ appId: ag.id, params: { prompt: text, source: "palette" }, placement: "beside" });
+  // An open view has the question from `openView` (`view.params`). Handing it to Mini's Agent a second time asked it twice, and
+  // once more in every other Agent view. Another agent app may know only `palette.ask`.
+  if (ag.id !== "dev.mini.agent") for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  return true;
+}
+
 /** Execute an item dispatched from the standalone global floating palette inside the main shell window. */
 export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   const kind = typeof payload.kind === "string" ? payload.kind : "";
@@ -619,10 +630,7 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     return;
   }
   if (kind === "agent" && typeof payload.text === "string") {
-    const ag = agentApp.value;
-    if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return; }
-    openView({ appId: ag.id, params: { prompt: payload.text, source: "palette" }, placement: "beside" });
-    for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text: payload.text } });
+    askAgent(payload.text);
     return;
   }
   if (kind === "action" && typeof payload.actionId === "string") {
