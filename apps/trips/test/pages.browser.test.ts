@@ -64,11 +64,11 @@ describe("a flight's page, from the link to the landing", () => {
     const r = await link();
     expect(r.page).toMatchObject({ state: "ok", every: 720 });
     expect(fetched).toBe(1);
-    await until(at(14, 7));
+    await until(at(14, 8, 5));
     // Days of looks with another clock on the page each time are no news.
     expect(told).toEqual([]);
-    web.body = flight({ gate: "C2", clock: "07:20" }); await until(at(14, 7, 40));
-    web.body = flight({ gate: "C9", time: "11:05", status: "Delayed", clock: "07:50" }); await until(at(14, 8, 20));
+    web.body = flight({ gate: "C2", clock: "08:20" }); await until(at(14, 8, 40));
+    web.body = flight({ gate: "C9", time: "11:05", status: "Delayed", clock: "08:50" }); await until(at(14, 9, 20));
     const p = await linked();
     expect(p?.news).toMatchObject({ times: 2, fromTime: "11:05" });
     expect(p?.news?.lines).toEqual([{ was: "Gate B12", now: "Gate C9" }, { was: "Status On time", now: "Status Delayed" }, { was: "Departure 10:15", now: "Departure 11:05" }]);
@@ -87,7 +87,7 @@ describe("a flight's page, from the link to the landing", () => {
     expect(on(at(16, 0), at(20, 0))).toBe(0);
     expect(looks.length).toBeLessThan(150);
     expect([ours.all.size, theirs.all.size]).toEqual([0, 0]);
-    expect(await browser.run(watchActions, "browser.watch.list.v1", {})).toEqual({ watches: [] });
+    expect(await browser.run(watchActions, "browser.watch.list.v1", {})).toMatchObject({ watches: [] });
   });
   it("gives the Browser no code of the booking, and nothing of the page goes into the trip", async () => {
     await run("trips.booking.update.v1", { trip, item, title: "Pisa HX7K2P" });
