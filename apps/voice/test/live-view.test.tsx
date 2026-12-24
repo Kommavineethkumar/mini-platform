@@ -277,7 +277,7 @@ describe("Live screen at rest", () => {
     expect(el.querySelector(".mini-banner")?.textContent).toContain("Agent app is not installed");
     const talk = el.querySelector('[data-mini-region="talk"]');
     expect(talk?.textContent).toContain("Works while Mini is the active window.");
-    expect(talk?.querySelector("[title]")?.getAttribute("title")).toContain("Wayland does not allow it.");
+    expect(talk?.querySelector("[title]:not(.orb)")?.getAttribute("title")).toContain("Wayland does not allow it.");
   });
 });
 

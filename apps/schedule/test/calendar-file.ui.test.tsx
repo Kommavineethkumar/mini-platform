@@ -175,7 +175,7 @@ it("offers no export while there is nothing to export, and no import where this 
   mock.kind = "personal";
   await start();
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Working hours"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Paste a plan…"]);
 });
 
 it("shows the same review for a calendar file the person brought into Mini, and adds nothing by itself", async () => {
@@ -208,7 +208,7 @@ it("imports a calendar file into a personal schedule after showing what it would
     { op: "set", id: "one", ifSeq: 0, value: expect.objectContaining({ title: "Dentist", start: at(14), end: at(15) }) },
     { op: "set", id: "two", ifSeq: 0, value: expect.objectContaining({ title: "Rent", repeat: "monthly" }) },
   ]);
-  expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events.");
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events."));
 });
 
 it("keeps imported events as Only me events in a shared schedule, and writes nothing if the person cancels", async () => {
@@ -228,7 +228,7 @@ it("keeps imported events as Only me events in a shared schedule, and writes not
   await vi.waitFor(() => expect(dialog()).toBeNull());
   expect(mine.batch).toHaveBeenCalledTimes(1);
   expect(shared.batch).not.toHaveBeenCalled();
-  expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events as Only me events.");
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 2 events as Only me events."));
 });
 
 it("adds nothing the second time the same file is imported, and never overwrites an event that changed here", async () => {
@@ -298,7 +298,7 @@ it("says how many were imported when only some could be saved", async () => {
   await vi.waitFor(() => expect(anyButton("Add 2 events")).toBeTruthy());
   await act(async () => { need(anyButton("Add 2 events"), "Import").click(); });
   await vi.waitFor(() => expect(dialog()).toBeNull());
-  expect(root.querySelector(".notice")?.textContent).toContain("1 of 2 events was added. The rest could not be saved: The schedule is full.");
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("1 of 2 events was added. The rest could not be saved: The schedule is full."));
 });
 
 it("takes an import back from the message right after it, and leaves an event that changed since", async () => {

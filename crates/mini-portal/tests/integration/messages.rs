@@ -219,6 +219,25 @@ fn a_reply_and_a_direct_message_reach_the_inbox_and_reading_them_clears_it() {
 }
 
 #[test]
+fn the_inbox_says_which_message_has_answers_to_pick() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let ask = |subject: Value, body: String| {
+        p.ok(send(&p, &c, &c.rahul, &id, json!({"subject": subject, "body": body})));
+        let all = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.priya));
+        all["notifications"].as_array().unwrap().iter().max_by_key(|n| n["createdAt"].as_i64()).unwrap().clone()
+    };
+    let words = format!("@{{user:{priya}}} Blue or green?\n1. Blue\n2. Green");
+    let got = ask(json!("question"), words.clone());
+    assert_eq!((got["question"].as_bool(), got["body"].as_str()), (Some(true), Some(words.as_str())));
+    assert_eq!(ask(Value::Null, words.replace("Blue or", "Red or")).get("question"), None, "the same words, sent as a message");
+    // A question too long for the row to have all of its answers is only text there.
+    let long = ask(json!("question"), format!("@{{user:{priya}}} {}\n1. Blue\n2. Green", "a".repeat(1200)));
+    assert_eq!(long.get("question"), None);
+}
+
+#[test]
 fn people_outside_a_conversation_are_refused() {
     let p = start();
     let c = crew(&p);

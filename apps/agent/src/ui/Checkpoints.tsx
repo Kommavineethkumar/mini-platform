@@ -216,7 +216,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       )}
       {undo?.kind === "ready" && (
         <div class="ag-cp-undo" role="status">
-          <Icon name="history" size={13} />
+          <Icon name="history" size={14} />
           <span class="ag-cp-undo-text">{undo.u.text ? `Rewound to before “${undo.u.text}”.` : "Rewound."} The rewind can be taken back until you send a message.</span>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => void undoIt()}>Undo rewind</Button>
         </div>
