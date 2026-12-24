@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing or leave someone a note.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -317,7 +317,7 @@
     {
       "id": "focus.session.digest.v1",
       "title": "Session Digest",
-      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1.",
+      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
       "input": {
         "type": "object",
         "properties": {
@@ -333,7 +333,22 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "totals": {
+            "type": "object",
+            "description": "{completed, focusedMinutes, averageMinutes}"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "{date, completed, focusedMinutes} for every day"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"

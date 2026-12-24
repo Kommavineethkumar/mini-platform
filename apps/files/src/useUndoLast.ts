@@ -3,12 +3,12 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
-import { afterUndo, holdChange, lastChange, takeBack, undoneWords, type Change, type HeldChange, type UndoSteps } from "./undoLast";
+import { afterUndo, holdChange, lastChange, takeAway, takeBack, undoneWords, type Change, type HeldChange, type UndoSteps } from "./undoLast";
 
 /** The button's label; the shell sends it back as `toast.action`. */
 export const UNDO = "Undo";
 
-const steps: UndoSteps = { restore: api.restoreTrash, move: api.move, rename: api.rename };
+const steps: UndoSteps = { restore: api.restoreTrash, move: api.move, rename: api.rename, trash: api.trashItem };
 
 export interface UndoHost {
   workspace: string | undefined;
@@ -17,6 +17,10 @@ export interface UndoHost {
   run: (work: (current: () => boolean) => Promise<void>) => Promise<void>;
   /** The item at `from` is at `to` now, even when only part of the way back worked: the view moves with it. */
   moved: (from: string, to: string) => void;
+  /** A file that was added is in Trash again. */
+  gone: (path: string) => void;
+  /** The open file has edits that are not saved, so it is not taken away. */
+  holdsDraft: (path: string) => boolean;
   /** All of it is back. */
   done: (change: Change, path: string) => void;
 }
@@ -37,6 +41,19 @@ export function useUndoLast(host: UndoHost): { did: (change: Change, words: stri
     if (!available()) { mini.ui.toast("Files is still busy with another change. Try Undo again in a moment."); return true; }
     void run(async (current) => {
       const { change } = last;
+      if (change.kind === "add") {
+        const edited = change.paths.find(now.current.holdsDraft);
+        if (edited) throw new Error(`Save or discard your edits to ${edited} first, then undo.`);
+        const left = new Set(change.paths);
+        try { await takeAway(change.paths, steps, (path) => { left.delete(path); if (current()) now.current.gone(path); }); }
+        catch (error) { throw new Error(`Undo did not finish. ${explain(error)}`); }
+        // What is still there can be undone once more; what is in Trash is not looked for again.
+        finally { held.current = held.current.flatMap((h) => h !== last ? [h] : left.size ? [{ ...h, change: { ...change, paths: [...left] } }] : []); }
+        if (!current()) return;
+        mini.ui.toast(undoneWords(change, ""));
+        now.current.done(change, "");
+        return;
+      }
       let path: string, reached: string | undefined;
       try { path = await takeBack(change, steps, (at) => { reached = at; }); }
       catch (error) {

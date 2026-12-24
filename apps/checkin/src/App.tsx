@@ -1,8 +1,12 @@
+import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
-import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
+import { addedLines, addLines, sameText, taskBase, wordsOf, type Kept, type Step } from "./draftStep";
+import { EditCheckin } from "./EditCheckin";
+import { boxesOf, changeOwn } from "./ownEdit";
 import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
@@ -19,6 +23,10 @@ import { lastOwn } from "./leftOff";
 import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
 import { HoldingList } from "./HoldingList";
+import { OwnChecklist, SignoffList } from "./SignoffList";
+import { canShareSignoffs, useSignoffs } from "./useSignoffs";
+import { notShared } from "./signoffs";
+import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
@@ -233,6 +241,7 @@ export function App() {
       setCheckingGates(false);
       setError(null);
       setNotice("");
+      setStep(null);
       setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
       setCtx(next);
     });
@@ -260,7 +269,6 @@ export function App() {
       .catch(e => { if (active) { setSignReadError(explain(e)); setLoadingSigns(false); } });
     return () => { active = false; };
   }, [client, mode, selected, ctx.org, ctx.workspace, ctx.project, signReadAttempt]);
-  useKeepFocus(view, busy || loadingSigns);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   /** Who is signed in to this shared project: their unposted check-in is theirs alone. */
   const [draftOwner, setDraftOwner] = useState<{ ctx: Context; author: string } | null>(null);
@@ -391,11 +399,41 @@ export function App() {
     return name;
   };
   const chosen = list.find(m => m.id === selected);
+  // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
+  const sharedSigns = !personal(ctx) && canShareSignoffs();
+  const openMilestones = useMemo(() => milestonesLoaded ? list.map(m => m.id) : null, [milestonesLoaded, list]);
+  const signs = useSignoffs({ on: sharedSigns && mode === "gates" && !!selected, ctx, client, feed, milestone: selected, milestones: openMilestones, giveBack: (milestone, title) => {
+    if (signoffDrafts.current.get(milestone)?.trim()) return;
+    signoffDrafts.current.set(milestone, title);
+    paintSignoffDrafts(n => n + 1);
+  } });
+  const ownTitles = sharedSigns && signsLoaded && signs.ready ? notShared(checklist, signs.lines) : [];
+  const ownChoice = useOwnChoice(sharedSigns && ownTitles.length > 0, client, ctx, selected);
+  const counted = sharedSigns ? signs.signoffs : checklist;
+  const writeShared = (go: () => Promise<string | null>, done: () => void) => {
+    if (busy || capturingRelease.current) return;
+    const isCurrent = () => signScope === contextRevision.current;
+    void run(async () => {
+      const failed = await go();
+      if (!isCurrent()) return;
+      if (failed) throw new Error(failed);
+      done();
+    });
+  };
+  const addSharedLine = (text: string) => writeShared(() => signs.add(text), () => {
+    if (signoffDrafts.current.get(selected) === text) { signoffDrafts.current.delete(selected); paintSignoffDrafts(n => n + 1); }
+  });
+  const shareOwn = () => writeShared(() => signs.share(ownTitles), () => {
+    ownChoice.choose("shared");
+    setNotice(`Shared. Everyone in ${signs.place} sees these lines now.`);
+  });
+  const signsKnown = sharedSigns ? signs.known : signsLoaded && !loadingSigns, checkingSigns = sharedSigns ? signs.opening : loadingSigns;
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
+  useKeepFocus(view, busy || checkingSigns);
   // One "today" for the counts and for the list of what is behind them.
   const today = new Date().toISOString().slice(0, 10);
-  const ready = readiness(milestoneTasks, checklist, doneColumn, today);
-  const gatesKnown = gatesLoaded && signsLoaded && !loadingSigns && loadedSigns.current?.key === key(ctx, `signoffs:${selected}`);
+  const ready = readiness(milestoneTasks, counted, doneColumn, today);
+  const gatesKnown = gatesLoaded && signsKnown && (sharedSigns || loadedSigns.current?.key === key(ctx, `signoffs:${selected}`));
   const reviewedGatesRead = confirmedGatesRead.current;
   const leftOff = useLeftOff({ on: labs.leftOff, ctx, client, feed, form, edit: change => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0) return false;
@@ -425,7 +463,52 @@ export function App() {
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
   const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek;
+  // The check-in just posted settles in on top and the earlier ones make room; another health or week is another list. The first read moves nothing.
+  const stack = useRef<HTMLElement>(null), feedRead = useRef(false);
+  const [entries] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return feedRead.current ? stack.current : null; } }));
+  useListMotion(entries, shown?.map(u => u.id) ?? [], { selector: ":scope > .entry", view: `${health1 ?? ""}|${weeks.picked?.start ?? ""}|${search.trim()}` });
+  useLayoutEffect(() => { feedRead.current = feed !== null; });
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
+  // One press takes back what a button just did to the form, for as long as nothing was written since.
+  const [step, setStep] = useState<Step | null>(null);
+  useEffect(() => { setStep(s => s && !sameText(s.after, form) ? null : s); }, [form]);
+  const firstBox = () => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+  const applyStep = (kind: Step["kind"], after: Kept, said: string) => {
+    const before = { ...wordsOf(currentForm.current), health: currentHealth.current };
+    // Drafting from tasks twice in a row is one step: Undo goes back to what was written before the first.
+    const first = kind === "tasks" && step?.kind === "tasks" && sameText(before, step.after) ? step.before : before;
+    draftRevision.current++;
+    setForm(f => ({ ...f, ...wordsOf(after) }));
+    setHealth(after.health);
+    setStep({ kind, before: first, after, said });
+  };
+  const undoStep = () => {
+    if (!step || activeContext.current !== ctx || composingDraft.current.size > 0 || !sameText(currentForm.current, step.after)) return;
+    draftRevision.current++;
+    setForm(f => ({ ...f, ...wordsOf(step.before) }));
+    setHealth(step.before.health);
+    healthTouched.current ||= step.kind === "cleared";
+    setStep(null);
+    setNotice(step.kind === "cleared" ? "Your words are back." : "Taken back.");
+    firstBox();
+  };
+  // One of the person's own check-ins open for a change, as it read when it was opened. Focus goes back to its Edit after.
+  const [editing, setEditing] = useState<{ ctx: Context; update: Update } | null>(null);
+  const edited = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = edited.current;
+    if (editing || id === null) return;
+    edited.current = null;
+    [...(view.current?.querySelectorAll<HTMLElement>("[data-edit]") ?? [])].find(e => e.dataset.edit === id)?.querySelector("button")?.focus();
+  }, [editing]);
+  const saveEdit = async (was: Update, words: Pick<Draft, "done" | "next" | "blockers">, next: Health) => {
+    // Refused: the list is read again, so what is there now shows once the editor is closed.
+    const saved = await changeOwn(client, ctx, was, words, next).catch(e => { void reload(); throw e; });
+    if (activeContext.current !== ctx) return;
+    feedWrites.current++;
+    setFeed(f => f?.map(u => (u.id === saved.id ? saved : u)) ?? f);
+    setNotice("Check-in changed.");
+  };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
     return run(async () => {
@@ -437,8 +520,9 @@ export function App() {
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
-      setForm(leftOff.keep(draft));
-      setHealth(draft.suggestedHealth);
+      const { words, added } = addLines(taskBase(currentForm.current, step), draft);
+      if (sameText(words, currentForm.current)) { setNotice(blank(draft) ? "You have no tasks on the Board to add." : "Your tasks are already in this check-in."); return; }
+      applyStep("tasks", { ...words, health: healthTouched.current ? currentHealth.current : draft.suggestedHealth }, addedLines(added, "your tasks"));
     });
   };
   const pullSources = () => {
@@ -495,7 +579,7 @@ export function App() {
     <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
-    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
+    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {leftOff.view && <LeftOffCard key={leftOff.view.key} view={leftOff.view} />}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
@@ -532,14 +616,16 @@ export function App() {
           </div>)}
           {folds && <Button size="sm" kind="ghost" class="lab-fold" expanded={wholeNotes} onClick={() => setWholeNotes(v => !v)}>{wholeNotes ? "Hide whole notes" : `Show ${whole.length} whole ${whole.length === 1 ? "note" : "notes"}`}</Button>}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; const d = composeDraft(chosen), { words, added } = addLines(currentForm.current, d); if (!added) { setNotice("Those lines are already in your draft."); return; } applyStep("picked", { ...words, health: healthTouched.current ? currentHealth.current : d.suggestedHealth }, addedLines(added, "what you picked")); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
-      {kept.from !== null && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
+      {/* One line at a time: what was just done, with its Undo, comes before the note on where the words came from. */}
+      {kept.from !== null && !step && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
         if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
-        draftRevision.current++; healthTouched.current = false;
-        setForm(empty); setHealth("on_track");
-        (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+        healthTouched.current = false;
+        applyStep("cleared", { ...wordsOf(empty), health: "on_track" }, "Your words were cleared.");
+        firstBox();
       }}>Start over</LinkButton></p>}
+      {step && <p class="muted kept-draft"><span role="status">{step.said}</span> <LinkButton onClick={undoStep}>Undo</LinkButton></p>}
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -628,7 +714,8 @@ export function App() {
             }
             if (isCurrent()) {
               showConfirmedCheckin(u, identity?.author);
-              if (revision === draftRevision.current) setForm(empty);
+              // The next check-in starts fresh: its health is suggested again until the person picks one.
+              if (revision === draftRevision.current) { healthTouched.current = false; setForm(empty); }
             }
             if (shareSnapshot && isCurrent()) {
               try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
@@ -660,9 +747,11 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
+      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<IconButton icon="copy" label="Copy as text" onClick={() => {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
-      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} />}</article>)}
+      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
+        ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} />}</article>)}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />
@@ -675,37 +764,45 @@ export function App() {
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
       }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "Add one below." : "Add one to this project or workspace first."}</p> : null}
-      {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
-        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked tasks</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue tasks</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li>}</ul>
+      {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
+        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked tasks</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue tasks</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
+        {!personal(ctx) && <p class="muted">{sharedSigns ? `This counts the checklist everyone in ${signs.place} shares.` : "This counts the sign-offs kept only on this computer."}</p>}
         {ready.unapproved > 0 && <p class="muted">High-risk tasks require human approval on the Board before release.</p>}
-        {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && signReadError === null && (checkingGates || loadingSigns)}
-          tasks={milestoneTasks} signoffs={checklist} doneColumn={doneColumn} today={today} milestone={chosen.title} onNotice={setNotice} />}
+        {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && (sharedSigns ? !signs.problem : signReadError === null) && (checkingGates || checkingSigns)}
+          tasks={milestoneTasks} signoffs={counted} doneColumn={doneColumn} today={today} milestone={chosen.title} onNotice={setNotice} />}
         <h2>Sign-offs</h2>
-        {signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
+        {sharedSigns && <>
+          {signs.problem && <div class="actions"><ErrorNote error={signs.problem} /><Button onClick={signs.retry}>Try the checklist again</Button></div>}
+          <SignoffList key={`${milestoneScope}:${selected}`} signs={signs} />
+        </>}
+        {!sharedSigns && signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
           setSignReadError(null);
           setLoadingSigns(true);
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
-        {checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))} /></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
+        {!sharedSigns && checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))} /></div>)}
+        {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
           onCompositionStart={() => { composingSignoff.current = true; }}
           onCompositionEnd={text => {
             if (activeContext.current !== ctx || !composingSignoff.current) return;
             setNewItem(text);
             composingSignoff.current = false;
-          }} /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
+          }} /><Button disabled={busy || (!sharedSigns && (loadingSigns || !signsLoaded)) || !newItem.trim()} onClick={() => {
           const text = signoffDrafts.current.get(selected) ?? "";
           if (composingSignoff.current || !text.trim()) return;
+          if (sharedSigns) { addSharedLine(text); return; }
           runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
             if (signoffDrafts.current.get(selected) === text) setNewItem("");
           }));
-        }}>Add sign-off</Button></div>
-        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
+        }}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
+        {sharedSigns && ownChoice.known && <OwnChecklist titles={ownTitles} ticked={checklist.some(s => !!s.reviewedAt)} folded={ownChoice.folded} signs={signs}
+          onShare={shareOwn} onKeep={() => { ownChoice.choose("own"); setNotice("Your own checklist stays on this computer."); }} onOpen={ownChoice.open} />}
+        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || !gatesLoaded || !signsKnown || (sharedSigns && signs.saving)} onClick={() => {
           const signoffs = loadedSigns.current;
           if (capturingRelease.current || writingSigns.current || activeContext.current !== ctx
             || !gatesLoaded || reviewedGatesRead !== generation.current
             || signView.current.mode !== "gates" || signView.current.selected !== selected
-            || signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist) return;
+            || (sharedSigns ? !signs.known || signs.saving : signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist)) return;
           capturingRelease.current = true;
           const scope = contextRevision.current;
           const isCurrent = () => scope === contextRevision.current;
@@ -717,7 +814,7 @@ export function App() {
                 `${ready.done} / ${ready.total} tasks complete`,
                 `${ready.blocked} blocked tasks`, `${ready.overdue} overdue tasks`,
                 `${ready.unapproved} unapproved high-risk tasks`,
-                ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? ` (reviewed by ${s.reviewer})` : " (not reviewed)")),
+                ...counted.map(s => s.title + (s.reviewedAt && s.reviewer ? ` (reviewed by ${s.reviewer})` : s.waits ? ` (not reviewed: ${s.waits})` : " (not reviewed)")),
               ].join("\n"));
               if (!isCurrent()) return;
               if (ctx.project) {

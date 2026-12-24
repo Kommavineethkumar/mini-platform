@@ -204,6 +204,10 @@ export const KV = {
   bookmarks: "browser.bookmarks",
   /** What recent bookmark imports added (ids only), so Moving day can take one back. */
   bookmarkImports: "browser.bookmarkImports",
+  /** Read later (core/readLater.ts): pages put aside to read. Never from private tabs, and no agent action reads it. */
+  readLater: "browser.readLater",
+  /** Read later: whether saving a page closes its tab, and the order of the page. */
+  readLaterPrefs: "browser.readLaterPrefs",
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",

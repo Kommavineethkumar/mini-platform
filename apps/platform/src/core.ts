@@ -106,7 +106,7 @@ export function reminderId(id: unknown, now: number): string {
 /** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"). */
 export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; tzOffsetMinutes?: number } {
   const hasEvery = input.every != null && input.every !== "", hasDaily = input.daily != null && input.daily !== "";
-  if (hasEvery === hasDaily) throw invalid('Say when: either every (like "30m" or "2h") or daily (a time like "09:00"), not both.');
+  if (hasEvery === hasDaily) throw invalid('Say when: every (like "30m" or "2h"), daily (a time like "09:00") or at (a date and time), only one of them.');
   const out: ReturnType<typeof reminderWhen> = {};
   if (hasEvery) {
     if (typeof input.every !== "string" || !/^\d{1,4}[mhd]$/.test(input.every)) throw invalid('every is a number and a unit: "15m", "2h" or "1d".');
@@ -122,6 +122,25 @@ export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffset
   }
   return out;
 }
+
+/** The host's timer wakes a worker every so many minutes and has no "once", so a one-time reminder is an entry that is taken off when it has
+ *  shown. A day further than the host's longest wait is reached in steps. */
+const ONCE_MAX_MINUTES = 7 * 24 * 60;
+const MINUTE_MS = 60_000;
+const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** The moment a one-time reminder is for (unix ms), or null when it repeats. It has to say its offset, so no time zone is guessed. */
+export function reminderAt(at: unknown, now: number): number | null {
+  if (at == null || at === "") return null;
+  const t = typeof at === "string" && AT_RE.test(at) ? Date.parse(at) : Number.NaN;
+  if (!Number.isFinite(t)) throw invalid('at is a date and time with its offset, such as "2026-03-14T17:00+05:30".');
+  if (t <= now - MINUTE_MS) throw invalid("That time has already passed. Pick a later one.");
+  if (t > now + 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
+  return t;
+}
+/** How many minutes the timer waits: to the moment itself, or as far towards it as one wait goes. The host counts from the start of this minute. */
+export const reminderWait = (at: number, now: number): number => Math.max(1, Math.min(ONCE_MAX_MINUTES, Math.ceil(at / MINUTE_MS) - Math.floor(now / MINUTE_MS)));
+/** Its time has come, as closely as a timer that looks once a minute can tell. */
+export const reminderDue = (at: number, now: number): boolean => at - now < MINUTE_MS;
 
 /** The answer text from a worker model call: the chunks' text joined; an `error` chunk is thrown as written. */
 export function modelAnswer(chunks: unknown): string {

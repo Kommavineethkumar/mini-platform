@@ -1,4 +1,16 @@
 /* Code help (Labs, code/): marks that differ by their line first and their colour second, what a name is, and the state in the bar. */
+/* What a press on the state opens: in a portal, so not under .ed. */
+.ed-code-panel { padding: var(--sp-3); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
+.ed-code-panel p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.ed-code-panel .muted { color: var(--muted); }
+.ed-code-t { font-weight: var(--fw-semibold); }
+.ed-code-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-3) 0; }
+.ed-code-panel summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
+.ed-code-panel .ed-code-where { margin: var(--sp-2) 0 var(--sp-1); font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
+.ed-code-panel pre { margin: 0; padding: var(--sp-2); max-height: 180px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed-code-panel pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.ed .ed-code-ask code { font-family: var(--mono); font-size: var(--fs-sm); }
 .ed .cm-problem.cm-problem-warning { text-decoration: underline dashed var(--warn-ink); text-decoration-thickness: var(--bw); }
 .ed .cm-problem.cm-problem-hint { text-decoration: underline dotted var(--muted); text-decoration-thickness: var(--bw-md); }
 .ed .cm-unused { opacity: 0.55; }
@@ -34,23 +46,20 @@
 .ed .ed-code-of { margin-left: var(--sp-2); font-family: var(--font); font-size: var(--fs-sm); }
 .ed .ed-code-call + .ed-code-words { margin-top: var(--sp-1); }
 
-.ed .ed-code-ask code { font-family: var(--mono); font-size: var(--fs-sm); }
 .ed .ed-code-state { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ed .ed-code-state:hover { color: var(--ink); }
 .ed .ed-code-state.stopped { color: var(--warn-ink); }
 .ed .ed-code-state:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 /* A narrow bar keeps the icon and the state; the button's name is said in full either way. */
 .ed.compact .ed-code-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.ed.compact .status:has(.ed-code-state) .sb.lines { display: none; }
-@media (max-width: 400px) { .ed .status:has(.ed-problems-count) .ed-code-state .num { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* What the file says for itself gives way first; next to anything else to look at, "ready" and how far it is are the icon alone. */
+.ed.compact .status:has(.ed-code-state) .sb:is(.lines, .pick) { display: none; }
+.ed.compact .status:has(.ed-problems-count, .ed-changes-count, .ed-branch, .ed-names-back, .ed-run[data-phase]) .ed-code-state:not(.stopped) .num { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* The changes are marked in the margin too, and More has the way to them; a run's end is worth more here than the caret's place. */
+@media (max-width: 560px) { .ed .status:has(.ed-code-state):has(.ed-problems-count) .ed-changes-count { display: none; } }
+@media (max-width: 400px) {
+  .ed .status:has(.ed-code-state) { gap: var(--sp-2); }
+  .ed .status:has(.ed-code-state):has(.ed-run[data-phase]) > .sb.num { display: none; }
+}
 
-.ed-code-panel { padding: var(--sp-3); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
-.ed-code-panel p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
-.ed-code-panel .muted { color: var(--muted); }
-.ed-code-t { font-weight: var(--fw-semibold); }
-.ed-code-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-3) 0; }
-.ed-code-panel summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
-.ed-code-panel .ed-code-where { margin: var(--sp-2) 0 var(--sp-1); font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
-.ed-code-panel pre { margin: 0; padding: var(--sp-2); max-height: 180px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ed-code-panel pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (forced-colors: active) { .ed .cm-problem-warning, .ed .cm-problem.cm-problem-hint { text-decoration-color: CanvasText; } .ed .cm-unused { opacity: 1; color: GrayText; } }

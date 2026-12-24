@@ -59,8 +59,10 @@ export function CodeStatusButton({ engine }: { engine: CodeEngine }) {
           <details>
             <summary>Technical details</summary>
             <p class="ed-code-where">{state.where ?? state.command}</p>
-            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
-            <pre tabIndex={0} role="region" aria-label="The program's last lines">{lines || "The program has said nothing."}</pre>
+            <section aria-label="The program's last lines">
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
+              <pre tabIndex={0}>{lines || "The program has said nothing."}</pre>
+            </section>
           </details>
         </div>
       </Popover>

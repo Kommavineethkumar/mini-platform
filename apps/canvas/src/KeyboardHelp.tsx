@@ -16,7 +16,7 @@ import { TIDY_ITEMS } from "./Tidy";
 export const HELP_KEY = "?";
 /** The arrow keys, as one row: the sheet names them once rather than four times. */
 export const ARROWS = "Arrow keys";
-/** Shift held during a pointer gesture: drawing keeps a square or a straight line, resizing keeps the proportions. */
+/** Shift held during a pointer gesture: dragging goes straight, drawing keeps a square or a straight line, resizing keeps the proportions. */
 export const SHIFT = "Shift";
 
 /** Alt held while dragging shapes (Option on a Mac). */
@@ -37,7 +37,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Copy", keys: ["Mod+C"] },
       { label: "Cut", keys: ["Mod+X"] },
       { label: "Paste", keys: ["Mod+V"] },
-      { label: "Duplicate", keys: ["Mod+D"] },
+      { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
@@ -82,6 +82,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     view.push(
       // Read by the pointer too: the shapes stay where they are and a copy goes where the drag ends (leaveCopy.ts).
       { label: "While dragging, leave a copy behind", keys: [ALT], hold: true },
+      { label: "While dragging, move straight across or down", keys: [SHIFT], hold: true },
       { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
       { label: "While dragging, turn snapping off", keys: ["`"], hold: true },
       // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.

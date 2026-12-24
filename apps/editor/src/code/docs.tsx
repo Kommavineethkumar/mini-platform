@@ -7,25 +7,27 @@ import type { Language, LanguageSupport } from "@codemirror/language";
 import { highlight } from "../cm";
 import { loadLang } from "../lang";
 import { renderMarkdown } from "../markdown";
-import type { Lang } from "../paths";
+import { MORE_COLOURS } from "../langs/load";
+import { type Lang, langNamed } from "../langs/names";
 import type { Hover } from "./types";
 
 type Part = Hover["parts"][number];
 const LONGEST = 12_000;
 const cut = (text: string): string => (text.length > LONGEST ? `${text.slice(0, LONGEST)}…` : text);
-const LANGS: Record<string, Lang> = { typescript: "typescript", ts: "typescript", typescriptreact: "tsx", tsx: "tsx", javascript: "javascript", js: "javascript", javascriptreact: "jsx", jsx: "jsx", rust: "rust", rs: "rust", json: "json", css: "css", html: "html" };
+/** What programs call them that no person does. */
+const LANGS: Record<string, Lang> = { typescriptreact: "tsx", javascriptreact: "jsx" };
 
 /** `text` in `el`, with colours once the language has loaded. */
 export function codeInto(el: HTMLElement, text: string, lang: string, onDrawn?: () => void): void {
   el.textContent = text;
-  const known = LANGS[lang.toLowerCase()];
+  const known = LANGS[lang.toLowerCase()] ?? langNamed(lang);
   if (!known) return;
   void loadLang(known).then((ext) => {
     const language: Language | undefined = (ext as LanguageSupport | null)?.language;
     if (!language) return;
     const pieces: Node[] = [];
     let at = 0;
-    highlightTree(language.parser.parse(text), highlight, (from, to, cls) => {
+    highlightTree(language.parser.parse(text), [highlight, MORE_COLOURS], (from, to, cls) => {
       if (from > at) pieces.push(document.createTextNode(text.slice(at, from)));
       const span = document.createElement("span");
       span.className = cls;

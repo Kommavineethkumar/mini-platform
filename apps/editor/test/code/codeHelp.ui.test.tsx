@@ -14,8 +14,8 @@ import { WORKSPACE } from "../../src/paths";
 import { type FakeHost, type Json, pretendProgram, serviceOf } from "./host";
 import { programAt, type Project, projectWith, runProgram } from "./program";
 
-const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), write: vi.fn(), watch: vi.fn(), send: vi.fn(), call: vi.fn(), openView: vi.fn(), cap: vi.fn(), toast: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>() }));
-vi.mock("../../src/lang", () => ({ loadLang: async () => null }));
+const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), write: vi.fn(), watch: vi.fn(), send: vi.fn(), call: vi.fn(), openView: vi.fn(), cap: vi.fn(), toast: vi.fn(), settings: {} as Record<string, unknown>, colours: false, heard: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>() }));
+vi.mock("../../src/lang", async (real) => { const own = await real<typeof import("../../src/lang")>(); return { loadLang: async (lang: Parameters<typeof own.loadLang>[0]) => (mocks.colours ? own.loadLang(lang) : null) }; });
 vi.mock("@mini/sdk", () => ({ mini: {
   fs: mocks, context: { workspace: "ws-code" }, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toast, openView: mocks.openView }, intents: { send: mocks.send }, call: mocks.call,
   get settings() { return mocks.settings; },
@@ -55,7 +55,7 @@ const type = (text: string, from = editor().state.selection.main.head) => act(as
 const sent = (method: string) => got.filter((m) => m.method === method).map((m) => m.params);
 
 beforeEach(() => {
-  mocks.heard.clear(); mocks.kv.clear(); mocks.toast.mockClear(); got = []; files = { "main.ts": MAIN, "greet.ts": "export const greet = (s: string) => s;\n", "notes.md": "# Hi\n" };
+  mocks.colours = false; mocks.heard.clear(); mocks.kv.clear(); mocks.toast.mockClear(); got = []; files = { "main.ts": MAIN, "greet.ts": "export const greet = (s: string) => s;\n", "notes.md": "# Hi\n" };
   vi.stubGlobal("WebSocket", service.Socket);
   vi.spyOn(EditorView.prototype, "focus").mockImplementation(() => {});
   mocks.list.mockImplementation(async (p: string) => (p === WORKSPACE ? Object.keys(files).map((name) => ({ name, kind: "file" })) : []));
@@ -77,6 +77,7 @@ beforeEach(() => {
           { title: "Declare it", kind: "quickfix", edit: { changes: { "file:///w/app/main.ts": [{ range: at(2, 0, 2, 0), newText: "// x\n" }] } } },
           { title: "Two files", kind: "quickfix", edit: { changes: { "file:///w/app/main.ts": [{ range: at(2, 0, 2, 0), newText: "x" }], "file:///w/app/greet.ts": [{ range: at(0, 0, 0, 0), newText: "x" }] } } },
         ] : [];
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a snippet as a language program writes it
         case "textDocument/completion": return { isIncomplete: false, items: [{ label: "gridley", kind: 3, sortText: "1", data: 1 }, { label: "groupBy", kind: 3, sortText: "0", insertTextFormat: 2, insertText: "groupBy(${1:list}, $2)$0" }] };
         case "completionItem/resolve": return { ...params, detail: "function gridley(): void", documentation: "Makes a grid.", additionalTextEdits: [{ range: at(0, 14, 0, 14), newText: ", gridley" }] };
         case "textDocument/signatureHelp": return { signatures: [{ label: "greet(s: string): string", parameters: [{ label: "s: string" }] }], activeSignature: 0, activeParameter: 0 };
@@ -236,6 +237,44 @@ it("asks again when the workspace has another folder than the one the yes was fo
   await vi.waitFor(() => expect(root.querySelector(".ed-code-ask")).not.toBeNull(), slow);
   expect(sent("initialize")).toEqual([]);
   expect(host.log).toEqual(["start typescript-language-server", "stop typescript-language-server"]);
+}, 20_000);
+
+it("beside Go to where a name is defined: with the key held the program's words are the only card, and F12 is still that lab's", async () => {
+  vi.spyOn(EditorView.prototype, "posAtCoords").mockImplementation(() => 11);
+  vi.spyOn(EditorView.prototype, "coordsAtPos").mockImplementation(() => null);
+  const move = (more: MouseEventInit) => act(async () => { editor().contentDOM.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 5, clientY: 5, ...more })); });
+  const held = async () => {
+    await vi.waitFor(async () => { await move({ ctrlKey: true }); expect(root.querySelector(".cm-name-link")?.textContent).toBe("greet"); }, slow);
+    const until = Date.now() + 2500;
+    while (!root.querySelector(".ed-name-card") && Date.now() < until) await wait(50);
+    const shown = !!root.querySelector(".ed-name-card");
+    await move({});
+    return shown;
+  };
+  mocks.colours = true;
+  mocks.stat.mockImplementation(async (p: string) => ({ kind: "file", exists: p.replace(`${WORKSPACE}/`, "") in files, size: 1, mtime: 1 }));
+  mocks.settings = { labsNames: true };
+  await mount(); await open("main.ts");
+  expect(await held()).toBe(true);
+  mocks.settings = { labsNames: true, labsCode: true }; await emit("settings", mocks.settings);
+  await press("Turn on"); await vi.waitFor(() => expect(state()).toBe("Code help: ready"), slow);
+  expect(await held()).toBe(false);
+  await act(async () => { editor().dispatch({ selection: { anchor: 11 } }); });
+  await key("F12");
+  await vi.waitFor(() => expect(root.querySelector('.tabs [data-on="true"]')?.getAttribute("title")).toBe("greet.ts"), slow);
+}, 20_000);
+
+it("More stays short with many labs on, and opens the rest in place", async () => {
+  mocks.settings = { labsCode: true, labsNames: true, labsRun: true, labsFileParts: true, labsTwoFiles: true, labsParts: true, labsLines: true };
+  await mount(); await open("main.ts"); await press("Not now");
+  const rows = () => [...document.querySelectorAll('[role="menuitem"] .t')].map((e) => e.textContent);
+  await act(async () => { root.querySelector<HTMLElement>("[aria-label='More']")?.click(); });
+  const before = rows();
+  expect(before).toContain("Turn on code help");
+  expect(before).toContain("More tools…");
+  expect(before).not.toContain("Run…");
+  await press("More tools…");
+  expect(rows()).toEqual(expect.arrayContaining([...before.filter((r) => r !== "More tools…"), "Run…"]));
 }, 20_000);
 
 const ts = programAt("typescript-language-server");

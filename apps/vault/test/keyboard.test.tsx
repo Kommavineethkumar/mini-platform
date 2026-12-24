@@ -108,9 +108,18 @@ it("keeps focus through Delete, Cancel and Confirm delete, then on the next item
   expect(focused()).toBe(named("Delete"));
   await press(named("Delete"));
   await press(named("Confirm delete"));
-  expect(mock.remove).toHaveBeenCalledWith("Chat");
   expect(rows()).toHaveLength(3);
   expect(focused()).toBe(rows()[1]);
+  expect(focused().textContent).toContain("Docs");
+  named("Undo").focus();
+  await press(named("Undo"));
+  expect(rows()).toHaveLength(4);
+  expect(focused().textContent).toContain("Chat");
+  await press(named("Delete"));
+  await press(named("Confirm delete"));
+  named("Delete now").focus();
+  await press(named("Delete now"));
+  expect(mock.remove).toHaveBeenCalledWith("Chat");
   expect(focused().textContent).toContain("Docs");
 });
 

@@ -66,15 +66,17 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("off: no way to keep a file, nothing read, and the browser's own menu", async () => {
+it("off: no way to keep a file, and nothing read", async () => {
   mocks.settings = {}; mocks.kept.set(KEY, { part: 0.5, files: [["ws-one", "rota.csv"]] });
   await mount(); await open("plan.md");
   expect(side()).toBeNull();
   expect(await more("beside")).toBe(false);
   expect(mocks.kvGet.mock.calls.flat()).not.toContain(KEY);
   const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-  root.querySelector(".tabs .tab")?.dispatchEvent(menu);
-  expect(menu.defaultPrevented).toBe(false);
+  await act(async () => { root.querySelector(".tabs .tab")?.dispatchEvent(menu); });
+  const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
+  expect(items.map((b) => b.querySelector(".t")?.textContent)).toEqual(["Rename", "Show in Files", "Open a terminal here", "Copy path", "Close"]);
+  await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await press("notes.txt", { ctrlKey: true });
   await vi.waitFor(() => expect(front()).toBe("notes.txt"));
 });

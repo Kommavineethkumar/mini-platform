@@ -1765,6 +1765,35 @@ mod tests {
         assert!(call(&h.state, Actor::User, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "status", json!({})).await.is_ok());
     }
 
+    /// What a rule or a mode decides about `host.git` rests on each op's class: an agent may look without asking, and
+    /// asks before it changes anything, talks to another computer or throws work away.
+    #[test]
+    fn an_agent_looks_at_git_freely_and_asks_before_anything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(mini_caps::git::GitCap)).build().unwrap();
+        let st = &host.state;
+        let agent = Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.editor".into() };
+        let verdict = |op: &str, mode: &str| dispatch::evaluate_with_mode(st, &agent, &format!("cap:host.git.{op}"), side_effect_of(st, "host.git", op), None, &here(), Some(mode)).unwrap();
+        let looks = ["status", "diff", "branches", "worktrees", "log", "show", "commitInfo", "blame", "conflicts", "mergeState"];
+        let remote = ["push", "pushBranch", "fetch", "pull"];
+        let loses = ["discard", "worktreeRemove", "mergeAbort", "stash"];
+        let here_only = ["stage", "unstage", "stageHunk", "unstageHunk", "commit", "merge", "worktreeAdd", "switchBranch", "resolve", "mergeContinue"];
+        for (ops, side) in [(&looks[..], SideEffect::None), (&remote[..], SideEffect::External), (&loses[..], SideEffect::Destructive), (&here_only[..], SideEffect::Local)] {
+            for op in ops {
+                assert_eq!(side_effect_of(st, "host.git", op), side, "{op}");
+                let looking = side == SideEffect::None;
+                assert_eq!((matches!(verdict(op, "read"), Verdict::Allow), matches!(verdict(op, "read"), Verdict::Deny(_))), (looking, !looking), "{op} in read mode");
+                assert_eq!((matches!(verdict(op, "ask"), Verdict::Allow), matches!(verdict(op, "ask"), Verdict::Ask)), (looking, !looking), "{op} in ask mode");
+            }
+        }
+        // Every op is in one of the lists: a new one has to be put in its class here too.
+        let mut all: Vec<&str> = [&looks[..], &remote[..], &loses[..], &here_only[..]].concat();
+        let mut known = st.caps.get("host.git").unwrap().ops().to_vec();
+        all.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(all, known);
+    }
+
     /// A per-use vault card lives only as long as the call waiting on it: once the caller gives up, the card is
     /// withdrawn (Expired and announced) rather than left live for minutes after the call already failed.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

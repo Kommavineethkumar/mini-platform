@@ -3,10 +3,11 @@
 // "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
 // is not drawn. Rows go by the launcher's own names (launcherTitles.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, formatShortcut } from "@mini/kit";
+import { Button, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
 import { shellAppActions } from "../../state/nativeAppMenu";
 import { changeLauncherSettings, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
+import { keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
 import { pinName } from "../../frame/palette/pins";
 import { ownSentence, plain } from "../../frame/picker/rows";
 import type { PageProps } from "../common/shell";
@@ -58,7 +59,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => { wireLauncherSettings(); }, []);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); }, []);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
@@ -80,6 +81,9 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   return (
     <>
       <SettingGroup id="launcher" title="Your launcher" sub={`What you changed in ${formatShortcut("Mod+K")}. To change more, pick a row there and press ${formatShortcut("Mod+K")} again.`}>
+        <Setting id="launcher-pick-up" title="Pick up again" sub="Before you type, the launcher shows the last few things you opened from it."
+          help="Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it."
+          control={<Toggle label="Pick up again" on={openedOn.value} onChange={(on) => { keepOpened(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
         {asking ? (
           <div class="set-row" role="group" aria-label="Reset the launcher" data-ask="">
             <div class="tx"><div class="ti">Reset the launcher?</div><div class="su">This removes {summary}. It cannot be undone.</div></div>

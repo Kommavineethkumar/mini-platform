@@ -1,0 +1,26 @@
+/* Get a table from this page: a card for each table with its first rows. Tokens only. */
+.pt-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pt-table { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--r-md); }
+.pt-table:not([data-chosen]) { cursor: pointer; }
+.pt-table:not([data-chosen]):hover { background: var(--hover); }
+.pt-table[data-chosen] { border-color: var(--ctl-line); }
+.pt-name { overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.pt-size { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.pt-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.pt-preview + .pt-note { margin-top: var(--sp-1); }
+.pt-columns { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pt-bar { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--muted); font-size: var(--fs-sm); }
+/* A table with many columns keeps its first rows in sight: the ticks scroll. The padding leaves room for a tick's press area and focus ring. */
+.pt-ticks { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); max-height: 132px; overflow: auto; padding: var(--sp-15) var(--sp-1); }
+.pt-ticks > * { max-width: 100%; }
+.pt-column { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-preview { overflow: hidden; border-radius: var(--r-sm); background: var(--fill); }
+.pt-preview[data-scroll] { overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--sp-2); }
+.pt-preview table { min-width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.pt-preview :is(th, td) { max-width: 220px; padding: var(--sp-1) var(--sp-2); overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.pt-preview th { color: var(--muted); font-weight: var(--fw-semibold); }
+.pt-preview tr + tr td, .pt-preview thead + tbody td { border-top: var(--bw) solid var(--hair); }
+.pt-preview [data-num] { text-align: end; font-variant-numeric: tabular-nums; }
+.pt-said { flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pt-said:empty { display: none; }
+.pt-dialog .df { flex-wrap: wrap; }

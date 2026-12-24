@@ -24,7 +24,9 @@ interface Shown { list: readonly Problem[]; /** The edits since `list` was given
 
 export const problemsSlot = new Compartment();
 const found = StateEffect.define<readonly Problem[]>();
-const opened = StateEffect.define<Problem | null>();
+/** The sentence that is open, or null: also how ../run knows to put its own card away, so there is one card at a place. */
+export const problemOpened = StateEffect.define<Problem | null>();
+const opened = problemOpened;
 
 const mark = (kind: string) => Decoration.mark({ class: `cm-problem${kind}` });
 const LINE: Record<Grade, Decoration> = { error: mark(""), warning: mark(" cm-problem-warning"), hint: mark(" cm-problem-hint") };
@@ -143,7 +145,7 @@ const tip = (p: Problem, list: readonly Problem[], keys: boolean): Tooltip => ({
 const spoken = (p: Problem, cb: ProblemsCallbacks): string => (p.program
   ? `${p.grade === "warning" ? "Warning. " : ""}${p.exact ? p.words.replaceAll("`", "") : p.words} ${cb.buttonsKey} goes to what you can do.` : p.words);
 
-const field = StateField.define<Shown>({
+export const problemsField = StateField.define<Shown>({
   create: () => ({ list: [], moved: null, marks: Decoration.none, open: null }),
   update(value, tr) {
     let { list, moved, marks, open } = value;
@@ -170,10 +172,10 @@ const field = StateField.define<Shown>({
     showTooltip.compute([f], (state) => { const v = state.field(f); return v.open ? openTip(v.open, listNow(v)) : null; }),
   ],
 });
-const shown = (state: EditorState): Shown | undefined => state.field(field, false);
+const shown = (state: EditorState): Shown | undefined => state.field(problemsField, false);
 
-/** Goes from the text to the buttons of the open sentence. */
-const toButtons = (view: EditorView): boolean => {
+/** Goes from the text to the buttons of the open sentence (../run opens its own the same way). */
+export const toButtons = (view: EditorView): boolean => {
   const b = view.dom.querySelector<HTMLElement>(".cm-tooltip:not(.cm-tooltip-hover) .ed-problem-acts button, .cm-tooltip.ed-problem:not(.cm-tooltip-hover) button");
   b?.focus();
   return !!b;
@@ -199,7 +201,7 @@ function repair(view: EditorView, cb: ProblemsCallbacks): boolean {
 
 const extension = (cb: ProblemsCallbacks): Extension => {
   return [
-    field,
+    problemsField,
     hoverTooltip((view, pos) => {
       const s = shown(view.state);
       if (!s) return null;
@@ -239,7 +241,19 @@ export function goToProblem(view: EditorView, dir: 1 | -1): void {
   const head = view.state.selection.main.head, at = open ? list.indexOf(open) : -1;
   const next = at >= 0 ? list[(at + dir + list.length) % list.length]
     : dir > 0 ? list.find((p) => p.to >= head) ?? list[0] : [...list].reverse().find((p) => p.from <= head) ?? list[list.length - 1];
-  if (!next) return;
-  view.dispatch({ selection: { anchor: placeOf(next) }, effects: [opened.of(next), EditorView.scrollIntoView(placeOf(next), { y: "center" })] });
+  if (next) openProblem(view, next);
+}
+
+/** The ones F8 stops at in a buffer, each where it is now, and the one whose sentence is open (Run and fix steps through both, ../run). */
+export const problemsNow = (state: EditorState): { list: readonly Problem[]; open: Problem | null } => { const s = shown(state); return { list: s ? counted(listNow(s)) : [], open: s?.open ?? null }; };
+
+/** Put an open sentence away. */
+export function closeProblem(view: EditorView): void {
+  if (shown(view.state)?.open) view.dispatch({ effects: opened.of(null) });
+}
+
+/** Go to one of them and say what it is. */
+export function openProblem(view: EditorView, p: Problem): void {
+  view.dispatch({ selection: { anchor: placeOf(p) }, effects: [opened.of(p), EditorView.scrollIntoView(placeOf(p), { y: "center" })] });
   view.focus();
 }

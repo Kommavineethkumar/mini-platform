@@ -6,5 +6,7 @@ const onMac = (): boolean => detectPlatform() === "mac";
 
 /** The main modifier with a key: "⌘R" on a Mac, "Ctrl+R" elsewhere. */
 export const modChord = (key: string): string => (onMac() ? `⌘${key}` : `Ctrl+${key}`);
+/** The same with Shift: "⇧⌘B" on a Mac, "Ctrl+Shift+B" elsewhere. */
+export const shiftModChord = (key: string): string => (onMac() ? `⇧⌘${key}` : `Ctrl+Shift+${key}`);
 /** "Option" on a Mac, "Alt" elsewhere. */
 export const altName = (): string => (onMac() ? "Option" : "Alt");

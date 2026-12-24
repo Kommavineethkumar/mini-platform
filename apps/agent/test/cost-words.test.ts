@@ -39,5 +39,6 @@ describe("costLabel: the full figure stays for the Inspector and the run page", 
   it("keeps four decimals and the cap, and says nothing of a cap when there is none", () => {
     expect(costLabel({ usd: 0.114, unpriced: false }, 2)).toBe("$0.1140 of $2.00");
     expect(costLabel({ usd: 0.0033, unpriced: true })).toBe("$0.0033 · estimated price");
+    expect(costLabel({ usd: 0, unpriced: false }, 2)).toBe("$0.00 of $2.00");
   });
 });

@@ -132,9 +132,12 @@ it("turns the protocol's snippets into CodeMirror's", () => {
     return [state.doc.toString(), state.selection.main.from, state.selection.main.to];
   };
   expect(typed("into()$0")).toEqual(["into()", 6, 6]);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a snippet as a language program writes it
   expect(typed("push(${1:value})$0")).toEqual(["push(value)", 5, 10]);
   expect(typed("if $1 {\n\t$0\n}")).toEqual(["if  {\n  \n}", 3, 3]);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a snippet as a language program writes it
   expect(typed("say(\"\\${a}\", ${1|one,two|})")).toEqual(["say(\"${a}\", one)", 12, 15]);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a snippet as a language program writes it
   expect(typed("for ${1:(${2:k}, v)} in ${TM_SELECTED_TEXT:it} {}")).toEqual(["for (k, v) in it {}", 4, 10]);
   expect(typed("cost $5")).toEqual(["cost ", 5, 5]);
   expect(typed("a $ b")).toEqual(["a $ b", 5, 5]);

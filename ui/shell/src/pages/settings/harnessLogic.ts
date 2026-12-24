@@ -32,6 +32,14 @@ export const RUNTIME_PRESETS = [
 ];
 export type RuntimePreset = (typeof RUNTIME_PRESETS)[number];
 
+/** Whether the technical fields of the Add an assistant dialog hold something of the person's own, not only what the preset put there. */
+export function ownDetails(preset: RuntimePreset, now: { command: string; args: readonly string[]; profilePath: string }): boolean {
+  return now.command !== preset.command || now.profilePath.trim() !== "" || now.args.length !== preset.args.length || now.args.some((a, i) => a !== preset.args[i]);
+}
+
+/** Whether what the host said is wrong is in those fields (`Registration::validate` names the field), so they must be in sight. */
+export const technicalError = (error: string | undefined): boolean => /executable|argument|profile directory/i.test(error ?? "");
+
 /**
  * Which protocol a runtime started this way speaks. The same rules as the host's `Registration::protocol()`
  * (crates/mini-host/src/acp_registration.rs), which is the one that decides; this only names it.

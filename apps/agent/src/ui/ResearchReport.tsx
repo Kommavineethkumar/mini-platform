@@ -5,11 +5,14 @@
 import { Button, Icon, Pill } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
+import { pagesRead } from "../core/sources";
+import { runWasPrivate } from "../core/run-card";
+import { SourceLink } from "./AnswerSources";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
 import { copyText } from "./copy";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
-import { citedSources, reportText, savedPageTextUrls } from "./researchCite";
+import { citedSources, readOnes, reportText, textKept } from "./researchCite";
 
 type ReportProps = { run: Run; reply: string; c: Controller };
 
@@ -21,8 +24,8 @@ export function ResearchReport(props: ReportProps) {
 }
 
 function ReportView({ run, reply, c }: ReportProps) {
-  const sources = citedSources(run.sources);
-  const savedText = savedPageTextUrls(run.steps);
+  const sources = citedSources(run.sources, run.steps);
+  const pages = pagesRead(run.steps);
   const [open, setOpen] = useState(false);
   const alive = useRef(true);
   useLayoutEffect(() => () => { alive.current = false; }, []);
@@ -37,7 +40,7 @@ function ReportView({ run, reply, c }: ReportProps) {
   const save = (e: MouseEvent) => {
     const chat = c.state.convs.find((cv) => cv.id === run.conversationId);
     const picked = selectionIn((e.currentTarget as HTMLElement | null)?.closest("[data-item]"));
-    const problem = openSaveToNotes(c, { id: run.conversationId, title: chat?.title ?? run.title }, text, picked);
+    const problem = openSaveToNotes(c, { id: run.conversationId, title: chat?.title ?? run.title }, reply, picked, runWasPrivate(run) ? [] : readOnes(sources).map((x) => x.source));
     if (problem) toastError(c, problem);
   };
   const copy = async () => {
@@ -60,10 +63,10 @@ function ReportView({ run, reply, c }: ReportProps) {
       </div>
       <ol class="research-report-sources" aria-label="Sources">
         {shown.map((s) => (
-          <li key={s.url} value={s.n}>
-            <a href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>{s.title}</a>
-            {s.title !== s.host && <span class="muted"> · {s.host}</span>}
-            <span class="muted"> · {savedText.has(s.url) ? "Saved page text" : "Page text not confirmed"}</span>
+          <li key={s.url ?? s.title} value={s.n}>
+            <SourceLink s={s.source} c={c} class="sources-row">{s.title}</SourceLink>
+            {s.host && s.title !== s.host && <span class="muted"> · {s.host}</span>}
+            <span class="muted"> · {textKept(s.source, pages)}</span>
           </li>
         ))}
       </ol>
@@ -72,7 +75,7 @@ function ReportView({ run, reply, c }: ReportProps) {
         <Button size="sm" kind="ghost" icon="copy" onClick={() => void copy()}>Copy report</Button>
         <Button size="sm" kind="ghost" icon="note" onClick={save}>{SAVE_TO_NOTES_LABEL}</Button>
       </div>
-      <p class="muted research-report-note">Sources are numbered in the order they were recorded. Saved page text does not verify the answer.</p>
+      <p class="muted research-report-note">Sources that were read come first. Saved page text does not verify the answer.</p>
     </section>
   );
 }

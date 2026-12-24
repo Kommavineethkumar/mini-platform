@@ -2,7 +2,8 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 export type Health = "on_track" | "at_risk" | "off_track";
 export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string; updatedAt?: number }
 export interface Draft { done: string; next: string; blockers: string; suggestedHealth: Health }
-export interface Signoff { id: string; title: string; reviewedAt: number | null; reviewer?: string }
+/** `waits`: why it still waits, when there is more to say than that it does (a shared checklist, signoffs.ts). */
+export interface Signoff { id: string; title: string; reviewedAt: number | null; reviewer?: string; waits?: string }
 export interface Update { id: string; health: Health; title?: string; body: string; createdAt: number; author?: { name: string } }
 export interface Milestone { id: string; title: string; status?: string }
 export const bare = (id?: string | null) => (id ?? "").split("/").pop() ?? "";

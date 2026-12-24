@@ -31,12 +31,13 @@ import { dayAfter } from "../src/planTimes";
 import { dayOf } from "../src/todayGlanceModel";
 
 const host = document.body.appendChild(document.createElement("div"));
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 40)); });
-const named = (text: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(text));
+const named = (text: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find(b => plain(b.getAttribute("aria-label") ?? b.textContent).startsWith(text));
 const press = async (text: string) => { const b = named(text); if (!b) throw new Error(`Missing ${text}`); await act(async () => { b.focus(); b.click(); }); await settle(); };
 const type = (selector: string, value: string) => act(async () => { const el = document.querySelector<HTMLInputElement>(selector); if (!el) throw new Error(`Missing ${selector}`); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const submit = async (text: string) => { await act(async () => { named(text)?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
-const rows = () => [...host.querySelectorAll("article strong")].map(x => x.textContent);
+const rows = () => [...host.querySelectorAll("article strong")].map(x => plain(x.textContent));
 const today = () => dayOf(new Date());
 const keep = (id: string, over: object = {}) => store.set(`capital.hours.${id}`, { id, intention: id, date: today(), startTime: "08:00", category: "Learning", workMode: "human", status: "planned", updatedAt: "2026-12-01T08:00:00.000Z", ...over });
 
@@ -50,7 +51,7 @@ it("offers the next free hour, and is ready for the next one once an hour is pla
   expect(time()).toBe("11:00");
   await type("#intention", "Write the plan");
   await submit("Plan hour");
-  expect(rows()).toEqual(["11:00 · Write the plan"]);
+  expect(rows()).toEqual(["11:00 AM · Write the plan"]);
   expect(host.querySelector<HTMLInputElement>("#intention")?.value).toBe("");
   expect(document.activeElement?.id).toBe("intention");
   expect(time()).toBe("12:00");
@@ -63,8 +64,8 @@ it("moves an hour to tomorrow, where it is listed under Coming up, and Undo brin
   await press("Move to tomorrow");
   expect(store.get("capital.hours.Draft")).toMatchObject({ date: dayAfter(today()), startTime: "09:00" });
   expect(host.textContent).toContain("Coming up");
-  expect(rows()).toEqual(["Tomorrow 09:00 · Draft"]);
-  expect(document.body.textContent).toContain("Moved “Draft” to tomorrow at 09:00");
+  expect(rows()).toEqual(["Tomorrow 9:00 AM · Draft"]);
+  expect(plain(document.body.textContent)).toContain("Moved “Draft” to tomorrow at 9:00 AM");
   await press("Undo");
   expect(store.get("capital.hours.Draft")).toMatchObject({ date: today(), startTime: "11:00" });
   expect(host.textContent).not.toContain("Coming up");
@@ -77,17 +78,17 @@ it("removes an hour, and Undo puts it back", async () => {
   await press("Remove from plan");
   expect(rows()).toEqual([]);
   await press("Undo");
-  expect(rows()).toEqual(["08:00 · Draft"]);
+  expect(rows()).toEqual(["8:00 AM · Draft"]);
 });
 
 it("lists an hour left open on an earlier day, to close out or bring to today", async () => {
   keep("Forgotten", { date: "2026-12-23", startTime: "15:00" });
   await open();
   expect(host.textContent).toContain("Still open from earlier days");
-  expect(rows()).toEqual(["Yesterday 15:00 · Forgotten"]);
+  expect(rows()).toEqual(["Yesterday 3:00 PM · Forgotten"]);
   await press("More for Forgotten");
-  await press("Move to today at 11:00");
-  expect(rows()).toEqual(["11:00 · Forgotten"]);
+  await press("Move to today at 11:00 AM");
+  expect(rows()).toEqual(["11:00 AM · Forgotten"]);
   expect(host.textContent).not.toContain("Still open from earlier days");
 });
 
@@ -140,4 +141,14 @@ it("asks whether a task the Agent has is done, instead of handing it over again"
   await press("More for Sort mail");
   await press("Back to the inbox");
   expect(named("Hand to Agent: Sort mail")).toBeDefined();
+});
+
+it("reads today's hours in time order, with the time now between the ones behind and the ones to come", async () => {
+  keep("late", { startTime: "15:00", intention: "Later" }); keep("done", { intention: "Earlier", status: "completed", score: 4, focus: 5 }); keep("mid", { startTime: "09:00", intention: "Middle" });
+  await open();
+  expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
+  expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
+  const line = host.querySelector(".now-line");
+  expect(line?.nextElementSibling?.textContent).toContain("Later");
+  expect(line?.previousElementSibling?.textContent).toContain("Middle");
 });

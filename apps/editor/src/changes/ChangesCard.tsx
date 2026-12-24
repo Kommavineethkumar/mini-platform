@@ -11,7 +11,8 @@ const SHOWN = 200;
  *  is in the page, because a browser refuses the attribute itself inside an app's frame. */
 const takesFocus = (el: HTMLElement | null) => el?.setAttribute("autofocus", "");
 
-export function ChangesCard({ changes }: { changes: Changes }) {
+/** `next`: the next file that changed since the last commit (../gitchanges), offered on the last change of this one. */
+export function ChangesCard({ changes, next }: { changes: Changes; next?: { name: string; path: string; go(): void } }) {
   const c = changes.card;
   if (!c) return null;
   const { change, before } = c, title = changeTitle(change), more = before.length - SHOWN;
@@ -33,6 +34,7 @@ export function ChangesCard({ changes }: { changes: Changes }) {
           <pre tabIndex={0}>{before.slice(0, SHOWN).map((line, i, all) => <span key={i} class="ed-was-line">{line || (all.length === 1 ? " " : "")}{i < all.length - 1 ? "\n" : ""}</span>)}{more > 0 ? `\n… and ${more} more ${more === 1 ? "line" : "lines"}` : ""}</pre>
         </> : <p class="ed-was-lead">{one ? "This line is new." : "These lines are new."}</p>}
         <div class="ed-was-acts">
+          {next && c.index === c.total - 1 && <Button size="sm" kind="ghost" icon="right" class="ed-was-next" title={next.path} onClick={() => { changes.closeCard(); next.go(); }}><span class="gitc-name">Go on to {next.name}</span></Button>}
           {before.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={changes.copy}>Copy</Button>}
           <Button size="sm" onClick={changes.putBack}>{before.length ? "Put it back" : one ? "Remove this line" : "Remove these lines"}</Button>
         </div>

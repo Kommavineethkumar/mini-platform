@@ -31,6 +31,8 @@ export interface CodeHelp {
   question: Question | null; off: boolean; engine: CodeEngine | null; ui: Loaded | null;
   problems: ProgramProblems;
   edited(): void;
+  /** Resting on a name in the file in front says what it is. */
+  explains(): boolean;
   watched(folder: string, changes: readonly FsChange[]): void;
   /** Another workspace: every program ends before anything of the next one is read. */
   leave(): void;
@@ -118,6 +120,7 @@ export function useCodeHelp(input: CodeHelpInput): CodeHelp {
 
   return {
     on, question: seen.question, off: seen.off, engine, ui, problems,
+    explains: useCallback(() => engineRef.current?.explains() ?? false, []),
     edited: useCallback(() => engineRef.current?.edited(), []),
     watched: useCallback((folder: string, changes: readonly FsChange[]) => engineRef.current?.watched(folder, changes), []),
     leave: useCallback(() => engineRef.current?.leave(), []),

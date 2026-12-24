@@ -343,6 +343,8 @@ export class CodeEngine implements CodeText {
   onLink = (href: string): void => { this.deps.onLink(href); };
   say = (words: string): void => { this.said = words; this.emit(); };
   suggests = (): boolean => { const { run } = this; return run?.status.phase === "ready" && !!run.client?.can("complete"); };
+  /** The program can say what a name is. */
+  explains = (): boolean => { const { run } = this; return run?.status.phase === "ready" && this.watches && !!run.client?.can("hover"); };
   signs = (): { complete: readonly string[]; signature: readonly string[] } => this.run?.client?.triggers ?? { complete: [], signature: [] };
 
   hover: CodeText["hover"] = async (_view, at, signal) => {

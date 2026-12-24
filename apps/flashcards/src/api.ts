@@ -1,0 +1,40 @@
+import { mini } from "@mini/sdk";
+import type { Pair } from "./decks";
+import type { Actions, Undo } from "./worker";
+
+const actions = mini.typed<Actions>();
+export const call = actions.call;
+
+/** An error as a sentence for the person. */
+export const words = (e: unknown): string => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
+
+export async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
+/** The most lines one call takes: twice as many cards with "both ways", which still fit one write. */
+const BATCH = 200;
+
+export interface Added { deck: { id: string; name: string }; added: number; skipped: number; undo: Undo[] }
+
+/** Add any number of cards, some at a time. When a later part fails, what was added is kept and the error says how many. */
+export async function addAll(deck: string, pairs: readonly Pair[], bothWays: boolean): Promise<Added> {
+  const out: Added = { deck: { id: "", name: "" }, added: 0, skipped: 0, undo: [] };
+  for (let i = 0; i < pairs.length; i += BATCH) {
+    try {
+      const r = await call("flashcards.cards.add.v1", { deck: out.deck.id || deck, cards: pairs.slice(i, i + BATCH), bothWays });
+      out.deck = { id: r.deck.id, name: r.deck.name };
+      out.added += r.added;
+      out.skipped += r.skipped.length;
+      if (r.undo) out.undo.push(r.undo);
+    } catch (e) {
+      throw out.added ? new Error(`${out.added} cards were added, then it stopped. ${words(e)}`) : e;
+    }
+  }
+  return out;
+}
+
+/** Take additions back, the last one first. */
+export async function takeBack(undo: readonly Undo[]): Promise<void> {
+  for (const u of [...undo].reverse()) await mini.call(u.action, u.input);
+}

@@ -4,6 +4,7 @@
 import { autocompletion, type Completion as Option, type CompletionContext, type CompletionResult, type CompletionSource, insertCompletionText, pickedCompletion, snippet } from "@codemirror/autocomplete";
 import { type EditorState, type Extension, Prec, StateEffect, StateField, type Text, type TransactionSpec } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap, showTooltip, type Tooltip } from "@codemirror/view";
+import { namesCarded, namesCardUp, showNamesCard } from "../names/namesField";
 import type { Change } from "../problems/list";
 import { codeInto, docsBox } from "./docs";
 import { snippetFrom } from "./snippet";
@@ -61,9 +62,9 @@ export function codeExtension(ask: CodeText): Extension {
   });
   const overName = (state: EditorState, at: number): boolean => WORD.test(state.sliceDoc(at, at + 1)) || WORD.test(state.sliceDoc(Math.max(0, at - 1), at));
   const resting = hoverTooltip(async (view, at) => {
-    if (!overName(view.state, at)) return null;
+    if (!overName(view.state, at) || namesCardUp(view)) return null; // one card at a name: the one that was asked for stays
     const { doc } = view.state, got = await ask.hover(view, at);
-    return got && view.state.doc === doc ? hoverTip(got.hover, got.from, got.to, false) : null;
+    return got && view.state.doc === doc && !namesCardUp(view) ? hoverTip(got.hover, got.from, got.to, false) : null;
   }, { hideOnChange: true, hoverTime: 350 });
 
   const asked = StateField.define<Asked>({
@@ -72,7 +73,7 @@ export function codeExtension(ask: CodeText): Extension {
       let { hover, signature } = value;
       if (tr.docChanged || tr.selection) hover = null;
       if (tr.docChanged && signature) signature = { ...signature, at: tr.changes.mapPos(signature.at) };
-      for (const e of tr.effects) { if (e.is(setHover)) hover = e.value; if (e.is(setSignature)) signature = e.value; }
+      for (const e of tr.effects) { if (e.is(setHover)) hover = e.value; if (e.is(setSignature)) signature = e.value; if (e.is(namesCarded) && e.value) hover = null; }
       return hover === value.hover && signature === value.signature ? value : { hover, signature };
     },
     provide: (f) => [
@@ -87,6 +88,7 @@ export function codeExtension(ask: CodeText): Extension {
     void ask.hover(view, head).then((got) => {
       if (view.state.doc !== doc || view.state.selection.main.head !== head) return;
       if (!got) { ask.say("Nothing is known about this place."); return; }
+      showNamesCard(view, null);
       view.dispatch({ effects: setHover.of({ hover: got.hover, from: head }) });
       ask.say(spokenHover(got.hover));
     });

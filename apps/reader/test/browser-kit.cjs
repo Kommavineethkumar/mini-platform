@@ -56,6 +56,8 @@ function run(name, body) {
     await page.exposeFunction('__fixtureSize', (path) => fileOf(path).length);
     await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = function (...a) { window.__workers++; return new W(...a); }; });
     await page.route('**/sdk/js/src/index.ts', (r) => r.fulfill({ contentType: 'text/javascript', body: `
+      // The shared rules for where words came from are the SDK's own: only the shell is a stand-in.
+      export { parseSource } from './source.ts';
       const events = {}; window.__handlers = {}; window.__sent = []; window.__saved = []; window.__title = [];
       window.__emit = (name, v) => (events[name] || []).forEach((f) => f(v));
       let prefs = { mode: 'auto', hdr: false, view: 'auto', fontPx: 19, lineHeight: 1.7, zoom: 1 };

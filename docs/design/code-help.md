@@ -95,5 +95,12 @@ interface CodeClient {
   in a folder that is not watched they may need an edit or Restart.
 - **Keys.** F8 and Shift+F8 as before; ⌘. the preferred fix; Alt+Enter goes to the open card's buttons; F1 what a name is
   (⌘K is Mini's own), F1 again goes into the card; ⌘⇧Space the parameters of a call.
+- **Beside Run and fix** (`src/run`). F8 is one walk through both, in the order of the text (`stopsNow`). A mistake the last run and
+  the program both name (`sameMistake`: its words, or the compiler's number) is Code help's: one line under it, one card with the
+  repairs, one stop; the run keeps its number in the margin and its row in the results. One card is open at a time.
+- **Beside Go to where a name is defined** (`src/names`). F12, F2 and ⌘T are that lab's. While the program is ready its hover is
+  the only card the pointer gets, also with ⌘ held; the cards of the two labs asked for from the keyboard take each other's place.
+- **The status bar in a narrow pane.** Indentation, language and line count go first; next to a count, a branch, a run or Back the
+  state is its icon alone, unless it stopped; then the count of changes, and last the caret's place while a run has something to say.
 - **Checks.** `apps/editor/test/code/`: a pretend program, the real ones where they are installed, and a real Mini host with
   `MINI_E2E_BINARY` and `MINI_E2E_PACKAGES` set (`realHost.test.ts`).

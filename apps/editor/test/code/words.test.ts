@@ -34,6 +34,7 @@ it("says nothing when it is not sure", () => {
   expect(plainWords("typescript", undefined, "Type 'a' is not assignable to type 'b'.")).toBeNull();
   expect(plainWords("go", "2322", "Type 'a' is not assignable to type 'b'.")).toBeNull();
   // A template type has backticks of its own.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a type as TypeScript writes it
   expect(plainWords("typescript", "2322", "Type 'string' is not assignable to type '`a${string}`'.")).toBeNull();
   const long = plainWords("typescript", "2339", `Property 'x' does not exist on type '{ ${"a: string; ".repeat(30)}}'.`);
   expect(long?.length).toBeLessThan(130);

@@ -129,6 +129,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A connector named by what it joins gives each end its half of the row, so both ends can be read when neither fits. */
 .canvas-app .layer-ends { display: flex; flex: 1; gap: var(--sp-1); }
 .canvas-app .layer-ends > .layer-end { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+/* A frame's fold, at the end of its row: how many rows are folded away, and an arrow that points down while they show. */
+.canvas-app .layers > li { position: relative; }
+.canvas-app .layers > li[data-holds] > button[data-layer-id] { padding-right: calc(2 * var(--sp-6)); }
+.canvas-app .layers .layer-fold { position: absolute; top: 0; right: var(--sp-2); box-sizing: border-box; justify-content: flex-end; gap: var(--sp-05); width: auto; min-width: 28px; height: 100%; padding: 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .layers .layer-fold:hover { background: transparent; color: var(--ink); }
 .canvas-app .layers button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .canvas-app .layers button[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -461,6 +466,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
+.canvas-app .layers .layer-fold > svg { flex: none; transition: transform var(--dur-fast) var(--ease); }
+.canvas-app .layers .layer-fold[aria-expanded="false"] > svg { transform: rotate(-90deg); }
 /* A shape picked on the board: its Layers row comes into view with a short ring that fades. */
 /* style-ok: a one-off accent ring that fades out; no shadow token is a ring */ @keyframes canvas-row-flash { from { box-shadow: inset 0 0 0 2px var(--accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
 .canvas-app .layers button.layer-flash { animation: canvas-row-flash calc(2.5 * var(--dur-slow)) var(--ease, ease-out) both; }
@@ -505,6 +512,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app .chat-new { min-height: var(--hit); }
   /* And the buttons in the Comments and Chat sheets (Reply, Resolve, Comment), and the rows of Layers. */
   :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button, :root:not([data-pointer="fine"]) .canvas-app .layer-edit { min-height: var(--hit); }
+  /* A frame's fold keeps to its place at the end of the row, as wide as a finger. */
+  :root:not([data-pointer="fine"]) .canvas-app .layers .layer-fold { min-width: var(--hit); }
   /* A comment marker stays small on the board, but a finger gets a 44 px target around it (an invisible edge). */
   :root:not([data-pointer="fine"]) .canvas-app .fb-pin::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
@@ -526,6 +535,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .canvas-app :is(.hint, .hint.first-run, .chat-msg, .text-edit, .layers button.layer-flash) { animation: none; }
 :root[data-motion="reduced"] .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
 :root[data-motion="reduced"] .canvas-app .layers button { transition: none; }
+:root[data-motion="reduced"] .canvas-app .layers .layer-fold > svg { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -543,6 +553,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
   .canvas-app .toast-wrap[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .layers button { transition: none; }
+  .canvas-app .layers .layer-fold > svg { transition: none; }
   .canvas-app .layers button.layer-flash { animation: none; }
   .canvas-app .text-edit { animation: none; }
   .canvas-app .canvas-overview { transition: none; }

@@ -23,6 +23,7 @@ import {
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
+import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
@@ -334,7 +335,7 @@ export function Messages() {
   const keep = useKeep(brief && !!openId, `${s.account}/${org}/${me}`, mini.context?.workspace ?? "", openId ?? "", (words) => toast(words));
   // Labs: lines given to a bot, as tasks on Board; Board keeps the work.
   const desk = useMemo(() => (brief ? messageDesk(s) : null), [brief, s.account, s.org.id, s.org.workspaces, mini.context?.workspace]);
-  const bots = useBots({ on: brief, desk, scope: `${s.account}/${org}/${me}`, workspace: mini.context?.workspace ?? "", say: (words) => toast(words) });
+  const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${s.account}/${org}/${me}`, workspace: mini.context?.workspace ?? "", say: (words) => toast(words) });
   const part = useMemo(() => (!brief ? convs : attention === "unread" && triage.place === "in" ? triage.inside.filter(c => unreadOf(c, me) > 0) : triageRows(triage, convs, attention, !!q.trim())),
     [brief, convs, attention, q, me, triage.standings, triage.place, triage.inside, triage.away]);
   const shown = useMemo(() => {
@@ -396,6 +397,7 @@ export function Messages() {
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const slash = usePageSearch(searchRef);
   const retryInitialList = (event: MouseEvent) => {
     const search = searchRef.current;
     const doc = search?.ownerDocument;
@@ -544,11 +546,12 @@ export function Messages() {
       <div class="msg-list-head">
         <h1 class={brief ? "msg-h1 msg-h1-brief" : "msg-h1"}>Messages</h1>
         {brief && convs.length > 0 && <TriageSum t={triage} />}
-        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
+        {/* With nothing here yet, "Start a conversation" below is the one to press. */}
+        <Button size="sm" kind={state === "ready" && !error && !convs.length ? undefined : "primary"} icon="plus" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <div class="msg-list-tools" role="search">
         <div class="msg-search-row">
-          <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" title="Search by title or member" placeholder="Title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></span>
+          <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" title="Search by title or member" placeholder="Title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />{slash && q === "" && <SlashHint what="search conversations" within />}</span>
           {brief && <TriageMenu t={triage} bots={bots} convs={convs} kind={kind} onKind={setKind} onPlace={() => { setAttention("all"); setKind("all"); }} />}
           {!brief && <Button size="sm" pressed={unreadOnly}
             onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>}

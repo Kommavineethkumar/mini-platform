@@ -1,0 +1,301 @@
+// The actions of Shared costs. The one place that writes: the view, the launcher and the Agent all come through here, so they
+// follow the same rules. The rules are in the pure modules beside this file; storage is in store.ts.
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
+import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
+import { guessCurrency, isCurrency } from "./currencies";
+import { dayInWords, dayOf } from "./days";
+import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
+import { toDecimal } from "./money";
+import { change, create, type Draft, keepMyName, listGroups, myName, open, refuse, sweep, whichGroup } from "./store";
+import { countWord } from "./words";
+
+/** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
+interface InGroup { group?: string }
+export interface Saved { entry: EntryOut; group: GroupRow; message: string; undo: Undo }
+export interface GroupSaved { group: GroupRow; message: string; undo: Undo }
+
+export type Actions = {
+  "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
+  "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
+  "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
+  "sharedcosts.explain.v1": { input: InGroup & { person?: string }; output: ExplainOut };
+  "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
+  "sharedcosts.export.v1": { input: InGroup; output: { name: string; csv: string; rows: number } };
+  "sharedcosts.cost.add.v1": { input: InGroup & CostFields; output: Saved };
+  "sharedcosts.cost.update.v1": { input: { id: string } & CostFields; output: Saved };
+  "sharedcosts.payment.add.v1": { input: InGroup & PaymentFields; output: Saved };
+  "sharedcosts.payment.update.v1": { input: { id: string } & PaymentFields; output: Saved };
+  "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
+  "sharedcosts.entry.restore.v1": { input: { id: string }; output: Saved };
+  "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean }; output: GroupSaved };
+  "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
+  "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
+  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
+  "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
+  "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
+  "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
+};
+
+const APP = "dev.mini.sharedcosts";
+const LIST_USUAL = 50;
+const SCREEN_GROUPS = 20;
+
+const today = (): string => dayOf(new Date());
+const random = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+/** An entry's id starts with its group's, so the id alone is enough to find it. */
+const newEntry = (group: string): { id: string; at: number } => ({ id: `${group}.${random()}`, at: Date.now() });
+function groupOfEntry(id: unknown): string {
+  const [group, rest] = typeof id === "string" ? id.trim().split(".") : [];
+  if (!group || !rest) throw refuse("id is needed: sharedcosts.costs.list.v1 gives each entry's id.");
+  return group;
+}
+
+/** The worker's `Intl` speaks English only, so the time zone is the best hint it has. */
+function firstCurrency(): string {
+  try { return guessCurrency([], new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency([], undefined); }
+}
+function currencyFrom(given: unknown): string {
+  const code = typeof given === "string" ? given.trim().toUpperCase() : "";
+  if (!isCurrency(code)) throw refuse("The currency is a three-letter code in use today, like INR, EUR or USD.");
+  return code;
+}
+function groupName(given: unknown): string {
+  const name = typeof given === "string" ? oneLine(given) : "";
+  if (!name) throw refuse("Give the group a name, like Weekend in Goa.");
+  if (name.length > GROUP_NAME_MAX) throw refuse(`A group's name can be up to ${GROUP_NAME_MAX} characters.`);
+  return name;
+}
+
+const must = <T>(r: { ok: T } | Problem): T => { if ("ok" in r) return r.ok; throw refuse(r.help); };
+function person(d: Draft, given: unknown): Person {
+  const p = personIn(d.group.people, given);
+  if (typeof p === "string") throw refuse(p, "not_found");
+  return p;
+}
+function inUse(d: Draft): void {
+  if (d.group.archived) throw refuse(`“${d.group.name}” is archived. Take it out of the archive first.`, "conflict");
+}
+
+/** The answer to a change, made once the group's sums are worked out again. */
+const saved = (d: Draft, e: Entry, verb: string, undo: Undo) => (): Saved => {
+  const entry = entryOut(e, d.group), say = sayIn(d.group.currency);
+  const amount = say(e.amount, isPayment(e) ? d.group.currency : e.other?.currency ?? d.group.currency), day = e.date === today() ? "" : `, ${dayInWords(e.date, today())}`;
+  return { entry, group: groupRow(d.group), message: `${verb} ${entry.what}, ${amount}${day}, in ${d.group.name}.`, undo: { ...undo, title: undo.title.slice(0, 80) } };
+};
+const groupSaved = (d: Draft, message: string, undo: Undo) => (): GroupSaved => ({ group: groupRow(d.group), message, undo: { ...undo, title: undo.title.slice(0, 80) } });
+
+const deleting = (e: Entry, what: string): Undo => ({ action: "sharedcosts.entry.delete.v1", input: { id: e.id }, title: `Take back ${what}` });
+
+/** Reads the group whole, for the actions that only look. */
+const look = async (ctx: WorkerCtx, given: unknown): Promise<Draft> => open(ctx, (await whichGroup(ctx, given)).id);
+
+export default defineWorker<Actions>({
+  async "sharedcosts.groups.list.v1"(input, ctx) {
+    const all = await listGroups(ctx), used = inOrder(all.filter((g) => !g.archived)), archived = all.filter((g) => g.archived);
+    // A new group starts in the currency of the one used last.
+    return { groups: [...used, ...(input?.archived ? archived : [])].map(groupRow), archived: archived.length, currency: all[0]?.currency ?? firstCurrency(), myName: await myName(ctx) };
+  },
+
+  async "sharedcosts.balances.v1"(input, ctx) {
+    const d = await look(ctx, input?.group);
+    return groupOut(d.group, d.entries);
+  },
+
+  async "sharedcosts.costs.list.v1"(input, ctx) {
+    const d = await look(ctx, input?.group), entries = d.entries;
+    const limit = typeof input?.limit === "number" && input.limit >= 1 ? Math.floor(input.limit) : LIST_USUAL;
+    return { ...groupOut(d.group, entries), entries: entries.slice(0, limit).map((e) => entryOut(e, d.group)), more: Math.max(0, entries.length - limit), lastPayer: d.group.people.find((p) => p.id === d.group.last)?.name ?? null };
+  },
+
+  async "sharedcosts.explain.v1"(input, ctx) {
+    const d = await look(ctx, input?.group);
+    return explain(d.group, d.entries, person(d, input?.person ?? ME));
+  },
+
+  async "sharedcosts.summary.v1"(input, ctx) {
+    const d = await look(ctx, input?.group);
+    const name = typeof input?.myName === "string" ? oneLine(input.myName) : "";
+    return { text: summary(d.group, d.entries, input?.costs === true, name || (await myName(ctx)) || ME, today()) };
+  },
+
+  async "sharedcosts.export.v1"(input, ctx) {
+    const d = await look(ctx, input?.group), entries = d.entries;
+    const name = d.group.name.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
+    return { name: `${name || "shared-costs"}.csv`, csv: toCsv(d.group, entries), rows: entries.length };
+  },
+
+  async "sharedcosts.cost.add.v1"(input, ctx) {
+    const { group, ...fields } = input ?? {}, { id } = await whichGroup(ctx, group), kept = newEntry(id);
+    return change(ctx, id, (d) => {
+      inUse(d);
+      const cost = must(costFrom(fields, d.group, today(), kept));
+      d.put(cost);
+      const [first] = cost.paid;
+      if (cost.paid.length === 1 && first) d.group = { ...d.group, last: first[0] };
+      return saved(d, cost, "Added", deleting(cost, cost.what));
+    });
+  },
+
+  async "sharedcosts.cost.update.v1"(input, ctx) {
+    const { id, ...fields } = input ?? {};
+    return change(ctx, groupOfEntry(id), (d) => {
+      const was = d.entry(id);
+      if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
+      const before = fieldsOf(was, d.group.currency);
+      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at }));
+      d.take(was);
+      d.put(cost);
+      return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
+    });
+  },
+
+  async "sharedcosts.payment.add.v1"(input, ctx) {
+    const { group, ...fields } = input ?? {}, { id } = await whichGroup(ctx, group), kept = newEntry(id);
+    return change(ctx, id, (d) => {
+      inUse(d);
+      const payment = must(paymentFrom(fields, d.group, today(), kept));
+      d.put(payment);
+      return saved(d, payment, "Wrote down:", deleting(payment, "the payment"));
+    });
+  },
+
+  async "sharedcosts.payment.update.v1"(input, ctx) {
+    const { id, ...fields } = input ?? {};
+    return change(ctx, groupOfEntry(id), (d) => {
+      const was = d.entry(id);
+      if (!isPayment(was)) throw refuse("That is a cost. Change it with sharedcosts.cost.update.v1.");
+      const before: PaymentFields = { from: was.from, to: was.to, amount: toDecimal(was.amount, d.group.currency), date: was.date, note: was.note ?? "" };
+      const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      const payment = must(paymentFrom({ ...before, ...given }, d.group, today(), { id, at: was.at }));
+      d.take(was);
+      d.put(payment);
+      return saved(d, payment, "Saved:", { action: "sharedcosts.payment.update.v1", input: { id, ...before }, title: "Put the payment back as it was" });
+    });
+  },
+
+  async "sharedcosts.entry.delete.v1"(input, ctx) {
+    const id = input?.id;
+    return change(ctx, groupOfEntry(id), (d) => {
+      const e = d.entry(id);
+      d.take(e);
+      d.bin(e);
+      const out = entryOut(e, d.group);
+      return saved(d, e, "Deleted", { action: "sharedcosts.entry.restore.v1", input: { id }, title: `Bring back ${out.what}` });
+    });
+  },
+
+  async "sharedcosts.entry.restore.v1"(input, ctx) {
+    const id = input?.id;
+    return change(ctx, groupOfEntry(id), (d) => {
+      const e = d.unbin(id);
+      d.put(e);
+      return saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
+    });
+  },
+
+  async "sharedcosts.group.add.v1"(input, ctx) {
+    const name = groupName(input?.name);
+    if (!Array.isArray(input.people)) throw refuse("people is a list of names, without your own.");
+    const people: Person[] = [{ id: "me", name: ME, me: true }];
+    for (const given of input.people) {
+      const who = typeof given === "string" ? oneLine(given) : "", problem = nameProblem(who, people);
+      if (problem) throw refuse(problem);
+      people.push({ id: `p_${random()}`, name: who });
+    }
+    if (people.length < 2) throw refuse("Add at least one other person.");
+    if (people.length > PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`);
+    await sweep(ctx);
+    const currency = input.currency === undefined ? (await listGroups(ctx))[0]?.currency ?? firstCurrency() : currencyFrom(input.currency);
+    const group: Group = { id: `g_${random()}`, name, currency, people, months: [], changed: Date.now(), sums: NO_SUMS };
+    await create(ctx, group);
+    return { group: groupRow(group), message: `Made ${name}, with ${countWord(people.length, "person", "people")}.`, undo: { action: "sharedcosts.group.delete.v1", input: { group: group.id }, title: `Delete ${name}` } };
+  },
+
+  async "sharedcosts.group.update.v1"(input, ctx) {
+    const { id } = await whichGroup(ctx, input?.group ?? "");
+    return change(ctx, id, (d) => {
+      const was = d.group, before: Record<string, unknown> = { group: id };
+      let said = "Saved";
+      if (input.name !== undefined) { before.name = was.name; d.group = { ...d.group, name: groupName(input.name) }; }
+      if (input.currency !== undefined) {
+        const code = currencyFrom(input.currency);
+        if (code !== was.currency && d.entries.length) throw refuse("The currency stays as it is once a group has costs. Start a new group for another one, or give a cost its own currency and rate.", "conflict");
+        before.currency = was.currency;
+        d.group = { ...d.group, currency: code };
+      }
+      if (input.archived !== undefined) {
+        const { archived, ...rest } = d.group;
+        before.archived = !!archived;
+        d.group = input.archived ? { ...rest, archived: true } : rest;
+        said = input.archived ? "Archived" : "Took out of the archive:";
+      }
+      return groupSaved(d, `${said} ${d.group.name}.`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
+    });
+  },
+
+  async "sharedcosts.group.delete.v1"(input, ctx) {
+    const { id } = await whichGroup(ctx, input?.group ?? "");
+    return change(ctx, id, (d) => {
+      d.group = { ...d.group, deleted: Date.now() };
+      return groupSaved(d, `Deleted ${d.group.name}.`, { action: "sharedcosts.group.restore.v1", input: { id }, title: `Bring back ${d.group.name}` });
+    });
+  },
+
+  async "sharedcosts.group.restore.v1"(input, ctx) {
+    const id = typeof input?.id === "string" ? input.id : "";
+    return change(ctx, id, (d) => {
+      const { deleted: _gone, ...rest } = d.group;
+      d.group = rest;
+      return groupSaved(d, `Brought back ${d.group.name}.`, { action: "sharedcosts.group.delete.v1", input: { group: id }, title: `Delete ${d.group.name}` });
+    }, true);
+  },
+
+  async "sharedcosts.person.save.v1"(input, ctx) {
+    const { id } = await whichGroup(ctx, input?.group ?? ""), fresh = `p_${random()}`;
+    const name = typeof input.name === "string" ? oneLine(input.name) : "";
+    return change(ctx, id, (d) => {
+      const was = input.person === undefined ? undefined : person(d, input.person);
+      if (was?.me) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
+      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && !p.me));
+      if (problem) throw refuse(problem, "conflict");
+      if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
+      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: fresh, name }] };
+      return was ? groupSaved(d, `${was.name} is now ${name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name }, title: `Call ${name} ${was.name} again` })
+        : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: fresh }, title: `Remove ${name}` });
+    });
+  },
+
+  async "sharedcosts.person.remove.v1"(input, ctx) {
+    const { id } = await whichGroup(ctx, input?.group ?? "");
+    return change(ctx, id, (d) => {
+      const p = person(d, input.person), used = tally(d.group, d.entries).named[d.group.people.indexOf(p)] ?? 0;
+      if (p.me) throw refuse("You keep this group, so you stay in it. Leave yourself out of a cost instead.", "conflict");
+      if (used) throw refuse(`${p.name} is in ${countWord(used, "entry", "entries")}, so ${p.name} stays in the group. Without ${p.name} those would no longer add up.`, "conflict");
+      if (d.group.people.length <= 2) throw refuse("A group needs at least one other person.", "conflict");
+      d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
+      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name }, title: `Add ${p.name} again` });
+    });
+  },
+
+  async "sharedcosts.myname.set.v1"(input, ctx) {
+    const name = typeof input?.name === "string" ? oneLine(input.name).slice(0, 40) : "";
+    await keepMyName(ctx, name);
+    return { name };
+  },
+
+  async "sharedcosts.launcher.balances.v1"(_input, ctx) {
+    const groups = inOrder((await listGroups(ctx)).filter((g) => !g.archived)).slice(0, SCREEN_GROUPS);
+    const drafts = [];
+    for (const g of groups) drafts.push(await open(ctx, g.id));
+    return balancesScreen(drafts, today());
+  },
+
+  async "sharedcosts.widget.balances.v1"(_input, ctx) {
+    return balancesWidget((await listGroups(ctx)).filter((g) => !g.archived), APP);
+  },
+});

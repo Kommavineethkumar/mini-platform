@@ -22,7 +22,7 @@ export interface TaskDeletionReview { taskId: string; title: string; commentCoun
 
 export const APP_ID = "dev.mini.teamboard";
 
-export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
+export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string; /** `orgTasks` only: the newest this many. */ limit?: number }
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
 /** `assigneeLabel` names a bot assignee (`bot:<owner>/<botId>`); the portal ignores it for anyone else. */
 export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string; viaApp?: string }

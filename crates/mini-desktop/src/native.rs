@@ -1379,9 +1379,9 @@ impl Native {
                 strip_width(width, full_min.0)
             }
             StageOp::Full => {
-                let width = full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2));
-                window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
-                width
+                // The full stage's minimum comes back only once the window is wide again (below). GTK grows a narrower window
+                // to a new minimum by itself, and that size arrived after the one asked for: the window came back 960 wide.
+                full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2))
             }
         };
         if (width - size.width).abs() >= 0.5 {
@@ -1390,6 +1390,9 @@ impl Native {
             if let Some(p) = pos {
                 window.set_outer_position(LogicalPosition::new(p.x, p.y));
             }
+        }
+        if matches!(op, StageOp::Full) {
+            window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
         }
         tracing::debug!(window = %id, ?op, width, "stage resize");
     }
