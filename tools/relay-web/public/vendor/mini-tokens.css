@@ -1074,6 +1074,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
+/* The lock hangs 5 px over the icon's edge, so the words start after it, not against it. */
+.collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge) { margin-inline-end: var(--sp-1); }
 .collab-pill-badge { position: absolute; right: -5px; bottom: -4px; display: inline-flex; padding: 1px; border-radius: 999px; background: var(--pill); }
 .collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
@@ -1089,6 +1091,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .presence-stack { display: inline-flex; align-items: center; list-style: none; margin: 0; padding: 0 0 0 4px; }
 .presence-stack > li { display: inline-flex; margin-left: -4px; }
 .peer-chip { display: inline-flex; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; box-shadow: 0 0 0 1.5px var(--ground); cursor: default; }
+/* The next chip covers the last 4 px of this one and its ring 2 more: room for both, or the ring cut the second initial (AL read "Al"). */
+.presence-stack > li:has(+ li .peer-chip) .peer-chip { padding-inline-end: 10px; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
 .presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
 /* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */
