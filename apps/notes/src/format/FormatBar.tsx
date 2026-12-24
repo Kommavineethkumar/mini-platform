@@ -8,6 +8,7 @@ import { titleOf, type Note } from "../core";
 import type { Edit } from "../insert/rules";
 import { applyEdit } from "../insert/textEdit";
 import { caretBox, rangeBoxes, textOrigin } from "../placeView";
+import { MOVE_KEY, type MoveButton } from "../move/key";
 import type { Ref } from "../ui/types";
 import { addressIn } from "./address";
 import { BLOCKS, blockOf, turnInto, type Block } from "./blocks";
@@ -17,7 +18,7 @@ import { useChosen } from "./useChosen";
 import "../insert/insert.css";
 import "./format.css";
 
-const EDGE = 8, GAP = 6, MENU = 250, MENU_ROOM = 235, FAR = 120, ASK_ROOM = 172;
+const EDGE = 8, GAP = 6, MENU = 250, MENU_ROOM = 235, MORE_ROOM = 120, FAR = 120, ASK_ROOM = 172;
 /** Lines changed at once. The browser takes seconds to put more than this into a text box in a way that Undo knows. */
 const MOST = 1000;
 const linesIn = (text: string, from: number, to: number) => { let n = 1; for (let i = text.indexOf("\n", from); i >= 0 && i < to; i = text.indexOf("\n", i + 1)) n++; return n; };
@@ -49,13 +50,18 @@ export interface FormatBarProps {
   noteId: string | null;
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   blocked: boolean;
+  /** "Move words to another note" (labs, move/): its button stands in this bar, so there is one bar. Absent: not offered. */
+  move?: MoveButton;
 }
 interface Asking { from: number; to: number; /** The words the link will be on. */ on: { from: number; to: number }; value: string; start: string; linked: boolean }
 interface Place { left: number; top: number; over: boolean }
 
-export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProps) {
+export function FormatBar({ taRef, text, notes, noteId, blocked, move }: FormatBarProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; up: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ of: "turn" | "more"; x: number; y: number; up: boolean } | null>(null);
+  /** The bar with "Move to…" is wider than the text: what is used least waits behind More. */
+  const [tight, setTight] = useState(false);
+  const full = useRef(0);
   const [place, setPlace] = useState<Place | null>(null);
   const [held, setHeld] = useState<{ left: number; top: number; width: number; height: number }[]>([]);
   const [said, setSaid] = useState("");
@@ -69,7 +75,8 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
   const many = useMemo(() => !!chosen && linesIn(now, chosen.from, chosen.to) > MOST, [chosen, now]);
   const state = useMemo(() => (chosen && !many ? stateOf(now, chosen.from, chosen.to) : null), [chosen, many, now]);
   const block = useMemo(() => (chosen && state ? blockOf(now, chosen.from, chosen.to) : "none"), [chosen, state, now]);
-  const shown = !blocked && (asking !== null || state !== null || many);
+  const movable = useMemo(() => !!move && !!chosen && move.can(now, chosen.from, chosen.to), [move, chosen, now]);
+  const shown = !blocked && (asking !== null || state !== null || many || movable);
 
   /** The place it had, kept while its own buttons are pressed: the next press is where the last one was. */
   const stay = useRef<Place | null>(null);
@@ -188,6 +195,9 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
       const el = bar.current;
       if (!el || !first || !last) return;
       const frame = box.getBoundingClientRect(), o = textOrigin(box), h = el.offsetHeight, w = el.offsetWidth;
+      if (!asking && !tight) full.current = w;
+      const cramped = movable && frame.width > 0 && full.current > frame.width - 2 * EDGE;
+      if (cramped !== tight) { setTight(cramped); return; }
       const low = Math.max(frame.top, 0) + EDGE / 2, foot = Math.min(frame.bottom, window.innerHeight) - h - EDGE;
       const above = o.top + first.top - h - GAP, below = o.top + last.bottom + GAP;
       const middle = o.left + (first.left + (last.top === first.top ? last.right : first.right)) / 2;
@@ -208,7 +218,7 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
     box.addEventListener("scroll", moved, { passive: true });
     window.addEventListener("resize", moved);
     return () => { grows?.disconnect(); box.removeEventListener("scroll", moved); window.removeEventListener("resize", moved); };
-  }, [shown, from, to, now, asking !== null, state?.on.code, block === "none", taRef]);
+  }, [shown, from, to, now, asking !== null, state?.on.code, block === "none", movable, tight, taRef]);
 
   /** In the bar the arrows move between the buttons; Escape and Tab go back to the words. */
   const onBarKey = (e: KeyboardEvent) => {
@@ -221,16 +231,22 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
     e.preventDefault();
     e.stopPropagation();
   };
-  const openMenu = (e: MouseEvent) => {
+  const openMenu = (e: MouseEvent, of: "turn" | "more") => {
     if (menu) { close(); return; }
-    const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), up = !!place?.over && b.top > MENU_ROOM;
+    const room = of === "turn" ? MENU_ROOM : MORE_ROOM;
+    const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), up = !!place?.over && b.top > room;
     // With no room over the bar the menu goes under the words, so that what it is about can still be read.
-    const box = taRef.current, last = box && place?.over && chosen ? caretBox(box, chosen.to).bottom : 0, under = last > b.bottom && last - b.bottom < FAR && last + MENU_ROOM < window.innerHeight;
+    const box = taRef.current, last = box && place?.over && chosen ? caretBox(box, chosen.to).bottom : 0, under = last > b.bottom && last - b.bottom < FAR && last + room < window.innerHeight;
     open.current = true;
-    setMenu({ x: b.left, y: up ? b.top - EDGE / 2 : (under ? last : b.bottom) + EDGE / 2, up });
+    setMenu({ of, x: of === "more" ? Math.max(EDGE / 2, b.right - MENU) : b.left, y: up ? b.top - EDGE / 2 : (under ? last : b.bottom) + EDGE / 2, up });
   };
   /** Only what the words can take: in code there is nothing to make bold. */
   const only = state && !state.can.bold && !state.can.italic && !state.can.strike && !state.can.link ? "code" : null;
+  const folded = tight && movable && !only && block !== "none";
+  const less = (mark: Mark) => folded && (mark === "strike" || mark === "code");
+  /** The words stay chosen under the panel, and it reads them from the text box. */
+  const goMove = () => { close(); move?.go(); };
+  const moveButton = movable && <Button size="sm" kind="ghost" class="format-move" title={named("Move these words to another note", MOVE_KEY)} onClick={goMove}>Move to…</Button>;
   return (
     <>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
@@ -242,9 +258,9 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
           <div ref={bar} class={`format-bar${place?.over ? " over" : ""}${asking ? " asks" : ""}`} role={asking ? "dialog" : "toolbar"} aria-label={asking ? "Link" : "Format"} tabIndex={-1} style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? undefined : "hidden" }}
             onPointerDown={(e) => { if (!asking) e.preventDefault(); }} onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }} onKeyDown={onBarKey}
             onFocusOut={(e) => { const at = e.relatedTarget as Node | null; if (at && at !== taRef.current && (asking || !open.current) && !bar.current?.contains(at)) { close(false); putAway(); } }}>
-            {asking ? <LinkField start={asking.start} linked={asking.linked} titles={offered} onPut={putLink} onClose={() => { close(); look(); }} /> : many ? <span class="format-many">{FEWER}</span> : state && (
+            {asking ? <LinkField start={asking.start} linked={asking.linked} titles={offered} onPut={putLink} onClose={() => { close(); look(); }} /> : many ? <><span class="format-many">{FEWER}</span>{moveButton}</> : !state ? moveButton : (
               <>
-                {MARKS.filter((m) => !only || m.mark === only).map(({ mark, label, key }) => (
+                {MARKS.filter((m) => (!only || m.mark === only) && !less(m.mark)).map(({ mark, label, key }) => (
                   <Button key={mark} size="sm" kind="ghost" class={`format-mark ${mark}`} label={label} title={state.can[mark] ? named(label, key) : `${label}: these words can't take it`} pressed={state.on[mark]} disabled={!state.can[mark]} onClick={() => does({ mark })}>
                     {LETTER[mark] ? <span aria-hidden="true">{LETTER[mark]}</span> : <Icon name="code" size={14} />}
                   </Button>
@@ -253,15 +269,26 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
                 {!only && block !== "none" && (
                   <>
                     <span class="format-rule" aria-hidden="true" />
-                    <Button size="sm" kind="ghost" class="format-turn" haspopup="menu" expanded={!!menu} onClick={openMenu}>Turn into<Icon name="down" size={12} /></Button>
+                    <Button size="sm" kind="ghost" class="format-turn" haspopup="menu" expanded={menu?.of === "turn"} onClick={(e) => openMenu(e, "turn")}>Turn into<Icon name="down" size={12} /></Button>
                   </>
                 )}
+                {folded ? <Button size="sm" kind="ghost" class="format-mark" label="More" haspopup="menu" expanded={menu?.of === "more"} onClick={(e) => openMenu(e, "more")}><Icon name="more" size={14} /></Button>
+                  : moveButton && <><span class="format-rule" aria-hidden="true" />{moveButton}</>}
               </>
             )}
           </div>
         </Portal>
       )}
-      {shown && menu && (
+      {shown && menu?.of === "more" && state && (
+        <Popover x={menu.x} y={menu.y} up={menu.up} width={MENU} label="More" onClose={() => close()}>
+          {MARKS.filter((m) => less(m.mark)).map(({ mark, label, key }) => (
+            <MenuItem key={mark} check={state.on[mark]} disabled={!state.can[mark]} shortcut={key && formatShortcut(key)} onClick={() => does({ mark })}>{label}</MenuItem>
+          ))}
+          <MenuSep />
+          <MenuItem shortcut={formatShortcut(MOVE_KEY)} onClick={goMove}>Move to…</MenuItem>
+        </Popover>
+      )}
+      {shown && menu?.of === "turn" && (
         <Popover x={menu.x} y={menu.y} up={menu.up} width={MENU} label="Turn into" onClose={() => close()}>
           {BLOCKS.map(({ id, label, key }) => (
             <Fragment key={id}>

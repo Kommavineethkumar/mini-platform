@@ -295,7 +295,7 @@ export type LabId =
   | "followup"
   | "notetables"
   | "asknotes" | "notetemplates" | "keptlists" | "notepictures"
-  | "comparefiles"
+  | "picknotes" | "tidytags" | "noteparts" | "noteformat" | "movepart" | "comparefiles"
   | "foldernote"
   | "tidyfolder"
   | "filenames"
@@ -2024,6 +2024,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "movepart",
+    name: "Move words to another note",
+    sentence: "Choose words in a note, or be in a list item or a section, and send them to another note, at its end or under one of its headings. You see exactly what goes, a link can stay in their place, and one Undo puts both notes back. In the preview, rest on a link for a short look at the note behind it.",
+    get where() { return `Open note: choose some words, then "Move to…", or ${formatShortcut("Mod+Shift+J")}; also under More`; },
+    switch: { kind: "app", app: NOTES_APP, key: "labsMovePart" },
   },
   {
     id: "filepreviews",
