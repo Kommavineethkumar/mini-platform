@@ -254,17 +254,30 @@ it("one Undo brings every tab back with its own id and group, the most recently 
   expect(closedList.peek()).toHaveLength(0);
 });
 
-it("a second Undo says there is nothing to bring back", async () => {
+it("one batch Undo offer cannot be used twice", async () => {
   await openMany("a", 3);
   const say = hooks();
   await closeUnpinnedWithUndo(say);
   const action = firstToast(say)[1] as { run(): void };
   action.run();
-  await wait(200);
+  await vi.waitFor(() => expect(ids().sort()).toEqual(["a00", "a01", "a02"]));
   expect(say.toastError).not.toHaveBeenCalled();
   action.run();
   await wait(200);
-  expect(say.toastError).toHaveBeenCalledWith("Those tabs can’t be brought back now. They may be open again already.");
+  expect(ids().sort()).toEqual(["a00", "a01", "a02"]);
+  expect(say.toastError).not.toHaveBeenCalled();
+  expect(say.toast).toHaveBeenCalledTimes(1);
+});
+
+it("an unused batch Undo says there is nothing to bring back after an independent reopen", async () => {
+  await openMany("a", 3);
+  const say = hooks();
+  await closeUnpinnedWithUndo(say);
+  const action = firstToast(say)[1] as { run(): void };
+  expect((await reopenClosed(closedIds(closedList.peek()))).map(row => row.id).sort()).toEqual(["a00", "a01", "a02"]);
+  action.run();
+  await vi.waitFor(() => expect(say.toastError).toHaveBeenCalledExactlyOnceWith("Those tabs can’t be brought back now. They may be open again already."));
+  expect(ids().sort()).toEqual(["a00", "a01", "a02"]);
 });
 
 it("Undo after one tab was reopened elsewhere says how many came back", async () => {
