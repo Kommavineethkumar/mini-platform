@@ -10,7 +10,7 @@ A zip archive (deflate) containing:
 manifest.json        required
 ui/index.html        required if the app has views (any static files under ui/)
 worker.js            optional, ES module, runs headless in the host (QuickJS)
-icon.svg             optional, 16-px-grid stroke icon, currentColor
+icon.svg             optional: a picture with its own colours, or a 16-px-grid stroke icon in currentColor, which the host puts on a coloured tile
 icon/*.svg           optional, the layers of a layered icon (manifest `iconLayers`), back to front
 README.md            optional
 ```

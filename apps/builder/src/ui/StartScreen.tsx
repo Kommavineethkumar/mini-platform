@@ -6,11 +6,13 @@ import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
-import type { AppMark, AppPicture } from "../core/pictures";
+import { type AppMark, faceFrom } from "../core/appIcon";
+import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { copyText } from "./clipboard";
+import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
@@ -342,15 +344,6 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
   );
 }
 
-/** The small tile an app is recognised by: its icon in its own colour, or the first letter of its name. */
-function AppBadge({ name, mark }: { name: string; mark?: AppMark }) {
-  return (
-    <span class={mark?.accent ? "bd-app-mark own" : "bd-app-mark"} aria-hidden="true" style={mark?.accent ? { "--app-accent": mark.accent } : undefined}>
-      {mark?.icon ? <Icon name={mark.icon} size={16} /> : name.charAt(0).toUpperCase()}
-    </span>
-  );
-}
-
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
 function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -382,7 +375,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
     <>
       {renaming === a.id ? (
         <>
-          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
+          <FaceTile face={faceFrom({ id: a.id, name: appName(a), mark: a.mark ?? marks?.[a.id] })} />
           <RenameField name={appName(a)} onDone={(name) => {
             setRenaming(null);
             if (name && name !== a.name) onRenameApp?.(a.id, name);
@@ -390,7 +383,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
         </>
       ) : (
         <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
-          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
+          <FaceTile face={faceFrom({ id: a.id, name: appName(a), mark: a.mark ?? marks?.[a.id] })} />
           <span class="bd-app-text">
             <span class="bd-app-title">
               <span class="bd-app-name">{label ?? (query.trim()
