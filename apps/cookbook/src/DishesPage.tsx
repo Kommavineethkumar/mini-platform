@@ -18,7 +18,7 @@ function dishMenu(d: DishRow, desk: Desk): MoreItem[] {
   return [
     { label: "Plan for a day", icon: "cal", onSelect: () => desk.planDish(d) },
     { label: "Add to shopping", icon: "plus", onSelect: () => void desk.shopFor(d) },
-    ...(desk.shareDish ? [{ label: "Share with the team", icon: "users" as const, onSelect: () => desk.shareDish?.(d) }] : []),
+    ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(d) }] : []),
     { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(d.id) },
     { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(d) },
   ];
