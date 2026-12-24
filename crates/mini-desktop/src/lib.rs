@@ -96,6 +96,8 @@ mod bgrun;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod tray;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod tray_motion;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod second_launch;

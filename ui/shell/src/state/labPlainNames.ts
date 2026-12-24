@@ -91,5 +91,5 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Mini in a phone-sized window": "lab-phoneshell",
   "Update open apps in place": "lab-molt",
   "Open a pane as its own app": "lab-fledge",
-  "Opening animation": "lab-unfold",
+  "Opening and icon animation": "lab-unfold",
 };
