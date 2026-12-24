@@ -246,7 +246,7 @@ it("offers what comes next after a failure, and goes when the next command start
   await feed(ran("make", ERRORS(3), 2));
   await failedBar("Failed in under 1s");
   expect(document.activeElement).toBe(keyboard);
-  const buttons = () => [...(bar()?.querySelectorAll("button:not(.after-said)") ?? [])];
+  const buttons = () => [...(bar()?.querySelectorAll<HTMLElement>("button:not(.after-said)") ?? [])];
   expect(buttons().map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["3 errors", "Ask the Agent", "Run again", "Close"]);
   expect(by("button", /to open/)).toBeUndefined(); // the other lab is off, and stays off
   await press(buttons()[0]);
