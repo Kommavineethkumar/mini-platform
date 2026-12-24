@@ -2,7 +2,7 @@
 // (CompareSheet.tsx), and so does what changed since the last commit (../changed). Two columns when there is room, else one.
 import { Fragment, type RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, useMakesRoom } from "@mini/kit";
 import { plural, stretches, type Piece, type Row, type Stretch } from "./compare";
 import "./compare.css";
 
@@ -47,7 +47,10 @@ export interface Views { at: number; open: ReadonlySet<number>; onOpen: (from: n
 export function TextDiff({ rows, names, at, open, onOpen, limit, onMore }: { rows: Row[]; names: Names } & Views) {
   const all = useMemo(() => stretches(rows, (row) => row.kind === "same"), [rows]);
   const { parts, more } = cut(all, open, limit);
-  return <div class="cmp-text">
+  // Equal lines a press shows come in where their button stood, and what is under them makes room.
+  const box = useRef<HTMLDivElement>(null), last = [...open].at(-1);
+  useMakesRoom(box, [...open].join(" "), `:scope > [data-from="${last}"]`);
+  return <div ref={box} class="cmp-text">
     {parts.map((part) => part.kind === "fold" && !open.has(part.from)
       ? <button key={part.from} type="button" class="cmp-fold" onClick={() => onOpen(part.from)}><Icon name="down" size={12} />Show {plural(part.rows.length, "equal line")}</button>
       : <div key={part.from} data-from={part.from} tabIndex={-1} class={`cmp-part${part.kind === "place" ? " place" : ""}${part.kind === "place" && part.place === at ? " at" : ""}`}
