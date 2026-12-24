@@ -110,7 +110,7 @@ try {
     await snap(page, "checkin-gates");
     await frame.getByRole("textbox", { name: "Local milestone" }).fill("Beta");
     await frame.getByRole("button", { name: "Add milestone" }).click();
-    await frame.getByText("Sign-offs").waitFor({ timeout: 10000 });
+    await frame.getByRole("heading", { name: "Sign-offs" }).waitFor({ timeout: 10000 });
     const add = frame.getByRole("button", { name: "Add sign-off" });
     assert.equal(await add.isDisabled(), true, "nothing to add yet");
     await frame.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
