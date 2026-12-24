@@ -327,6 +327,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pdfreviewmarks: "See on the page where a review's comments are.",
   teammarks: "Share your PDF highlights with teammates who have the same file.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
+  coverpdf: "Cover names and numbers in a PDF, gone from the copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",

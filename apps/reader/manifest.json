@@ -765,6 +765,13 @@
       "default": false
     },
     {
+      "key": "labsCoverPdf",
+      "type": "boolean",
+      "title": "Labs: Cover details in a PDF",
+      "description": "More › Cover details covers names, account numbers, addresses, amounts or any part of a page, and saves a covered copy beside the original, which is never changed. Reader offers what people usually cover and counts it; nothing is covered until you press. In the copy what you covered is gone, not painted over: a page with something covered becomes a picture of itself with only the words you left behind it, and file details, comments, links, attached files and earlier versions stay out. Reader opens the copy again and looks for everything you covered before it can be saved. It all happens on this device, what you cover is never kept, and no app and no agent can use this. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReadAloud",
       "type": "boolean",
       "title": "Labs: Read a PDF aloud",

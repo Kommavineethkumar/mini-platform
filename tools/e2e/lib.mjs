@@ -139,7 +139,7 @@ export function shellPage(context, workspaceId, settings, collab) {
     if (n !== 1) throw new Error(`tools/dev-host/shell.html: expected the marker ${JSON.stringify(marker)} once, found it ${n} times`);
     html = html.replace(marker, value);
   };
-  if (settings || collab) swap("settings: {} })", `settings: ${JSON.stringify(settings ?? {})}${collab ? `, collab: ${JSON.stringify(collab)}` : ""} })`);
+  if (settings || collab) swap("settings: saved })", `settings: ${JSON.stringify(settings ?? {})}${collab ? `, collab: ${JSON.stringify(collab)}` : ""} })`);
   if (context) swap('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
   else swap('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
   return html;

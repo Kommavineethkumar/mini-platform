@@ -117,6 +117,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   letters Helvetica lacks by `pdf/write.ts`) and Files keeps the result as a new file beside it (`files.pdf.keep.v1`). Drafts, details
   from earlier forms and a signature the person chose to keep live in `storage.kv`; a draft never holds a signature, card, bank, ID,
   health and password fields are never kept, and no action, tool or context reaches any of it. Scripts in fields are never run.
+* **Cover details in a PDF** (`labsCoverPdf`, `src/cover/`). More › **Cover details…** covers names, numbers, addresses or a part of a page
+  and saves a copy they are gone from. `glyphs.ts` takes every letter and its place from pdf.js's drawing steps (the same ones the page's
+  picture is drawn from), `page.ts` puts words together from where letters stand, `match.ts` and `finders.ts` find names and the usual kinds.
+  `make.ts` makes the copy: a page with something covered is a 200 dpi picture with the bars drawn in and an unseen text layer of the words
+  that touch no bar and can be seen; another page is written out again (`pdf/copy.ts`) with only what its own program uses, or becomes a picture
+  too when anything in it is not understood, when it shares a picture with a covered part, or when a font it shares numbers its letters by use
+  (`pdf/fonts.ts`). Nothing else of the file comes along. Before it can be saved, `pdf/check.ts` looks through the finished bytes for every
+  covered word (strings, names, every stream, every font's table, older versions), pdf.js opens the copy and reads it, and each bar is checked
+  to be one flat colour. If anything is found nothing is saved. The desk is kept in memory only. No action, tool or permission.
+  What it cannot do: read words in a picture (it says which pages), or hide how long a covered word was.
 * **Read a PDF aloud** (`labsReadAloud`, `src/aloud/`). More › Read aloud starts at the page being read, or at the selection. A bar at
   the foot holds Pause, back and forward one sentence, speed and voice, and Stop.
   * **The words stay on this device.** Only the browser's own `speechSynthesis`, and only a voice with `localService === true`. The list

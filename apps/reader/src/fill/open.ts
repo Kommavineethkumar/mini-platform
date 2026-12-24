@@ -1,5 +1,5 @@
 // Fill in and sign: what connects a PDF open in the Reader to a desk to fill it in on, and the filled copy to the disk.
-import { mini } from "@mini/sdk";
+import { base64, keepBeside, keepProblem, MOST } from "../keepBeside";
 import type { ReaderSession } from "../session";
 import { copyName, saveCopy } from "../view/save";
 import { looksLikeForm } from "./blanks";
@@ -37,6 +37,7 @@ export async function lookFor(session: ReaderSession, stop: () => boolean): Prom
   for (const n of [...new Set([1, 2, doc.numPages])].filter((n) => n >= 1 && n <= doc.numPages)) { if (stop()) return null; const p = await pageRead(doc, n).catch(() => null); if (p) pages.push(p); }
   return looksLikeForm(pages.map((p) => p.blanks)) ? { why: "form" } : null;
 }
+export { keepProblem };
 export const hush = (session: ReaderSession): Promise<void> => FillStore.here().hush(keyOf(session));
 
 /** A desk with everything this PDF asks for on it; or, in words, why it cannot be filled in. */
@@ -58,38 +59,6 @@ export async function openDesk(session: ReaderSession, to: { say(t: string): voi
 }
 
 // ---------------------------------------------------------------- the copy
-
-type Answer = { status: "ok"; output: unknown } | { status: "pending"; request?: string } | { status: "denied"; error?: Failure };
-interface Failure { code?: string; message?: string; detail?: { reason?: string; detail?: { reason?: string } } }
-const FILES_KEEP = "files.pdf.keep.v1", MOST = 10 * 1024 * 1024;
-
-/** Why Files did not keep the copy. Never the host's own words for a program. */
-export function keepProblem(e: unknown): string {
-  const { code, message = "", detail } = (e ?? {}) as Failure, start = "The copy could not be saved beside the original.";
-  if (code === "capability_not_granted" || code === "capability_not_declared") return `${start} Reader needs permission to hand it to Files. Review its access in app settings.`;
-  if (code === "not_found") return /installed app|no action/i.test(message) ? `${start} The Files app is not installed, is switched off or needs an update.` : `${start} The original is not there any more.`;
-  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return `${start} This workspace has no folder on this computer.`;
-  if (code === "denied_by_rule") return `${start} One of your rules blocks it. You can change it in Settings, under Trust.`;
-  if (code === "request_denied") return `${start} You said no to it.`;
-  if (code === "request_expired" || code === "timeout") return `${start} Nobody answered in time.`;
-  return start;
-}
-/** Asks Files, which alone writes to the workspace, and waits for the person's OK where their own rules ask for one. */
-async function keepBeside(input: { beside: string; name: string; data: string }): Promise<{ path: string; name: string }> {
-  const r = await mini.cap<Answer>("actions.invoke", "invoke", { action: FILES_KEEP, input, waitMs: 0 });
-  if (r.status === "ok") return r.output as { path: string; name: string };
-  if (r.status === "denied") throw r.error ?? { code: "request_denied" };
-  if (!r.request) throw { code: "timeout" };
-  let state = "pending";
-  while (state === "pending") state = (await mini.cap<{ status: string }>("actions.invoke", "wait", { request: r.request, timeoutMs: 25_000 })).status;
-  if (state !== "allowed") throw { code: state === "denied" ? "request_denied" : "request_expired" };
-  return keepBeside(input);
-}
-function base64(b: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 
 export function saveTo(session: ReaderSession, desk: FillDesk): SaveTo {
   const { path, name } = session.state, inFolder = !!path && session.inThisWorkspace(), store = FillStore.here();
