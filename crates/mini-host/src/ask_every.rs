@@ -98,7 +98,7 @@ fn refusal(state: &S, actor: &Actor, app: &InstalledApp, attended: bool) -> Mini
                 return no(format!("Other apps cannot do this yet. Open {name} to do it."), "every_time_other_app");
             }
             if !attended {
-                return no(format!("The person is asked before every run, and nobody is there to answer in this one. Tell them they can do it in {name}, or ask for it in a chat."), "every_time_unattended");
+                return no(format!("The person is asked before every run, so this only works in a chat they have open with Mini's Agent. Nobody may be there to answer here. They can do it themselves in {name}."), "every_time_unattended");
             }
             Ok(None)
         }

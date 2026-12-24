@@ -178,6 +178,7 @@ export type LabId =
   | "testrows"
   | "testcompare"
   | "testwatch"
+  | "testagent"
   | "pagemarkup"
   | "islandcc"
   | "runcard"
@@ -2798,6 +2799,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A collection in Tests runs from every 15 minutes to once a day while Mini is open. You are told when it starts failing and when it works again. A request that changes data, or that Mini would ask you about, is never sent by itself. No agent and no model is used.",
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
+  },
+  // Let the Agent run your tests: Tests' own setting (apps/testing src/core/agentRun.ts). The host asks before every run and refuses
+  // everyone but Mini's Agent in an attended chat (crates/mini-host/src/ask_every.rs). Off, the Agent is refused as before.
+  {
+    id: "testagent",
+    name: "Let the Agent run your tests",
+    sentence: "Ask Mini's Agent in a chat to run a collection from Tests. Mini asks you before every single run and shows what is sent and to which servers. The Agent hears what passed and what did not, never the answers. Assistants outside Mini, other apps and runs with nobody there cannot ask.",
+    where: "A chat with the Agent: \"Run my Orders tests\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsAgentRuns" },
   },
   // Compare pages (docs/design/compare-pages.md): the Browser's own setting (apps/browser compareOpen.ts, comparePages.ts, core/compare*.ts,
   // ui/ComparePages.tsx). Off, no menu row is offered, no page is read and nothing is kept.

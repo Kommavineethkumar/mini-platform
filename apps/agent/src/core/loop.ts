@@ -3375,7 +3375,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
     // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
     const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
-    const extraWith = (key: string | undefined) => hostStain || key ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}) } : undefined;
+    // An action that asks the person before every run (CONTRACT § 4.2) is told whether they are in this chat: their own chat, open
+    // here. Never a bot, a helper, mail or task work, a schedule or the headless worker. The host refuses it without this word.
+    const attended = !!action.asks && run.origin === "ui" && !isSub && !conv!.bot && !workRun && !run.triggerSource && !dryRun && !ephemeral;
+    const extraWith = (key: string | undefined) => hostStain || key || attended ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(attended ? { attended: true } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
