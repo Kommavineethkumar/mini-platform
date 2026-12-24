@@ -51,6 +51,8 @@ export interface NoteListProps {
   todayRow?: ComponentChildren;
   /** Ask your notes (labs): what the search box says while it is empty, and its Mod+Enter. */
   ask?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void };
+  /** Bring a note back later (labs): the way into those that wait, and the day of each. */
+  backChip?: ComponentChildren; backDays?: ReadonlyMap<string, string>;
   /** Pick several notes (labs): each row's box and whether it is picked. */
   pick?: Picking;
 }
@@ -84,7 +86,7 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ todayRow, backChip, inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   // The most-used tags show; "+N more" opens the rest in place.
   const [allTags, setAllTags] = useState(false);
   const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
@@ -114,12 +116,13 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
           ))}
         </div>
       )}
-      {!inTrash && quickShown.length > 0 && (
+      {!inTrash && (quickShown.length > 0 || backChip) && (
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the kind and tag filters; a fieldset would restyle the chips
         <div class="tags quick" role="group" aria-label="Quick filters" data-mini-region="note-list/quick" data-mini-region-label="Quick filters">
           {quickShown.map((q) => (
             <Chip key={q} icon={q === "pinned" ? "pin" : "check"} pressed={quick === q} count={quickCount[q] > 0 ? quickCount[q] : undefined} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
           ))}
+          {backChip}
         </div>
       )}
       {!inTrash && tags.length > 0 && (
@@ -155,7 +158,7 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick, backDays }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
@@ -195,7 +198,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
               {s.items.map((n) => (
-                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
+                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} back={inTrash ? undefined : backDays?.get(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
               ))}
             </ul>
           </div>
