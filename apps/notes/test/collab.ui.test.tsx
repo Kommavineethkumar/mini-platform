@@ -1824,7 +1824,7 @@ describe("Add to a task… from a team note", () => {
     await click(byText("Back to team"));
     await click(byLabel("New note"));
     await click(more());
-    expect(moreRow("Copy with formatting")).toBeTruthy();
+    expect(moreRow("Export all notes")).toBeTruthy();
     expect(moreRow(ADD)).toBeUndefined();
   });
 
