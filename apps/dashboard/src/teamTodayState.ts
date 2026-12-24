@@ -11,6 +11,8 @@ import { codeOf, collab } from "./teamRoom";
 type Room = CollabRoom<TeamLine, never>;
 /** While the card shows, Schedule is asked again after this long, at the Dashboard's next minute tick. */
 const READ_AGAIN_MS = 5 * 60_000;
+/** The turn now and the next one, by two weeks each; Schedule gives a month at most. */
+const AHEAD_DAYS = 30;
 
 export const VIEW_ONLY = "You can view this. Only members can add a line.";
 function whyNot(e: unknown): string {
@@ -30,8 +32,8 @@ export class TeamToday {
   readonly draft = signal<string | null>(null);
   readonly busy = signal(false);
   readonly problem = signal("");
-  /** What Schedule answered last, as it came. */
-  readonly schedule = signal<{ out: unknown; privacy?: string } | null>(null);
+  /** What Schedule answered last, as it came: of today, and (`ahead`) of who is away in the days a duty's turns can reach. */
+  readonly schedule = signal<{ out: unknown; ahead: unknown; privacy?: string } | null>(null);
   private opening: Promise<Room | null> = Promise.resolve(null);
   private gen = 0;
   private saving = 0;
@@ -39,6 +41,7 @@ export class TeamToday {
   private offScope: (() => void) | undefined;
   private pruned = -1;
   private readAt = -Infinity;
+  private readAhead = false;
   private hello: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private store: Store, private now: () => number = Date.now) {
@@ -150,16 +153,17 @@ export class TeamToday {
   }
 
   /** What Schedule says of today, when it is installed and due to be asked. A refusal leaves the part out. */
-  async readSchedule(): Promise<void> {
+  async readSchedule(ahead = false): Promise<void> {
     const store = this.store, now = this.now(), gen = this.gen;
     const kept = this.schedule.peek();
-    if (store.hidden || (now - this.readAt < READ_AGAIN_MS && now < dayEnd(this.readAt))) return;
+    if (store.hidden || (now - this.readAt < READ_AGAIN_MS && now < dayEnd(this.readAt) && (this.readAhead || !ahead))) return;
     const d = store.decls.peek().find((w) => w.appId === SCHEDULE_APP && w.id === BRIEFING_SOURCES.meetings.widget);
     if (!d) { if (kept) this.schedule.value = null; return; }
-    this.readAt = now;
-    const day = dayOf(now);
-    const out = await store.readOther("schedule.events.list.v1", { from: day, to: day, limit: 100 }).catch(() => null);
-    if (gen === this.gen) this.schedule.value = { out, ...(d.privacy ? { privacy: d.privacy } : {}) };
+    this.readAt = now; this.readAhead = ahead;
+    const day = dayOf(now), t = new Date(now), ask = (to: string, limit: number) => store.readOther("schedule.events.list.v1", { from: day, to, limit }).catch(() => null);
+    // The second one is for who is away, so it asks for as few events as it may.
+    const [out, later] = await Promise.all([ask(day, 100), ahead ? ask(dayOf(new Date(t.getFullYear(), t.getMonth(), t.getDate() + AHEAD_DAYS, 12).getTime()), 1) : null]);
+    if (gen === this.gen && this.readAt === now) this.schedule.value = { out, ahead: later, ...(d.privacy ? { privacy: d.privacy } : {}) };
   }
 
   dispose(): void { this.gen++; this.offScope?.(); this.release(); }

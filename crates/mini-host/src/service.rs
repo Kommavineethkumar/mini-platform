@@ -675,11 +675,16 @@ impl Capability for ServiceCap {
             let confined = is_confined(&call.constraints);
             let key_of = |id: &str| crate::service_data::slot(&svcs, &app_id, id, &call.context, confined).key;
             let out = match call.op.as_str() {
+<<<<<<< HEAD
                 "start" => {
                     let folder = || mini_caps::workspace_root(call.env.as_ref(), &call.context);
                     start(&svcs, &app_id, &call.context, &call.constraints, &call.args, folder).await?
                 }
                 "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.args).await?,
+=======
+                "start" => start(&svcs, &app_id, &call.context, &call.constraints, &call.args).await?,
+                "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.context, &call.args).await?,
+>>>>>>> origin/main
                 "stop" => {
                     let id = key_of(&service_id(&call.args)?);
                     match svcs.get(&app_id, &id) {
@@ -894,9 +899,7 @@ fn rustup_toolchain(rustup_home: &Path, folder: Option<&Path>) -> Option<String>
 
 /// `request {id, path, method?, body?}` → `{status, contentType, body}`: a worker has no HTTP of its own, so its actions (and
 /// through them the agent, a schedule or another app) reach the app's own running helper here. `body` goes out as JSON.
-async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) -> MiniResult<Value> {
-    let svc = svcs.get(app_id, key).filter(|v| v.running()).ok_or_else(|| MiniError::not_found("That service is not running."))?;
-    let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
+async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, ctx: &mini_contract::Context, args: &Value) -> MiniResult<Value> {
     let path = args.get("path").and_then(Value::as_str).unwrap_or("/");
     if !path.starts_with('/') || path.len() > 8192 || path.split('?').next().is_some_and(|p| p.contains("..")) || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
         return Err(MiniError::invalid("`path` must start with / and be a plain, encoded path."));
@@ -905,7 +908,6 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) ->
     if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") {
         return Err(MiniError::invalid("`method` must be GET, POST, PUT or DELETE."));
     }
-    has_room(&svc, method)?;
     let body = match args.get("body") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::to_vec(v).map_err(|e| MiniError::invalid(e.to_string()))?,
@@ -913,10 +915,20 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) ->
     if body.len() > MAX_PROXY_BODY {
         return Err(MiniError::invalid("The request is larger than 2 MB."));
     }
-    let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
-        .await
-        .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
-        .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    let running = svcs.get(app_id, key).filter(|v| v.running());
+    let team = svcs.state.get().and_then(Weak::upgrade).filter(|s| running.is_none() && crate::team_server::known(s, ctx, app_id));
+    let (status, ctype, bytes) = if let Some(state) = team {
+        let (status, ctype, bytes) = crate::team_server::ask(&state, app_id, ctx, method, path, Some((body, "application/json".into()))).await.map_err(|e| e.0)?;
+        (status, ctype, Bytes::from(bytes))
+    } else {
+        let svc = running.ok_or_else(|| MiniError::not_found("That service is not running."))?;
+        has_room(&svc, method)?;
+        let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
+        tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
+            .await
+            .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
+            .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?
+    };
     let is_json = ctype.as_deref().is_some_and(|c| c.contains("json"));
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let body = if is_json { serde_json::from_str(&text).unwrap_or(Value::String(text)) } else { Value::String(text) };
@@ -933,13 +945,17 @@ fn free_port() -> MiniResult<u16> {
     Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
 }
 
+fn app_row(state: &S, app_id: &str, ctx: &mini_contract::Context) -> MiniResult<Arc<mini_contract::InstalledApp>> {
+    match crate::apps::visible_app_arc(state, ctx, app_id)? {
+        Some(a) => Ok(a),
+        None => crate::apps::find_app_arc(state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed.")),
+    }
+}
+
 /// The installed package's own folder: `${appDir}` in a helper's arguments, so an app can bring its server with it.
 fn app_dir(svcs: &Services, app_id: &str, ctx: &mini_contract::Context) -> MiniResult<PathBuf> {
     let state = svcs.state.get().and_then(Weak::upgrade).ok_or_else(|| MiniError::internal("the host is stopping"))?;
-    let app = match crate::apps::visible_app_arc(&state, ctx, app_id)? {
-        Some(a) => a,
-        None => crate::apps::find_app_arc(&state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
-    };
+    let app = app_row(&state, app_id, ctx)?;
     std::fs::canonicalize(&app.dir).map_err(|e| MiniError::internal(format!("the app's folder: {e}")))
 }
 
@@ -1053,6 +1069,16 @@ async fn start(
         })
     };
     let _one = one.lock().await;
+    if let Some(state) = svcs.state.get().and_then(Weak::upgrade).filter(|_| confined && ctx.account.is_some()) {
+        let version = app_row(&state, app_id, ctx)?.version.clone();
+        if let Some(team) = crate::team_server::start(&state, app_id, &version, &id, &key, ctx).await? {
+            // It ran here until the team began to share it. What it saved stays on this computer.
+            if let Some(s) = svcs.get(app_id, &key) {
+                stop_svc(&s, false).await;
+            }
+            return Ok(team);
+        }
+    }
     if let Some(s) = svcs.get(app_id, &key) {
         // The app was updated while its helper ran: the new version's screen must not talk to the old version's server.
         if s.running() && s.own_dir.is_some() && s.own_dir != Some(app_dir(svcs, app_id, ctx)?) {
@@ -1598,7 +1624,22 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
     if caller.kind != mini_store::TokenKind::App || caller.app_id.as_deref() != Some(app.as_str()) {
         return Err(forbidden("Only the app that started this service can reach it."));
     }
-    let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    let local = svcs.get(&app, &id).filter(|v| v.running());
+    // The app's server on the team's Portal: the view's own workspace says whose, and must be the one the path was made for.
+    let team = match (id.strip_suffix(crate::team_server::MARK), caller.view_authority.as_ref()) {
+        (Some(slot), Some(view)) => slot.split_once('~').filter(|(name, _)| crate::service_data::slot(&svcs, &app, name, &view.context, true).key == slot).map(|_| view.context.clone()),
+        _ => None,
+    };
+    if let Some(ctx) = team {
+        // As it was sent, still encoded: /api/v1/service/{app}/{id}/<this>
+        let sent = parts.uri.path().splitn(7, '/').nth(6).unwrap_or_default().to_string();
+        let (method, target) = (proxy_method(&parts)?, proxy_target(&sent, parts.uri.query())?);
+        let kind = parts.headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+        let body = axum::body::to_bytes(body, MAX_PROXY_BODY).await.map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+        let (status, ctype, bytes) = crate::team_server::ask(&s, &app, &ctx, &method, &target, Some((body.to_vec(), kind))).await?;
+        return Ok(proxied(status, ctype, bytes.into()));
+    }
+    let svc = local.ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
     // A view belongs to one workspace: it does not reach the server that holds another one's data.
     if let Some(view) = caller.view_authority.as_ref().filter(|_| svc.key != svc.id) {
         if crate::service_data::slot(&svcs, &app, &svc.id, &view.context, true).key != svc.key {
@@ -1623,10 +1664,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         }));
     }
     let port = svc.port.ok_or_else(|| err(ErrorCode::NotFound, "That service has no port."))?;
-    if path.contains("..") || path.contains('\\') || path.bytes().any(|b| b < 0x20) {
-        return Err(err(ErrorCode::InvalidInput, "Bad path."));
-    }
-    let target = format!("/{path}{}", strip_token(parts.uri.query()));
+    let target = proxy_target(&path, parts.uri.query())?;
     let is_ws = parts
         .headers
         .get(axum::http::header::UPGRADE)
@@ -1645,10 +1683,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
             }
         }));
     }
-    let method = parts.method.as_str().to_string();
-    if !matches!(method.as_str(), "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
-        return Err(err(ErrorCode::InvalidInput, "Only GET, HEAD, PUT, POST and DELETE are proxied."));
-    }
+    let method = proxy_method(&parts)?;
     has_room(&svc, &method).map_err(ApiError::from)?;
     let content_type = parts.headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let body = axum::body::to_bytes(body, MAX_PROXY_BODY).await.map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
@@ -1656,6 +1691,25 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         .await
         .map_err(|_| err(ErrorCode::Timeout, "The service did not answer in time."))?
         .map_err(|e| err(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    Ok(proxied(status, ctype, bytes))
+}
+
+fn proxy_target(path: &str, query: Option<&str>) -> Result<String, ApiError> {
+    if path.contains("..") || path.contains('\\') || path.bytes().any(|b| b < 0x20) {
+        return Err(err(ErrorCode::InvalidInput, "Bad path."));
+    }
+    Ok(format!("/{path}{}", strip_token(query)))
+}
+
+fn proxy_method(parts: &axum::http::request::Parts) -> Result<String, ApiError> {
+    let method = parts.method.as_str();
+    if !matches!(method, "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
+        return Err(err(ErrorCode::InvalidInput, "Only GET, HEAD, PUT, POST and DELETE are proxied."));
+    }
+    Ok(method.to_string())
+}
+
+fn proxied(status: u16, ctype: Option<String>, bytes: Bytes) -> Response {
     let mut resp = Response::new(Body::from(bytes));
     *resp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
     let h = resp.headers_mut();
@@ -1665,7 +1719,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
     h.insert(axum::http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert(axum::http::header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
-    Ok(resp)
+    resp
 }
 
 /// Minimal HTTP/1.1 client for loopback helpers (no proxy env, no TLS). Returns status, content type, body.

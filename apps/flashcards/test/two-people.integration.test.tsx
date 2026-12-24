@@ -154,7 +154,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     // A time for it, set by one and called off by another.
     await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Set a time for a live round"); await asha.confirm("Set the time");
     for (const p of all) await p.says("Live round tomorrow at 10:00");
-    await cy.says("Set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
+    await asha.says("set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
     await until("no time on Asha's page", () => !asha.root.textContent?.includes("Live round tomorrow"));
     await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }
