@@ -1160,10 +1160,8 @@ const BOOKMARKS_PAGE_STEP = 200;
 function OpenAllDialog({ name, total, asGroup, onOpen, onClose }: { name: string; total: number; asGroup?: boolean; onOpen(): void; onClose(): void }) {
   useEffect(() => occlude("bookmark-open-all"), []);
   return (
-    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks${asGroup ? " as a group" : ""}?`} sub={`“${name}” has ${total} bookmarks. Open the first ${OPEN_ALL_CAP} ${asGroup ? "as a new tab group" : "in new tabs"}.`} width={400} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>}>
-      <p class="muted">{asGroup ? "They open in the background, at the end of your tabs." : "They open in the background, beside this tab."}</p>
-    </Dialog>
+    <Dialog title={`Open ${OPEN_ALL_CAP} of ${total} bookmarks${asGroup ? " as a group" : ""}?`} sub={`The first ${OPEN_ALL_CAP} in “${name}” open in the background, ${asGroup ? "at the end of your tabs" : "beside this tab"}.`} width={400} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onOpen}>{`Open ${OPEN_ALL_CAP}`}</Button></>} />
   );
 }
 
