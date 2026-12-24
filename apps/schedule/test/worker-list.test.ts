@@ -1,6 +1,6 @@
 // The list action as the host's worker runs it: which rooms it reads, what the setting changes, what it does with a huge
 // schedule. The shaping itself is in agent-events.test.ts.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
@@ -38,6 +38,12 @@ const run = async (h: ReturnType<typeof harness>, input: unknown = { from: "2024
 };
 
 describe("the list action in the worker", () => {
+  it("lists an event with a join link where there is no URL, as in Mini's workers", async () => {
+    const h = harness({ settings: { chatReadsPrivate: true }, kv: { [`${PERSONAL}/e/call`]: saved({ title: "Design review", link: "https://meet.example.com/abc?x=1" }), [`${PERSONAL}/e/bad`]: saved({ title: "Not a link", link: "https://" }) } });
+    await worker();
+    vi.stubGlobal("URL", undefined);
+    try { expect((await run(h)).events.map((e) => [e.title, e.link])).toEqual([["Design review", "https://meet.example.com/abc?x=1"]]); } finally { vi.unstubAllGlobals(); }
+  });
   it("the list action reads the rooms the widget reads, skips tombstones, and never reads another workspace's team cache", async () => {
     const h = harness({
       context: teamContext,

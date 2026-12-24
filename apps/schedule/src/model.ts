@@ -80,6 +80,9 @@ const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "st
 
 export function isJoinLink(x: unknown): x is string {
   if (typeof x !== "string" || x.length > LIMITS.link) return false;
+  // Mini's workers have no URL. Without this an event with a link counted as damaged there, and was missing from every list, widget
+  // and reminder.
+  if (typeof URL === "undefined") return /^https:\/\/(?:[^\s/?#\\@]*@)?[\p{L}\p{N}[][^\s/?#\\@]*(?:[/?#]\S*)?$/iu.test(x);
   try { return new URL(x).protocol === "https:"; } catch { return false; }
 }
 
