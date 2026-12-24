@@ -22649,14 +22649,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "sha256": "34917956301d259b803ab95bb5f6bb3826f890bc921a37f52eff78bae74567ca",
     "size": 378192,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22686,7 +22686,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
+          "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
         },
         {
           "id": "shell.sidebar",
@@ -40326,14 +40326,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "sha256": "a474b1cf6aa8b072d22aef08ccfd71d6e1c9d018efa6690e0e2139b6cd42a179",
     "size": 422735,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47745,14 +47745,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "sha256": "5abbc476ba1ae9f3250cf3d56e1503f10e34e21c2c799931f6b1cb69e287307b",
     "size": 753449,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
