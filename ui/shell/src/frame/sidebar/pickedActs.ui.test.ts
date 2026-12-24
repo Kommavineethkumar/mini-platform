@@ -135,6 +135,17 @@ it("drags them all, side by side and in order, and refuses a drop on one of them
   expect(pickedRows.value.size).toBe(0);
 });
 
+it("keeps their order in the sidebar, whatever order the app's entries arrive in", async () => {
+  sidebarEntries.value = [tab("d", 3), tab("c", 2), tab("b", 1), tab("a", 0)];
+  await flush();
+  pick("c", "a");
+  drag("dragstart", item("c"));
+  drag("dragover", item("d"));
+  drag("drop", item("d"));
+  await flush();
+  expect(sent()).toEqual([["a", "move", { order: 3 }], ["c", "move", { order: 3 }]]);
+});
+
 it("dragging a tab that is not picked lets the picks go and carries it alone", () => {
   pick("a", "c");
   drag("dragstart", item("b"));
