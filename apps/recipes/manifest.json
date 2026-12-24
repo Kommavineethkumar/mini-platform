@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -143,6 +143,91 @@
         "kind": "text",
         "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
       },
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.run.undo.v1",
+      "title": "Undo a run",
+      "description": "Takes back what a kept run of a recipe or routine changed, newest step first, using the way back each step's own app gave. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A step whose undo deletes something is left unless it is in confirmed; one whose thing changed since is left as it is, and the others still go on. Runs of the last 30 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The run's id"
+          },
+          "recipeId": {
+            "type": "string",
+            "description": "The recipe, for a run started by hand"
+          },
+          "routineId": {
+            "type": "string",
+            "description": "The routine, for a run of a routine"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only these steps, by index from 0. Left out: every step that can be undone."
+          },
+          "confirmed": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The steps whose undo deletes something and that the person said yes to, by index from 0"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "undone": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The steps taken back now, by index, in the order it was done"
+          },
+          "left": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "integer"
+                },
+                "why": {
+                  "type": "string"
+                },
+                "final": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "step",
+                "why"
+              ]
+            },
+            "description": "The steps left as they are, with why; final when another try can't help"
+          },
+          "text": {
+            "type": "string",
+            "description": "The same in words"
+          }
+        },
+        "required": [
+          "undone",
+          "left",
+          "text"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
     },

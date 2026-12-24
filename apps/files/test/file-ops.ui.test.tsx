@@ -44,6 +44,7 @@ vi.mock("../src/api", () => {
 const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" },
+  cap: (capability: string, op: string, args: unknown) => disk.fake.ctx.cap(capability, op, args),
   view: { params: {}, slot: "full-page" },
   on: (event: string, fn: (data: unknown) => void) => { const all = sdk.heard.get(event) ?? new Set(); sdk.heard.set(event, all.add(fn)); return () => { all.delete(fn); }; },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
@@ -455,4 +456,120 @@ it("says why an undo did not work and leaves everything where it is", async () =
   expect(root.querySelector('.error-note, [role="alert"]')?.textContent).toContain('Undo did not finish. "b.md" already exists in this folder.');
   expect(disk.fake.files.get("c.md")?.content).toBe("b");
   expect(disk.fake.files.get("b.md")?.content).toBe("someone else's");
+});
+
+// happy-dom has no drag handlers on elements, and Preact asks for them before it settles on an event's name.
+for (const name of ["ondragover", "ondragleave", "ondrop"]) if (!(name in HTMLElement.prototype)) Object.defineProperty(HTMLElement.prototype, name, { value: null, writable: true, configurable: true });
+const pickFiles = async (...files: File[]) => {
+  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error("missing the file field");
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await settle();
+};
+const drag = async (type: string, target: Element | null | undefined, files: File[] = [], types = ["Files"]) => {
+  const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { types, files, items: [], dropEffect: "none" } });
+  await act(() => { target?.dispatchEvent(event); });
+  await settle();
+  return event;
+};
+const optionRow = (name: string) => [...root.querySelectorAll('[role="option"]')].find((r) => r.querySelector(".file-name")?.textContent === name);
+
+it("adds a file from this computer to the open folder, shows it, and one Undo takes it to Trash", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  expect(moreRow(root, "Add files…")).not.toBeNull();
+  await pickFiles(new File(["mine"], "README.md"));
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(disk.fake.files.get("README 2.md")?.content).toBe("mine");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Added README 2.md, because README.md is in use", "Undo");
+  await opened("README 2.md");
+  await pressUndo();
+  expect(rows()).toEqual(["Plans", "README.md"]);
+  expect(toasts().at(-1)).toBe("Moved README 2.md to Trash");
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  expect(buttonIn(document.body, "Put back README 2.md")).not.toBeNull();
+});
+
+it("a drop on a folder's row adds the files there, says so first, and one Undo takes them all back", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  const over = await drag("dragover", optionRow("Plans")?.querySelector(".file-name"));
+  expect(over.defaultPrevented).toBe(true);
+  expect(root.querySelector(".add-drop")?.textContent).toBe("Add to Plans");
+  await drag("dragover", root.querySelector(".preview-column"));
+  expect(root.querySelector(".add-drop")?.textContent).toBe("Add to the workspace folder");
+  await drag("drop", optionRow("Plans"), [new File(["1"], "one.txt"), new File(["2"], "two.txt"), new File(["k"], "id.key")]);
+  expect(root.querySelector(".add-drop")).toBeNull();
+  expect(disk.fake.files.get("Plans/one.txt")?.content).toBe("1");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Added 2 files to Plans", "Undo");
+  expect(root.querySelector(".error-note")?.textContent).toBe("Error: id.key was not added. Secret or private-key files are blocked.");
+  await pressUndo();
+  expect([...disk.fake.files.keys()].filter((p) => p.startsWith("Plans/"))).toEqual(["Plans/a.md"]);
+});
+
+it("leaves a drag that holds no files alone, and keeps an edit that is not saved when a file is added", async () => {
+  await mount({ "README.md": "# Hello" });
+  expect((await drag("dragover", root.querySelector("main"), [], ["text/plain"])).defaultPrevented).toBe(false);
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
+  await pickFiles(new File(["b"], "b.md"));
+  expect(disk.fake.files.get("b.md")?.content).toBe("b");
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+const findField = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in this file"]');
+const count = () => root.querySelector(".find-count")?.textContent;
+
+it("finds words in the open file with Ctrl+F, steps round them, and Escape hands focus back", async () => {
+  await mount({ "README.md": "plan a\nPlan b\nplan c", "b.md": "b" });
+  await enter("README.md");
+  await opened("README.md");
+  await key(document.body, { key: "f", ctrlKey: true });
+  await settle();
+  expect(document.activeElement).toBe(findField());
+  await write(findField(), "plan");
+  await settle();
+  expect(count()).toBe("1 of 3");
+  await key(findField() ?? document.body, { key: "Enter" });
+  expect(count()).toBe("2 of 3");
+  await press(buttonIn(root, "Previous match"));
+  await press(buttonIn(root, "Previous match"));
+  expect(count()).toBe("3 of 3");
+  await write(findField(), "nowhere");
+  await settle();
+  expect(count()).toBe("No matches");
+  expect(buttonIn(root, "Next match")?.disabled).toBe(true);
+  await key(findField() ?? document.body, { key: "Escape" });
+  await settle();
+  expect(findField()).toBeNull();
+  expect(root.querySelector(".preview-column")?.contains(document.activeElement)).toBe(true);
+});
+
+it("a file found by its text opens at the words, with focus left where it was; one found by name does not", async () => {
+  await mount({ "README.md": "# Hello", "docs/trip.md": "Pack light.\nMuseum tickets", "docs/museum.md": "x" });
+  await opened("README.md");
+  await write(root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]'), "museum");
+  await vi.waitFor(() => expect(rows().sort()).toEqual(["museum.md", "trip.md"]));
+  await enter("trip.md");
+  await opened("trip.md");
+  expect(findField()?.value).toBe("museum");
+  expect(count()).toBe("1 of 1");
+  expect(document.activeElement).not.toBe(findField());
+  await enter("museum.md");
+  await opened("museum.md");
+  expect(findField()).toBeNull();
+});
+
+it("offers no find while a file is edited, and none for a file without text", async () => {
+  await mount({ "README.md": "# Hello", "x.pdf": "%PDF" });
+  await opened("README.md");
+  expect(moreRow(root, "Find in this file")).not.toBeNull();
+  await press(buttonIn(root, "Edit"));
+  await key(document.body, { key: "f", ctrlKey: true });
+  expect(findField()).toBeNull();
+  await press(buttonIn(root, "Cancel"));
+  await enter("x.pdf");
+  await key(document.body, { key: "f", ctrlKey: true });
+  expect(findField()).toBeNull();
 });

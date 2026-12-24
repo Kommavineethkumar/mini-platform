@@ -163,8 +163,18 @@ fn menubar_place(target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> 
 pub(super) fn work_areas(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
     #[cfg(target_os = "macos")]
     let areas = crate::macos::all_screen_work_areas();
-    #[cfg(not(target_os = "macos"))]
-    let areas = monitor_rects(target);
+    // Without the taskbar: a kept window that grows stays above it.
+    #[cfg(windows)]
+    let areas: Vec<MonitorRect> = target
+        .available_monitors()
+        .filter_map(|m| {
+            let (at, size) = (m.position(), m.size());
+            let (x, y, w, h) = crate::win::work_area_at(f64::from(at.x) + f64::from(size.width) / 2.0, f64::from(at.y) + f64::from(size.height) / 2.0)?;
+            Some(tray_logical_anchor(target, x, y, w, h))
+        })
+        .collect();
+    #[cfg(target_os = "linux")]
+    let areas: Vec<MonitorRect> = monitor_rects(target).into_iter().filter_map(|(x, y, w, h)| Current::work_area_at(Some((x + w / 2.0, y + h / 2.0)))).collect();
     if areas.is_empty() { monitor_rects(target) } else { areas }
 }
 
@@ -299,7 +309,7 @@ impl Native {
         set_view_devtools(&view, self.developer_mode);
         self.bridges.install(&sender);
         self.by_tao.insert(window.id(), id.to_string());
-        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default(), non_activating })
+        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default(), holds: false, non_activating })
     }
 
     /// Start a scan of the installed applications when the cached list is older than a minute (or `force`). The scan
@@ -840,6 +850,13 @@ impl Native {
         if std::mem::take(&mut self.menubar_state.away) && self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.run_in_shell(&scripts::glance_watch_script(false, false));
             self.run_in_shell(&scripts::glance_watch_script(true, false));
+        }
+    }
+
+    /// Something waits in the window's box that only its page has (a picture, copied text), or no longer does.
+    pub fn hold_menubar(&mut self, on: bool) {
+        if let Some(m) = self.menubar.as_mut() {
+            m.holds = on;
         }
     }
 

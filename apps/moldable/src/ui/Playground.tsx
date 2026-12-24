@@ -1,15 +1,18 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { MenuItem, Skeleton, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { ADD_VIEW_SNIPPET, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
+import { listPages, savePage } from "../pages";
 import type { SurfaceProps } from "../services";
 import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
 import { MenuButton } from "./MenuButton";
+import { requestNav } from "./nav";
 import { ResultStrip } from "./ResultStrip";
 import type { SurfaceId } from "./surfaces";
 import { ViewHost } from "./ViewHost";
@@ -30,6 +33,7 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
   const [source, setSource] = useState<string | null>(null); // null: saved text not read yet
   const [result, setResult] = useState<Result>({ state: "idle" });
   const [ran, setRan] = useState(0);
+  const [history, setHistory] = useState<string[]>([]);
   const signal = useRef<{ aborted: boolean } | null>(null);
   const running = result.state === "running";
 
@@ -41,8 +45,21 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
     return () => clearTimeout(t);
   }, [source, store]);
 
+  useEffect(() => { void store.get("play:history").then((saved) => setHistory((now) => (now.length ? now : readHistory(saved)))); }, [store]);
+  const keep = (script: string) => { if (!script.trim()) return; const next = remember(history, script); setHistory(next); void store.set("play:history", next); };
+  // The script it replaces joins the list, run or not, so going back to it is one press too.
+  const bringBack = (script: string) => { if (source !== null) keep(source); setSource(script); setResult({ state: "idle" }); };
+  const saveAsPage = async () => {
+    if (!source?.trim()) return;
+    const page = pageFromScript(await listPages(store), source);
+    try { await savePage(store, page); } catch { return announce("Could not save the page. Try again."); }
+    requestNav({ surface: "notebook", pageId: page.id });
+    onOpenSurface("notebook");
+  };
+
   async function run(mode: RunMode) {
     if (source === null || signal.current) return;
+    keep(source);
     const ctl = { aborted: false };
     signal.current = ctl;
     setResult({ state: "running" });
@@ -66,11 +83,17 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
         <ToolbarButton kind="primary" icon="play" disabled={running} onClick={() => run("run")}>Run</ToolbarButton>
         <ToolbarButton kind="plain" icon="eye" disabled={running} title="Open the result as an object you can explore" onClick={() => run("inspect")}>Run and inspect</ToolbarButton>
         {running && <ToolbarButton kind="plain" icon="stop" onClick={() => { if (signal.current) signal.current.aborted = true; }}>Stop</ToolbarButton>}
-        <MenuButton iconOnly icon="more" label="More">
+        <MenuButton iconOnly icon="more" label="More" width={280}>
           {(close) => (
             <>
-              <MenuItem shortcut="Mod+P" disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
+              <MenuItem shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
+              <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>
+              {source !== null && earlier(history, source).length > 0 && <>
+                <MenuSep />
+                <div class="mo-menu-head">Earlier scripts</div>
+                {earlier(history, source).map((script) => <MenuItem key={script} icon="history" onClick={() => { close(); bringBack(script); }}>{scriptTitle(script)}</MenuItem>)}
+              </>}
             </>
           )}
         </MenuButton>

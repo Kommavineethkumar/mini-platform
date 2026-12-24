@@ -8,7 +8,7 @@
 
 
 /** Which store a listing is on. */
-import { modChord } from "./keyNames";
+import { shiftModChord } from "./keyNames";
 export type Store = "chrome" | "firefox";
 
 /** A store listing address, read from the address alone. */
@@ -41,14 +41,14 @@ export interface LabRef {
 
 /**
  * What "Use this" does. Each one only opens or shows something in Mini; none runs anything, sends anything or turns a switch on.
- * `reader` and `menu` point at what is already in the Browser; `bookmarks` opens the Bookmarks page in a new tab; `vault` opens the
+ * `reader` and `menu` point at what is already in the Browser; `readlater` opens the Read later page in a new tab; `vault` opens the
  * Vault app; `recipe` opens a recipe in Recipes (shown, not run); `appearance` opens Settings › Appearance; `lab` opens the lab's
  * own place when it is on, and Settings › Labs when it is off.
  */
 export type Target =
   | { kind: "reader" }
   | { kind: "menu"; label: string }
-  | { kind: "bookmarks" }
+  | { kind: "readlater" }
   | { kind: "vault" }
   | { kind: "recipe"; id: string }
   | { kind: "appearance" }
@@ -147,7 +147,7 @@ export const KINDS: readonly Kind[] = [
     does: "saves pages to read later",
     words: ["read later", "read it later", "reading list", "pocket", "raindrop", "instapaper", "bookmark manager", "bookmarks"],
     offers: [
-      { via: "builtin", name: "Bookmarks", get how() { return `Bookmark a page with ${modChord("D")} into a folder of its own; Bookmarks lists them.`; }, target: { kind: "bookmarks" } },
+      { via: "builtin", name: "Read later", get how() { return `${shiftModChord("B")} puts a page on your Read later list, so its tab can close. Read later is in More.`; }, target: { kind: "readlater" } },
       { via: "recipe", name: "Read later digest", how: "A recipe that groups your bookmarks by topic in one note, to read when you have time.", target: { kind: "recipe", id: "read-later-digest" } },
     ],
   },

@@ -650,7 +650,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (canvasRef.current && m.kind === "dragging") canvasRef.current.style.cursor = m.copy ? "copy" : "";
   };
   // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
-  // or keeps the proportions of the one being resized. Alt does the same for a copy of the shapes being dragged.
+  // keeps the proportions of the one being resized or keeps a drag straight. Alt does the same for a copy of the shapes being dragged.
   const lastPoint = useRef<{ at: Pt; screen: Pt } | null>(null);
   useEffect(() => {
     const onShift = (e: KeyboardEvent) => {
@@ -666,7 +666,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
         return;
       }
       if (e.repeat) return;
-      if (!p || !(m.kind === "drawing" || m.kind === "resizing" || (m.kind === "connecting" && m.id === null))) return;
+      if (!p || !(m.kind === "drawing" || m.kind === "resizing" || m.kind === "dragging" || (m.kind === "connecting" && m.id === null))) return;
       const aimed = m.kind === "connecting" ? aimAt(hostRef.current.store.current, p.at, startOf(hostRef.current.store.current, m)) : null;
       dispatch({ type: "move", at: p.at, screen: p.screen, ...aimed, shift: e.type === "keydown" });
     };

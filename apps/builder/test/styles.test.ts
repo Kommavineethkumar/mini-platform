@@ -57,3 +57,42 @@ describe("studio.css look hooks", () => {
     expect(studio).toMatch(/\.layer-tree button\[aria-pressed="true"\] \{\s*background: var\(--c-row-sel-c, var\(--sel\)\);/);
   });
 });
+
+describe("StarterPictures.css, the pictures on Start", () => {
+  const pictures = readFileSync(new URL("../src/ui/StarterPictures.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  it("writes no colour: only tokens, so a picture is right in light, dark and a theme pack", () => {
+    expect(pictures).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(pictures).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/);
+    expect(readFileSync(new URL("../src/ui/StarterPictures.tsx", import.meta.url), "utf8")).not.toMatch(/\b(fill|stroke|style)=/);
+  });
+  it("moves a card by transform on kit tokens, and not at all under reduced motion", () => {
+    for (const [, t] of pictures.matchAll(/transition\s*:\s*([^;]+);/g)) expect(t).toMatch(/^(none|transform var\(--dur-[a-z]+\) var\(--ease-[a-z]+\))$/);
+    expect(pictures).not.toMatch(/@keyframes/);
+    expect(pictures).toMatch(/:root\[data-motion="reduced"\] \.bd-start-card \.bd-start-pic \{ transform: none; transition: none; \}/);
+    expect(pictures).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.bd-start-card \.bd-start-pic \{ transform: none; transition: none; \} \}/);
+  });
+  it("tilts a box that stays still, so the card under the pointer does not slip away as it straightens", () => {
+    expect(pictures).toMatch(/\.bd-start-tilt \{[^}]*transform: rotate\(var\(--tilt\)\)/);
+    expect(pictures).not.toMatch(/(:hover|:focus-visible)\)? \.bd-start-tilt \{[^}]*transform/);
+  });
+  it("Start's tinted ground is mixed from tokens, and is left out on Liquid Glass and in a contrast theme", () => {
+    expect(css).toMatch(/radial-gradient\([^;]*color-mix\(in srgb, var\(--progress\)/);
+    expect(css).toMatch(/:root\[data-material="liquid"\] \.bd-start \{ background-image: none; \}/);
+    expect(css).toMatch(/@media \(forced-colors: active\) \{ \.bd-start \{ background-image: none; \} \}/);
+  });
+});
+
+describe("AppFirst.css", () => {
+  const room = readFileSync(new URL("../src/ui/AppFirst.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  it("writes no colour and no font: only tokens", () => {
+    expect(room).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(|font-family\s*:/);
+  });
+  it("the box at rest is as high as its place in the row under the app, so it covers nothing", () => {
+    expect(room).toMatch(/\.bd-docked \{[^}]*height: 48px/);
+    expect(room).toMatch(/\.bd-docked\[data-open="false"\] \.bd-thread-composer \{[^}]*min-height: 48px/);
+  });
+  it("goes without the tint in Liquid Glass and in contrast themes", () => {
+    expect(room).toMatch(/:root\[data-material="liquid"\] \.bd-working\[data-room\] \{ background: none/);
+    expect(room).toMatch(/@media \(forced-colors: active\) \{ \.bd-working\[data-room\] \{ background: Canvas/);
+  });
+});

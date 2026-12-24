@@ -29,6 +29,10 @@ import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasFor, ideasOn } from "../core/ideas";
 import { noCodeOn, withNoCode } from "../core/noCode";
+import { keptThings, screensOf } from "../core/appDetails";
+import { aboutScreen, screenLinks, type Views } from "../core/screens";
+import "./AppFirst.css";
+import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
@@ -153,6 +157,16 @@ export const THREAD_WIDTH = { start: 360, min: 300, max: 480, step: 20 } as cons
 
 /** What a narrow working screen shows above the box: the app or the chat. */
 type WorkSide = "app" | "chat";
+
+const NO_VIEWS: Views = { names: [], at: -1 };
+const CHAT_KEY = "builder:chat-open";
+/** App first: whether the person keeps the chat beside the app, remembered on this device. */
+function savedChatOpen(): boolean {
+  try { return localStorage.getItem(CHAT_KEY) === "1"; } catch { return false; }
+}
+function keepChatOpen(on: boolean) {
+  try { localStorage.setItem(CHAT_KEY, on ? "1" : "0"); } catch { /* it still holds until Builder closes */ }
+}
 
 /** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
 function useNarrow(): boolean {
@@ -1610,12 +1624,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     update(kept.length > 0 ? { ...rest, notes: kept } : rest);
     save();
   };
+  const [sampleFailed, setSampleFailed] = useState<string | undefined>(undefined);
+  const samplePictures = noCode && !atStart && !running;
   useEffect(() => {
-    if (!working || stageData !== "sample" || sample || appHtml === undefined) return;
+    if (!working || (stageData !== "sample" && !samplePictures) || sample || appHtml === undefined) return;
     const ctl = new AbortController();
-    smokeRun(appHtml, ctl.signal).then((r) => { if (!ctl.signal.aborted) setSample(r.sample); }, () => {});
+    smokeRun(appHtml, ctl.signal).then((r) => { if (!ctl.signal.aborted) setSample(r.sample); }, () => { if (!ctl.signal.aborted) setSampleFailed(appHtml); });
     return () => ctl.abort();
-  }, [working, stageData, sample, appHtml, smokeRun]);
+  }, [working, stageData, samplePictures, sample, appHtml, smokeRun]);
   const resizeThread = (to: number) => setThreadWidth(Math.min(THREAD_WIDTH.max, Math.max(THREAD_WIDTH.min, Math.round(to))));
   const onSplitKey = (e: KeyboardEvent) => {
     const by = e.key === "ArrowLeft" ? -THREAD_WIDTH.step : e.key === "ArrowRight" ? THREAD_WIDTH.step : 0;
@@ -1701,6 +1717,30 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
     onPoint: setPointedPart, onAdd: (ask) => fillBox(ask) });
 
+  // App first (docs/design/builder-no-code.md): in the no-code view the app has the window, with the box to ask under it, its
+  // screens down the side and on a map, and the chat a press away. A narrow window keeps one thing at a time.
+  const appFirst = noCode && !narrow;
+  const [chatOpen, setChatOpenState] = useState(savedChatOpen);
+  const setChatOpen = (on: boolean) => { setChatOpenState(on); keepChatOpen(on); };
+  const [modeSlot, setModeSlot] = useState<HTMLElement | null>(null);
+  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
+  const [views, setViews] = useState<Views>(NO_VIEWS);
+  const [openView, setOpenView] = useState<{ key: number; name: string } | undefined>(undefined);
+  const [mapOn, setMapOn] = useState(false);
+  useEffect(() => { setViews(NO_VIEWS); setOpenView(undefined); setMapOn(false); }, [draft.projectId, atStart]);
+  useEffect(() => { if (views.names.length < 2) setMapOn(false); }, [views.names.length]);
+  const manyScreens = noCode && working && !atStart && Boolean(draft.app) && views.names.length > 1;
+  /** The box to ask is under the app, not in the chat beside it. */
+  const docked = appFirst && !chatOpen;
+  // The map takes the list's place while it is on: both show the same screens.
+  const screensShown = docked && !mapOn && manyScreens;
+  // Pictures are of the app with sample data in it, so a screen looks like itself before anything has been kept.
+  const wantPictures = manyScreens && (appFirst || mapOn);
+  const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, sample, sample !== undefined || sampleFailed === appHtml);
+  const planned = useMemo(() => (mapOn && draft.app ? screensOf(draft.app) : []), [mapOn, appHtml]);
+  const links = useMemo(() => (mapOn && appHtml ? screenLinks(views.names, appHtml) : []), [mapOn, appHtml, views.names.join("\n")]);
+  const keeps = useMemo(() => (mapOn && draft.app ? keptThings(draft.app) : []), [mapOn, appHtml]);
+
   // Another screen, a page of the studio, the chat or the app in a narrow window: what the person opened settles (ui/motion.ts).
   const screenRef = useRef<HTMLDivElement>(null);
   const partRef = useRef<HTMLDivElement>(null);
@@ -1767,12 +1807,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   if (working) {
     const versionNow = (draft.app?.head ?? -1) + 1;
+    const versions = draft.app?.turns.length ?? 0;
+    const askFor = (words: string) => { fillBox(words); };
+    const showScreen = (name: string) => { setMapOn(false); setOpenView((o) => ({ key: (o?.key ?? 0) + 1, name })); };
     const view = host.openView;
     const access = modelStatus?.access;
     const style = { "--bd-thread-w": `${threadWidth}px` };
     return (
-      <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style} {...(narrow ? { "data-side": side } : {})}>
-        <Header name={activeTitle} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
+      <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={appFirst ? { ...style, "--bd-tint": faceOf(draft).colour } : style}
+        {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
+        <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, empty: !draft.app && !draft.visual }}
@@ -1815,7 +1859,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </div>
         )}
         <div ref={partRef} class="bd-work">
-          <Thread key={chatKey} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          {screensShown && (
+            <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={() => askFor("Add a screen that shows ")} />
+          )}
+          <Thread key={chatKey} docked={docked} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -1849,7 +1896,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               onShow: () => setTour((t) => (t && t.sha === toured.sha ? { ...t, key: t.key + 1 } : t)),
             } } : {})}
             {...(versionsLab && draft.app ? { top: <Versions row={versionsOf(draft.app)} onGoTo={versionTo} busy={running !== undefined} /> } : {})} />
-          {!narrow && (
+          {!narrow && !(appFirst && !chatOpen) && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
               aria-valuemin={THREAD_WIDTH.min} aria-valuemax={THREAD_WIDTH.max} aria-valuenow={threadWidth}
@@ -1874,18 +1921,35 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       phase: watched.phase,
                       onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
                     } } : {})}
+                    {...(appFirst ? { slots: { mode: modeSlot, tools: toolsSlot } } : {})}
+                    {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
+                    {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
+                      <ScreenMap screens={views.names.map((name) => ({ name, about: aboutScreen(name, planned) }))} at={views.at} pictures={pictures0} links={links} keeps={keeps}
+                        onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => askFor(`In ${list}, also keep `)} />
+                    ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); } } } : {})}
-                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
+                    // The docked box says how far a change is, so the app under it need not move down for a second line.
+                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
-                  : <EmptyStage asked={Boolean(planAsk)} />}
+                  : <EmptyStage asked={Boolean(planAsk)} docked={docked} />}
           </div>
+          {/* App first: the row under the app. The box to ask is in the middle of it (Thread, docked). */}
+          {appFirst && versions > 0 && (
+            <div class="bd-under-start">
+              <Button size="sm" icon="history" pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}
+                title={chatOpen ? "Give your app the whole window" : "The chat, with every version and what changed in it"}>
+                {chatOpen ? "Hide the chat" : versions === 1 ? "1 version" : `${versions} versions`}
+              </Button>
+            </div>
+          )}
+          {appFirst && <div class="bd-under-end" ref={setToolsSlot} />}
         </div>
         {changesAt !== null && draft.app?.turns[changesAt] && (
           <ChangesSheet app={draft.app} index={changesAt} onClose={() => setChangesAt(null)}
