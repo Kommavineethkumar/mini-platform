@@ -51,7 +51,7 @@ it("is said on the one morning it is due, to whoever looks after it", () => {
 });
 it("goes with the thing, cleared by whoever wrote it last", () => {
   const mine = at("r:1", care(DAY));
-  expect([leftOver([at("i:1", purifier), mine], "u1"), leftOver([mine], "u1"), leftOver([mine], "u2")]).toEqual([[], [mine], []]);
+  expect([leftOver([at("i:1", purifier), mine], "u1", DAY), leftOver([mine], "u1", DAY), leftOver([mine], "u2", DAY)]).toEqual([[], [mine], []]);
 });
 it("is told where Belongings is not open", () => {
   const copy = (me: string, on: string, more: Partial<Item> = {}) => ({ me, name: "Studio", day: DAY, entries: [at("i:1", { ...purifier, ...more }), at("r:1", careDone(care(on), ben, on))] });
