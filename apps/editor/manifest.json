@@ -780,6 +780,10 @@
       "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
     },
     {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Change code by saying so (your words, the lines you chose and some of the lines around them go to the model you chose in Settings › Models, with values that look like passwords or keys taken out and never from a file that may hold them; it answers with lines for you to read). Only when you ask, and nothing in your file changes until you press Keep. Suggestions as you write (a few lines around the caret, with the same values taken out, go to the model you picked for it in the status bar each time you pause) asks no model until you pick one"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Find in files, rename and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
@@ -946,6 +950,20 @@
       "type": "boolean",
       "title": "Labs: Go to where a name is defined",
       "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and @ in Quick open finds any function, type or heading of the folder. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSayEdit",
+      "type": "boolean",
+      "title": "Labs: Change code by saying so",
+      "description": "Select lines, or put the caret in a function, press Ctrl+Shift+I (⌘⇧I on a Mac) and say what should change. The model you chose in Settings › Models answers with new lines, shown next to the old ones. Your file stays as it is until you press Keep, and one Undo takes it back. On an empty line it writes something new. Before the first time you see what is sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFinishLine",
+      "type": "boolean",
+      "title": "Labs: Suggestions as you write",
+      "description": "After a pause the rest of the line shows faintly after the caret. Tab takes it, Ctrl+Right (⌘→ on a Mac) takes one word, Escape puts it away. It comes from lines and names that are in your project already, and nothing is sent. If you want a model to write it, pick one under Suggestions in the status bar, which also says how often it was asked. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

@@ -105,6 +105,9 @@ const extension = (cb: RunCallbacks): Extension => [
 /** Which run this buffer shows, null when none. */
 export const runShown = (view: EditorView): string | null => shown(view.state)?.run ?? null;
 
+/** What is marked in this buffer now, in the order of the text. */
+export const runMarksNow = (state: EditorState): readonly { from: number; to: number; words: string }[] => shown(state)?.list ?? [];
+
 /** Show the marks of a run in place of the last one's, or (null) take all of this out of the buffer. */
 export function showRunErrors(view: EditorView, run: { id: string; marks: readonly RunMark[] } | null, cb: RunCallbacks): void {
   if (!run) { if (shown(view.state)) view.dispatch({ effects: runErrorsSlot.reconfigure([]) }); return; }

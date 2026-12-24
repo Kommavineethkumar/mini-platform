@@ -1,0 +1,49 @@
+/* Change code by saying so (Labs, sayedit/): the panel over the lines that are meant, and the proposal in the text under it. */
+.ed .cm-say { position: sticky; left: var(--say-x, 0); z-index: 3; /* style-ok: over the code scrolled under it, below the Editor's bars */ box-sizing: border-box; width: min(calc(640px * var(--text-scale)), var(--say-w, 100%)); padding: var(--sp-1) var(--sp-3) var(--sp-15) var(--sp-15); white-space: normal; cursor: default; font-family: var(--font); font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
+.ed .say-panel { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15); border-radius: var(--c-pop-r, var(--r-md)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.ed .say-line { padding-inline: var(--sp-1); color: var(--ink2); }
+.ed .say-panel p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.ed .say-field { display: flex; align-items: center; gap: var(--sp-15); color: var(--agent-ink); }
+.ed .say-field > svg { flex: none; margin-inline-start: var(--sp-1); }
+.ed .say-field > .inp { flex: 1; width: auto; min-width: 0; }
+.ed .say-panel .btn { flex: none; }
+.ed .say-panel .btn .kbd { margin-inline-start: var(--sp-1); }
+.ed .say-panel .say-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding-inline: var(--sp-1); }
+.ed .say-row .grow { flex: 1 0 0; }
+.ed .say-row > .say-line { flex: 0 1 auto; min-width: 0; }
+.ed .say-line.warn { color: var(--warn-ink); }
+.ed .say-dim, .ed .say-steps { color: var(--muted); }
+.ed .say-steps { display: inline-flex; align-items: center; white-space: nowrap; }
+.ed .say-chips { display: flex; flex-wrap: wrap; gap: var(--sp-05); }
+.ed .say-chips .btn { color: var(--ink2); }
+.ed .say-foot { display: flex; align-items: baseline; gap: var(--sp-3); padding-inline: var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.ed .say-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .say-look { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 2px; cursor: pointer; }
+.ed .say-look:hover { color: var(--ink); }
+.ed .say-look:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.ed .say-panel .say-none { padding: 0 var(--sp-1) var(--sp-1); }
+.ed .say-what > summary { width: fit-content; color: var(--muted); cursor: pointer; }
+.ed .say-sent { max-height: calc(240px * var(--text-scale)); overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--fill2); }
+.ed .say-what > .say-sent { margin-top: var(--sp-15); }
+.ed .say-sent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .say-sent h4 { margin: var(--sp-2) 0 var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.ed .say-sent > section:first-child h4 { margin-top: 0; }
+.ed .say-sent pre { margin: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* In the text */
+.ed .cm-line.cm-say-here { background: var(--fill2); }
+/* The wash says which lines are meant; the selection over it would hide what goes and what comes. */
+.ed .cm-editor:not(.cm-focused):has(.cm-say) .cm-selectionLayer { opacity: 0; }
+.ed .cm-line.cm-say-del { background: var(--danger-wash); }
+.ed .cm-say-add { padding: 0; background: var(--ok-wash); }
+.ed .cm-say-line { padding: 0 2px 0 6px; /* style-ok: what CodeMirror gives its own lines */ white-space: pre; }
+.ed .cm-lineWrapping .cm-say-line { white-space: break-spaces; overflow-wrap: anywhere; padding-right: var(--sp-4); }
+.ed .cm-say-del .cm-say-part { background: color-mix(in srgb, var(--danger) 22%, transparent); border-radius: var(--r-2xs); }
+.ed .cm-say-add .cm-say-part { background: color-mix(in srgb, var(--ok) 24%, transparent); border-radius: var(--r-2xs); }
+.ed .cm-lineNumbers .cm-gutterElement.cm-say-goes { position: relative; background: var(--danger-wash); color: var(--danger-ink); }
+.ed .cm-lineNumbers .cm-say-goes::before { content: "−"; position: absolute; left: var(--sp-1); }
+.ed .cm-lineNumbers .cm-gutterElement.cm-say-comes { background: var(--ok-wash); color: var(--ok-ink); text-align: left; padding-left: var(--sp-1); }
+.ed .cm-say-acts { position: sticky; left: var(--say-x, 0); z-index: 2; /* style-ok: over the line it is about */ display: flex; justify-content: flex-end; box-sizing: border-box; width: var(--say-w, 100%); height: 0; padding-right: var(--sp-3); font-family: var(--font); line-height: normal; }
+.ed .cm-say-acts > .btn { height: calc(20px * var(--text-scale)); min-height: 0; padding-block: 0; background: var(--raised); font-size: var(--fs-meta); }
+@media (pointer: coarse) { .ed .cm-say-acts > .btn { height: var(--hit-sm); } }
+@media (forced-colors: active) { .ed .say-panel { border: 1px solid CanvasText; } .ed .cm-line.cm-say-del, .ed .cm-say-add { outline: 1px solid CanvasText; } }

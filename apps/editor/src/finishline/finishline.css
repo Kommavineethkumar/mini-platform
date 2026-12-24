@@ -1,0 +1,6 @@
+/* Suggestions as you write (Labs, finishline/): faint words after the caret, and where they come from in the status bar. */
+.ed .cm-finish { color: var(--muted); }
+.ed .status .finish { max-width: calc(200px * var(--text-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .status .finish[data-paused] { color: var(--warn-ink); }
+.ed.compact .status .finish { max-width: calc(120px * var(--text-scale)); }
+.menu-says.finish-says { max-width: none; padding-bottom: var(--sp-1); white-space: normal; line-height: 1.45; text-wrap: pretty; }

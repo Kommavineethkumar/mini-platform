@@ -17,6 +17,8 @@ import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { runErrorsSlot } from "./runerrors/runErrorsField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { finishSlot } from "./finishline/slot";
+import { saySlot } from "./sayedit/slot";
 import { type TextMark, toggleMark } from "./textMarks";
 import { runSlot } from "./run/runField";
 
@@ -213,6 +215,8 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     conflictsSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
+    saySlot.of([]),
+    finishSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
