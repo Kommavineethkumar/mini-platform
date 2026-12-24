@@ -55,7 +55,7 @@ export interface InstallTarget {
 /** BLD-10: the words of a local build's review and of the note after it. */
 export const LOCAL_BUILD = {
   sub: "Local build · just you",
-  title: (name: string, version?: string) => `Add ${name}${version ? ` ${version}` : ""}?`,
+  title: (name: string, version?: string) => `Install ${name}${version ? ` ${version}` : ""}?`,
   update: (name: string) => `Update ${name}?`,
   rename: (from: string, to: string) => (from === to ? `Change the icon of ${to}?` : `Rename ${from} to ${to}?`),
   kept: "Local build · just you. What it keeps stays, and so does what you allowed.",
@@ -170,10 +170,10 @@ export function InstallFlow(props: {
 
   if (target.shared && pressFirst) {
     return (
-      <Dialog title={`Add ${target.name}?`} sub={`Shared by ${target.shared.by}`} width={460} onClose={props.onClose}
+      <Dialog title={`Install ${target.name}?`} sub={`Shared by ${target.shared.by}`} width={460} onClose={props.onClose}
         footer={<>
           <Button onClick={props.onClose} disabled={act.busy}>Not now</Button>
-          <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? "Checking…" : "Add"}</Button>
+          <Button kind="primary" onClick={() => start(false, true)} disabled={act.busy}>{act.busy ? "Checking…" : "Install"}</Button>
         </>}>
         <div data-testid="install-shared" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
           <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />

@@ -76,7 +76,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
                 <div class="grow-nudge">
                   <span>{nudgeText(t.weeks)}</span>
                   <span class="grow-nudge-acts">
-                    <Button size="sm" label={`Remove ${a.manifest.name}…`} onClick={() => onRemove(a.id)}>Remove…</Button>
+                    <Button size="sm" label={`Uninstall ${a.manifest.name}…`} onClick={() => onRemove(a.id)}>Uninstall…</Button>
                     <Button size="sm" kind="ghost" label={`Not now for ${a.manifest.name}`} onClick={() => onNotNow(a.id)}>Not now</Button>
                   </span>
                 </div>

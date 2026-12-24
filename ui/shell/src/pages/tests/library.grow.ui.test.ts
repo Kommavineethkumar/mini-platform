@@ -63,7 +63,7 @@ describe("Library › Installed with Apps that grow", () => {
     expect(localStorage.getItem(GROW_KEY)).toBeNull();
   });
 
-  it("with the lab on, shows a garden whose tiles say why, and Remove… only asks through the app's Uninstall", async () => {
+  it("with the lab on, shows a garden whose tiles say why, and Uninstall… only asks through the app's Uninstall", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     labGrow.value = true;
@@ -89,7 +89,7 @@ describe("Library › Installed with Apps that grow", () => {
     const open = tiles[1]?.querySelector(".grow-open");
     expect(document.getElementById(open?.getAttribute("aria-describedby") ?? "")?.textContent).toContain("wilted");
     const uninstall = vi.spyOn(api, "uninstallReviewed");
-    const remove = tiles[1]?.querySelector<HTMLButtonElement>('[aria-label="Remove Paint…"]');
+    const remove = tiles[1]?.querySelector<HTMLButtonElement>('[aria-label="Uninstall Paint…"]');
     await act(async () => remove?.click());
     expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.test.paint", ask: "uninstall", at: NOW + 50 * DAY });
     expect(uninstall).not.toHaveBeenCalled();
@@ -133,7 +133,7 @@ describe("the garden", () => {
     expect(root.textContent).toContain("Mini is not counting how you use it (Settings › Privacy: Suggest widgets from how I use Mini), so tiles keep the size they had.");
     expect(root.textContent).toContain("You haven't opened this in 6 weeks. Remove it?");
     act(() => { root.querySelector<HTMLButtonElement>(".grow-open")?.click(); });
-    act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Remove Alpha…"]')?.click(); });
+    act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Uninstall Alpha…"]')?.click(); });
     act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Not now for Alpha"]')?.click(); });
     act(() => { button("Start over")?.click(); });
     expect(calls).toEqual(["open b", "remove a", "not now a", "start over"]);
@@ -180,7 +180,7 @@ describe("weeks from now", () => {
     expect(tiles.map((t) => `${t.dataset.size} ${t.dataset.stage}`)).toEqual(["1 wilted", "4 growing"]);
     expect(tiles[0]?.textContent).toContain("Would be small and wilted in 3 weeks.");
     expect(root.textContent).not.toContain("Remove it?");
-    expect(root.querySelector('[aria-label="Remove Alpha…"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Uninstall Alpha…"]')).toBeNull();
 
     act(() => { button("Back to now")?.click(); });
     expect(root.querySelector("output")?.textContent).toBe("Now");
@@ -210,7 +210,7 @@ describe("weeks from now", () => {
   });
 });
 
-describe("Remove… opens the usual confirmation", () => {
+describe("Uninstall… opens the usual confirmation", () => {
   const fixture = (id: string, name: string, required = false) => ({
     id, version: "1.0.0", scope: { kind: "workspace", id: "w" }, source: "local", sha256: "1", installedAt: 1, enabled: true, required, settings: {}, grants: [],
     uninstallReview: { keep: `keep-${id}`, purge: `purge-${id}` },
