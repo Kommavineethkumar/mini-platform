@@ -2,10 +2,15 @@
 // the agent prompt, and the actions it may use (the apps follow from them).
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
+import { useHeld } from "./drafts";
+import { StepFail } from "./StepFail";
+import { useLab } from "./useLab";
+import type { IdeaNote } from "../ideas";
+import { IdeaIntro } from "./IdeaIntro";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -21,7 +26,7 @@ const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", catego
 
 /** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
 interface BotDraft { botId: string; botTitle: string; event: string; send: string[]; extra: Record<string, unknown> }
-interface StepDraft { action: string; label: string; input: string; ask?: boolean; bot?: BotDraft }
+interface StepDraft { action: string; label: string; input: string; ask?: boolean; onFail?: OnFail; bot?: BotDraft }
 
 const TEMPLATE = /^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$/;
 function botDraft(input: Record<string, unknown> | undefined): BotDraft {
@@ -35,25 +40,53 @@ function botDraft(input: Record<string, unknown> | undefined): BotDraft {
   return { botId: String(input?.botId ?? ""), botTitle: String(input?.botTitle ?? ""), event: String(input?.event ?? STEP_EVENT), send, extra };
 }
 
-export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDeleted }: { recipe?: Recipe; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void }) {
+/** Everything the person can change here, as it is edited. A draft is kept in this form (drafts.ts), so it is plain JSON. */
+export interface RecipeForm {
+  title: string; description: string; icon: string; category: Category; mode: Mode; prompt: string; picked: string[];
+  inputs: (RecipeInput & { optionsText?: string })[]; steps: StepDraft[];
+}
+const formOf = (r: Recipe): RecipeForm => ({
+  title: r.title, description: r.description, icon: r.icon, category: r.category, mode: r.mode, prompt: r.prompt, picked: r.actions,
+  inputs: r.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })),
+  steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
+});
+
+/**
+ * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
+ * `asking` shows the question whether to discard it.
+ */
+export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea }: {
+  recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void;
+  onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
+  /** `draft` is Mini's own suggestion (../ideas.ts), not the person's words: it is not kept as a draft until they change it. */
+  idea?: IdeaNote;
+}) {
   const base = recipe ?? BLANK;
-  const [title, setTitle] = useState(base.title);
-  const [description, setDescription] = useState(base.description);
-  const [icon, setIcon] = useState(base.icon);
-  const [category, setCategory] = useState<Category>(base.category);
-  const [mode, setMode] = useState<Mode>(base.mode);
+  const failLab = useLab("labsStepRetry");
+  const [asSaved] = useState(() => JSON.stringify(idea ? { ...formOf(base), ...draft } : formOf(base)));
+  const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
+  const [title, setTitle] = useState(start.title);
+  const [description, setDescription] = useState(start.description);
+  const [icon, setIcon] = useState(start.icon);
+  const [category, setCategory] = useState<Category>(start.category);
+  const [mode, setMode] = useState<Mode>(start.mode);
   const currentMode = useRef(mode);
-  const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
-  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
-  const [prompt, setPrompt] = useState(base.prompt);
+  const [inputs, setInputs] = useState(start.inputs);
+  const [steps, setSteps] = useState(start.steps);
+  const [prompt, setPrompt] = useState(start.prompt);
   const currentText = useRef({ title, description, prompt });
   const composingText = useRef(new Set<keyof typeof currentText.current>());
   const [isComposing, setIsComposing] = useState(false);
-  const [picked, setPicked] = useState<string[]>(base.actions);
+  const [picked, setPicked] = useState(start.picked);
   // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
-  const [moreOpen, setMoreOpen] = useState(() => base.inputs.length > 0 || base.steps.length > 0 || base.actions.length > 0
-    || base.category !== BLANK.category || base.icon !== BLANK.icon);
+  const [moreOpen, setMoreOpen] = useState(() => start.inputs.length > 0 || start.steps.length > 0 || start.picked.length > 0
+    || start.category !== BLANK.category || start.icon !== BLANK.icon);
+  const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps };
+  const words = JSON.stringify(form);
+  const changed = words !== asSaved;
+  useHeld(changed, onHeld);
+  useEffect(() => { onDraft?.(changed ? form : null); }, [words]);
   const [error, paintError] = useState<string | null>(null);
   const setError = (message: string | null) => {
     paintError(message);
@@ -114,13 +147,13 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
       if (s.bot) {
         const payload = { ...s.bot.extra, ...Object.fromEntries(s.bot.send.filter((n) => inputs.some((x) => x.name === n)).map((n) => [n, `{{${n}}}`])) };
-        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}) };
+        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.onFail ? { onFail: s.onFail } : {}) };
       }
       let input: Record<string, unknown> = {};
       if (s.input.trim()) {
         try { input = JSON.parse(s.input); } catch { throw new Error(`Step ${i + 1}: the input is not valid JSON.`); }
       }
-      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}) };
+      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}) };
     });
     return validateRecipe({
       ...base,
@@ -172,6 +205,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   return (
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
+      {idea && <IdeaIntro note={idea} />}
       <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
@@ -241,6 +275,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
               <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
               {inputs.length > 0 && <div class="rc-sub">Send these inputs with the event:</div>}
               {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
+              {failLab && <StepFail n={n + 1} action={s.action} actions={actions} value={s.onFail} onChange={(onFail) => setStep(n, { onFail })} />}
             </div>
           ) : (
             <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -251,6 +286,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
               <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
               <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
               <Checkbox checked={!!s.ask} label="Ask me first, every run" sub="Run asks about this step before anything runs; a routine skips it." onChange={(v) => setStep(n, { ask: v })} />
+              {failLab && <StepFail n={n + 1} action={s.action} actions={actions.some((a) => a.id === own.id) ? actions : [...actions, own]} value={s.onFail} onChange={(onFail) => setStep(n, { onFail })} />}
             </div>
           ))}
         </div>
@@ -260,6 +296,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
+      {asking && changed && (
+        <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
+          sub="What you wrote has not been saved. If you discard it, it is gone."
+          footer={<><Button onClick={() => onKeep?.()}>Keep writing</Button><Button kind="danger" icon="trash" onClick={close} disabled={busy}>{recipe ? "Discard changes" : "Discard recipe"}</Button></>} />
+      )}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}

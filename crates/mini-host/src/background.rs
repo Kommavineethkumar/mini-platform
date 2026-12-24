@@ -17,7 +17,7 @@
 //!
 //! Only the desktop role does anything with it; `mini serve` reports `supported: false`.
 //!
-//! HTTP: `GET /api/v1/background` (shell or CLI), `POST /api/v1/background/open`, `POST /api/v1/background/pause
+//! HTTP: `GET /api/v1/background` (shell or CLI), `POST /api/v1/background/open {activationToken?}`, `POST /api/v1/background/pause
 //! {minutes?}` and `POST /api/v1/background/resume` (shell or CLI). The two settings are written with
 //! `PUT /api/v1/settings` like every core setting, and refused here while the org or the desktop says no.
 
@@ -337,10 +337,19 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     Ok(Json(status_json(&s)))
 }
 
-async fn open(Extension(bg): Extension<Background>, c: Caller) -> ApiResult<Json<Value>> {
+/// `{activationToken?}`: what the desktop gave the second launch for the click that started it (Linux).
+async fn open(Extension(bg): Extension<Background>, c: Caller, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
+    offer_activation(body.as_ref().map(|b| &b.0));
     bg.request_open();
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Keep the token of a second launch for the window it asks for.
+pub(crate) fn offer_activation(body: Option<&Value>) {
+    if let Some(token) = body.and_then(|b| b.get("activationToken")).and_then(Value::as_str) {
+        crate::linux_desktop::offer_activation(token);
+    }
 }
 
 async fn pause(State(s): State<S>, Extension(bg): Extension<Background>, c: Caller, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {

@@ -47,12 +47,45 @@ describe("Thread", () => {
     expect(texts(".bd-turn-next button")).toEqual(["Make the buttons bigger"]);
   });
 
+  it("keeps the person's own words when words are handed in, and replaces only words handed in before", async () => {
+    const hand = (ask: string, key: number, words?: ThreadProps["words"]) => show({ turns: [turn("a")], head: 0, fill: { ask, key }, ...(words ? { words } : {}) });
+    show({ turns: [turn("a")], head: 0 });
+    await type("Make the total bigger");
+    hand("On the Board screen, ", 1);
+    expect(box().value).toBe("Make the total bigger\nOn the Board screen, ");
+    hand("On the Report screen, ", 2);
+    expect(box().value).toBe("Make the total bigger\nOn the Report screen, ");
+    await type("Make the total bigger\nOn the Report screen, add a chart");
+    hand("On the Report screen, ", 3);
+    expect(box().value).toBe("Make the total bigger\nOn the Report screen, add a chart");
+  });
+
+  it("replaces an unfinished sentence after the chat was away, and never doubles an ask that was edited", async () => {
+    let kept = "";
+    const words = { get: () => kept, set: (t: string) => { kept = t; } } as NonNullable<ThreadProps["words"]>;
+    show({ turns: [turn("a")], head: 0, words, fill: { ask: "On the Board screen, ", key: 1 } });
+    act(() => { render(null, root); });
+    show({ turns: [turn("a")], head: 0, words });
+    expect(box().value).toBe("On the Board screen, ");
+    show({ turns: [turn("a")], head: 0, words, fill: { ask: "A stock list", key: 2 } });
+    expect(box().value).toBe("A stock list");
+    await type("A stock list with photos");
+    show({ turns: [turn("a")], head: 0, words, fill: { ask: "A stock list", key: 3 } });
+    expect(box().value).toBe("A stock list with photos");
+  });
+
   it("is a polite live log", () => {
     show({ turns: [turn("a")], head: 0 });
     const log = root.querySelector('[role="log"]');
     expect(log).toBeTruthy();
     expect(log?.getAttribute("aria-live")).toBe("polite");
     expect(box().placeholder).toBe("Ask for a change");
+  });
+
+  it("keeps an answer still being written out of what is read aloud, and names each turn by what was asked", () => {
+    show({ turns: [turn("a", { ask: "Add a timer" })], head: 0, ask: { asked: [], answering: { q: "What does it keep?", soFar: "It ke" }, onAsk: vi.fn(), onStop: vi.fn() } });
+    const names = [...root.querySelectorAll("article")].map((a) => [a.getAttribute("aria-label"), a.getAttribute("aria-live")]);
+    expect(names).toEqual([["You asked: Add a timer", null], ["You asked: What does it keep?", "off"]]);
   });
 
   it("replaces the progress line in place", () => {
@@ -74,24 +107,26 @@ describe("Thread", () => {
     const turns = [turn("a"), turn("b"), turn("c")];
     const { onSend, onStop } = show({ turns, head: 2 });
     const statuses = () => [...root.querySelectorAll<HTMLElement>(".bd-turn")].map((row) => [
-      row.getAttribute("aria-current"), row.querySelector(".muted.small")?.textContent ?? "",
+      row.getAttribute("aria-current"), row.querySelector(".bd-turn-version")?.textContent, row.querySelector(".bd-turn-state")?.textContent ?? "",
     ]);
-    expect(statuses()).toEqual([[null, ""], [null, ""], ["step", "Current draft"]]);
+    expect(statuses()).toEqual([[null, "Version 1", ""], [null, "Version 2", ""], ["step", "Version 3", "On screen"]]);
     await type("Keep this unsent");
     show({ turns, head: 0, onSend, onStop });
-    expect(statuses()).toEqual([["step", "Current draft"], [null, "Undone"], [null, "Undone"]]);
+    expect(statuses()).toEqual([["step", "Version 1", "On screen"], [null, "Version 2", "Undone"], [null, "Version 3", "Undone"]]);
     show({ turns, head: 1, onSend, onStop });
-    expect(statuses()).toEqual([[null, ""], ["step", "Current draft"], [null, "Undone"]]);
+    expect(statuses()).toEqual([[null, "Version 1", ""], ["step", "Version 2", "On screen"], [null, "Version 3", "Undone"]]);
     expect(box().value).toBe("Keep this unsent");
     expect(onSend).not.toHaveBeenCalled();
     show({ turns: [], head: -1, running: { ask: "Initial request" } });
     expect(root.querySelector(".bd-turn[aria-current]")).toBeNull();
-    expect(root.textContent).not.toMatch(/Current draft|Undone/);
+    expect(root.textContent).not.toMatch(/On screen|Undone/);
   });
 
-  it("offers \"Undo this\" on the last turn only", async () => {
+  it("leaves Undo to the header, and offers \"Undo this\" only beside a change that did not come out right", async () => {
     const onUndo = vi.fn();
     show({ turns: [turn("a"), turn("b"), turn("c")], head: 2, onUndo });
+    expect(button("Undo this")).toBeUndefined();
+    show({ turns: [turn("a"), turn("b"), turn("c", { status: "failed" })], head: 2, onUndo });
     expect(buttons("Undo this")).toHaveLength(1);
     const last = root.querySelectorAll(".bd-turn")[2];
     expect(last?.textContent).toContain("Undo this");
@@ -100,8 +135,30 @@ describe("Thread", () => {
   });
 
   it("drops \"Undo this\" once the last turn is undone", () => {
-    show({ turns: [turn("a"), turn("b")], head: 0, onUndo: vi.fn() });
+    show({ turns: [turn("a"), turn("b", { status: "failed" })], head: 0, onUndo: vi.fn() });
     expect(button("Undo this")).toBeUndefined();
+  });
+
+  it("keeps an ask that came to nothing in the chat, says why in plain words, and offers a way on", async () => {
+    const onRetry = vi.fn();
+    const unsent = { ask: "Call it Score", message: "The reply has no html document and no edits.", onRetry };
+    show({ turns: [turn("a")], head: 0, unsent });
+    expect(texts(".bd-turn-ask")).toEqual(["ask a", "Call it Score"]);
+    expect(root.textContent).toContain("That change didn't go through.");
+    expect(root.textContent).not.toMatch(/html|edits/);
+    // The ideas for a next change step aside until this one is settled.
+    expect(root.querySelector(".bd-turn-next")).toBeNull();
+    await click("Change what I asked");
+    expect(box().value).toBe("Call it Score");
+    await click("Try again");
+    expect(onRetry).toHaveBeenCalledOnce();
+    // A reason that is already a sentence for the person is passed on as it is.
+    show({ turns: [turn("a")], head: 0, unsent: { ...unsent, message: "The provider is down." } });
+    expect(root.textContent).toContain("The provider is down.");
+    // With no app at all, the stage holds the way on, so the chat only says what happened.
+    show({ unsent: { ask: "A tally", message: "The provider is down." } });
+    expect(root.textContent).toContain("there is no app yet");
+    expect(button("Try again")).toBeUndefined();
   });
 
   it("opens the changes of the turn asked for", async () => {
@@ -234,6 +291,14 @@ describe("Thread with Point at your app", () => {
     const stopBtn = root.querySelector<HTMLButtonElement>(".bd-pin button");
     await act(async () => { stopBtn?.click(); });
     expect(onUnpin).toHaveBeenCalledWith("#add");
+  });
+
+  it("keeps the selected parts and their quick changes in the box's own frame, with no other ideas beside them", () => {
+    show({ turns: [turn("a")], head: 0, pins: [pinned("Add habit", "#add")] });
+    expect(root.querySelector(".bd-thread-composer .bd-pins .bd-tweaks")).not.toBeNull();
+    expect(root.querySelector(".bd-turn-next")).toBeNull();
+    show({ turns: [turn("a")], head: 0, pins: [] });
+    expect(root.querySelector(".bd-turn-next")).not.toBeNull();
   });
 
   it("shows only the person's words in the chat, with what they pointed at under them", () => {

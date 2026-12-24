@@ -10,17 +10,22 @@ import {
   bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
-import { eventTaps, openView, readSetting, failToast, toast } from "./store";
+import { protection, showsLock } from "./lock";
+import { eventTaps, openView, pressLauncherRow, readSetting, failToast, toast } from "./store";
 
 export const shortcutOs: Os = osOf(platformKind());
 
 export const shortcutPrefs = signal<ShortcutPrefs>(EMPTY_PREFS);
+/** True once the saved keys are in `shortcutPrefs`: before that the defaults there may not be the person's. */
+export const shortcutPrefsRead = signal(false);
 /** True while the Shortcuts page records a chord: no key runs anything then. */
 export const recordingChord = signal(false);
 /** Caps Lock is down in this window (only counted while "Caps Lock is Hyper" is on). */
 export const capsDown = signal(false);
 /** Hyper is held (⌃⌥⇧⌘, or Caps Lock when it is Hyper) long enough to light the map. */
 export const hyperHeldLit = signal(false);
+/** A launcher row the person asked a key for from its Actions menu: Settings › Shortcuts lists it and records one. Taken once. */
+export const rowWantsKey = signal<string | null>(null);
 /** The page's "Hold Hyper" button is pressed. */
 export const mapButtonHeld = signal(false);
 /** The page's "Keep the map lit": the map stays on while the Shortcuts page is open. */
@@ -38,6 +43,7 @@ export async function loadShortcutPrefs(): Promise<void> {
   if (!s) return;
   const next = parsePrefs(readSetting<unknown>(s as Record<string, unknown>, SHORTCUTS_KEY, null));
   if (JSON.stringify(next) !== JSON.stringify(shortcutPrefs.peek())) shortcutPrefs.value = next;
+  shortcutPrefsRead.value = true;
 }
 
 /** Keep `p` and store it under its own key; on failure the earlier keys come back and a toast says why. */
@@ -52,9 +58,10 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
 export const keyRunTaps = new Set<(cmd: string) => void>();
 export const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
 
-/** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */
+/** Run what a chord is bound to: a shell command, `open:<appId>` to open that app, or `row:<id>` to press that row of the launcher. */
 export function runBinding(cmd: string): void {
   if (cmd.startsWith("open:")) { openView({ appId: cmd.slice(5) }); return; }
+  if (cmd.startsWith("row:")) { if (!showsLock(protection.peek())) pressLauncherRow(cmd.slice(4)); return; }
   runCommandSoon(cmd);
 }
 
@@ -150,7 +157,9 @@ export function wireShortcuts(): void {
 /** Test hook. */
 export function resetShortcutsForTest(): void {
   shortcutPrefs.value = EMPTY_PREFS;
+  shortcutPrefsRead.value = false;
   recordingChord.value = false;
+  rowWantsKey.value = null;
   capsDown.value = false;
   mapButtonHeld.value = false;
   mapKeepLit.value = false;

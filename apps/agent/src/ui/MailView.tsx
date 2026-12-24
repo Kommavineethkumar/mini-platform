@@ -192,7 +192,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     return { value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count ?? "?"}</span><span class="visually-hidden">, {count ?? "count unavailable"}</span></> };
   });
   return (
-    <div class="ag-scroll">
+    <div class="ag-scroll mini-settle-sm">
       <div class="ag-mail">
         <div class="ag-mail-bar">
           <span class="muted">Mail your bots were given, and whether they answered. Mail from anyone but you and your own bots is held until you start it.</span>

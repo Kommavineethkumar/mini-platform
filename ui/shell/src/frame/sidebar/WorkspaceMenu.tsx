@@ -1,14 +1,17 @@
-// The workspace switcher: local workspaces, each organisation's workspaces and projects, and a new local workspace. The
+// The workspace switcher: personal workspaces, each organisation's workspaces and projects, and a new personal workspace. The
 // sidebar's workspace button opens it, and so does the theme frames' menu (frames/FrameMenu.tsx), which cannot import
 // Sidebar.tsx: it reaches Panes, which imports the frame registry. The environments and joining an organisation live in the
-// account menu (AccountMenu.tsx). A long list shows the open workspace and the next few, and the rest wait behind More….
+// account menu (AccountMenu.tsx). The open workspace can be renamed or removed here when it is a personal one: a team's is managed
+// by its organisation. A long list shows the open workspace and the next few, and the rest wait behind More….
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, newWorkspaceOpen, switchContext } from "../../state/store";
+import { TeamMark } from "./TeamMark";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
 import { formatChord, workspaceGoCommand, WORKSPACE_JUMPS } from "../../state/shortcutsModel";
 import { canSplitWorkspaces, openOtherWorkspace, otherWorkspaces } from "../../state/otherWorkspace";
+import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 
@@ -56,9 +59,11 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const near = new Set(fold ? Array.from({ length: WORKSPACE_ROWS + 1 }, (_, i) => order[(onAt + i) % order.length]) : order);
   const shows = (id: string) => near.has(id);
   const local = t?.local.filter((w) => shows(w.id)) ?? [];
+  const mine = t?.local.find((w) => w.id === act?.workspace);
+  const edit = (kind: WorkspaceEdit["kind"]) => () => { onClose(); if (mine) workspaceEdit.value = { id: mine.id, kind }; };
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">
-      {local.length > 0 && <div class="sb-mh">Local</div>}
+      {local.length > 0 && <div class="sb-mh">Personal</div>}
       {local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} shortcut={jumpKey(order, w.id)} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
       {t?.accounts.filter((a) => a.orgs.length === 0 || a.orgs.some((o) => o.workspaces.some((w) => shows(w.id)))).map((a, i) => (
         <div key={a.id}>
@@ -66,7 +71,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
           <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: "var(--fw-medium)" }}>{a.status}</span>}</div>
           {a.orgs.filter((o) => !fold || o.workspaces.some((w) => shows(w.id))).map((o) => (
             <div key={o.id}>
-              <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="org" size={13} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
+              <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><TeamMark org={o} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
               {o.workspaces.filter((w) => shows(w.id)).map((w) => (
                 <div key={w.id}>
                   <WorkspaceMenuItem seed={w.id} indent={10} shortcut={jumpKey(order, w.id)} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
@@ -86,7 +91,9 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
         {canSplitWorkspaces.value && <MenuItem icon="beside" onClick={() => { onClose(); openOtherWorkspace(order.length === 2 ? { context: otherWorkspaces.peek()[0]?.context } : {}); }}>Show another workspace beside this</MenuItem>}
         <MenuSep />
       </>}
-      <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New local workspace…</MenuItem>
+      <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New personal workspace…</MenuItem>
+      {mine && <MenuItem icon="edit" onClick={edit("rename")}>Rename this workspace…</MenuItem>}
+      {mine && (t?.local.length ?? 0) > 1 && <MenuItem icon="trash" danger onClick={edit("remove")}>Remove this workspace…</MenuItem>}
     </Popover>
   );
 }

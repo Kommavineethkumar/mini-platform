@@ -249,7 +249,7 @@ describe("Welcome and the opening steps", () => {
     expect(ids.sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
     for (const c of m.install.mock.calls) expect(c[1]).toEqual({ kind: "user", trustFirstParty: true });
     expect(document.querySelectorAll('.onb-row[data-state="installed"]')).toHaveLength(DEFAULT_APPS.length);
-    expect(text()).toContain("You're all set");
+    expect(text()).toContain("You’re all set");
     expect(text()).toContain("Quick start done");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "done", express: true });
     // The recovery key is offered, not required.
@@ -557,7 +557,8 @@ describe("Team portal: 1-click launcher", () => {
     expect(field("Setup code (optional)").value).toBe("");
     await click(button("Back"));
     await click(button("Team server"));
-    expect(text()).toContain("--public-url https://mini.example.com");
+    expect(text()).toContain("mini portal --data ~/mini-portal --listen 127.0.0.1:7420");
+    expect(text()).not.toContain("LOCAL-CODE");
     await click(button("Enter portal address"));
     expect(field("Portal address").value).toBe("");
     await click(button("Create an account"));

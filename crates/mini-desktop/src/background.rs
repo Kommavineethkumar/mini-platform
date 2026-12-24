@@ -159,6 +159,8 @@ pub fn for_own_apps_flag(args: impl IntoIterator<Item = String>) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrayCommand {
     Open,
+    /// The menu bar window (chat, build, notes), from the menu where a click on the icon may only ever show the menu (Linux).
+    MenuBar,
     Settings,
     /// The count line, when something is running: opens Settings, Running (AK11).
     Running,
@@ -171,6 +173,7 @@ impl TrayCommand {
     pub fn id(self) -> &'static str {
         match self {
             TrayCommand::Open => "open",
+            TrayCommand::MenuBar => "menubar",
             TrayCommand::Settings => "settings",
             TrayCommand::Running => "running",
             TrayCommand::PauseOneHour => "pause",
@@ -179,7 +182,7 @@ impl TrayCommand {
         }
     }
     pub fn from_id(id: &str) -> Option<TrayCommand> {
-        [TrayCommand::Open, TrayCommand::Settings, TrayCommand::Running, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit].into_iter().find(|c| c.id() == id)
+        [TrayCommand::Open, TrayCommand::MenuBar, TrayCommand::Settings, TrayCommand::Running, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit].into_iter().find(|c| c.id() == id)
     }
 }
 
@@ -206,6 +209,10 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 
 /// The icon menu for a snapshot. The words are fixed; the only data in them are counts.
 pub fn menu_model(snap: &Snapshot) -> Vec<MenuEntry> {
+    menu_model_on(Os::current(), snap)
+}
+
+fn menu_model_on(os: Os, snap: &Snapshot) -> Vec<MenuEntry> {
     let g = &snap.glance;
     let open = MenuEntry::Item { command: TrayCommand::Open, label: "Open Mini".into() };
     let quit = MenuEntry::Item { command: TrayCommand::Quit, label: "Quit Mini".into() };
@@ -214,6 +221,9 @@ pub fn menu_model(snap: &Snapshot) -> Vec<MenuEntry> {
         return vec![open, MenuEntry::Info("Mini is locked".into()), MenuEntry::Separator, quit];
     }
     let mut v = vec![open];
+    if os.is_linux() {
+        v.push(MenuEntry::Item { command: TrayCommand::MenuBar, label: "Chat, build or note\u{2026}".into() });
+    }
     let items = g.services + g.routines;
     v.push(if g.paused_until.is_some() {
         MenuEntry::Info("Background work is paused".into())
@@ -276,8 +286,12 @@ pub fn platform_report(tray: &Result<(), String>, login: Option<(&str, &LoginSta
     json!({ "os": std::env::consts::OS, "tray": tray, "login": login, "dock": os.is_mac() })
 }
 
-/// The sentence shown when a Linux desktop has no tray host (GNOME without the AppIndicator extension, a bare window manager).
-pub const NO_TRAY_HOST: &str = "This desktop does not show tray icons, so Mini cannot keep running without a window here. On GNOME, install the AppIndicator and KStatusNotifierItem extension; other desktops need a system tray.";
+/// The sentence shown when a Linux desktop has no tray host (GNOME without the AppIndicator extension, a bare window
+/// manager): what is missing, and what to do about it on this desktop.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn no_tray_host(desktop: mini_host::linux_desktop::Desktop) -> String {
+    format!("This desktop does not show tray icons, so Mini cannot keep running without a window here. {}", desktop.tray_advice())
+}
 
 #[cfg(test)]
 mod tests {
@@ -431,7 +445,7 @@ mod tests {
 
     #[test]
     fn the_menu_is_glance_level() {
-        let m = menu_model(&snap(Glance { locked: false, pending_approvals: 2, services: 1, routines: 3, paused_until: None }));
+        let m = menu_model_on(Os::Mac, &snap(Glance { locked: false, pending_approvals: 2, services: 1, routines: 3, paused_until: None }));
         assert_eq!(
             m,
             vec![
@@ -474,7 +488,7 @@ mod tests {
 
     #[test]
     fn pause_turns_into_resume() {
-        let paused = menu_model(&snap(Glance { paused_until: Some(i64::MAX), services: 5, ..Default::default() }));
+        let paused = menu_model_on(Os::Mac, &snap(Glance { paused_until: Some(i64::MAX), services: 5, ..Default::default() }));
         let cmds: Vec<TrayCommand> = paused.iter().filter_map(|e| if let MenuEntry::Item { command, .. } = e { Some(*command) } else { None }).collect();
         assert_eq!(cmds, [TrayCommand::Open, TrayCommand::Resume, TrayCommand::Settings, TrayCommand::Quit], "paused: the count is not a link");
         assert!(menu_text(&paused).contains(&"Background work is paused"), "a paused Mini says so instead of counting");
@@ -490,9 +504,21 @@ mod tests {
     }
 
     #[test]
+    fn a_linux_menu_opens_the_menu_bar_window() {
+        // Some Linux trays (GNOME's extension among them) answer every click with the menu and never tell Mini the icon was pressed.
+        let opens = |os, g: Glance| menu_model_on(os, &snap(g)).iter().position(|e| matches!(e, MenuEntry::Item { command: TrayCommand::MenuBar, .. }));
+        assert_eq!(opens(Os::Linux, Glance::default()), Some(1), "right under Open Mini");
+        assert_eq!(opens(Os::Linux, Glance { paused_until: Some(1), services: 2, ..Default::default() }), Some(1));
+        assert_eq!(opens(Os::Linux, Glance { locked: true, ..Default::default() }), None, "a locked Mini opens nothing");
+        for os in [Os::Mac, Os::Windows] {
+            assert_eq!(opens(os, Glance::default()), None, "{os:?}: a click on the icon opens the window");
+        }
+    }
+
+    #[test]
     fn no_text_of_any_app_can_reach_the_menu_or_the_tooltip() {
         // The model takes counts only (the type has no string field), and every label is a fixed word or a number plus a fixed word.
-        let allowed: [&str; 9] = ["Open Mini", "Nothing running in the background", "Background work is paused", "Resume background work", "Pause background work for 1 hour", "Settings\u{2026}", "Quit Mini", "Mini is locked", ""];
+        let allowed: [&str; 10] = ["Open Mini", "Chat, build or note\u{2026}", "Nothing running in the background", "Background work is paused", "Resume background work", "Pause background work for 1 hour", "Settings\u{2026}", "Quit Mini", "Mini is locked", ""];
         for g in [Glance::default(), Glance { pending_approvals: 3, services: 2, routines: 1, ..Default::default() }, Glance { paused_until: Some(1), ..Default::default() }, Glance { locked: true, ..Default::default() }] {
             for t in menu_text(&menu_model(&snap(g))) {
                 let words = t.trim_start_matches(|c: char| c.is_ascii_digit() || c == '+' || c == ' ');
@@ -507,7 +533,7 @@ mod tests {
 
     #[test]
     fn command_ids_round_trip() {
-        for c in [TrayCommand::Open, TrayCommand::Settings, TrayCommand::Running, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit] {
+        for c in [TrayCommand::Open, TrayCommand::MenuBar, TrayCommand::Settings, TrayCommand::Running, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit] {
             assert_eq!(TrayCommand::from_id(c.id()), Some(c));
         }
         assert_eq!(TrayCommand::from_id("nonsense"), None);
@@ -517,7 +543,7 @@ mod tests {
 
     #[test]
     fn the_platform_report_says_why_there_is_no_tray() {
-        let r = platform_report(&Err(NO_TRAY_HOST.to_string()), Some(("autostart file", &LoginStatus::Off)));
+        let r = platform_report(&Err(no_tray_host(mini_host::linux_desktop::Desktop::Gnome)), Some(("autostart file", &LoginStatus::Off)));
         assert_eq!(r["tray"]["available"], false);
         assert!(r["tray"]["reason"].as_str().unwrap().contains("tray"));
         assert_eq!(r["login"]["status"], "off");

@@ -8,6 +8,9 @@ import { useOcclusion } from "../tabActions";
 import { renameSuggestions } from "./renameSuggestions";
 import "./RenameTabDialog.css";
 
+/** The count shows only once a name nears its limit; before that it is a number nobody asked for. */
+const COUNT_FROM = MAX_TAB_NAME - 15;
+
 export function RenameTabDialog(props: {
   /** The title shown on the tab now. */
   current: string;
@@ -102,7 +105,8 @@ export function RenameTabDialog(props: {
     <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss}
       footer={<>
         {props.hasName && <Button kind="ghost" onClick={reset} disabled={busy}>Reset name</Button>}
-        <Button kind="ghost" onClick={dismiss} disabled={busy}>Cancel</Button>
+        <span style={{ flex: 1 }} />
+        <Button onClick={dismiss} disabled={busy}>Cancel</Button>
         <Button kind="primary" onClick={save} disabled={busy}>Save</Button>
       </>}>
       <div ref={nameBox}>
@@ -111,7 +115,7 @@ export function RenameTabDialog(props: {
       </div>
       <div class="rtd-count" data-over={over || undefined}>
         <span aria-live="polite">{over ? `Only the first ${MAX_TAB_NAME} characters are kept.` : ""}</span>
-        <span class="rtd-count-num">{Math.min(typed, MAX_TAB_NAME)} / {MAX_TAB_NAME}</span>
+        {typed > COUNT_FROM && <span class="rtd-count-num">{Math.min(typed, MAX_TAB_NAME)} / {MAX_TAB_NAME}</span>}
       </div>
       {suggestions.length > 0 && <div class="rtd-suggest">
         <span class="rtd-suggest-label" aria-hidden="true">Suggestions from the title</span>

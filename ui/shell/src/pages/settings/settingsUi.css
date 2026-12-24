@@ -9,7 +9,7 @@
 .set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
-.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row:first-child, .set-group-head + .set-row, .set-group-head + .sr-only + .set-row { border-top: 0; }
 /* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
    moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
 .set-row .tx { flex: 1 1 200px; min-width: 0; }
@@ -21,10 +21,11 @@
    row's buttons and out of the card. `anywhere`, since the title's text is a flex item and must be allowed to shrink. */
 .set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
+.set-row .wh { font-size: var(--fs-sm); color: var(--ink2); margin-top: var(--sp-05); overflow-wrap: break-word; }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
-/* Drawn 18px; the press area reaches 24px. */
+/* Drawn 18px; the press area reaches 24px, and a finger's 40px (or with Bigger targets on). */
 .set-help-btn { position: relative; }
-.set-help-btn::before { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
+.set-help-btn::before { content: ""; position: absolute; inset: calc((18px - max(24px, var(--hit-sm))) / 2); border-radius: inherit; }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 /* The tip a "?" opens: floats under it, over the rows below, so nothing on the page moves. It looks like the kit's tooltip
    but holds a sentence or two (and the odd code word), so it is wider and wraps; it takes presses (it can be pinned open). */
@@ -33,29 +34,55 @@
 @media (forced-colors: active) { .set-tip { border: 1px solid ButtonText; } }
 /* Labs: a switch the installed app is too old for says so, with the update beside the words. */
 .lab-update { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); color: var(--ink2); }
+/* Labs (Labs.tsx): the find field with its one filter beside it, then the groups. A group is one row of its card; open, its name
+   stays at the top of the page while its switches scroll, so closing it or seeing which app they belong to never takes a scroll. */
+.lab-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.lab-find-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+.lab-back { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); }
+.lab-group { border-top: 1px solid var(--hair); }
+.set-group-head + .lab-group { border-top: 0; }
+.set-layout .lab-group > summary { gap: var(--sp-2); min-height: max(40px, var(--row)); color: var(--ink); font-size: var(--fs-body); }
+.lab-group[open] > summary { position: sticky; top: 0; z-index: 2; /* style-ok: over its own rows as they scroll under it, below a row's open tip */ }
+/* The open name is filled with the card's own colour, whatever the look made it, over the solid ground, so the rows under it do
+   not show through a see-through card. It names the colour: `inherit` finds nothing here, since a browser puts a summary in a
+   slot of its own and the slot, not the group, is what it inherits a background from. Liquid glass takes the pop-ups' solid. */
+.lab-group[open] > summary { background: linear-gradient(var(--c-group-c, var(--raised)) 0 0) var(--ground-solid); }
+:root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
+.lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
+.lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.lab-rows { padding-inline-start: var(--sp-4); border-top: 1px solid var(--hair); }
+/* A long group's named parts (state/labShelves.ts). */
+.lab-shelf { margin: 0; padding: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.set-row + .lab-shelf { border-top: 1px solid var(--hair); }
+.lab-shelf + .set-row { border-top: 0; }
+/* A row reached by the keyboard scrolls clear of the group's name above it. */
+.lab-rows button { scroll-margin-top: 56px; }
+.lab-found { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .set-help { margin: -4px 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
 /* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
    radius on every row would bend its top hairline up at both ends. */
 .set-row.set-flash { border-radius: var(--r-sm); }
-.set-row.set-flash, .set-group.set-flash { animation: set-flash 1.8s var(--ease) 1; }
+.set-row.set-flash, .set-group.set-flash, .lab-group.set-flash > summary { animation: set-flash 1.8s var(--ease) 1; }
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
-:root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
+:root[data-motion="reduced"] :is(.set-row.set-flash, .lab-group.set-flash > summary) { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
 /* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
    but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
 .set-lock { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
-.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: .55; }
+.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: var(--op-strong); --op-disabled: 1; }
 /* A choice card (SettingsUi Choice: agent mode, tunnel, provider): a radio drawn as a raised card with a dot at its end.
    Chosen, the card takes an accent ring and the dot fills with the accent. The ring is a shadow so the card keeps its size. */
 .set-choice { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; padding: var(--sp-3) var(--sp-35); border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: start; transition: box-shadow var(--dur-fast) var(--ease); }
 .set-choice[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); }
-/* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. */
-.set-choice[disabled] { opacity: var(--op-disabled); }
 .set-choice-tx { flex: 1; min-width: 0; }
 .set-choice-t { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-choice-s { display: block; font-size: var(--fs-sm); margin-top: var(--sp-05); }
+/* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. The mark, the title and the
+   dot dim; the line under the title does not, since it says what the choice is and why it cannot be picked. */
+.set-choice[disabled] > :not(.set-choice-tx), .set-choice[disabled] .set-choice-t { opacity: var(--op-disabled); }
 /* The dot: a hairline ring; chosen, a thick accent ring that leaves a small centre (--sp-15) open. */
-.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); transition: box-shadow var(--dur-base) var(--ease); }
+.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--faint); transition: box-shadow var(--dur-base) var(--ease); }
 .set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) var(--accent); }
 /* Forced colours drop shadows, which were the only sign of the chosen card: a system border on every card, a Highlight
    outline on the chosen one, and a dot drawn in system colours that fills when chosen. */
@@ -140,3 +167,34 @@
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .set-disc > summary::before, :root[data-motion="reduced"] .set-layout details > summary::before { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .set-disc > summary::before, :root:not([data-motion="full"]) .set-layout details > summary::before { transition: none; } }
+
+/* The line under the tabs says what this tab holds: it sits close to them and to the first card, as a line under a plain
+   page title does, not adrift between the two. */
+.set-head[data-tabs] + .set-section > .set-lead { margin: calc(-1 * var(--sp-15)) 0 calc(-1 * var(--sp-1)); }
+/* A list of checkboxes under its own title: the whole width, in as many columns as fit. */
+.set-wide { border-top: 1px solid var(--hair); }
+.set-wide .set-row > .tx { flex-basis: 100%; }
+.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
+/* The accent's list is the kit's own (it can draw a colour per row), its field is a field among the selects beside it: the
+   same chevron, in the same place. */
+.set-layout .mini-listbox { position: relative; }
+.set-layout .mini-listbox-caret { width: var(--sp-25); height: 6px; margin-right: calc(-1 * var(--sp-05)); background: linear-gradient(45deg, transparent 38%, currentColor 38% 62%, transparent 62%) 0 50% / 6px 6px no-repeat, linear-gradient(135deg, transparent 38%, currentColor 38% 62%, transparent 62%) 4px 50% / 6px 6px no-repeat; } /* style-ok: the kit select's chevron (controls.css), drawn in px there too */
+.set-layout .mini-listbox-caret > svg { display: none; }
+.set-layout .mini-listbox:hover:not(:disabled) .mini-listbox-caret { color: var(--ink); }
+/* The side list's "Apps" heading starts where its icons do, and an app's page wears the app's icon: the kit list draws a line
+   glyph and a trailing slot, so the slot's own box goes and what is in it leads the row in the glyph's place. */
+.set-layout > nav .mini-subnav-items > .sec { margin-left: var(--sp-05); }
+.set-layout > nav .row[data-value^="page:"] > .mini-subnav-ic { display: none; }
+.set-layout > nav .row[data-value^="page:"] > .num { display: contents; }
+.set-app-ic { order: -1; display: flex; flex: none; margin: 0 -1px; } /* style-ok: a 16px picture where the glyph is 14px, centred on it */
+/* A search result names its place in full (two lines rather than a cut), and the letters typed stand out in it. */
+.set-hit .tl .a { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.set-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
+/* A row that opens with a picture (an app's icon, a shortcut's glyph): in a narrow Settings the picture stays beside the words
+   and the controls go under the words, not the picture alone on a line of its own. --lead is the picture's drawn width. */
+.set-app-row { --lead: 28px; gap: var(--sp-2) var(--sp-3); }
+.set-glyph-row { --lead: 16px; }
+@container (max-width: 440px) {
+  .set-layout .set-row.set-app-row > .tx, .set-layout .set-row.set-glyph-row > .tx { flex-basis: calc(100% - var(--lead) - var(--sp-3)); }
+  .set-app-row > .tx + *, .set-glyph-row > .tx + * { margin-left: calc(var(--lead) + var(--sp-2)); }
+}

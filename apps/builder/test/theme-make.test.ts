@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HostModel } from "../src/core/app/model";
-import { THEME_TOKENS, findLink, fromPackFile, makeTheme, themeProblems, toPackFile, type MadeTheme } from "../src/core/themeMake";
+import { THEME_TOKENS, findLink, fromPackFile, makeTheme, themeFaults, themeProblems, toPackFile, type MadeTheme } from "../src/core/themeMake";
 
 const good = {
   name: "Warm Paper", radius: 1,
@@ -33,7 +33,40 @@ describe("themeMake", () => {
     const r = await makeTheme({ model: f.model }, "warm paper");
     expect(r).toMatchObject({ ok: true, from: "words" });
     if (r.ok) { expect(r.theme.name).toBe("Warm Paper"); expect(themeProblems(r.theme)).toEqual([]); }
-    expect(f.calls()).toBe(1);
+    expect(f.calls()).toBe(2); // the theme, and one look at it as a picture
+  });
+
+  it("shows the model its theme as a picture, and takes the better one it draws then", async () => {
+    const better = { ...good, name: "Warmer Paper", light: { ...good.light, side: "#efe3d0" } };
+    const f = fake([JSON.stringify(good), JSON.stringify(better)]);
+    const r = await makeTheme({ model: f.model }, "warm paper");
+    expect(r.ok && [r.theme.name, r.theme.light.side]).toEqual(["Warmer Paper", "#efe3d0"]);
+    const unreadable = { ...good, light: { ...good.light, ink: "#cccccc" } };
+    for (const reply of ["@@OK", "no idea", JSON.stringify(unreadable)]) {
+      const kept = await makeTheme({ model: fake([JSON.stringify(good), reply]).model }, "warm paper");
+      expect(kept.ok && kept.theme).toEqual(good);
+    }
+  });
+
+  it("asks again for a theme that reads well but says nothing", async () => {
+    const grey = { ...good, light: { ...good.light, ground: "#fafafa", raised: "#ffffff" }, dark: { ...good.dark, ground: "#111111", raised: "#1a1a1a", accent: "#6ba9f0" } };
+    expect(themeFaults(grey as MadeTheme).join(" ")).toMatch(/plain grey.*two different colours/);
+    expect(themeFaults(grey as MadeTheme, "plain grey, please").join(" ")).not.toMatch(/plain grey/);
+    expect(themeFaults(good as MadeTheme)).toEqual([]);
+    const f = fake([JSON.stringify(grey), JSON.stringify(good), "@@OK"]);
+    const r = await makeTheme({ model: f.model }, "warm paper");
+    expect(f.prompts[1]).toContain("plain grey");
+    expect(r.ok && r.theme.name).toBe("Warm Paper");
+  });
+
+  it("keeps a side bar and a backdrop of its own, and only what a pack may hold", async () => {
+    const full = { ...good, light: { ...good.light, side: "#efe3d0" }, backdrop: { particles: "dust", light: "nowhere", glow: 7, grain: 0.2, url: "https://x.test", colors: { light: { glow: "#ffd9a0" }, dark: { glow: "red" } } } };
+    const r = await makeTheme({ model: fake([JSON.stringify(full)]).model }, "warm paper");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.theme.backdrop).toEqual({ particles: "dust", glow: 1, grain: 0.2, colors: { light: { glow: "#ffd9a0" } } });
+    const pack = toPackFile(r.theme);
+    expect((pack.theme.tokens as { light: { side: string } }).light.side).toBe("#efe3d0");
+    expect(fromPackFile(pack)).toEqual(r.theme);
   });
 
   it("says plainly when the model is not set up", async () => {
@@ -56,7 +89,6 @@ describe("themeMake", () => {
     const bad = { ...good, light: { ...good.light, ink: "#cccccc", muted: "#dddddd", "on-accent": "#a4410f" } };
     const f = fake([JSON.stringify(bad)]);
     const r = await makeTheme({ model: f.model }, "pale");
-    expect(f.calls()).toBe(2);
     expect(f.prompts[1]).toContain("hard to read");
     expect(r.ok).toBe(true);
     if (r.ok) expect(themeProblems(r.theme)).toEqual([]);

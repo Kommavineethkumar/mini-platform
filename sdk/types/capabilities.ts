@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -76,6 +76,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "channels.read": return { id, title: "Connected chats", sentence: "See which chat channels are connected", sensitive: false };
     case "channels.send": return { id, title: "Messages to your chats", sentence: "Send you messages through your connected chat channels", sensitive: true };
     case "skills.write": return { id, title: "Save skills", sentence: "Save and change skills in your skills folder after you approve it", sensitive: true };
+    case "shell.launcher": return { id, title: "Launcher", sentence: "Arrange your launcher and add commands to it. You are asked before one first runs", sensitive: false };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep data for you that other apps and the Agent can also reach, in every workspace", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
     case "host.service": return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this Mac while you use it: ${join(cmds)}` : "Keep a helper program running on this Mac while you use it", sensitive: true };
@@ -108,6 +109,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "host.desktop": { local: false, programs: true },
   // A saved skill is a file in the profile, so nothing leaves; the Agent follows it later and the Agent can run programs.
   "skills.write": { local: true, programs: true },
+  // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
+  "shell.launcher": { local: true, programs: true },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
 /** Whether this request can lead to a program running. Unknown ids are not ruled out by the caller, so this is only asked of known ones. */

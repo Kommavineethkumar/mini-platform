@@ -5,6 +5,7 @@
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
 // The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
+import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
@@ -40,6 +41,8 @@ function useFrameWidth(): number {
 export interface PlannedNote { title: string; when: string; taskId?: string | undefined }
 
 export interface RiverProps {
+  /** The whole view, for the settle when another view or another day takes its place. */
+  rootRef?: Ref<HTMLElement>;
   /** Start of the day shown. */
   day: number;
   /** The occurrences that fall on the day. */
@@ -77,7 +80,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -142,6 +145,12 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     // Only when the day or the direction changes: following now every 30 seconds would pull the river out from under the person.
   }, [day, across, narrow && !wholeDay]);
 
+  // "Plan here", Undo and Done all go once pressed: focus goes on to the task in the list, so the next one is an arrow or a Tab away.
+  const view = useRef<HTMLElement>(null);
+  const toTask = (id?: string) => {
+    const picks = [...(view.current?.querySelectorAll<HTMLElement>(".river-task-pick") ?? [])];
+    (picks.find((b) => b.dataset.task === id) ?? picks[0])?.focus();
+  };
   const plan = (task: RiverTask, s: Stretch, minute: number) => {
     if (!canPlan) return;
     const span = planSpan(s, minute, nowMinute);
@@ -170,7 +179,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   }, [day, across, compact]);
 
   return (
-    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
+    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river" ref={(el) => { view.current = el; if (typeof rootRef === "function") rootRef(el); else if (rootRef) rootRef.current = el; }}>
       {narrow && (
         <div class="river-compact">
           <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />
@@ -205,6 +214,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                       <button
                         type="button"
                         class="river-task-pick"
+                        data-task={t.id}
                         draggable={canPlan}
                         aria-pressed={picked === t.id}
                         disabled={!canPlan}
@@ -286,7 +296,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                   >
                     {label && size >= (across ? LABEL_PX_ACROSS : LABEL_PX) && <span class="river-pool-say" aria-hidden="true">{label}</span>}
                     {pickedTask && can && (
-                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) plan(pickedTask, s, s.from); }}>
+                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) { plan(pickedTask, s, s.from); toTask(pickedTask.id); } }}>
                         Plan here
                         <span class="sr-only"> : {pickedTask.title}, {when}</span>
                       </button>
@@ -383,8 +393,8 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
         <div class="river-planned" role="status">
           <Icon name="lock" size={12} />
           <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.</span>
-          <Button size="sm" disabled={undoPending} onClick={onUndo}>{undoPending ? "Undoing…" : "Undo"}</Button>
-          <Button size="sm" kind="ghost" onClick={onDismissPlanned}>Done</Button>
+          <Button size="sm" disabled={undoPending} onClick={() => { toTask(planned.taskId); onUndo(); }}>{undoPending ? "Undoing…" : "Undo"}</Button>
+          <Button size="sm" kind="ghost" onClick={() => { toTask(planned.taskId); onDismissPlanned(); }}>Done</Button>
         </div>
       )}
     </section>

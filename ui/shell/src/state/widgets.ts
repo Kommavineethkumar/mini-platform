@@ -9,12 +9,14 @@ import { PLACEMENT_LABEL, type MiniEvent, type WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
+import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
+  TRAY,
 } from "./widgetsModel";
+import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
 import { checkWidgetRefusal, plainRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
@@ -230,7 +232,7 @@ function saveTopbar(next: SidebarWidget[]): void {
 }
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
-export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => save(addSidebarWidget(sidebarWidgets.value, w));
+export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); return save(addSidebarWidget(sidebarWidgets.value, w)); };
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export function moveInSidebar(id: string, delta: number) {
   const stored = sidebarWidgets.value;
@@ -290,9 +292,9 @@ export async function placeWidget(r: PlaceRequest): Promise<string> {
   if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "dashboard" ? "Dashboard" : PLACEMENT_LABEL[need].toLowerCase()}.`);
   if (r.target === "menubar") {
     const ref = { app: r.widget.appId, widget: r.widget.widget };
-    if (!hasMenubarWidget(menubarPrefs.value, ref) && menubarWidgetsFull(menubarPrefs.value)) throw new Error(`The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
+    if (!hasMenubarWidget(menubarChoices.value, ref) && menubarWidgetsFull(menubarChoices.value)) throw new Error(`The ${TRAY} holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
     await saveMenubar(addMenubarWidget(menubarPrefs.value, ref));
-    return `${r.widget.title} added to the menu bar`;
+    return `${r.widget.title} added to the ${TRAY}`;
   }
   if (r.target === "topbar") {
     if (topbarFull.value) throw new Error(`The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.`);

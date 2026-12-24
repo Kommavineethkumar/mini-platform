@@ -9,6 +9,7 @@ import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
 import { stainKeptAsk } from "../state/stainKeptAsk";
+import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
@@ -28,6 +29,7 @@ import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
 import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
 import { CueSheetMount } from "./CueSheet";
+import { PaletteEarly } from "./palette/early";
 import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
@@ -46,10 +48,13 @@ const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((
 const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
 // What joining an organisation did, once per workspace, and its suggested apps (flows ACC-03, ACC-06).
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
+// The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
+const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
-const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette));
+// Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
+const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
@@ -80,6 +85,7 @@ export function Overlays() {
       {updateReview.value && <UpdateReview />}
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
+      {workspaceEdit.value && <WorkspaceEditDialog />}
       <MakeStackMount />
       <RenameTabMount />
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}

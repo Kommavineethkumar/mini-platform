@@ -6,6 +6,7 @@ import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
 import { drawnOrder, type ShapeId } from "./model";
+import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
@@ -44,6 +45,13 @@ export interface KeyActs {
   /** Frame hop (Labs): after a nudge left the selection over another frame, Enter puts it in (or takes it out) and
    * Escape sets the offer aside; true when the key was the hop's. Any other key sets the offer aside and goes on. */
   hopKey?(e: KeyboardEvent): boolean;
+  /** Arrow keys with nothing selected move the view (a step, or further with Shift): the keyboard's pan. */
+  pan?(dir: Dir, far: boolean): void;
+  /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
+  resize?(dir: Dir): void;
+  /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
+   * the Connector tool. False when the tool is Select. */
+  place?(): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -97,7 +105,11 @@ export function useBoardKeys(host: KeyHost): void {
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       // Layers buttons own their native Space activation; only the drawing stage claims it for pan.
       if (e.key === " ") {
-        if (onStage) { spaceDown.current = true; e.preventDefault(); }
+        if (onStage) {
+          spaceDown.current = true; e.preventDefault();
+          // An open hand while Space is held says the board can be pulled along; the next move of the pointer keeps it.
+          if (canvasRef.current && mode.current.kind === "idle") canvasRef.current.style.cursor = "grab";
+        }
         return;
       }
       if (onCanvas && !mod && !e.altKey && mode.current.kind === "idle" && a.hopKey?.(e)) { if (e.key === "Enter") e.preventDefault(); return; }
@@ -108,6 +120,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (!onCanvas) return;
       const zk = a.zoom ? zoomKeyFor(e) : null;
       if (zk) { e.preventDefault(); a.zoom!(zk); return; }
+      if (e.key === "Enter" && !mod && !e.altKey && !e.shiftKey && onStage && !roomRef.current?.readOnly && a.place?.()) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
@@ -127,11 +140,13 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
+      if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
       if (mod || e.altKey) return;
-      // Enter on one selected sticky or text box types into it, as a double-click does, with the caret after its words.
+      if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
+      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after its words.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0]!, s = store.current.doc.get(id);
-        if (s && (s.kind === "sticky" || s.kind === "text")) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+        if (s && (s.kind === "sticky" || s.kind === "text" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
@@ -146,7 +161,11 @@ export function useBoardKeys(host: KeyHost): void {
       const found = tools.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
-    const releasePan = () => { live.current.spaceDown.current = false; };
+    const releasePan = () => {
+      const { spaceDown, canvasRef, mode } = live.current, was = spaceDown.current;
+      spaceDown.current = false;
+      if (was && canvasRef.current && mode.current.kind === "idle") canvasRef.current.style.cursor = "";
+    };
     const onUp = (e: KeyboardEvent) => { if (e.key === " ") releasePan(); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);

@@ -1,6 +1,7 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { handleNativePageFocus } from "./state/menusCore";
 import { receiveFullScreen } from "./state/fullScreen";
+import { receiveDesktopAccent } from "./state/desktopAccent";
 import { receiveWindowKey } from "./state/windowKey";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
@@ -23,6 +24,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
+import "./frame/linux.css";
 import { isLabKey, isRecentAct, isRunKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
@@ -31,7 +33,8 @@ import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receiveP
 import { receiveScreenShared } from "./state/glanceSafeStore";
 import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
-import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
+import { receiveShortcutResult } from "./state/menubarKey";
+import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeShowTab, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
 import { installTooltips } from "./state/tooltipSetup";
@@ -39,6 +42,7 @@ import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
+import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
   receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
@@ -73,13 +77,17 @@ function bootShell() {
       runtimeAbsorb(m: unknown): boolean;
       runtimeSent(m: unknown): boolean;
       runtimeSendAll(m: unknown): boolean;
+      runtimeShowTab(m: unknown): boolean;
       paletteShown(m: unknown): boolean;
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
       systemApps(m: unknown): boolean;
       systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
+      menubarPictures(m: unknown): boolean;
+      menubarPicture(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
+      shortcutResult(m: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
       glanceWatch(m: unknown): boolean;
       glance(m: unknown): boolean;
@@ -87,6 +95,7 @@ function bootShell() {
       islandShape(m: unknown): boolean;
       fullScreen(on: unknown): boolean;
       windowKey(on: unknown): boolean;
+      desktopAccent(hex: unknown): boolean;
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
@@ -109,7 +118,7 @@ function bootShell() {
     // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive.
     shellRun(key: unknown) {
       if (!windowModule.peek() || !isRunKey(key)) return false;
-      void import("./frame/runKeys").then((m) => { m.runRunKey(key); }, () => {});
+      void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
       return true;
     },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
@@ -128,6 +137,7 @@ function bootShell() {
     runtimeAbsorb: receiveRuntimeAbsorb,
     runtimeSent: receiveRuntimeSent,
     runtimeSendAll: receiveRuntimeSendAll,
+    runtimeShowTab: receiveRuntimeShowTab,
     // Global floating palette, menu bar popover, and native App Menu sync.
     paletteShown: receivePaletteShown,
     paletteDispatch: receivePaletteDispatch,
@@ -135,7 +145,12 @@ function bootShell() {
     systemApps: receiveSystemApps,
     systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
+    // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
+    menubarPictures: receiveMenubarPictures,
+    menubarPicture: receiveMenubarPicture,
     appMenuCommand: receiveAppMenuCommand,
+    // The desktop's answer to a system-wide key asked for by name (state/menubarKey.ts; the voice island adds its own).
+    shortcutResult: receiveShortcutResult,
     // The glance relay (state/glanceBoot.ts): a press in the menu bar popover or the notch island, and whether one is open.
     glanceDispatch: receiveGlanceDispatch,
     glanceWatch: receiveGlanceWatch,
@@ -147,6 +162,8 @@ function bootShell() {
     fullScreen: receiveFullScreen,
     // The window became or resigned key (state/windowKey.ts): the chrome and the sidebar selection dim while it is not.
     windowKey: receiveWindowKey,
+    // Linux: the desktop's accent colour, which System stands for (state/desktopAccent.ts).
+    desktopAccent: receiveDesktopAccent,
     // Glance-safe (Labs, state/glanceSafeStore.ts): the screen is being shared. A slot for the desktop; none sends it yet.
     screenShared: receiveScreenShared,
   };
@@ -184,6 +201,8 @@ function bootShell() {
       void import("./frame/Palette").catch(() => {});
     });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
+    // A tab this window holds, pressed in another window's sidebar.
+    whenIdle(() => { void import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}); });
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
     whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });

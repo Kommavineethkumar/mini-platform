@@ -4,11 +4,12 @@ import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCel
 import type { JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { numbersMasked } from "../core/stain-number";
-import type { AskQuestionPart, RiskClass, Step } from "../core/types";
+import type { AskQuestionPart, RiskClass, Run, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
-import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
+import { openRequests, openView, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
@@ -31,7 +32,7 @@ export function inputHint(input: unknown): string {
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
-export const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
+export const Dot = () => <span class="ask-dot" style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
 
 // ---------------------------------------------------------------- requests
 
@@ -145,6 +146,14 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 }
 
 /** The line under a request card: where else it is waiting, and where it is answered. */
+/**
+ * Why a change inside Mini still asks in a chat set to make changes (Vibe): the host uses the stricter of the chat's mode and
+ * Mini's own agent mode, which starts as Ask, and rules can ask too. The run's own drop to Ask first (a page tried to
+ * instruct it) has its own words elsewhere.
+ */
+export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
+  run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
+
 export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
 
 /**
@@ -214,6 +223,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     deciding.current = true;
     return true;
   };
+  // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith("Deny & steer")) ?? messageBox(),
+    { only: ".ask-text, .req" });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
     const field = steerField.current;
@@ -269,7 +282,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const title = card?.title ?? stepTitle.split(" · ")[0];
   const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
-    <div class="req-thread req-card">
+    <div ref={root} class="req-thread req-card">
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
@@ -290,6 +303,12 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
           {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
         </> : undefined} />
+      {heldByMini(runId ? c.state?.runs?.[runId] : undefined, riskClass) && (
+        <div class="muted" role="note" style={{ fontSize: "var(--fs-meta)" }}>
+          This chat may make changes, but Mini's own agent setting or a rule asks first.{" "}
+          <LinkButton onClick={() => openView(c, { app: "core", view: "settings", params: { section: "agent", row: "agent-mode" } })}>Open the setting</LinkButton>
+        </div>
+      )}
       {/* Round two hundred and twenty-one: the diff is what the call would write; a card or routing number in it is shown masked. */}
       {step.diff && <DiffView diff={step.diff} collapsedLines={12} maskNumbers />}
       <StainValues step={step} c={c} runId={runId} />
@@ -469,6 +488,9 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string; unconfirmed?: { message: string; choice?: string } }>({});
   const submitted = useRef(false);
   const canEdit = () => current() && !submitted.current;
+  // An answered question has nothing left to press: the keyboard goes on in the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, messageBox);
   const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ text: "", picks: {}, texts: {}, composing: false });
   const [composing, setComposing] = useState(false);
   const compose = (on: boolean) => {
@@ -550,7 +572,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   const prompt = ask?.prompt === undefined ? undefined : numbersMasked(ask.prompt);
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
+    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>

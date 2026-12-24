@@ -41,11 +41,13 @@ pub mod picker;
 pub mod quit_prompt;
 pub mod registry;
 pub mod satellite; // Fledge: one Mini app in a process of its own (docs/design/fledge.md)
+pub mod screen_picture; // a picture of the screen for the menu bar window's box, only on a press
 pub mod scripts;
 pub mod shortcuts;
 pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;
+pub mod winlook; // Windows: what its windows, icons, menus and start-up messages look like, decided without Win32
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cef_surface;
@@ -83,6 +85,10 @@ mod polkit;
 mod gtk_cookies;
 #[cfg(target_os = "linux")]
 mod gtk_appearance;
+#[cfg(target_os = "linux")]
+mod gtk_compositing;
+#[cfg(target_os = "linux")]
+mod gtk_window;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]
@@ -93,6 +99,8 @@ mod icon;
 mod bgrun;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod tray;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod tray_motion;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

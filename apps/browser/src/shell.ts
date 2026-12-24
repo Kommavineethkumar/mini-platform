@@ -46,6 +46,12 @@ let settleLive: (() => void) | null = null;
 let run = 0;
 /** At the latest this long after a pop-up opens it is shown, even when the page could not be put away in time. */
 export const OCCLUDE_READY_MS = 450;
+/**
+ * At the latest this long after a pop-up opens the shell is told, even when the Browser's own page is still up. It is much
+ * longer than `OCCLUDE_READY_MS` on purpose: told too early, the shell takes a picture of the Browser's own page and paints it
+ * above the Browser's own pop-up, where it stays until the pop-up closes (a slow computer: Add bookmark opened out of sight).
+ */
+export const OCCLUDE_TELL_MS = 4000;
 /** The reasons the kit holds with for a menu or dialog that has a backdrop (state: ui/kit `Popover`, `Dialog`). */
 const LIVE_REASONS: ReadonlySet<string> = new Set(["menu-backdrop", "dialog-backdrop"]);
 
@@ -105,7 +111,8 @@ function startPictures(): Promise<void> {
   try { step = Promise.resolve(local(true)).catch(() => {}); } catch { step = Promise.resolve(); }
   const done = Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_READY_MS))]);
   ready = done;
-  void done.then(() => { if (id === run && ready === done) { tellOcclude(true); finish(); } });
+  // The shell waits for the page itself, not for the pop-up's shorter limit (`OCCLUDE_TELL_MS`).
+  void Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_TELL_MS))]).then(() => { if (id === run && mode === "pictures") { tellOcclude(true); finish(); } });
   void done.then(() => settled?.());
   return done;
 }

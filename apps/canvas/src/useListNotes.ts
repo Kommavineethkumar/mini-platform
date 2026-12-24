@@ -5,6 +5,7 @@
 // The board's paste goes to Mermaid first and to an outline (a mind map) next; this takes only what neither of them
 // takes, and nothing at all while the switch is off, so a paste behaves as before. A paste into a field, a shape's words
 // being edited or a dialog is left alone, and so is one on a board the person can only view.
+import { formatShortcut } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { mermaidKind } from "./graph/mermaid";
@@ -99,7 +100,7 @@ export function useListNotes(host: ListNotesHost): void {
       if (!h.ready || h.readOnly || !target?.()) return;
       const attempt = ++seq.n, at = spot(false), view = { ...h.viewport() };
       const current = () => attempt === seq.n && target();
-      const fail = () => { if (current()) live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false); };
+      const fail = () => { if (current()) live.current.say(`Could not read the clipboard here. Click the board and paste with ${formatShortcut("Mod+V")} instead.`, false); };
       if (!navigator.clipboard?.readText) { fail(); return; }
       navigator.clipboard.readText().then((text) => {
         if (!current()) return;

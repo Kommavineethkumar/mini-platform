@@ -51,12 +51,23 @@ it("offers the agent's own numbered choices, reads its own record when the host 
   expect(document.querySelector(".chat-text strong")?.textContent).toBe("changes");
   expect(document.querySelectorAll(".chat-text li").length).toBe(2);
   expect(document.body.textContent).not.toContain("from the screen");
-  expect(document.querySelector(".chat-tool summary")?.textContent).toContain("Bash(npm test)");
+  // A step with nothing to show is a plain row, not one that opens to nothing.
+  expect(document.querySelector(".chat-tool summary")).toBeNull();
+  expect(document.querySelector(".chat-tool .chat-toolname")?.textContent).toContain("Bash(npm test)");
 
   const buttons = [...document.querySelectorAll(".chat-ask button")] as HTMLButtonElement[];
   expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "Yes, and don’t ask again".replace("’", "'"), "No, tell Claude what to do", "See it in the terminal"]);
   await act(async () => { buttons[1].click(); });
   expect(type).toHaveBeenCalledWith("2");
+});
+
+it("does not show the numbered choices as something the person said", async () => {
+  await act(async () => {
+    render(<ChatView agent={agent} ended={false} style={{}} onTerminal={() => {}}
+      source={{ read: () => "> deploy it\n\n⏺ Bash(npm run deploy)\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n", type: () => {} }} />, document.body);
+  });
+  expect([...document.querySelectorAll(".chat-bubble")].map((b) => b.textContent)).toEqual(["deploy it"]);
+  expect([...document.querySelectorAll(".chat-ask button")].map((b) => b.textContent)).toEqual(["Yes", "No", "See it in the terminal"]);
 });
 
 it("copies a reply, and Up in an empty box brings back the last message", async () => {

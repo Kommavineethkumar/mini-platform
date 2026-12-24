@@ -253,14 +253,14 @@ pub fn link_json(src: &ReviewSource, l: &ReviewLink) -> Value {
 }
 
 /// The `externalReview` summary of an inbox row about `task`, when the task holds a linked review.
-pub fn summary_for_task(tx: &mut dyn Tx, task: &str) -> MiniResult<Option<Value>> {
+pub fn summary_for_task(tx: &mut Tx<'_>, task: &str) -> MiniResult<Option<Value>> {
     let Some(l) = tx.review_link_by_task(task)? else { return Ok(None) };
     let Some(src) = tx.review_source(&l.source_id)? else { return Ok(None) };
     Ok(Some(link_json(&src, &l)))
 }
 
 /// Minimal, read-only mirror for a task reviewer. The caller has already checked task access.
-pub fn completion_reference(tx: &mut dyn Tx, user: &User, project: Option<&str>, task: &str) -> MiniResult<Option<Value>> {
+pub fn completion_reference(tx: &mut Tx<'_>, user: &User, project: Option<&str>, task: &str) -> MiniResult<Option<Value>> {
     let Some(project) = project else { return Ok(None) };
     let Some(link) = tx.review_link_by_task(task)?.filter(|link| link.project_id == project) else { return Ok(None) };
     let Some(source) = tx.review_source(&link.source_id)?.filter(|source| source.project_id == project) else { return Ok(None) };
@@ -285,15 +285,15 @@ fn typed(code: ErrorCode, tag: &str, message: &str) -> MiniError {
     MiniError::new(code, message).with_detail(json!({"code": tag}))
 }
 
-fn must_project(tx: &mut dyn Tx, id: &str) -> MiniResult<crate::model::Project> {
+fn must_project(tx: &mut Tx<'_>, id: &str) -> MiniResult<crate::model::Project> {
     tx.project_by_id(id)?.ok_or_else(|| MiniError::not_found("Project not found."))
 }
 
-fn must_source(tx: &mut dyn Tx, id: &str) -> MiniResult<ReviewSource> {
+fn must_source(tx: &mut Tx<'_>, id: &str) -> MiniResult<ReviewSource> {
     tx.review_source(id)?.ok_or_else(|| MiniError::not_found("Review source not found."))
 }
 
-fn must_link(tx: &mut dyn Tx, id: &str) -> MiniResult<(ReviewLink, ReviewSource)> {
+fn must_link(tx: &mut Tx<'_>, id: &str) -> MiniResult<(ReviewLink, ReviewSource)> {
     let l = tx.review_link(id)?.ok_or_else(|| MiniError::not_found("Linked review not found."))?;
     let s = must_source(tx, &l.source_id)?;
     Ok((l, s))
@@ -312,7 +312,7 @@ fn item_ref(kind: &str, number: i64) -> String {
 }
 
 /// A live `task.*` event on the project's board (the inbox and the board refresh on `tasks`). Carries no provider payload.
-fn announce(tx: &mut dyn Tx, user: Option<&User>, l: &ReviewLink, src: &ReviewSource, what: &str) -> MiniResult<()> {
+fn announce(tx: &mut Tx<'_>, user: Option<&User>, l: &ReviewLink, src: &ReviewSource, what: &str) -> MiniResult<()> {
     let ws = tx.project_by_id(&l.project_id)?.map(|p| p.workspace_id);
     let detail = json!({"workspaceId": ws, "projectId": l.project_id, "linkId": l.id, "sourceId": src.id, "change": what,
                         "state": state_of(src, l)});
@@ -320,7 +320,7 @@ fn announce(tx: &mut dyn Tx, user: Option<&User>, l: &ReviewLink, src: &ReviewSo
 }
 
 /// The same, for every link of a source (its status changed).
-fn announce_source(tx: &mut dyn Tx, user: Option<&User>, src: &ReviewSource, what: &str) -> MiniResult<()> {
+fn announce_source(tx: &mut Tx<'_>, user: Option<&User>, src: &ReviewSource, what: &str) -> MiniResult<()> {
     for l in tx.review_links(&src.project_id)?.into_iter().filter(|l| l.source_id == src.id) {
         announce(tx, user, &l, src, what)?;
     }
@@ -354,7 +354,7 @@ pub struct SourceIn {
 }
 
 /// `POST /projects/{p}/review-sources`: project managers only. The secret is in the answer only when it was just made.
-pub fn connect_source(tx: &mut dyn Tx, user: &User, project: &str, input: SourceIn, now: i64) -> MiniResult<Value> {
+pub fn connect_source(tx: &mut Tx<'_>, user: &User, project: &str, input: SourceIn, now: i64) -> MiniResult<Value> {
     let p = must_project(tx, project)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(p.id.clone()))?;
     let provider = input.provider.as_deref().unwrap_or(PROVIDER).trim().to_string();
@@ -392,7 +392,7 @@ pub fn connect_source(tx: &mut dyn Tx, user: &User, project: &str, input: Source
 }
 
 /// `DELETE /review-sources/{id}`: the reviews and their last mirror stay; later deliveries are refused.
-pub fn disconnect_source(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> MiniResult<Value> {
+pub fn disconnect_source(tx: &mut Tx<'_>, user: &User, id: &str, now: i64) -> MiniResult<Value> {
     let s = must_source(tx, id)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(s.project_id.clone()))?;
     if s.status != "disconnected" {
@@ -406,7 +406,7 @@ pub fn disconnect_source(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> Mi
 
 /// `GET /projects/{p}/review-links`: the project's sources (never their secrets) and linked reviews, each with whether the
 /// caller may unlink it (`canUnlink`, the rule of [`unlink`]).
-pub fn list(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, project: &str) -> MiniResult<Value> {
     let p = must_project(tx, project)?;
     perm::require(tx, user, Perm::ReadTasks, &Target::Project(p.id.clone()))?;
     let sources = tx.review_sources(&p.id)?;
@@ -459,7 +459,7 @@ fn link_kind(input: &LinkIn) -> MiniResult<String> {
     Ok(kind)
 }
 
-fn link_source(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn) -> MiniResult<ReviewSource> {
+fn link_source(tx: &mut Tx<'_>, user: &User, project: &str, input: &LinkIn) -> MiniResult<ReviewSource> {
     let p = must_project(tx, project)?;
     perm::require(tx, user, Perm::WriteTasks, &Target::Project(p.id.clone()))?;
     let s = must_source(tx, &input.source_id)?;
@@ -478,7 +478,7 @@ fn source_usable(s: &ReviewSource) -> MiniResult<()> {
 }
 
 /// `POST /projects/{p}/review-links`, before the fetch.
-pub fn link_prepare(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn) -> MiniResult<Prepared> {
+pub fn link_prepare(tx: &mut Tx<'_>, user: &User, project: &str, input: &LinkIn) -> MiniResult<Prepared> {
     let kind = link_kind(input)?;
     if input.reviewer.as_deref().map(str::trim).unwrap_or_default().is_empty() {
         return Err(MiniError::invalid("Name the teammate who reviews it (reviewer, a user id)."));
@@ -492,7 +492,7 @@ pub fn link_prepare(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn)
 }
 
 /// `POST /projects/{p}/review-links`, after the fetch: one task and one link, or the existing link.
-pub fn link_commit(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn, fetched: Fetch, now: i64) -> MiniResult<Committed> {
+pub fn link_commit(tx: &mut Tx<'_>, user: &User, project: &str, input: &LinkIn, fetched: Fetch, now: i64) -> MiniResult<Committed> {
     let kind = link_kind(input)?;
     let s = link_source(tx, user, project, input)?;
     let iref = item_ref(&kind, input.number);
@@ -554,7 +554,7 @@ pub fn link_commit(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn, 
 
 // ---------------------------------------------------------------- refresh
 
-fn readable_link(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(ReviewLink, ReviewSource)> {
+fn readable_link(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(ReviewLink, ReviewSource)> {
     let (l, s) = must_link(tx, id)?;
     if !perm::can(tx, user, Perm::ReadTasks, &Target::Project(l.project_id.clone()))? {
         return Err(MiniError::not_found("Linked review not found."));
@@ -563,7 +563,7 @@ fn readable_link(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(ReviewLi
 }
 
 /// `POST /review-links/{id}/refresh`, before the fetch. A disconnected source is never read.
-pub fn refresh_prepare(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Prepared> {
+pub fn refresh_prepare(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Prepared> {
     let (l, s) = readable_link(tx, user, id)?;
     if s.status == "disconnected" {
         return Ok(Prepared::Done(json!({"link": link_json(&s, &l)})));
@@ -572,7 +572,7 @@ pub fn refresh_prepare(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Pre
 }
 
 /// `POST /review-links/{id}/refresh`, after the fetch. Never touches the task.
-pub fn refresh_commit(tx: &mut dyn Tx, user: &User, id: &str, fetched: Fetch, now: i64) -> MiniResult<Value> {
+pub fn refresh_commit(tx: &mut Tx<'_>, user: &User, id: &str, fetched: Fetch, now: i64) -> MiniResult<Value> {
     let (l, s) = readable_link(tx, user, id)?;
     if s.status == "disconnected" {
         return Ok(json!({"link": link_json(&s, &l)}));
@@ -618,7 +618,7 @@ pub fn refresh_commit(tx: &mut dyn Tx, user: &User, id: &str, fetched: Fetch, no
 // ---------------------------------------------------------------- unlink
 
 /// Who may unlink: a project manager, or the person who made the link while they can still add tasks to the project.
-fn may_unlink(tx: &mut dyn Tx, user: &User, l: &ReviewLink) -> MiniResult<bool> {
+fn may_unlink(tx: &mut Tx<'_>, user: &User, l: &ReviewLink) -> MiniResult<bool> {
     let target = Target::Project(l.project_id.clone());
     if perm::can(tx, user, Perm::ManageProject, &target)? {
         return Ok(true);
@@ -629,7 +629,7 @@ fn may_unlink(tx: &mut dyn Tx, user: &User, l: &ReviewLink) -> MiniResult<bool> 
 /// `DELETE /review-links/{id}`: removes the link and its mirror. The review task stays as an ordinary task (its title,
 /// notes, assignee, column and comments are Mini's and unchanged), so no work is lost. Later deliveries for the item are
 /// `ignored`; linking the item again makes a new review. Never reads the provider.
-pub fn unlink(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn unlink(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (l, s) = readable_link(tx, user, id)?;
     if !may_unlink(tx, user, &l)? {
         return Err(MiniError::forbidden("Only a project manager or the person who linked this item can unlink it."));
@@ -656,7 +656,7 @@ fn unsigned() -> MiniError {
 
 /// `POST /portal/v1/review-hooks/{sourceId}`. Order: find the source, check the signature over the raw body, refuse a
 /// disconnected source, record the delivery id (a second copy stops here), then apply.
-pub fn deliver(tx: &mut dyn Tx, source_id: &str, signature: Option<&str>, delivery: Option<&str>, body: &[u8], now: i64) -> MiniResult<Delivered> {
+pub fn deliver(tx: &mut Tx<'_>, source_id: &str, signature: Option<&str>, delivery: Option<&str>, body: &[u8], now: i64) -> MiniResult<Delivered> {
     let Some(s) = tx.review_source(source_id)? else { return Err(unsigned()) };
     let want = format!("sha256={}", hmac_sha256(s.secret.as_bytes(), body));
     let given = signature.unwrap_or_default().trim();

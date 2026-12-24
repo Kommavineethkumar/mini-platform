@@ -17,6 +17,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
+import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
   CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
@@ -41,6 +42,7 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
+import { withoutHandoff } from "./agentHandoff";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -161,6 +163,15 @@ export const runtime = signal<RuntimeSession>(createRuntime(selfWindowId(), "", 
 // ------------------------------------------------------------------ UI signals
 export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
+/** The row the palette opens at, by its id (`launch:<app>/<command>`, `own:<id>` …), when `launcher.open` named one. Gone once it closes. */
+export const paletteRow = signal<string | null>(null);
+/** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
+export const palettePress = signal<string | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; } });
+/** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
+export function pressLauncherRow(row: string): void {
+  batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
+}
 /**
  * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
@@ -242,6 +253,16 @@ export const sidebarMode = computed<SidebarMode>(() => {
   if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
   return sidebarCollapsed.value ? "rail" : "full";
 });
+/** The window has room for the sidebar beside the page: the ordinary shell, and wide enough that it would not fold on its own. */
+export const sidebarCanDock = computed(() => layoutMode.value === "shell" && !phoneMode.value && winW.value >= 1100);
+/** Keep the sidebar beside the page again, from wherever it is: hidden, folded, or floating over the page. */
+export function dockSidebar() {
+  batch(() => {
+    sidebarHidden.value = false;
+    sidebarCollapsed.value = false;
+    sidebarSheet.value = false;
+  });
+}
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 /** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
@@ -842,6 +863,8 @@ export interface OpenRequest {
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
+  /** Bring back this hidden view of the app rather than the one used last (state/frames.ts `isParked`). Ignored when it is gone. */
+  back?: string;
 }
 
 let switchSeq = 0;
@@ -1016,10 +1039,12 @@ export function openView(req: OpenRequest): string | null {
     req = { ...req, params: { fresh: true } };
   }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
-  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
+  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!, req.back) : undefined;
+  // One view of several asked for by name comes back as itself, also while another view of the app is on screen.
+  const named = !!reuse && reuse === req.back;
   const r = lOpen(
     layout.value,
-    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
+    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
     { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
   );
   if (!r.id) return null;
@@ -1048,7 +1073,21 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
  */
 export function deliverParams(itemId: string, params: unknown) {
   const ctx = frameById(itemId);
-  if (ctx?.ready) post(ctx, viewParamsCommand(params));
+  if (!ctx?.ready) return;
+  post(ctx, viewParamsCommand(params));
+  handoffTaken(itemId, params);
+}
+
+/** The frame of `itemId` has `params`: a question handed to the Agent in them leaves the pane (state/agentHandoff.ts). */
+export function handoffTaken(itemId: string, params: unknown) {
+  const l = layout.peek();
+  const it = findItem(l, itemId);
+  // Something newer was handed over since: that one stays until the frame has it.
+  if (!it || it.params !== params) return;
+  const rest = withoutHandoff(it.appId, params);
+  if (rest === params) return;
+  layout.value = { ...l, items: l.items.map((x) => (x === it ? { ...x, params: rest } : x)) };
+  scheduleSave();
 }
 
 export const popParamsOverride = signal<{ seq: number; params: unknown } | null>(null);
@@ -1172,7 +1211,7 @@ export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
   if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
-  hooks.framesClosed(r.closed);
+  viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
 export function closeApp(appId: string) {
@@ -1182,7 +1221,7 @@ export function closeApp(appId: string) {
   batch(() => {
     islands.value = applyIsland(islands.value, { appId, state: "rest" });
     hiddenFrames.value = hiddenFrames.value.filter((h) => h.appId !== appId);
-    hooks.framesClosed(closed, appId);
+    viewsClosed(closed, appId);
     commit(l, closed);
   });
   // The views are gone; now the host ends what the app is still doing (worker calls, terminals) and revokes its tokens.
@@ -1198,7 +1237,7 @@ export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
 export function setMode(mode: Mode) {
-  const r = lSetMode(layout.value, mode);
+  const r = lSetMode(layout.value, mode, focusedId.peek());
   commit(r.layout, r.closed);
 }
 /** A swap must not put the displaced view in a slot it does not declare. */
@@ -1285,6 +1324,19 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/**
+ * Show the home page (docs/design/home.md): the panes and the dock go out of sight, as when another app opens over them, so every
+ * app stays open and its row brings it back as it was left. Undoable. False when the page is already all there is.
+ */
+export function goHome(): boolean {
+  const l = layout.value;
+  const stays = (i: ViewItem) => i.slot === "sidebar-panel";
+  const away = l.items.filter((i) => !stays(i));
+  if (isRuntimeWindow || !away.length) return false;
+  recordLayout();
+  commit({ ...l, mode: 1, items: l.items.filter(stays) }, away, null);
+  return true;
+}
 /** True when "Restore default layout" would change nothing: the arrangement is already the default. */
 export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
@@ -1295,7 +1347,7 @@ export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [
   const clean = prune(next, i => !isTeamFrameReader(i.appId, i.viewId));
   const dropped = closed.filter(i => !isTeamFrameReader(i.appId, i.viewId));
   recordLayout();
-  if (dropped.length) hooks.framesClosed(dropped);
+  if (dropped.length) viewsClosed(dropped);
   commit(clean, dropped, clean !== next && focus && !findItem(clean, focus) ? undefined : focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
@@ -1308,7 +1360,7 @@ export function presetLayout(p: Preset) {
   const r = applyPreset(layout.value, p, focusedId.value);
   if (r.layout === layout.value) return;
   recordLayout();
-  if (r.closed.length) hooks.framesClosed(r.closed);
+  if (r.closed.length) viewsClosed(r.closed);
   commit(r.layout, r.closed, r.id);
 }
 export function dockSpan(span: "first" | "all") { commit(setDockSpan(layout.value, span)); }
@@ -1402,7 +1454,7 @@ function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
   for (const f of paneMoves.left) f(still);
-  hooks.framesClosed(still);
+  viewsClosed(still);
   batch(() => {
     const t = { ...titles.value };
     for (const i of still) delete t[i.id];
@@ -1704,6 +1756,7 @@ function appsIn(context: Context | undefined): Promise<ShellApp[]> {
 
 function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
+  noteAppIcons(list);
   apps.value = list;
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
@@ -2090,10 +2143,16 @@ export function closeIncomingReview(id: string, forget = false) {
 // ------------------------------------------------------------------ events
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
-  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined;
+  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
   openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
   openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+/** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
+export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
+function viewsClosed(items: ViewItem[], appId?: string): void {
+  hooks.framesClosed(items, appId);
+  for (const t of closedTaps) t(items, appId);
+}
 const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
@@ -2101,6 +2160,13 @@ function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   debounced[key] = setTimeout(() => { fn().catch((e) => console.warn(`[mini] ${key} failed`, e)); }, ms);
 }
 const s = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+/** Is a "show this" event for the shell of this computer or this Relay session? */
+function shownHere(ev: MiniEvent): boolean {
+  const theirs = s(ev.relaySession) ?? null, mine = relaySessionId.value;
+  if (mine === null) return theirs === null;
+  return theirs !== null ? theirs === mine : relayFollowHostApps.value;
+}
 
 /** Extra listeners for host events (the core sidebar listens for `sidebar.changed`, state/sidebar.ts). */
 export const eventTaps = new Set<(ev: MiniEvent) => void>();
@@ -2166,13 +2232,7 @@ export function handleEvent(ev: MiniEvent) {
     case "view.open": {
       const appId = s(ev.appId);
       if (!appId || isTeamFrameReader(appId, s(ev.viewId) ?? (ev.type === "view.open" ? s(ev.view) : undefined))) break;
-      const evRelay = s(ev.relaySession) ?? null;
-      const myRelay = relaySessionId.value;
-      if (myRelay === null) {
-        if (evRelay !== null) break;
-      } else if (evRelay !== null ? evRelay !== myRelay : !relayFollowHostApps.value) {
-        break;
-      }
+      if (!shownHere(ev)) break;
       if (ev.type === "view.open.here") {
         const expected = parseOpenContext(ev.context);
         const app = appById.value.get(appId), viewId = s(ev.viewId);
@@ -2205,6 +2265,13 @@ export function handleEvent(ev: MiniEvent) {
       // this event): refresh once before deciding it is unavailable.
       else if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
       else openView(req);
+      break;
+    }
+    // An app or an agent shows the launcher (CONTRACT § 3.17): in the window that would open a view, and nothing runs.
+    case "launcher.open": {
+      if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+      batch(() => { openWorkspaceSearch(s(ev.query) ?? ""); paletteRow.value = s(ev.row) ?? null; });
       break;
     }
     case "badge": {
@@ -2314,6 +2381,7 @@ export async function initAuxiliary() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     motionSync.sync(settings);
     syncAppearance(settings);
+    noteAppIcons(appList);
     apps.value = appList;
     boot.value = { state: "ready" };
   } catch (e) {
@@ -2322,11 +2390,40 @@ export async function initAuxiliary() {
   }
 }
 
+let sizeWatched = false;
+/**
+ * Follow the window's size from the first moment of the load, and read it again now. The desktop window is built hidden
+ * and small and takes its saved size while the shell loads: a change that came before anyone listened would leave a wide
+ * window treated as a narrow one, with no sidebar and one pane, until the next resize.
+ */
+function watchWindowSize() {
+  const applySize = () => batch(() => {
+    winW.value = window.innerWidth;
+    winH.value = window.innerHeight;
+  });
+  applySize();
+  if (sizeWatched) return;
+  sizeWatched = true;
+  let resizeRaf = 0;
+  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener("resize", () => {
+    const shellEl = document.querySelector(".shell");
+    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
+    clearTimeout(resizeEndTimer);
+    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
+    if (resizeRaf) return;
+    const applyResize = () => { resizeRaf = 0; applySize(); };
+    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
+    else applyResize();
+  });
+}
+
 let started = false;
 export async function init() {
   if (isAuxiliaryWindow) { await initAuxiliary(); return; }
   if (started) return;
   started = true;
+  watchWindowSize();
   try {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
@@ -2396,24 +2493,6 @@ export async function init() {
     },
   });
 
-  let resizeRaf = 0;
-  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
-  window.addEventListener("resize", () => {
-    const shellEl = document.querySelector(".shell");
-    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
-    clearTimeout(resizeEndTimer);
-    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
-    if (resizeRaf) return;
-    const applyResize = () => {
-      resizeRaf = 0;
-      batch(() => {
-        winW.value = window.innerWidth;
-        winH.value = window.innerHeight;
-      });
-    };
-    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
-    else applyResize();
-  });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these

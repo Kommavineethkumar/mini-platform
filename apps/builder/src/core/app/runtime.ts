@@ -24,7 +24,12 @@
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
 
+import { printBootSource } from "./print";
+import { jobBootSource } from "./jobs";
+import { toolBootSource } from "./tools";
+import { linkBootSource, type OpenAnswer } from "./links";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
+import { RECORD_PREFIX, type RecordStore } from "./records";
 import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
@@ -41,6 +46,16 @@ import { reachBootSource } from "./reach";
 /** What the shim talks to: the installed page's `cap()` or `__mb.memory(seed)`. */
 export interface AppHost {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** Calls `fn` with the keys of the app's own storage that changed, by whom ever; null when some may have been missed. */
+  watch?(fn: (keys: string[] | null) => void): void;
+  /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
+  moveTime?(trigger: string, at: string | null): Promise<unknown>;
+  /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
+  share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  /** For an app whose records can be shared: answers its actions that need the page. */
+  onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
+  /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
+  open?(url: string): Promise<OpenAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -60,6 +75,8 @@ export interface AppStorageErrorMessage {
 
 interface BootConfig {
   prefix: string;
+  /** Prefix of the keys records are kept under (records.ts). */
+  records: string;
   limit: number;
   flushMs: number;
   batch: number;
@@ -68,10 +85,11 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
-  const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
-  // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`.
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}`;
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
+  // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -135,6 +153,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
+  let refresh: (keys: string[]) => Promise<void> = async () => {};
   const session = storage(new Map());
 
   const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
@@ -174,6 +193,16 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         post({ type: "app-storage-error", message: `Could not save: ${e instanceof Error ? e.message : String(e)}` });
       }
     };
+    // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
+    refresh = async (keys) => {
+      for (const key of keys) {
+        const res = (await host?.cap("storage.kv", "getPrefix", { prefix: config.prefix + key, limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
+        const row = (res?.entries ?? []).find((r) => r?.key === config.prefix + key);
+        if (sets.has(key) || dels.has(key)) continue;
+        if (row) values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
+        else values.delete(key);
+      }
+    };
     local = storage(
       values,
       (k, v) => {
@@ -207,14 +236,20 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     return local;
   };
 
-  const memory = (seed?: Record<string, unknown>) => {
+  // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
+  const own = (key: string) => key.startsWith(config.records);
+  const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string) => string | undefined) => {
     const data = new Map<string, unknown>();
-    for (const [k, v] of Object.entries(seed ?? {})) data.set(config.prefix + k, v);
+    for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);
     return Object.freeze({
       async cap(capability: string, op: string, args: Record<string, unknown>) {
         // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words
         // (`PREVIEW_NOTES` for the declared uses); another app's data is refused with its own sentence.
-        if (capability === "actions.invoke") throw new Error("Other apps' data shows once this app is installed in Mini.");
+        if (capability === "actions.invoke") {
+          const sample = sampleUse?.(String(args.action));
+          if (sample !== undefined) return { output: JSON.parse(sample) as unknown };
+          throw new Error("Other apps' data shows once this app is installed in Mini.");
+        }
         if (capability !== "storage.kv" && Object.hasOwn(config.notes, capability)) throw new Error(config.notes[capability]);
         if (capability !== "storage.kv") return { ok: true };
         if (op === "getPrefix") {
@@ -229,7 +264,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       /** What the app has saved, keyed as the app named it. The smoke run samples fixtures from it. */
       dump() {
         const out: Record<string, unknown> = {};
-        for (const [k, v] of data) if (k.startsWith(config.prefix)) out[k.slice(config.prefix.length)] = v;
+        for (const [k, v] of data) {
+          if (k.startsWith(config.prefix)) out[k.slice(config.prefix.length)] = v;
+          else if (own(k)) out[k] = v;
+        }
         return out;
       },
     });
@@ -300,6 +338,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
     await ready;
+    // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
+    for (const first of before) await first(host).catch(() => undefined);
     patch();
     const h = host;
     type ReachApi = {
@@ -375,7 +415,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       const extra: Record<string, unknown> = {};
       for (const plug of plugs) {
         try {
-          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err))));
+          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err)), () => given as Record<string, unknown>));
         } catch {
           // A plug that fails adds nothing; the app still runs.
         }
@@ -390,10 +430,14 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   };
 
   // Extensions to `mini`, registered before the app's script runs and called once, when it starts.
-  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void) => Record<string, unknown>;
+  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const plugs: Plug[] = [];
-  const plug = (fn: Plug) => {
+  const before: Array<(host: unknown) => Promise<void>> = [];
+  const saves: Array<() => Promise<void>> = [];
+  const plug = (fn: Plug, first?: (host: unknown) => Promise<void>, save?: () => Promise<void>) => {
+    if (typeof save === "function") saves.push(save);
     if (typeof fn === "function") plugs.push(fn);
+    if (typeof first === "function") before.push(first);
   };
 
   const onHide = () => void flush();
@@ -404,6 +448,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   // A generated app stays on its one screen: it may not open another window, which would also be a way to send what it
   // holds to a website nobody allowed. The checks refuse the plain forms (check.ts); this stops the rest in this realm.
+  // `mini.open` (links.ts) does not use it: Mini's own dialog asks the person and Mini opens the address.
   try {
     Object.defineProperty(win, "open", { value: () => null, configurable: false, writable: false });
   } catch {
@@ -411,7 +456,15 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   }
 
   Object.defineProperty(win, "__mb", {
-    value: Object.freeze({ kv, memory, start, flush: () => flush(), errors, plug }),
+    value: Object.freeze({
+      kv,
+      memory,
+      start,
+      flush: () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined),
+      refresh: (keys: string[]) => refresh(keys),
+      errors,
+      plug,
+    }),
     configurable: false,
     writable: false,
   });

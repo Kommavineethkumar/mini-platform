@@ -1,0 +1,31 @@
+// Schedule's own Labs switches, read from the app's settings (manifest.json) and followed live by App.tsx. The River keeps its
+// own reader (river.ts). Every switch starts off, and anything but a plain `true` reads as off.
+export interface Labs {
+  /** "Find a time" (findTime.ts). */
+  findTime: boolean;
+  /** "Hold focus time" (holdFocus.ts). */
+  holdFocus: boolean;
+  /** "Second clock" (secondClock.ts). */
+  secondClock: boolean;
+  /** "Type an event" (typeEvent.ts). */
+  typeEvent: boolean;
+  /** "How full each day is" (dayLoad.ts). */
+  dayLoad: boolean;
+  /** "End a little early" (endEarly.ts). */
+  endEarly: boolean;
+  /** "Share when you are free" (shareFree.ts). */
+  shareFree: boolean;
+  /** "Everyone's day" (everyonesDay.ts). */
+  everyonesDay: boolean;
+}
+
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false };
+
+export function labsOf(settings: unknown): Labs {
+  const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
+  return {
+    findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
+    typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
+    shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true,
+  };
+}

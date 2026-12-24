@@ -10,6 +10,7 @@ import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, 
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtTime } from "../util";
 import type { Webhook } from "../types";
+import { Rows } from "../moves";
 
 // ---------------------------------------------------------------- single sign-on (OIDC)
 
@@ -132,12 +133,12 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
     );
   }
   return (
-    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
+    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data?.length ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every entry in Activity is sent to your security tool as it happens, signed (JSON with HMAC-SHA256) and retried if it fails. Secret values are never included.</div>
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="send" title="No webhooks" sub="Add your security tool's address to send it the activity log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>
         {(list) => (
-          <ul class="portal-list" aria-label="Audit webhooks">
+          <Rows keys={(list ?? []).map((w) => w.id)} layout={log ?? ""} class="portal-list" aria-label="Audit webhooks">
             {(list ?? []).map((w) => (
               <li key={w.id} class="portal-row" style={{ flexWrap: "wrap" }}>
                 <div style={{ flex: "1 1 220px", minWidth: 0 }}>
@@ -157,7 +158,7 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
                 {editable && log === w.id && <DeliveryLog org={org} webhook={w} gen={logGen} />}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       </Async>
       {adding && <AddWebhook org={org} onClose={() => setAdding(false)} onAdded={async (url, sec) => { setAdding(false); if (sec) setSecret({ url, secret: sec }); await res.reload(); }} />}

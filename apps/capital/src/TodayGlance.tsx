@@ -53,5 +53,5 @@ export function TodaySoFar({ hours }: { hours: Row[] }) {
     navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
   };
   return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}
-    <button type="button" class="so-far-copy" onClick={copy} aria-live="polite">{copied ? "Copied" : "Copy today's summary"}</button></p>;
+    <button type="button" class="so-far-copy" onClick={copy}>{copied ? "Copied" : "Copy today's summary"}</button><span class="sr-only" role="status">{copied ? "Today's summary copied." : ""}</span></p>;
 }

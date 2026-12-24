@@ -14,7 +14,7 @@ export const PINNED_GROUP_KEY = "bar:pinned";
 export const PIN_MATCH_MIN = 45;
 
 /** Rows that are the same thing every time they are listed: commands, pages, apps, views and actions. */
-const PINNABLE = ["action:", "app:", "view:", "command:", "page:"];
+const PINNABLE = ["action:", "app:", "view:", "command:", "page:", "launch:", "own:"];
 export const isPinnable = (item: PaletteItem | undefined): boolean => !!item && PINNABLE.some((p) => item.id.startsWith(p));
 
 function read(): string[] {
@@ -33,6 +33,12 @@ export function reloadPalettePins(): void { palettePins.value = read(); }
 function write(next: string[]): void {
   palettePins.value = next;
   try { localStorage.setItem(PINS_KEY, JSON.stringify(next)); } catch { /* private mode: kept for this session */ }
+}
+
+/** The pins as the launcher's setting has them (state/launcherSettings.ts). */
+export function replacePalettePins(ids: readonly string[]): void {
+  const next = ids.filter((x) => PINNABLE.some((p) => x.startsWith(p))).slice(0, PIN_CAP);
+  if (next.join("\n") !== palettePins.peek().join("\n")) write(next);
 }
 
 /** Pin or unpin `id`. Returns whether it is pinned now. */

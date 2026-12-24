@@ -1,16 +1,18 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
-import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
+import { tidyPath } from "@mini/kit/src/nativePath";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
 import type { WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
 import { seedNote } from "../core/worktree-config";
-import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
+import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, isNotRepo, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
 import { openInEditor } from "./common";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
+import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
 import { ReviewNotes } from "./ReviewNotesList";
 import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
@@ -108,6 +110,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const currentScope = useRef<ChangeScope>("unstaged");
   const [data, setData] = useState<{ status: GitStatus; diff: GitDiff } | null>(null);
   const [error, setError] = useState("");
+  const [noRepo, setNoRepo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
@@ -163,7 +166,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     try {
       const result = await c.gitChanges(scope, target);
       if (request !== generation.current) return;
-      setData(result); setError("");
+      setData(result); setError(""); setNoRepo(false);
       // One patch per file and scope with notes, however many notes it has.
       const noted = new Map(reviewNoteQueues.get(queueKey).map((n) => [patchKey(n), n]));
       const hashes = new Map(await Promise.all([...noted].map(async ([key, n]): Promise<[string, string | null]> => {
@@ -172,7 +175,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       })));
       if (request !== generation.current) return;
       editNotes((all) => applyStale(all, hashes));
-    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setData(null); }
+    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setNoRepo(isNotRepo(e)); setData(null); }
     setBusy(false);
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
@@ -283,11 +286,39 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const canCommitWith = (all: boolean) => (scope === "staged" && files.length > 0) || (all && (counts.unstaged > 0 || counts.staged > 0));
   const canCommit = canCommitWith(commitAll);
 
-  return (
+  // The two questions show under the list, away from the button that asked: the keyboard goes to Cancel, and back when it is answered.
+  const pane = useRef<HTMLDivElement>(null);
+  const askedFrom = useRef<{ button: Element; at: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!discard && !removing) return;
+    const button = document.activeElement ?? document.body;
+    askedFrom.current = { button, at: [...pane.current?.querySelectorAll(".ag-change") ?? []].findIndex((r) => r.contains(button)) };
+    pane.current?.querySelector<HTMLElement>(".ag-changes-confirm button")?.focus();
+  }, [discard, removing?.token]);
+  // Every read of git draws the rows anew, and a staged file leaves the list: the keyboard stays on its file, or the next one.
+  useKeepFocus(pane, ({ gone, at }) => {
+    const all = (sel: string) => [...pane.current?.querySelectorAll<HTMLElement>(sel) ?? []];
+    const asked = gone.closest(".ag-changes-confirm") ? askedFrom.current : null;
+    if (asked?.button instanceof HTMLButtonElement && asked.button.isConnected && !asked.button.disabled) return asked.button;
+    const names = all(".ag-change-name");
+    const file = (asked?.button ?? gone).closest(".ag-change")?.querySelector<HTMLElement>(".ag-change-name")?.title;
+    return names.find((n) => n.title === file) ?? names[Math.min(asked?.at ?? at, names.length - 1)]
+      ?? all(".ag-worktree-box button").find((b) => b.textContent?.startsWith("Remove worktree")) ?? all('.ag-changes-scope [aria-pressed="true"]')[0];
+  }, { rows: ".ag-change", only: ".ag-change, .ag-changes-sum, .ag-changes-confirm" });
+  const onEscape = (cancel: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
+
+  // A folder with no repository has no branch and nothing to stage: say so once, with the one thing left to do.
+  if (noRepo && !wt && !notes.length) return (
     <div class="ag-changes" aria-label="Changes in the repository">
+      <EmptyPanel size="compact" icon="branch" title="This folder keeps no history" body="It is not a git repository, so there is nothing to compare. The files a run wrote still show below."
+        secondary={{ label: "Check again", icon: "refresh", disabled: busy, onClick: refresh }} />
+    </div>
+  );
+  return (
+    <div ref={pane} class="ag-changes" aria-label="Changes in the repository">
       <div class="ag-changes-head">
         <Icon name="branch" size={13} />
-        <span class="ag-changes-where" title={wt?.path ?? st?.repo}>
+        <span class="ag-changes-where" title={tidyPath(wt?.path ?? st?.repo ?? "") || undefined}>
           <b>{st?.branch ?? wt?.branch ?? "—"}</b>
           <span class="muted">{wt ? ` · worktree ${shortPath(wt.path)}` : st?.repo ? ` · ${shortPath(st.repo)}` : ""}</span>
         </span>
@@ -338,12 +369,12 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
                   }
                 }}
-                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`, undefined, undefined, chatKinFrom(s.conv, s.runs))} />
+                onOpen={() => openInEditor(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), undefined, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
+            <div class="ag-changes-confirm" role="alertdialog" onKeyDown={onEscape(() => setDiscard(null))} aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
               <span>{discard.file.state === "untracked" ? `Delete the new file ${shownMasked(discard.file.path)}?` : `Throw away the changes to ${shownMasked(discard.file.path)}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
               <Button size="sm" onClick={() => { if (activeDiscard.current === discard) setDiscard(null); }}>Cancel</Button>
@@ -396,7 +427,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       {note && <div class="muted" role="status">{note}</div>}
       {wt && (
         <div class="ag-worktree-box">
-          <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
+          <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{tidyPath(wt.path)}</span></div>
           {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
           {wt.setup && conv && <WorktreeSetup key={wt.setup.taskId} c={c} convId={conv.id} setup={wt.setup} />}
           {wt.base && conv && (
@@ -420,7 +451,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
               }
             }}>Remove worktree…</Button>
           ) : (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
+            <div class="ag-changes-confirm" role="alertdialog" onKeyDown={onEscape(() => setRemoving(null))} aria-label="Remove the worktree">
               <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
               <Checkbox checked={removing.deleteBranch} onChange={(on) => {
                 const review = activeRemoval.current;

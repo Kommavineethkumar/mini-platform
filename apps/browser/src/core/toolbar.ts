@@ -5,14 +5,12 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
+import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
-/** The `toolbar.item` id the band sends for a press on the lens ring: the Engine options item, which opens the lens while it is on. */
-export const LENS_ITEM = "engine";
 /** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
 export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
@@ -78,9 +76,6 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
-  /** Engine as a lens (Labs) is on and this is a web page (src/lens.ts `lensView`): which engine draws it and the ring's sentence.
-   *  The band rings the address pill while it carries the bar; a press sends the Engine options item, which opens the lens. */
-  lens?: { kind: "builtin" | "webkit" | "chromium"; name: string; label: string; site: boolean };
   /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
    *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
   extHole?: { label: string; filled?: string };
@@ -100,7 +95,6 @@ const MENU_NEW_TAB_ITEM: ToolbarItem = { id: "menu:newTab", name: "New tab", tit
 const MENU_NEW_PRIVATE: ToolbarMenuEntry = { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" };
 const MENU_REOPEN_ENABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T" };
 const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: true };
-const MENU_SEP_1: ToolbarMenuEntry = { id: "s1", kind: "sep" };
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
@@ -110,9 +104,9 @@ const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page�
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
-const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
+const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
@@ -124,11 +118,11 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
-  { id: "page:speak", label: "Read selection aloud", icon: "play" },
+  { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
-const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "code", shortcut: "Mod+Shift+C" };
-const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
+const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
+const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -152,7 +146,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
       name: "Profile",
       title: `Profile: ${i.identity.label}`.slice(0, 120),
       icon: IDENTITY_ICON[i.identity.kind] ?? "user",
-      default: i.identity.kind === "personal" ? "menu" : "band",
+      // A private tab already says so in the address field, so its chip waits in the menu rather than saying it twice.
+      default: i.identity.kind === "personal" || i.identity.kind === "private" ? "menu" : "band",
       text: i.identity.label.slice(0, 16),
       shortcut: "Mod+Alt+P",
     });
@@ -200,19 +195,21 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
   const m: ToolbarMenuEntry[] = [
     MENU_NEW_PRIVATE,
-    MENU_SEP_1,
     MENU_HISTORY,
     MENU_BOOKMARKS,
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
-  m.push(MENU_FIND, MENU_COPY_LINK, MENU_SEP_7);
+  m.push(MENU_FIND);
+  // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
+  if (i.web) m.push(MENU_COPY_LINK);
+  m.push(MENU_SEP_7);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
-  m.push(MENU_OPEN_SYSTEM);
-  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "download", shortcut: "Mod+P" });
+  if (i.web) m.push(MENU_OPEN_SYSTEM);
+  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
@@ -271,18 +268,12 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.hostedTabs) state.hostedTabs = true;
   if (i.tabStrip) state.tabStrip = i.tabStrip;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
-  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
+  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: lookAgainTitle(), dot: true };
   // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.
   const ch = i.changes;
   if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {
     state.changes = { id: LOOK_AGAIN_CHANGES_ITEM, label: ch.label, count: Math.min(9999, Math.round(ch.count)) };
     if (ch.open) state.changes.open = true;
-  }
-  // The lens ring: where the Browser's own address field would wear it (a web page), loading or not, since the engine is known.
-  const lens = i.lens;
-  if (lens && i.web && lens.name.trim() && lens.label.trim()) {
-    state.lens = { id: LENS_ITEM, kind: lens.kind, name: lens.name, label: lens.label };
-    if (lens.site) state.lens.site = true;
   }
   return state;
 }

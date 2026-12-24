@@ -1,6 +1,11 @@
 // Live board: the doc. Built from the run's plan or checklist, changed by `board_draw`, and rendered for Canvas.
 import type { PlanArtifact, TodoItem } from "../types";
+import { currentStep } from "./current";
+import type { BoardKit } from "@mini/boardkit";
+import { drawPicture, type Drawer } from "./picture";
 import { MAX_DETAIL_LINES, MAX_NOTES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT, type LiveBoardDoc, type LiveBoardState, type LiveBoardStep, type StepStatus } from "./types";
+
+export { currentStep };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** Ids are 1 to 64 of these characters: what Canvas takes as a key (spec 10.3). */
@@ -80,11 +85,12 @@ function pruneRefs(doc: LiveBoardDoc): void {
 const lines = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.map((l) => clip(l)).filter(Boolean).slice(0, MAX_DETAIL_LINES) : undefined);
 
 /**
- * `board_draw`: add, change, reorder or remove steps, post ideas and "noticed" items, link to other tasks' frames, move the
+ * `board_draw`: draw the picture or change it (`board`), add, change, reorder or remove steps, post ideas and "noticed" items, link to other tasks' frames, move the
  * cursor. Steps are matched by id: a known id is changed, a new one is added (it needs text). Returns what changed, or an error.
  */
-export function applyDraw(state: LiveBoardState, raw: unknown, newId: (prefix: string) => string): { changed: string[] } | { error: string } {
-  if (!isRecord(raw)) return { error: "Provide an object." };
+export function applyDraw(state: LiveBoardState, input: unknown, newId: (prefix: string) => string, by: Drawer = { run: state.doc.task, now: Date.now() }, kit?: BoardKit): { changed: string[]; fixed?: string[]; scene?: string } | { error: string } {
+  if (!isRecord(input)) return { error: "Provide an object." };
+  let raw = input;
   const doc: LiveBoardDoc = structuredClone(state.doc);
   const origin = { ...state.origin };
   const changed: string[] = [];
@@ -93,6 +99,15 @@ export function applyDraw(state: LiveBoardState, raw: unknown, newId: (prefix: s
     if (!title) return { error: "title must be text." };
     doc.title = title;
     changed.push("title");
+  }
+  let fixed: string[] = [], scene: string | undefined;
+  if (raw.board !== undefined) {
+    const drawn = drawPicture(doc, raw.board, by, kit);
+    if ("error" in drawn) return drawn;
+    fixed = drawn.fixed;
+    scene = drawn.scene;
+    changed.push("picture");
+    if (drawn.steps.length) raw = { ...raw, steps: [...drawn.steps, ...(Array.isArray(raw.steps) ? raw.steps : [])] };
   }
   if (raw.steps !== undefined) {
     if (!Array.isArray(raw.steps)) return { error: "steps must be a list." };
@@ -189,10 +204,10 @@ export function applyDraw(state: LiveBoardState, raw: unknown, newId: (prefix: s
   for (const s of doc.steps) for (const a of s.after ?? []) if (!ids.has(a) || a === s.id) return { error: `Step ${s.id} follows ${a}, which is not another step on the board.` };
   for (const l of doc.links ?? []) if (!ids.has(l.from)) return { error: `A link starts at ${l.from}, which is not a step on the board.` };
   if (doc.focus && !ids.has(doc.focus)) return { error: `There is no step ${doc.focus} to put the cursor on.` };
-  if (!changed.length) return { error: "Nothing to draw: give steps, order, ideas, noticed, links, focus or title." };
+  if (!changed.length) return { error: "Nothing to draw: give board, steps, order, ideas, noticed, links, focus or title." };
   state.doc = doc;
   state.origin = origin;
-  return { changed };
+  return { changed, ...(fixed.length ? { fixed } : {}), ...(scene ? { scene } : {}) };
 }
 
 /** Pin a note to a step or an edit. */
@@ -200,12 +215,6 @@ export function addNote(doc: LiveBoardDoc, note: { id: string; on: string; text:
   const text = clip(note.text, 500);
   if (!text) return;
   doc.notes = [...(doc.notes ?? []).filter((n) => n.id !== note.id), { ...note, text }].slice(-MAX_NOTES);
-}
-
-/** The step the Agent is on: where the cursor was put, else the first step under way. */
-export function currentStep(doc: LiveBoardDoc): string | undefined {
-  if (doc.focus && doc.steps.some((s) => s.id === doc.focus)) return doc.focus;
-  return doc.steps.find((s) => s.status === "doing")?.id;
 }
 
 /**

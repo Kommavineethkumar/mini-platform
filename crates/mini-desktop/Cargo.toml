@@ -35,6 +35,10 @@ tray-icon = { version = "0.26", default-features = false }
 # Same version wry/tao already use (gtk 0.18.2 in Cargo.lock).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+# Hands an XDG activation token to GDK on a second launch; tao already links it.
+gdkwayland-sys = "0.18"
+# The X server's time, for a window the person just asked for; tao links it too.
+gdkx11-sys = "0.18"
 tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 # `webkit_web_view_get_snapshot` for occlusion and `capture`: the exact version wry already links (Cargo.lock).
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
@@ -100,7 +104,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 # Liquid Glass: the wallpaper layer, actionless panel moves, the reflection overlays (rim, sheen) and shadows, and the
 # wallpaper bloom filter. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CAMediaTimingFunction", "CATransaction", "CAGradientLayer", "CAShapeLayer", "CAAnimation", "CAMediaTiming", "CABase", "CATransform3D", "objc2-core-foundation", "objc2-core-graphics"] }
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor", "CGPath"] }
+# CGWindow: only the two calls that ask macOS whether Mini may record the screen (screen_picture.rs).
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor", "CGPath", "CGWindow"] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIFilter"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -132,9 +137,13 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  # The part of a screen the taskbar leaves free, for the menu bar window (GetMonitorInfoW)
+  "Win32_Graphics_Gdi",
   "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_Console",
+  # Battery saver, under which the notification-area icon stays still (GetSystemPowerStatus)
+  "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",

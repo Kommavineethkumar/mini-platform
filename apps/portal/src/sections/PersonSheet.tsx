@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Section, Select, Sheet } from "@mini/kit";
 import * as api from "../portal";
-import { toast } from "../kitx";
+import { Avatar, toast } from "../kitx";
 import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL } from "../perms";
 import { useSession } from "../session";
@@ -87,8 +87,8 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const close = () => leave(onClose);
   const link = (p: Person) => <button type="button" class="portal-linkbtn" onClick={() => leave(() => onOpen(p))}>{p.name}</button>;
   return (
-    <Sheet title={person.name} sub={[person.title, person.role ? ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role : null].filter(Boolean).join(" · ")} width={460} onClose={close}
-      footer={mayTitle ? <><span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : person.name}</Button></> : <Button onClick={close}>Close</Button>}>
+    <Sheet title={<span class="pt-sheet-who"><Avatar name={person.name} size={28} />{person.name}</span>} label={person.name} sub={[person.title, person.role ? ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role : null].filter(Boolean).join(" · ")} width={460} onClose={close}
+      footer={mayTitle ? <><span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : "changes"}</Button></> : <Button onClick={close}>Close</Button>}>
       <KV keyWidth={110} rows={[
         ...(person.email ? [["Email", person.email] as [string, string]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],

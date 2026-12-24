@@ -659,7 +659,7 @@ fn load_legacy_key(dir: &Path) -> MiniResult<Key> {
             .map(|s| Zeroizing::new(s.trim().to_string()));
     }
     let hexed = found.ok_or_else(|| {
-        MiniError::internal("the vault's master key is missing (it was removed from the Keychain or master.key), so the vault cannot be opened")
+        MiniError::internal(format!("the vault's master key is missing (it was removed from the {} or master.key), so the vault cannot be opened", mini_seal::error::STORE))
     })?;
     let bytes = Zeroizing::new(
         hex::decode(hexed.as_bytes())

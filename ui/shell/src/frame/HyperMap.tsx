@@ -6,9 +6,12 @@ import { useOverlayHold } from "@mini/kit";
 import { columnSlots } from "../state/layout";
 import { layout } from "../state/store";
 import { launcherApps } from "../state/launcher";
-import { activeBindings, hyperMapLit, shortcutOs } from "../state/shortcuts";
+import { launcherSettings } from "../state/launcherSettings";
+import { activeBindings, hyperMapLit, shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { buildCatalog, formatChord, mapLabels, spokenChord, type CatalogEntry, type MapLabel, type MapTarget } from "../state/shortcutsModel";
 import { loadCommands } from "./commandsLoader";
+import { useLauncherTitles } from "../pages/settings/launcherTitles";
+import { ROW_KEY, rowEntries } from "./picker/rowKeys";
 import "./hyperMap.css";
 
 interface Box { left: number; top: number; width: number; height: number }
@@ -44,11 +47,14 @@ export function HyperMap() {
     }, () => {});
     return () => { live = false; };
   }, [lit, catalog]);
+  const rowsBound = lit && activeBindings.value.some((b) => b.cmd.startsWith(ROW_KEY));
+  const titles = useLauncherTitles(rowsBound);
   // Native pages step aside while it is lit, so its labels show over them too.
   useOverlayHold("hyper-map", lit);
   if (!lit) return null;
   const panes = columnSlots(layout.value, layout.value.mode).filter(Boolean).length;
-  const list = catalog ?? buildCatalog([], () => true, []);
+  const base = catalog ?? buildCatalog([], () => true, []);
+  const list = rowsBound ? [...base, ...rowEntries(launcherSettings.value, shortcutPrefs.value.overrides, [], base, titles)] : base;
   const labels = mapLabels(activeBindings.value, list, panes);
   const groups = new Map<string, { box: Box; labels: MapLabel[] }>();
   for (const l of labels) {

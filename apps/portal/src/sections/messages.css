@@ -6,7 +6,12 @@
 .msg-h1 { margin: 0; flex: 1; font-size: var(--fs-lead); font-weight: 650; }
 .msg-list-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25); }
 .msg-search-row { display: flex; align-items: center; gap: var(--sp-2); }
+/* The search field keeps its magnifier inside, so it reads as search even when its hint is short. */
+.msg-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; color: var(--muted); }
+.msg-search > svg { position: absolute; left: var(--sp-25); pointer-events: none; }
+.msg-none { margin: 0; font-size: var(--fs-sm); text-align: center; }
 .msg-list-tools .inp { width: 100%; min-width: 0; }
+.msg-list-tools .msg-search > .inp { padding-left: calc(var(--sp-25) + var(--sp-5)); }
 .msg-list-tools .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
 .msg-rows { list-style: none; margin: 0; padding: 0 var(--sp-15) var(--sp-3); overflow-y: auto; flex: 1; min-height: 0; }
 .msg-row {
@@ -67,7 +72,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-root[data-narrow] .msg-compose-actions { justify-content: flex-end; }
 .msg-compose-feedback { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
 .msg-compose-feedback:not(:empty) { margin-inline-end: var(--sp-2); }
-.msg-sent-icon { display: inline-flex; animation: msg-send-settle 180ms ease-out both; }
+.msg-sent-icon { display: inline-flex; animation: msg-send-settle var(--dur-enter) ease-out both; }
 @keyframes msg-send-settle {
   from { opacity: 0; transform: translateY(3px) scale(.85); }
   to { opacity: 1; transform: none; }
@@ -76,7 +81,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 :root[data-motion="reduced"] .msg-sent-icon,
 :root[data-motion-off] .msg-sent-icon { animation: none; }
 .msg-input { position: relative; flex: 1; min-width: 0; }
-.msg-input textarea { width: 100%; resize: vertical; min-height: calc(var(--field-h) * 1.6); max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
+.msg-input textarea { width: 100%; padding-block: var(--sp-2); resize: vertical; min-height: calc(var(--field-h) * 1.6); max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
 .msg-subject-input { width: 100%; }
 .msg-people {
   position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: var(--sp-1); min-width: 200px; max-width: 100%;
@@ -91,6 +96,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
+.mini-dialog:has(.msg-field) .mini-seg { align-self: flex-start; } /* the kinds are a small choice, not a bar across the dialog */
 .msg-chips[data-error] { border-color: var(--danger); }
 .msg-chips input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); padding: var(--sp-05); }
 .msg-chips:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -100,11 +106,13 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-error { color: var(--danger-ink); }
 
 .msg-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.msg-members li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.msg-members li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
 .msg-members li:first-child { border-top: 0; }
-.msg-members li .ib { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
-.msg-member-name, .msg-members code { grid-column: 1; min-width: 0; }
-.msg-member-name { font-size: var(--fs-body); }
+.msg-members li > :first-child { grid-row: 1 / span 2; grid-column: 1; align-self: center; }
+.msg-members li .ib { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
+.msg-member-name, .msg-member-id { grid-column: 2; min-width: 0; }
+.msg-member-name { font-size: var(--fs-body); align-self: end; }
+.msg-member-id { font-size: var(--fs-meta); align-self: start; }
 .msg-members code { font-size: var(--fs-meta); white-space: normal; overflow-wrap: anywhere; }
 .msg-members-add { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
 
@@ -118,12 +126,20 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 @media (forced-colors: active) {
   .msg-row[aria-current="true"] { outline: 1px solid CanvasText; }
   .msg-notice, .msg-mention { border: 1px solid CanvasText; }
+  .msg-people li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* A transparent left edge is painted here too, so the linked message takes a thicker one in the highlight colour. */
+  .msg-item { border-left-color: Canvas; }
+  .msg-item[data-highlight] { border-left: 4px solid Highlight; }
+  .msg-body { border: 1px solid CanvasText; }
+  .msg-item[data-mine] .msg-body { border: 2px solid Highlight; }
 }
 
 /* Message bubbles, as the vision draws them (.bub p): others on a neutral fill, your own on the accent, right-aligned. */
 .msg-body { width: fit-content; max-width: 100%; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
-.msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent); color: var(--on-accent); }
-.msg-item[data-mine] .msg-body .msg-mention { color: inherit; background: var(--wash); }
+.msg-item[data-mine] .msg-meta { justify-content: flex-end; }
+.msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); }
+/* A name inside your own bubble: the bubble's white ink with an underline. --wash behind it was near white on light (1.10:1). */
+.msg-item[data-mine] .msg-body .msg-mention { padding: 0; color: inherit; background: transparent; font-weight: var(--fw-semibold); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Sending outside the organisation (PTL-03): the warn pill and how the message travels. */
 .msg-outside-compact { overflow-wrap: anywhere; }

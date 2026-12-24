@@ -120,10 +120,10 @@ it("lights the source passage in the original when a sentence's mark is focused 
   const lit = () => [...root.querySelectorAll(".rw-src .lit")].map((e) => e.textContent?.trim());
   expect(lit()).toEqual([]);
   const mark = must(root.querySelector<HTMLButtonElement>(".rw-mark"));
-  await act(async () => { mark.dispatchEvent(new FocusEvent("focus")); });
+  await act(async () => { mark.focus(); });
   expect(lit()).toEqual(["Heat the oven to 160 °C."]);
   expect(root.querySelector(".rw-s.lit")).not.toBeNull();
-  await act(async () => { mark.dispatchEvent(new FocusEvent("blur")); });
+  await act(async () => { mark.blur(); });
   expect(lit()).toEqual([]);
   const second = root.querySelectorAll<HTMLElement>(".rw-out .rw-s")[1];
   await act(async () => { second.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });

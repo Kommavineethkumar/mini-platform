@@ -5,6 +5,7 @@ import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini
 import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
+import { hereWords } from "../common/hereWords";
 import { useAction } from "../common/hooks";
 import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon } from "../common/ui";
@@ -15,9 +16,9 @@ import { labLibRollBack } from "../../state/labSignals";
 import { appById } from "../../state/store";
 import { openApp } from "../../state/launcher";
 import { noteUpdated } from "../../state/updates";
-import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, sourceText, takenBy, type ReviewLine } from "./logic";
+import { REPLACE_LOSSES, acceptedIds, existingText, keptLines, reviewLines, sourceText, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
-import { addedLines, confirmCopy } from "./installSteps";
+import { addedLines, confirmCopy, forWhom } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
@@ -43,12 +44,18 @@ export interface InstallTarget {
   /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
    *  it ends on the "Installed locally · Not signed" note. */
   local?: boolean;
+  /** A local build of an app that is here, sent only to change its name or icon. It decides the words, never what is asked. */
+  naming?: boolean;
 }
 
 /** BLD-10: the words of a local build's review and of the note after it. */
 export const LOCAL_BUILD = {
   sub: "Local build · just you",
   title: (name: string, version?: string) => `Add ${name}${version ? ` ${version}` : ""}?`,
+  update: (name: string) => `Update ${name}?`,
+  rename: (from: string, to: string) => (from === to ? `Change the icon of ${to}?` : `Rename ${from} to ${to}?`),
+  kept: "Local build · just you. What it keeps stays, and so does what you allowed.",
+  renamed: (from: string, to: string) => (from === to ? `${to} has its new icon` : `${from} is now ${to}`),
   note: "Installed on this computer only. Not signed, not shared.",
   next: "When you're happy, use Library › Publish.",
 } as const;
@@ -61,7 +68,7 @@ export function InstallFlow(props: {
   const opts = installScopes(tree);
   const fixed: Scope | undefined = target.updating?.scope ?? (target.local ? { kind: "user" } : undefined);
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
-  const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[] } | undefined>();
+  const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[]; had?: ShellApp } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
   const [taken, setTaken] = useState<ExistingApp | undefined>();
   /** "What it can touch" lab: a fresh install ends on a ready screen (LIB-03) with what it can reach, until Done or Open. */
@@ -74,8 +81,10 @@ export function InstallFlow(props: {
   const [installing, setInstalling] = useState(false);
   const act = useAction();
 
-  const finish = (app: InstalledApp, reach?: string[]) => {
-    props.toast(target.updating ? `${target.name} updated` : `${target.name} installed`);
+  const finish = (app: InstalledApp, reach?: string[], had?: ShellApp) => {
+    // A new name or icon for an app that is here is said in one line; there is nothing to open or to turn on.
+    if (had && target.naming) { props.toast(LOCAL_BUILD.renamed(had.manifest.name, app?.manifest?.name || target.name)); props.onDone(app); return; }
+    props.toast(target.updating || had ? `${target.name} updated` : `${target.name} installed`);
     if (target.updating && target.appId) noteUpdated(target.appId, app?.version || review?.r.app.version || target.updateOffer?.version, target.updating.version);
     if (target.local && !target.updating) { setLocal(app); return; }
     // A service from outside Mini does nothing until it is turned on: the ready screen says so and offers it.
@@ -86,16 +95,22 @@ export function InstallFlow(props: {
 
   const start = (replace = false, final = false) => { setInstalling(final || Boolean(target.updating)); return act.run(async () => {
     const scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
+    // The apps as they are before this one goes in: a local build of one of them is an update, whatever the host calls it.
+    const here = target.local ? appById.peek() : undefined;
+    const mine = (id: string | undefined) => { const a = id ? here?.get(id) : undefined; return a?.scope.kind === "user" ? a : undefined; };
     let res: Awaited<ReturnType<typeof api.install>> | Awaited<ReturnType<typeof api.updateApp>>;
     try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope, ...target.updateOffer }) : await api.install(target.source, scope, replace); }
     catch (e) { const t = takenBy(e); if (t) { setTaken(t); return; } throw e; }
     setTaken(undefined);
-    if (res.status === "installed" || res.status === "updated") return finish(res.app);
+    if (res.status === "installed" || res.status === "updated") return finish(res.app, undefined, mine(res.app?.id));
+    const had = mine(res.review.app.id);
+    const lines = reviewLines(res.review, target.updating?.manifest);
+    const grants = had ? (await api.grants(had.id)).filter((g) => g.scope.kind === "user") : [];
     setConfirming(false);
-    setReview({ r: res.review, lines: reviewLines(res.review, target.updating?.manifest) });
+    setReview({ r: res.review, lines: had ? keptLines(lines, had.manifest, grants) : lines, ...(had ? { had } : {}) });
   }).finally(() => setInstalling(false)); };
 
-  const confirmation = useReviewConfirmation(review?.r.reviewId, Boolean(target.updating), (app, granted) => finish(app, granted));
+  const confirmation = useReviewConfirmation(review?.r.reviewId, Boolean(target.updating), (app, granted) => finish(app, granted, review?.had));
   const keep = () => {
     if (target.updating) props.toast(keepCurrentText(target.updating.version, review?.r.app.version ?? target.updateOffer?.version ?? "", Boolean(target.updateOffer)));
     props.onClose();
@@ -129,7 +144,7 @@ export function InstallFlow(props: {
 
   if (review) {
     return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
-      updating={Boolean(target.updating)} onChange={(lines) => setReview({ r: review.r, lines })} onConfirm={confirmation.confirm}
+      updating={Boolean(target.updating)} had={review.had} onChange={(lines) => setReview({ ...review, lines })} onConfirm={confirmation.confirm}
       previous={target.updating?.manifest?.capabilities?.map((c) => c.id)} onKeep={target.updating ? keep : undefined}
       onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
   }
@@ -139,7 +154,7 @@ export function InstallFlow(props: {
     const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
     const final = copy.button !== "Continue";
     return (
-      <Dialog title="Confirm" sub={`${target.name} ${target.version}`} width={480} onClose={props.onClose}
+      <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={props.onClose}
         footer={<>
           <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
           <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
@@ -241,7 +256,7 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
                 <span class={titled ? undefined : "mono"} style={{ fontWeight: "var(--fw-semibold)" }}>{info.title}</span>
                 {titled && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
               </div>
-              <div style={{ fontSize: textPx(12.5) }}>{info.sentence}</div>
+              <div style={{ fontSize: textPx(12.5) }}>{hereWords(info.sentence)}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
               {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
             </div>
@@ -312,6 +327,8 @@ export function ReviewDialog(props: {
   onKeep?: () => void;
   /** Raised outside this window (`mini app install`, flow LIB-06): the heading says so, and what, from where and for whom. */
   elsewhere?: boolean;
+  /** A local build of an app that is here: the app as it is now. */
+  had?: ShellApp;
 }) {
   const { review, lines, target } = props;
   const stale = Boolean(props.onCheckUpdates);
@@ -329,14 +346,18 @@ export function ReviewDialog(props: {
   // against a signed catalogue (the review carries no signature), so Mini can't say who made it.
   const lab = labTouch.value;
   const needsMore = props.updating && hasNew;
-  const fromFile = !props.updating && !replaces && review.source === "file";
+  // What the Builder sends for an app it made here is no stranger's file.
+  const fromFile = !props.updating && !replaces && !(target.local && props.had) && review.source === "file";
   const from = props.updating ? target.updating?.version || review.update?.from || undefined : undefined;
   const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
   const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
   const where = scopeLabel(scope, props.tree);
   const localBuild = Boolean(target.local) && !props.updating && !replaces;
-  const title = replaces ? `Replace ${replaces.name}` : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
-  const plainSub = localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
+  // A local build of an app that is here. A change of name or icon is called that only when it asks for nothing more.
+  const had = localBuild ? props.had : undefined;
+  const renaming = Boolean(had && target.naming && !hasNew);
+  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
+  const plainSub = had ? (hasNew ? "Added access is marked. Nothing changes until you accept." : LOCAL_BUILD.kept) : localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
     : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
   // Flow LIB-06: a review raised outside this window names that in its heading, unless a replace or added access is the headline.
@@ -346,11 +367,11 @@ export function ReviewDialog(props: {
   const working = lab ? (props.updating ? "Updating…" : "Installing…") : "Working…";
   const permsHead = `perms-${useId()}`;
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
-    : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
+    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
   return (
     <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
-        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {where}</span>}
+        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {forWhom(where)}</span>}
         <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>
         {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new access</Button>}
         {/* A stale offer cannot be accepted: its button stays, plain and disabled, so "Check for updates" is the one default. */}
@@ -369,14 +390,15 @@ export function ReviewDialog(props: {
         </Banner>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-        <AppIcon icon={target.icon} appId={target.appId ?? review.app.id} name={review.app.name} category={target.category} size={44} />
+        {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed.
+            With no listing (a file, an app from Builder), it is the picture the package brings. */}
+        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
       {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: textPx(12) }}>Comes from {sourceText(review.source)}.</div>}
-      {review.sha256 && <div class="muted mono" data-testid="package-sha256" title={review.sha256} style={{ fontSize: textPx(11.5), userSelect: "text" }}>Package fingerprint (SHA-256) {review.sha256.slice(0, 16)}…</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
         <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>
@@ -385,7 +407,7 @@ export function ReviewDialog(props: {
       )}
       <NeedsNote names={props.target.needs} />
       {/* Without the lab, the permission rows are a <fieldset> (a group) named by the heading above them, with no fieldset frame. */}
-      {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
+      {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
         <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <h3 class="cap" style={CAP_HEADING} id={permsHead}>Permissions</h3>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
@@ -403,6 +425,9 @@ export function ReviewDialog(props: {
           </ul>
         </div>
       )}
+      {/* The fingerprint is for whoever compares files: one press away, not between the app's name and what it can touch. */}
+      {review.sha256 && <details class="set-disc lib-tech"><summary>Technical details</summary>
+        <div class="muted mono" data-testid="package-sha256">Package fingerprint (SHA-256) <span class="lib-sha">{review.sha256}</span></div></details>}
       <ErrorNote error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
     </Dialog>
   );
@@ -448,7 +473,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
-  const scope = app?.scope ? scopeLabel(app.scope, props.tree) : undefined;
+  const scope = app?.scope ? forWhom(scopeLabel(app.scope, props.tree)) : undefined;
   const added = addedLines(shell?.manifest ?? app?.manifest);
   return (
     <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
@@ -474,18 +499,29 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   );
 }
 
-/** BLD-10: a local build is in. It names where it lives and that it is not signed, and points to Publish for sharing it. */
+/**
+ * BLD-10: a local build is in. It opens from here, which is what a person who just made an app wants next; it also names where
+ * the app lives and that it is not signed, and points to Publish for sharing it.
+ */
 export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone: () => void }) {
   const name = props.app?.manifest?.name || props.name;
   const version = props.app?.version;
+  const shell = props.app?.id ? appById.value.get(props.app.id) : undefined;
+  const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
   return (
-    <Dialog title={`${name}${version ? ` ${version}` : ""}`} sub="Installed locally" width={460} onClose={props.onDone}
-      footer={<Button kind="primary" onClick={props.onDone}>Done</Button>}>
-      <div data-testid="install-local" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
-        <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
-        <span>{LOCAL_BUILD.note}</span>
-        <span class="muted">{LOCAL_BUILD.next}</span>
-        {props.app?.id && <TurnOnBackground appId={props.app.id} />}
+    <Dialog title={`${name} is ready`} sub={version ? `Version ${version}` : undefined} width={460} onClose={props.onDone}
+      footer={<>
+        <Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button>
+        {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
+      </>}>
+      <div data-testid="install-local" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)", fontSize: textPx(12.5) }}>
+        <AppIcon appId={props.app?.id} name={name} category={props.app?.manifest?.category} size={44} />
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
+          <span>{LOCAL_BUILD.note}</span>
+          <span class="muted">{LOCAL_BUILD.next}</span>
+          {props.app?.id && <TurnOnBackground appId={props.app.id} />}
+        </div>
       </div>
     </Dialog>
   );
@@ -498,7 +534,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone
 export function InstallingDialog(props: { name: string; version?: string; where: string; updating?: boolean }) {
   const verb = props.updating ? "Updating" : "Installing";
   return (
-    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed" : "For"} ${props.where}`} width={440} onClose={() => {}}>
+    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed for" : "For"} ${forWhom(props.where)}`} width={440} onClose={() => {}}>
       <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
         <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>

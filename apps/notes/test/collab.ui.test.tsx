@@ -38,6 +38,7 @@ import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
 import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import { titleOf, type Note } from "../src/core";
+import { enter, leave } from "./focus";
 
 /** The value, or the test fails here saying it was missing. */
 function must<T>(v: T | null | undefined): T {
@@ -183,8 +184,8 @@ const titles = () => [...host.querySelectorAll(".item .title")].map((e) => e.tex
 const textarea = () => must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]'));
 const type = async (text: string) => {
   const ta = textarea();
-  await act(async () => { ta.dispatchEvent(new Event("focus")); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { ta.dispatchEvent(new Event("blur")); });
+  await act(async () => { enter(ta); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { leave(ta); });
   await tick();
 };
 const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
@@ -387,7 +388,7 @@ describe("Notes in a team workspace", () => {
       ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       ta.value = "確";
       ta.dispatchEvent(new Event("input", { bubbles: true }));
-      ta.dispatchEvent(new Event("blur"));
+      leave(ta);
     });
     await tick(750);
     expect(asha.get("n_a")?.value.text).toBe("Base note");
@@ -395,7 +396,7 @@ describe("Notes in a team workspace", () => {
     await act(() => {
       ta.value = "確認しました。";
       ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
-      ta.dispatchEvent(new Event("blur"));
+      leave(ta);
     });
     await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
     expect(net.log).toHaveLength(writes + 1);
@@ -453,7 +454,7 @@ describe("Notes in a team workspace", () => {
     await act(() => {
       ta.value = "確認しました。";
       ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
-      ta.dispatchEvent(new Event("blur"));
+      leave(ta);
       preview.click();
     });
     expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
@@ -835,11 +836,11 @@ describe("Notes in a team workspace", () => {
     await click(host.querySelector(".item"));
     expect(host.querySelector(".peer-editing")?.textContent).toBe("Editing: Asha");
 
-    await act(async () => { textarea().dispatchEvent(new Event("focus")); });
+    await act(async () => { enter(textarea()); });
     await tick(150);
     const me = asha.presence().find((p) => p.id === "usr_me");
     expect(me).toMatchObject({ name: "Me", selection: ["n_a"], editing: "n_a" });
-    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(textarea()); });
     await tick(150);
     expect(asha.presence().find((p) => p.id === "usr_me")?.editing).toBeUndefined();
   });
@@ -897,7 +898,7 @@ describe("A note's kind in a team workspace", () => {
     expect(must(kindButton()).textContent).toBe("Transcript");
 
     // my save is made on their version: my text, their kind
-    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(textarea()); });
     await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("Base note\nmy edit"));
     expect(asha.get("n_a")?.value.kind).toBe("transcript");
     expect(byText("Keep mine")).toBeUndefined();
@@ -1107,6 +1108,39 @@ it.each(["room replacement", "other note", "read loss", "actor change", "project
   }
 });
 
+describe("To-dos in one place (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsTodos = true; });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsTodos; });
+  const todo = (words: string) => [...host.querySelectorAll<HTMLElement>(".todo-row")].find((r) => r.textContent?.includes(words));
+
+  it("lists the team's to-dos and ticks one in the shared note, on top of a teammate's newest text", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Plan\n- [ ] Book the room\n- [ ] Tell Ravi"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".todo-way button"));
+    expect(todo("Book the room")).toBeTruthy();
+    await asha.update("n_a", note("n_a", "Plan\nfor May\n- [ ] Tell Ravi\n- [ ] Book the room", false, 2));
+    await tick();
+    await click(todo("Book the room")?.querySelector("input"));
+    expect(asha.get("n_a")?.value.text).toBe("Plan\nfor May\n- [ ] Tell Ravi\n- [x] Book the room");
+    await click(todo("Book the room")?.querySelector(".todo-undo"));
+    expect(asha.get("n_a")?.value.text).toBe("Plan\nfor May\n- [ ] Tell Ravi\n- [ ] Book the room");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("a viewer reads them and opens the note, and cannot tick", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Plan\n- [ ] Book the room"));
+    await mount(teamScope("viewer"));
+    await click(host.querySelector(".todo-way button"));
+    const box = must(todo("Book the room")?.querySelector<HTMLInputElement>("input"));
+    expect(box.disabled).toBe(true);
+    await click(todo("Book the room")?.querySelector(".todo-open"));
+    expect(textarea().value).toBe("Plan\n- [ ] Book the room");
+    expect(asha.get("n_a")?.value.text).toBe("Plan\n- [ ] Book the room");
+  });
+});
+
 describe("Notes for a view-only role", () => {
   for (const role of ["viewer", "guest"] as const) {
     it(`${role}: shows the note, marks the editor read-only and sends nothing`, async () => {
@@ -1167,6 +1201,20 @@ describe("Notes for a view-only role", () => {
     expect(polite()).toBe("Your access changed to view only.");
     expect(host.querySelector('[role="note"]')).toBeTruthy();
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("");
+  });
+});
+
+describe("A note for today (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsToday = true; });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsToday; });
+  it("is not offered in a team workspace", async () => {
+    await mount(teamScope("member"));
+    expect(host.querySelector(".list-head")).toBeTruthy();
+    expect(host.querySelector(".day-way")).toBeNull();
+  });
+  it("is offered for this device's own notes", async () => {
+    await mount(personalCollabScope("ws_1", { workspace: "Design" }));
+    expect(host.querySelector(".day-way")).toBeTruthy();
   });
 });
 

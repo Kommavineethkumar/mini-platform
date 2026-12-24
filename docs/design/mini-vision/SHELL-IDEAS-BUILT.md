@@ -129,6 +129,10 @@ shell test suite.
   "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
   have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
   row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
+- Saved at once: making, keeping and closing a fork each write the rooms straight away (`flushRooms`), and a room change still waiting
+  for its autosave is written when the window is hidden or goes away (state/roomsStore.ts `saveRoomsNow`).
+- The same moment again: the second fork is "Fork of Research at 2:20 PM (2)" (no two rooms get one name), and Rewind the desk says
+  the moment was forked before and offers "Open that fork" beside "Fork from here".
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
   pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
@@ -142,6 +146,8 @@ shell test suite.
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
   `shortcuts`; the frame's key handler reads them first. System, text editing and Browser keys are explained, never taken.
+- A launcher row can have a key (`row:<row id>`): own commands and rows with an alias or a pin are listed under Launcher, and
+  "Set a keyboard shortcut" in a row's Actions menu opens this page recording one for it.
 - Hyper is behind Settings › Labs › Hyper key (`labs.hyper`), off: a Hyper layer (Hyper+1 to 6 for panes and more), Caps
   Lock is Hyper inside the window, and the Hyper map that lights each chord on the part it acts on.
 - Missing: system-wide capture on any OS, keys while focus is inside an app frame, apps' own actions beyond "Open <app>".
@@ -325,8 +331,11 @@ shell test suite.
   the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
-- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
-  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+- The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
+  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
+  palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
   inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
   host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
@@ -593,49 +602,14 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   pages/settings/LabCables.tsx; the selection hook in frame/AppFrame.tsx; apps/notes/src/cables.ts and its handler in
   App.tsx; apps/agent/src/core/cable.ts, `cableIn` / `cableUndo` in ui/controller.ts, the take-back in ui/Composer.tsx.
 
-## Engine as a lens (`browse.html#engine-lens`; CRITIQUE row: Edge IE Mode already switches engine per site, the colour ring is new)
-- Switch: Browser app setting `labsLens` (Settings › Labs › Engine as a lens), off by default. It lives entirely in the Browser,
-  on top of what it already had: the host's engine list (`GET /api/v1/engines`), the per-tab engine (`requestEngine` /
-  `reopenTab`) and the per-site rules in the Browser's `storage.kv` (`saveRule`, `KV.siteEngines`). No new host capability, no new
-  engine, nothing leaves the device.
-- The ring: with the switch on, the address field of a web page wears a 2 px ring in the colour of the engine drawing the tab
-  (green Built-in, blue WebKit pack, orange Chromium; the kit's peer hues, so light, dark and high contrast all read), and a mark
-  inside the field (dot, engine name, "site" when the site remembers it) replaces the plain engine badge. The mark's label says why
-  in one sentence: "You turned this tab to Chromium.", "huddle.example is set to always open in Chromium.", "… but this tab stayed
-  in Built-in.", or "Built-in is the engine new tabs use." The ring pulses once when the lens turns on the same tab (still when
-  motion is reduced). In the shell's top band (hosted bar) the band's engine item opens the lens instead of the engine menu.
-- The lens (a popover from the mark): one lens per engine the host listed, Built-in first. Pointing at or focusing a lens says in
-  a plain sentence what turning to it changes (what the engine is, that this tab reloads and typed-but-unsent text may be lost,
-  and that other tabs stay, or that the remembered site opens there from now on); pressing it reopens this tab in that engine.
-  Only engines that can run now can be turned to: a pack that is not downloaded, downloading, unable to start or not available on
-  this computer is shown with the honest reason and left to Engine options, so the lens never starts a download. "Always open
-  {site} in {engine}" saves or clears the existing site rule for the engine in use; once a site remembers its engine, turning the
-  lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
-  both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
-  drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
-- In the shell's top band (follow-up): while the band carries the Browser's bar, the address field that wears the ring has stepped
-  aside, so the Browser says which engine draws the active pane's page in one optional `toolbar.state` field, `lens {id, kind,
-  name, label, site?}` (docs/CONTRACT.md § 5 "An app's bar in the top band"): `kind` is one of `builtin`, `webkit`, `chromium`, plus
-  the engine's short name and the same sentence its own ring says (which can name the site whose rule chose the engine, a host the
-  state's address already carries); nothing read from the page. It sends it only with `labsLens` on and
-  only for a web page. The shell checks it like the other fields (`parseLens` in sdk/types/toolbar.ts; an unknown kind, an empty
-  name or sentence, or one of the band's own ids drops the field and keeps the rest), and draws the domain pill with a 2 px ring in
-  the engine's peer hue (an outline in forced colours), drawn outside the pill with room of its own so it never covers the address,
-  plus a mark in the pill: a real button with the engine's name (always in its accessible name and tooltip, led by the name if the
-  app's sentence leaves it out) that sends `toolbar.item {id: "engine"}`, and the Browser opens its lens there. No pulse in the band,
-  so reduced motion has nothing to stop. No field, or the switch off: the pill is exactly as before. Code: `lensOf`,
-  `lensSentence`, `LensMark` in ui/shell/src/frame/BrowserBand.tsx, the `.bb-pill.lens*` and `.bb-lens*` rules in
-  frame/browserBand.css; `lens` in apps/browser/src/core/toolbar.ts and Main.tsx. Tests: state/toolbarModel.test.ts and
-  state/bridgeMsg.test.ts (the check), frame/browserBand.ui.test.ts (ring, name, keyboard, unknown kind, unchanged without it),
-  apps/browser core/toolbar.test.ts and ui/Main.lensBand.test.ts (the Browser publishes it only with the switch on, only on a
-  web page). Not yet looked at in a running Mini by this follow-up (the earlier Labs verify saw the band's ring and mark).
-- Not built: one ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
-  site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
-  blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
-- Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
-  (`lensOn`, `lensView`, `turnLens`, `rememberSite`), ui/EngineLens.tsx (`LensRing`, `LensPanel`), Omnibox.tsx, Main.tsx (`lens`
-  menu), the `.lens-*` rules in ui/styles.css; Labs entry in ui/shell/src/state/labs.ts. Tests: engines/lens.test.ts,
-  ui/EngineLens.test.tsx, ui/Omnibox.lens.test.tsx, settings.lens.test.ts.
+## Engine as a lens (`browse.html#engine-lens`): built, then taken out on 24 Dec 2026
+- The person who runs Mini found the ring and the engine's name on the address too much to look at for something they rarely ask.
+  The Labs switch (`labsLens`), the ring, its panel and the `lens` field of `toolbar.state` are gone. A saved `labsLens` is ignored.
+- What shows an engine now: nothing at rest while every open tab uses one engine. While open tabs use two, a tab that is not in the
+  engine new tabs open in has a small hollow dot in the sidebar (Settings › Appearance › Row details, "Browser engine dot", on by
+  default; `state/rowFacts.ts` `usesTwoEngines`, `.sb-eng`). It is the last of a row's marks: anything else the row has to say wins.
+- Where to look for it: "Opened in Chromium" in the tooltip of a sidebar tab and of the address, whenever the tab is not in the usual
+  engine; and the Browser's More › How Mini browses, which names this tab's engine, switches it, and keeps one for a site.
 
 ## Co-pilot terminal (`browse.html#copilot-terminal`; CRITIQUE row: Warp AI, Amazon Q (Fig) ghost text, fish autosuggest, Copilot CLI)
 - Switch: Terminal app setting `labsCopilot` (Settings › Labs › Co-pilot terminal), off by default. It lives entirely in the
@@ -1162,53 +1136,27 @@ sentence and keeps every number one press away.
   frame/sidebar/lanes.ui.test.ts.
 
 ## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
-- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a
-  skin of The next thing, not a second suggestion engine. With the switch off the start page is exactly as before.
-- The first empty pane (the shell's start page) becomes a quiet desk: a wall with a window, a lamp and a wooden desk along the
-  bottom, all drawn with the theme's tokens, inline SVG and CSS (no pictures, nothing loaded). Only the sky has its own colours
-  (two style-ok literals for the night sky, dark in every theme). The start page's own content (season card, Mise en place's
-  card, "Open something here" and the app buttons) stays on the wall on a quiet plate, so nothing that was there is lost.
-- The light follows this device's clock only (`nextClock`, read each minute while the window can be seen): morning light
-  (5:00), afternoon (12:00), the evening lamp with dusk (17:00), night with the moon and stars (21:00). The sun crosses the
-  window from 6:00 to 20:00 and the beam from the window leans with it; the caption says the phase and the time.
-- The things on the desk are real, at most one of each, left to right: the one next thing as a note (`theNextThing`, with its
-  press and Not now; its plain card does not show as well), today's next Schedule event as a card (a private event is "A private
-  event", never its title; not shown again when the note already is that meeting), the stone kept most lately with Cairn (with
-  Cairn on; not shown again when the note picks it up), the season on now as a calendar (with Seasons on), and the pane the
-  Ambient rim lights most as the laptop (with the rim on; waiting on you, then listening, then working). Each is one button
-  with a full spoken name; one press opens or goes: The next thing's own press, Schedule opened in this pane, Cairn's reopen,
-  the Seasons page, or focus to the lit pane. Nothing runs on its own, and nothing with a title shows while Mini is locked or
-  you are presenting (the scene stays, empty).
-- With the switch on, The next thing is worked out even if its own switch is off (`nextThingWanted` in nextThingStore.ts):
-  the desk is its skin. Its palette row still follows only its own switch. When Mise en place has a desk to offer, the note
-  steps aside as the card does.
-- Reduced motion: the light does not drift; the scene carries a still light per phase (`--dh-sx`, `--dh-sy`) and CSS uses it,
-  with no transitions and no hover lift. Increased contrast (system or `data-contrast="more"`): a flat room without beam, glow
-  or dusk, solid ink edges on every object. Forced colours: no scene, plain bordered buttons.
-- The hub mock's other objects (follow-up, same switch). Order on the desk: plant, note, card, stickies, stone, mug, calendar,
-  laptop. Each is a button, drawn with CSS shapes and kit tokens only (no pictures), with a full spoken name.
-  - Sticky notes: what is still due today in Schedule, from the same read Mise en place or The next thing already makes
-    (`nextEvents` with The next thing on, else `miseEvents` with Mise en place on; with neither on there are no stickies, even
-    though the desk's own card reads `nextEvents`). At most three (`MAX_STICKIES`), not the note's meeting or the card's event
-    again, private events as "A private event". A group named "Due today: N sticky notes"; each opens Schedule in this pane.
-  - The mug: a break is due, from what the shell already knows and nothing new. The desk counts one stretch at the desk from its
-    own minute ticks (`stepStretch`): a gap over 5 minutes (the window hidden, the ticks stopped), Mini's lock, or, with
-    Glance-safe on, its idle mark ends the stretch. After 90 minutes (`BREAK_AFTER_MIN`) the mug shows. With Focus dims the
-    world on, the end of a focus block of 25 minutes or more brings it too, for 20 minutes, and no mug shows while a block runs.
-    Pressing it takes the break: the stretch starts again from now, with a toast and Undo.
-  - The plant: the Agent as idle, working or waiting on you, from run state the shell already has (the sidebar's runs through
-    `runsFrom`, and the Agent's pending requests). Only when the Agent app is installed. Pressing it opens the run that waits,
-    or the one that goes, or else the Agent in this pane. Leaves sway and steam rises; with reduced motion (system or
-    `data-motion="reduced"`) neither moves and the stickies do not lift. Increased contrast puts the stickies on the raised
-    surface; forced colours show plain buttons.
-- Missing: the laptop is the rim's pane, not a Dashboard, and with the rim on the plant and the laptop can both point at the
-  Agent; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
-  the clock; not yet looked at in a running Mini (only in happy-dom), so the scene's proportions in a narrow third-of-a-window
-  pane need a look.
-- Code: ui/shell/src/state/deskHour.ts (model: `dueToday`, `stepStretch`, `breakDue`), deskHourStore.ts (`deskBreak`,
-  `takeBreak`, `deskAgent`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
-  frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
-  frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
+- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. A skin of The next thing, as CRITIQUE's
+  consolidation asks, not a second suggestion engine.
+- It was first built as the hub draws it: a room with a window, a beam of light, a wooden desk, a plant for the Agent, a mug and
+  sticky notes. In a running Mini the scene took most of the window and pushed the useful part into a small cluster in the
+  middle, so it is now the home page (`docs/design/home.md`) in the light of the hour, and what stood on the desk is a list.
+- The light: a thin wash of the hour's colour at the top of the page (`HourLight`) and the sun or moon on an arc beside the
+  greeting, with the time (`HourArc`). It follows this device's clock only (`nextClock`): morning (5:00), afternoon (12:00),
+  evening (17:00), night (21:00). The sun crosses from 6:00 to 20:00 and the moon from 20:00 to 6:00.
+- The day's list ("Today", `DeskToday`), each at most once, in this order: the pane the Ambient rim lights most (with the rim
+  on); today's next Schedule event, then up to three more (`MAX_LATER`) from the read Mise en place or The next thing already
+  makes (neither on: only the next one); a break when one is due (90 minutes at the desk, `BREAK_AFTER_MIN`, or 20 minutes after
+  a focus block of 25 or more; pressing it counts again from now, with Undo); the stone kept most lately with Cairn; the season
+  on now. A private event is "A private event". Each is one button that opens or goes; nothing runs on its own.
+- The next thing is worked out even if its own switch is off (`nextThingWanted`) and shows as its card on the page; the list
+  leaves out the meeting or the stone that card already is. The Agent's state, once the plant, is in the page's own "Right now".
+- Nothing with a title shows while Mini is locked or you are presenting (the light stays). Reduced motion: the light stands at one
+  place per part of the day (`--dh-sx`, `--dh-still-at`). Increased contrast and forced colours: no wash, the arc in full ink.
+- Missing: dragging the hour (the hub's demo slider) is not offered, since the hour comes from the clock.
+- Code: ui/shell/src/state/deskHour.ts (model: `deskObjects`, `dueToday`, `stepStretch`, `breakDue`), deskHourStore.ts
+  (`deskScene`, `deskBreak`, `takeBreak`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css, drawn
+  by frame/Home.tsx. Tests: state/deskHour.test.ts, frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
 
 ## Say it, see it (`command.html#chips`)
 - Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
@@ -1527,6 +1475,12 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
   refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
   shell → app commands `surface.state` and `surface.take` stay shell-only).
+- Two places changed at once: both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
+  so once ("“Launch plan” was changed in two places at once. Both versions are kept: open it to choose one."), and the note, the
+  selected sticky and the card's sheet show one line with one press, "Choose a version", which opens both whole ("Shown now",
+  "From Launch canvas"; the kit's `VersionsPrompt`). A renamed workspace renames its canvas in every "Also on"; a deleted
+  workspace, note, sticky or card leaves it, also when its app was closed. A linked note or card that grows past 4,000
+  characters says so on its own side and on the others.
 - Rules held in code: only notes and boards on this device take part. The Team board takes part only with its personal board
   (a local workspace's, kept in `storage.kv` on this device); in an organisation's workspace the board is a team's, so it
   answers the take with "This is your team's board, and a linked card stays on this device. Only your personal board, in a
@@ -1576,6 +1530,13 @@ change to that spec, previewed on the same value the Tools surface already previ
   `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
   the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play. A change a kind of
   view cannot take (a column move on a list, say, if the tool returns a list for some value) is skipped for that view.
+- A name that fits several columns ("put the date first", with a start and an end date), a value that is in several, or a late
+  date or a number with no column named: Moldable asks "which column do you mean?" with one button per column, and the one
+  picked becomes the proposed change. A whole name is never asked about.
+- A change that contradicts an accepted one (another sort, another first N, the opposite of a filter, the same rows in another
+  colour, the same column first and then last, another group, another currency) says which one it takes the place of, replaces
+  it when accepted, and its Undo brings the old one back where it was (core/moldReplace.ts; `Change.replaced`, up to 5 back).
+  Changes that add up (two columns hidden, "over 50" and "under 100") are both kept.
 - What a change can be (core/molds.ts):
   - Tables: move a column first or last, hide or rename a column, sort rows, group rows by a column, hide rows or show only rows
     (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
@@ -1598,6 +1559,9 @@ change to that spec, previewed on the same value the Tools surface already previ
     size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
     sort sorts within each group (also the header-click sort), a limit counts in group order, a rename of the column follows,
     hiding the column keeps the groups. "Group by" used to be a sort; a stored sort from before stays a sort.
+  - Number formats: "show total in dollars" (or euros, pounds, yen), "with two decimals", "round the total", "with commas"
+    (`format`, a Style part). Only how the number is written changes: it still sorts, compares and draws bars as the same number.
+    "As currency" asks for the currency in words rather than guess one.
   - Lists (read as `item` and `detail`): sort (A to Z, by the detail), hide or show only items (a value, "named …",
     "containing …", over or under a number on the detail), mark items with a tone and a word, show only the first N.
   - Bar charts (read as `label` and `value`; the unit's words name the value too): sort (highest first, A to Z), hide or show only
@@ -2424,7 +2388,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   -> Reader; dark mode -> Reader's dark theme, and Settings › Appearance; clippers -> Save Page/Selection to Notes (More);
   read-later -> Bookmarks, and the Read later digest recipe; highlighters -> Gathered highlights; download managers -> Downloads
   land; page monitors -> Look again, and the Watch a web page recipe; summarisers -> The web, rewritten for you, and the Summarise
-  this page recipe; user-agent and "open in another browser" -> Engine as a lens; translators -> nothing yet, said plainly.
+  this page recipe; user-agent and "open in another browser" -> How Mini browses (More); translators -> nothing yet, said plainly.
   Coupon finders, cashback and wallets are refused on purpose: named in the extension's name they win outright, and otherwise any
   hit wins unless another kind scores higher; the panel says nothing in Mini changes prices, tries codes at checkout or pays.
 - The panel: one sentence on what the extension does (the kind's words, or the listing's own first sentence quoted when nothing
@@ -2796,10 +2760,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   the host's unchanged message from an older host). Three cases read differently: a local workspace that never had a folder
   ("This workspace doesn't have a folder yet, so Files has nothing to show."), one whose folder Files listed before and that is
   now gone ("The folder this workspace used was moved, renamed or removed, so Files can't find it."; Files remembers per
-  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace, which has
-  no folder on this device (`detail.unboundWorkspace`, or a workspace id that is not `local:`): it says that only the person
-  can give a folder to a workspace of their own, in Settings › Workspaces, and shows no button rather than a dead one. The
-  first two offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
+  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace that
+  has no folder on this computer yet (`detail.unboundWorkspace`, or a workspace id that is not `local:`; D104). All three
+  offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
   workspace's dialog ("Choose a folder for <name>") with focus on the folder field. While the state shows, Files looks again
   every 3 s while its view is on screen (`mini.activeInterval`, which also runs when the view comes back), and when the window
   gets focus, so once a folder is saved the tree loads without a reload, the first file previews as on open, and a toast says
@@ -2814,15 +2777,14 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/files/src/App.tsx (detection in `loadFolder`/`openFile`, the retry effect, the empty state);
   ui/shell/src/pages/settings/workspacesLogic.ts (`folderPickFrom`: params `{section: "workspaces", edit, focus: "folder", n}`,
   `n` makes each press a new opening) and pages/settings/Workspaces.tsx (opens the dialog once per press, focuses the folder
-  field, Enter saves, toast "Folder set for <name>"; unknown or team ids open nothing).
+  field, Enter saves, toast "Folder set for <name>"; a team id opens its own folder dialog, D104; unknown ids open nothing).
 - Tests: apps/files/test/no-folder.test.ts (reading the reason in its three shapes, other refusals ignored, the three cases
-  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team with no button,
+  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team,
   focus and spoken text, Choose folder's target, the tree loading on the next look, a file opened by path, other errors
   unchanged), ui/shell/src/pages/tests/workspaceFolderPick.ui.test.ts (`folderPickFrom`, the dialog on the folder field, saving,
-  a closed dialog staying closed, a team id opening nothing).
+  a closed dialog staying closed, a team workspace's folder).
 - Left: the mock's step 3 is a native folder chooser ("~/harbour selected"); Mini has none, so the folder is typed as a path in
-  the existing dialog. A team workspace cannot have a folder on this device at all (the host binds folders only for local
-  workspaces), so that case can only say so. A folder chosen in another window is found on the next look (up to 3 s), not at
+  the existing dialog. A folder chosen in another window is found on the next look (up to 3 s), not at
   once: the shell sends apps no event when a workspace's folder changes. Not yet looked at in a running Mini.
 
 ## App blocked by an admin or yanked (`portal.html`, flow LIB-23; core Labs `libblocked`, off by default)
@@ -3870,7 +3832,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Trash)" is not built; nothing in this flow deletes anything the host did not already delete, and `crates/` is unchanged.
 - Built, the remove step: the row menu says Remove…, and the dialog "Remove “Name”?" asks "Choose what happens to its
   data." with two cards. "Remove it, keep its data" (chosen first): "Mini keeps its name, folder and layout on this Mac, so
-  you can add it back from this page." "Remove it and delete its data": "Its layout is deleted and it cannot be added
+  you can add it back in Settings › Workspaces." "Remove it and delete its data": "Its layout is deleted and it cannot be added
   back." Under both: files in its folder are not touched, and apps installed only for it are uninstalled (their own data
   stays). Delete needs a second confirm: a field "Type “Name” to delete its data" ("This cannot be undone."); the button
   ("Remove and delete data") stays off until the name is typed as it is. The only local workspace still cannot be removed.
@@ -4797,9 +4759,10 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   1.0.0 is new. Mini is trying it out for 18 more hours and keeps the version before it ready, in case it fails to start."
 - Behind a Labs switch, off: "Roll back a new version" (core `labs.librollback`, appended at the end of LABS, with its signal,
   labs.ui test and Settings search words). It adds Roll back to that note, with a confirmation; on yes the shell calls
-  `api.started(app, false, "you chose Roll back in the Library")`, the only request that rolls back, and says "<app> is back on
-  <version>." or, with the failure tone, that nothing was changed. Off because the host has no rollback request of the
-  person's own: this one is recorded in the update history, the update error and the activity log as a failed start.
+  `api.rollBackApp(app)` (`POST /apps/{id}/rollback`, the person's own request) and says "<app> is back on <version>.", or why
+  the host refused. The update history and the activity log say the person rolled it back, no update error is kept, and
+  `auto-safe` does not put that version in again. On a host without the request it says that rolling back needs a newer Mini;
+  it never reports the version as failing to start. (Until 2026-12-24 it did, through `api.started` with ok false.)
 - Built, LIB-13 (frame/sidebar/Widgets.tsx, `pausedByAppOff` in state/widgetsModel.ts): a sidebar widget whose app is off
   keeps its tile, its subtitle reads "Paused", the body says "<widget> is paused while <app> is off.", and the existing status
   line keeps Turn on. A widget that is gone (not just off) is not called paused.
@@ -5064,8 +5027,9 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
   that section's row focused. A link that names a section opens on it. Wider, nothing changes.
 - On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
-  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
-  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+  give the agent nothing new. SET-34 is behind the lab because it was built before the host could carry it. Since 2026-12-24 the
+  manifest schema takes a setting of type json and `SettingDef` keeps `min` and `max`, and the host checks both on save
+  (CONTRACT § 2 "Settings"). With the lab off a json setting is named but not edited, and the form never sends it.
 - Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
   (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
   index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
@@ -5076,7 +5040,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (not run here: no Chrome in this environment).
 - Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
   why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
-  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+  owns Privacy's data rows). SET-34: no bundled app declares a json setting or a range yet.
 
 ## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
 - What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar

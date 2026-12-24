@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.12.0",
+  "version": "1.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2597,6 +2597,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.agentsRead.v1",
+      "title": "Let agents only read this page",
+      "description": "Marks the page in the front tab so that agents can read it and never click, type or press keys on it, or takes the mark off. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "readOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Lets agents only read this page, or lets them use it again" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.page.copyMarkdownLink.v1",
       "title": "Copy page link as Markdown",
       "description": "Copies the front tab's title and address as a Markdown link. Private tabs and pages that can't be linked are refused. Only a person can run this, from the command bar.",
@@ -3134,6 +3154,55 @@
       "handler": "ui"
     },
     {
+      "id": "browser.launcher.tabs.v1",
+      "title": "Switch tabs in the launcher",
+      "description": "The open tabs as a screen of Mini's launcher. To read tabs, use browser.tabs.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.launcher.pages.v1",
+      "title": "Search bookmarks and history in the launcher",
+      "description": "Bookmarks and visited pages as a screen of Mini's launcher. To read them, use browser.bookmarks.list.v1 and browser.history.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "reads": "sealed",
+      "handler": "worker"
+    },
+    {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
       "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
@@ -3235,6 +3304,60 @@
       "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "tabs",
+        "title": "Switch to a tab",
+        "subtitle": "Find an open tab and go to it",
+        "icon": "globe",
+        "keywords": [
+          "open tabs",
+          "search tabs",
+          "browser"
+        ],
+        "mode": "screen",
+        "action": "browser.launcher.tabs.v1"
+      },
+      {
+        "id": "pages",
+        "title": "Search bookmarks and history",
+        "subtitle": "Find a page you saved or visited",
+        "icon": "bookmark",
+        "keywords": [
+          "find page",
+          "visited",
+          "favourites",
+          "recent pages"
+        ],
+        "mode": "screen",
+        "action": "browser.launcher.pages.v1"
+      },
+      {
+        "id": "bookmark",
+        "title": "Bookmark a link",
+        "icon": "plus",
+        "keywords": [
+          "save link",
+          "add bookmark"
+        ],
+        "mode": "run",
+        "action": "browser.bookmark.add.v1",
+        "arguments": [
+          {
+            "name": "url",
+            "title": "Link",
+            "required": true
+          },
+          {
+            "name": "folder",
+            "title": "Folder"
+          }
+        ],
+        "default": false
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "tabs",
@@ -3671,13 +3794,6 @@
       "type": "boolean",
       "title": "Labs: The web, rewritten for you",
       "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsLens",
-      "type": "boolean",
-      "title": "Labs: Engine as a lens",
-      "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

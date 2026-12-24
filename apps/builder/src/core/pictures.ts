@@ -49,3 +49,6 @@ export function pictureOf(html: string | undefined): AppPicture | undefined {
   const accent = accentOf(html);
   return { doc: pictureDoc(html), ...(accent ? { accent } : {}) };
 }
+
+/** At most this many apps show their own icon, newest first; the rest show their initials. */
+export const MAX_MARKS = 60;

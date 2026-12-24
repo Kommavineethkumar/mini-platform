@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
+import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
@@ -27,11 +28,12 @@ import { accessRequests } from "../access";
 import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
+import { startReadPages } from "../agentReadPages";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
-import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
+import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
@@ -107,8 +109,6 @@ import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
-import { LensPanel } from "./EngineLens";
-import { lensLabel, lensOn, lensView } from "../lens";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
@@ -163,6 +163,9 @@ const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefi
   settings.value.labsRewrite && tab && !tab.private && reader?.state === "ready" && !internalPage(tab.url)
     ? rewriteFor(tab.id, reader.article) : undefined;
 
+/** Said about one page, so it goes when that page does. */
+const NOT_ARTICLE = "This page doesn't look like an article, so there's nothing to simplify.";
+
 type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
 function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, typeset?: boolean): FindView {
   if (!reader) return "page";
@@ -190,7 +193,7 @@ function opaquePreviewSource() {
 function ActiveLoadBar() {
   const { loading, progress } = activeLoad.value;
   const page = activeShellPage.value;
-  return <LoadBar loading={loading || !!page?.starting} progress={progress} completion={page?.loadCompletion} />;
+  return <LoadBar loading={loading || !!page?.starting} progress={progress} completion={page?.loadCompletion} title={activeTab.value ? titleOf(activeTab.value) : undefined} />;
 }
 
 const readerExcerpt = (id: string, limit: number) => {
@@ -205,7 +208,7 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -402,6 +405,7 @@ export function Main() {
   useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
+  useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
@@ -435,12 +439,7 @@ export function Main() {
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
-  // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
-  const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
-  // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and
-  // never bring it back by itself when the switch comes on again.
-  useEffect(() => { if (!lens) setMenu((m) => (m?.kind === "lens" ? null : m)); }, [!lens]);
-  // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes, like the lens,
+  // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes
   // when the switch goes off or the tab leaves the listing.
   const holeAt = holeLink(tab);
   const hole = holeAt ? holeFor(tab) : undefined;
@@ -563,6 +562,7 @@ export function Main() {
     stops.push(mini.handle("browser.open.v1", openAction));
     // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
+    stops.push(startReadPages());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
       if (!a?.on) idleBlank.current = null;
@@ -980,7 +980,7 @@ export function Main() {
       if (!isReadable(article)) {
         setReader(t.id, null);
         // A background result can settle its own Reader request, not the notice on the tab in front.
-        if (activeTab.peek()?.id === t.id) setNote("This page doesn't look like an article, so there's nothing to simplify.");
+        if (activeTab.peek()?.id === t.id) setNote(NOT_ARTICLE);
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
@@ -993,12 +993,12 @@ export function Main() {
 
   function openFind() {
     if (!web || !findIsCurrent()) return;
-    if (findView === "opening" || (findView === "typeset" && !readerFinder.peek())) {
+    if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
       return;
     }
-    if (findView === "reader" || findView === "rewrite") {
-      quietToast("Find in page isn’t available in this Reader view. Leave Reader mode to search the original page.");
+    if (findView === "rewrite") {
+      quietToast("Find doesn’t search a rewritten article. Go back to the original to use it.");
       return;
     }
     setFind((f) => ({ ...f, open: true }));
@@ -1009,6 +1009,7 @@ export function Main() {
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
   const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
   function findIsCurrent() {
@@ -1025,14 +1026,14 @@ export function Main() {
   }
   async function runFind(text: string, backwards = false, fresh = false) {
     if (findComposing.current || !tab || !findIsCurrent()) return;
-    const local = findView === "typeset" ? readerFinder.peek() : null;
+    const local = findInReader ? readerFinder.peek() : null;
     if (findView !== "page" && !local) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
-      // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
+      // With the Reader in front, find searches the article shown, not the page behind it.
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
       if (seq !== findSeq.current || !findIsCurrent()) return;
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
@@ -1080,8 +1081,8 @@ export function Main() {
     const from = document.activeElement;
     clearFind();
     if (!tab || !findIsCurrent()) return;
-    if (findView !== "page" && findView !== "typeset") return;
-    if (findView === "typeset") readerFinder.peek()?.("", false);
+    if (findView !== "page" && !findInReader) return;
+    if (findInReader) readerFinder.peek()?.("", false);
     void findIn(tab.id, "").catch(() => {});
     if (from && from !== document.body && !from.closest(".find-bar")) return;
     const closed = findSeq.current;
@@ -1243,7 +1244,6 @@ export function Main() {
     hosted: hosted.on, hostedTabs: hosted.tabs, tabStrip: stripMode,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
-    lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
@@ -1329,7 +1329,7 @@ export function Main() {
         case "zoom:out": changePageZoom("out"); break;
         case "zoom:in": changePageZoom("in"); break;
         case "downloads": pop("downloads", 340); break;
-        case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
+        case "engine": pop("engine", 320); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
@@ -1484,6 +1484,15 @@ export function Main() {
     () => (readerZoomOn ? { condenser: mini.condense, private: readerTabPrivate } : undefined),
     [readerZoomOn, readerTabPrivate],
   );
+  // The article's links go where the page's own would: this tab, a tab behind it or beside it. A private tab's stay in that tab,
+  // and a tab the agent is driving is not the person's to steer.
+  const readerLinks = useMemo<ReaderLinks | undefined>(() => (!tab || agentDriving ? undefined : {
+    open: (u) => goFromStart(tab, u),
+    ...(tab.private ? {} : {
+      background: (u: string) => void openTab(u, { after: tab.id, activate: false, profile: tab.profile ?? null }).catch(toastErr),
+      beside,
+    }),
+  }), [tab?.id, tab?.url, tab?.private, tab?.profile, agentDriving]);
 
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>
@@ -1498,19 +1507,19 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
-        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
         {saving && <LoginSaveChip offer={saving} active={menu?.kind === "loginSave"} onOpen={(el) => open("loginSave", el, 320)} />}
-        {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>}
+        {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 320)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>Reader</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
-        <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
+        <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--accent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         {(unseen > 0 || busy > 0) && <span class="tb-dl">
           <IconButton icon="download" label={busy ? `Downloads, ${busy} in progress` : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
           <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />
@@ -1532,9 +1541,9 @@ export function Main() {
               if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
-          <span class="num muted find-count" aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
           <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
+          <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
@@ -1556,7 +1565,7 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        <div class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
+        <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
             const t = src ? findTab(allTabs, id) : undefined;
@@ -1589,11 +1598,11 @@ export function Main() {
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs} position={rd.position}
             gather={readerGatherProp}
-            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
+            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)} links={readerLinks}
             zoom={readerZoomProp} />}
           {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
             page={typesetPageProp}
-            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)} links={readerLinks}
             zoom={readerZoomProp} />}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
@@ -1636,7 +1645,7 @@ export function Main() {
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
-        </div>
+        </main>
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
@@ -1723,9 +1732,9 @@ export function Main() {
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
             {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
-            {canSavePdf(engInfo, tab, info) && <MenuItem icon="download" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
+            {canSavePdf(engInfo, tab, info) && <MenuItem icon="doc" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
-            {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 280)}>How Mini browses…</MenuItem>}
+            {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 320)}>How Mini browses…</MenuItem>}
             {!standalone && <>
               <MenuSep />
               <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>
@@ -1744,16 +1753,16 @@ export function Main() {
               }
               window.open(source.url, "_blank", "noopener");
             }}>Open in system browser</MenuItem>
-            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
-            {tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
+            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
+            {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
             {inspectable && <>
               <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
-              <MenuItem icon="code" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
+              <MenuItem icon="cursor" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
             </>}
-            {agentStorageSite && <MenuItem icon="agent" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
+            {agentStorageSite && <MenuItem icon="db" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
             {tab && !tab.agent && !tab.private && (
               <>
                 <MenuSep />
@@ -1774,14 +1783,9 @@ export function Main() {
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
-        <Popup label="How Mini browses" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <div class="sec-title">{badge?.title}</div>
+        <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
+          {badge?.title && <div class="sec-title">{badge.title}</div>}
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
-        </Popup>
-      )}
-      {menu?.kind === "lens" && tab && (
-        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <LensPanel tab={tab} onDone={() => setMenu(null)} onMore={() => setMenu({ ...menu, kind: "engine" })} />
         </Popup>
       )}
       {menu?.kind === "exthole" && tab && holeAt && (
@@ -1799,8 +1803,8 @@ export function Main() {
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
       {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
         <Popup label="Reader settings" role="dialog" x={menu.x} y={menu.y} width={280} onClose={closeReaderSettings}>
-          <fieldset aria-label="Reader appearance" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <legend class="cap">Reader appearance</legend>
+          <fieldset class="rd-panel" aria-label="Reader appearance">
+            <legend>Reader appearance</legend>
             <ReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
               onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
               onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
@@ -1872,7 +1876,7 @@ export function Main() {
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
-    if (existing) await activate(existing.id); else await openTab(url, { after: tab?.id });
+    if (existing) await activate(existing.id); else await openToolTab(url);
   }
 }
 
@@ -1972,11 +1976,11 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
-        <div style={{ minWidth: 0 }}><div style={{ fontWeight: "var(--fw-semibold)", overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
-          <div style={{ fontSize: "var(--fs-sm)", color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
+        <div style={{ minWidth: 0 }}><div class="site-host">{host}</div>
+          <div class="site-state" style={{ color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
       </div>
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Third-party cookies {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />

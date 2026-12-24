@@ -17,6 +17,7 @@ import { OrgChart } from "./OrgChart";
 import { openBoard } from "./Projects";
 import { PersonSheet } from "./PersonSheet";
 import type { Member, Person } from "../types";
+import { Panel } from "../moves";
 
 type View = "list" | "chart" | "network";
 
@@ -154,6 +155,7 @@ export function People() {
     <Page>
       <PageHead title="People" sub={listCount ? `${s.org.name} · ${listCount}` : s.org.name}
         right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined} />
+      <Panel shows={view}>
       {view === "network" && hasChart ? (
         <Async res={visibleNet} rows={6} isEmpty={netEmpty}
           empty={net.data === null
@@ -164,7 +166,7 @@ export function People() {
       ) : (<>
       <div class="portal-toolbar" role="search">
         <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} />
-        {view === "list" && <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
+        {view === "list" && <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
       </div>
       {guest && <Note>Guests see who is in the organisation. Titles, teams and reporting lines are for members.</Note>}
       <div ref={boxRef} style={{ minWidth: 0 }}>
@@ -203,6 +205,7 @@ export function People() {
       )}
       </div>
       </>)}
+      </Panel>
       {openId && (open ?? visible.some((m) => m.userId === openId)) && (
         <PersonSheet key={openId} person={open ?? toPerson(visible.find((m) => m.userId === openId)!)} people={people} onOpen={(p) => setOpenId(p.userId)} onClose={() => setOpenId(null)} onSaved={reload} />
       )}

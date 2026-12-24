@@ -32,7 +32,13 @@ export interface RecipeStep {
    * or one the person marked). A run that can't ask (a routine, an agent's call) skips it and says so.
    */
   ask?: boolean;
+  /**
+   * What a run does when this step fails: try again, or go on without it. Absent: the run stops there. Used only with the lab
+   * "When a step fails" on (stepFail.ts), and kept whether it is on or not.
+   */
+  onFail?: OnFail;
 }
+export type OnFail = "retry" | "carry";
 
 export interface ScheduleForm {
   kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron";
@@ -156,6 +162,10 @@ export interface StepResult {
   error?: string;
   /** What happened, when `status` alone does not say (a Bot trigger that was deduplicated or skipped is still "ok"). */
   note?: string;
+  /** How many times it was tried, when more than once. */
+  tries?: number;
+  /** It failed and the run went on without it, as the recipe says (`onFail: "carry"`). */
+  passedOver?: boolean;
   ms: number;
 }
 
@@ -193,7 +203,7 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -414,6 +424,9 @@ export function setAllowedAction(patterns: string[], action: string, on: boolean
     ...known.filter((id) => id !== action && allowed(matching, id))])];
 }
 
+/** A step's `onFail`, or nothing: anything else reads as the default, to stop. */
+const onFailOf = (v: unknown): { onFail?: OnFail } => (v === "retry" || v === "carry" ? { onFail: v } : {});
+
 /** Throws a plain-words error, or returns a clean copy. */
 export function validateRecipe(raw: unknown): Recipe {
   if (!isRecord(raw)) throw new Error("A recipe must be an object.");
@@ -464,10 +477,10 @@ export function validateRecipe(raw: unknown): Recipe {
     if (s.action === BOT_TRIGGER) {
       const ref = cleanBotRef(s.input, STEP_EVENT);
       if (typeof ref === "string") throw new Error(`Step ${steps.length + 1}: ${ref}`);
-      steps.push({ action: s.action, input: { ...ref }, ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
+      steps.push({ action: s.action, input: { ...ref }, ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}), ...onFailOf(s.onFail) });
       continue;
     }
-    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}), ...(s.ask === true ? { ask: true } : {}) });
+    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}), ...(s.ask === true ? { ask: true } : {}), ...onFailOf(s.onFail) });
   }
   if (steps.length > 10) throw new Error("A recipe can have at most 10 steps.");
   const prompt = str("prompt", 8000);
@@ -571,6 +584,12 @@ export function modeNeeded(side: SideEffect | undefined): string {
 
 /** Why a step that asks first did not run: nobody said yes to it for this run. */
 export const ASK_SKIPPED = "it asks you first, and was not confirmed for this run";
+
+/** Why a step did not run: it uses the result of a step (1-based) that failed and was passed over (stepFail.ts). */
+export const needsFailed = (n: number): string => `it needs what step ${n} gives, and that step failed`;
+
+/** What the agent is told about a step with no result. */
+export const noResult = (step: string, failed: boolean): string => `- ${step}: this step ${failed ? "failed" : "was not run"}, so there is no result from it.`;
 
 /** The indexes of a recipe's steps that ask first. */
 export const askSteps = (recipe: Pick<Recipe, "steps">): number[] => recipe.steps.flatMap((s, i) => (s.ask ? [i] : []));
@@ -1071,6 +1090,8 @@ export type RecipesActions = {
   "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
+  "recipes.launcher.recipes.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
+  "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
   "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
@@ -1115,18 +1136,20 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
 
 export function summarizeRun(status: RunRecord["status"], steps: StepResult[], recipe: Recipe): string {
   const ok = steps.filter((s) => s.status === "ok").length;
-  const bad = steps.filter((s) => s.status === "error" || s.status === "denied");
+  const bad = steps.filter((s) => (s.status === "error" || s.status === "denied") && (!s.passedOver || status === "error"));
+  const passed = steps.filter((s) => s.passedOver).map((s) => `${stepName(s)} failed, carried on`);
+  const again = steps.filter((s) => s.status === "ok" && s.tries).map((s) => `${stepName(s)} tried ${s.tries} times, then worked`);
   const skipped = steps.filter((s) => s.status === "skipped").map((s) => `Skipped ${stepName(s)}: ${s.error ?? "not run"}`);
   const head = steps.length ? `${ok}/${steps.length} steps done` : "";
   switch (status) {
-    case "handoff": return [head, "handed to the agent", ...skipped].filter(Boolean).join(", ");
+    case "handoff": return [head, "handed to the agent", ...passed, ...again, ...skipped].filter(Boolean).join(", ");
     case "skipped": return "Skipped";
     case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : skipped[0] ?? `${recipe.title} failed`;
     case "partial": {
-      const notes = [...skipped, ...bad.map((b) => `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)];
+      const notes = [...passed, ...skipped, ...bad.map((b) => `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
-    default: return head || "Done";
+    default: return again.length ? `${again.join("; ")} (${head})` : head || "Done";
   }
 }
 
@@ -1198,9 +1221,9 @@ export function isHeartbeat(r: Pick<Routine, "kind">): boolean {
   return r.kind === "heartbeat";
 }
 
-/** Did this run fail in a way that should count toward switching the routine off? (Skipped steps and busy chats do not.) */
+/** Did this run fail in a way that should count toward switching the routine off? (Skipped steps, passed over ones and busy chats do not.) */
 export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): boolean {
-  return rec.status === "error" || !!rec.error || rec.steps.some((s) => s.status === "error" || s.status === "denied");
+  return rec.status === "error" || !!rec.error || rec.steps.some((s) => (s.status === "error" || s.status === "denied") && !s.passedOver);
 }
 
 // ---------------------------------------------------------------- Bots (agent.bots.list.v1, agent.bot.trigger.v1)
@@ -1278,10 +1301,10 @@ export interface RunFailure {
   denied?: boolean;
 }
 
-/** The failure in a run record, or null for a run that finished (done, handed off, skipped on purpose, or only partly done by a mode's skips). */
+/** The failure in a run record, or null for a run that finished (done, handed off, skipped on purpose, or only partly done by a mode's skips or a step it was told to go on without). */
 export function runFailure(rec?: RunRecord | null): RunFailure | null {
   if (!rec) return null;
-  const i = rec.steps.findIndex((s) => s.status === "error" || s.status === "denied");
+  const i = rec.steps.findIndex((s) => (s.status === "error" || s.status === "denied") && (!s.passedOver || rec.status === "error"));
   const s = rec.steps[i];
   if (s) {
     const denied = s.status === "denied";

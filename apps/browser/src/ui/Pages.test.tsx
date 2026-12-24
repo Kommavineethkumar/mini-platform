@@ -6,6 +6,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { MiniApiError } from "@mini/sdk";
 
+// The keys a tooltip names, as this platform calls them.
+
 const store = new Map<string, unknown>();
 const startCall = vi.hoisted(() => vi.fn());
 const context: { workspace?: string; account?: string; org?: string; project?: string } = {};
@@ -1380,7 +1382,7 @@ describe("StartPage", () => {
       it("says what they do in the row's hover text, and only for what this page can do", async () => {
         folderOf(2);
         await mountWays(vi.fn(async (u: string) => u), vi.fn());
-        expect(row().title).toBe("https://p1.fixture.invalid/\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.");
+        expect(row().title).toMatch(/^https:\/\/p1\.fixture\.invalid\/\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\. (?:Option|Alt)-click opens it beside this tab\.$/);
         await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
         expect(row().title).toBe("https://p1.fixture.invalid/");
       });
@@ -2060,7 +2062,7 @@ it.each([
     await act(async () => { refuse(); });
     await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "", root.textContent).toContain("Couldn’t load saved bookmarks"));
     expect(whileLoading).toContain("Loading saved bookmarks");
-    expect(root.textContent).not.toContain("No bookmarks here");
+    expect(root.textContent).not.toContain("No bookmarks yet");
     if (cached) expect(root.textContent).toContain(earlier.title);
     const button = must(btn("Retry bookmarks"));
     const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "Search bookmarks");
@@ -2144,7 +2146,7 @@ it.each([false, true])("does not present unconfirmed Bookmarks totals (cached: %
       expect(q('[data-bookmark-id="old"]')).not.toBeNull();
       expect(q('[data-bookmark-id="another"]')).toBeNull();
       expect(q('[data-bookmark-id="unfiled"]')).toBeNull();
-    } else expect(root.textContent).toContain("No bookmarks here");
+    } else expect(root.textContent).toContain("No bookmarks yet");
     expect(reads).toBe(2);
     expect(onOpen).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
@@ -2718,6 +2720,19 @@ describe("History search keys", () => {
   };
   afterEach(() => { S.history.value = []; });
 
+  it("says how many pages a search found, and a search with none offers all of history again", async () => {
+    await show("example");
+    expect(q(".hist-found")?.textContent).toBe("2 found");
+    expect(q(".hist-row .ti mark")?.textContent).toBe("Example");
+    await show("zebra");
+    await act(() => { S.hostHistoryStatus.value = undefined; });
+    expect(root.textContent).toContain("No matching pages");
+    expect(q(".hist-found")).toBeNull();
+    await act(() => { must([...root.querySelectorAll("button")].find((el) => el.textContent === "Show all history")).click(); });
+    expect(links()).toHaveLength(3);
+    expect(document.activeElement).toBe(search());
+  });
+
   it.each(["project-north", "project-south"] as const)("does not reuse a different profile's row while history catches up (%s)", async (focusedProfile) => {
     const url = "https://same-visit.fixture.invalid/review";
     const north = { url, title: "North visit", visitedAt: now, by: "you" as const, profile: "project-north" };
@@ -2914,7 +2929,7 @@ it.each([
     await act(async () => { await S.loadHostHistory(); });
     expect(root.textContent).toContain("No history yet");
     expect(btn("Retry history")).toBeUndefined();
-    expect(historySubtitle()).toBe("0 pages");
+    expect(historySubtitle()).toBeUndefined();
     expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
     expect(onOpen).not.toHaveBeenCalled();
   } finally {

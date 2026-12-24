@@ -4,7 +4,7 @@
 // fades out (rather than vanishing) once the board has something on it. The keys are read from the toolbar's own table
 // (kinds.ts) and the command menu's shortcut, so the card never names a key that does nothing. The same layout cards
 // are offered later by "Start from a layout…" (More and the command menu), in a dialog.
-import { Fragment, type JSX } from "preact";
+import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
@@ -51,7 +51,8 @@ function StarterSketch({ id }: { id: StarterId }) {
 /** The row of layout cards: each one is a real button that adds its layout. */
 export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
   return (
-    <ul class="starter-row" aria-label="Start from a layout">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+    <ul class="starter-row" role="list" aria-label="Start from a layout">
       {STARTERS.map((s) => (
         <li key={s.id}>
           <button type="button" class="starter-card" data-starter={s.id} title={s.blurb} onClick={() => onPick(s.id)}>
@@ -90,12 +91,7 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
       <Button kind="primary" icon="plus" class="first-run-go" onClick={onFirstStep}>Add a sticky note</Button>
       <StarterCards onPick={onStarter} />
       <p class="first-run-keys">
-        {keys.map((k, i) => (
-          <Fragment key={k.label}>
-            {i > 0 && <span class="first-run-dot" aria-hidden="true">·</span>}
-            <span class="first-run-key"><Kbd>{k.key}</Kbd> {k.label}</span>
-          </Fragment>
-        ))}
+        {keys.map((k) => <span key={k.label} class="first-run-key"><Kbd>{k.key}</Kbd> {k.label}</span>)}
       </p>
     </section>
   );
@@ -104,7 +100,7 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
 /** "Start from a layout…": the same cards in a dialog, for a board that already has something on it. */
 export function StarterDialog({ onPick, onClose }: { onPick: (id: StarterId) => void; onClose: () => void }) {
   return (
-    <Dialog title="Start from a layout" sub="It is added in the middle of the view. Undo takes it away again." width={440} onClose={onClose} class="canvas-starters">
+    <Dialog title="Start from a layout" sub="Added in the middle of the view, clear of what is there." width={440} onClose={onClose} class="canvas-starters">
       <StarterCards onPick={(id) => { onClose(); onPick(id); }} />
     </Dialog>
   );

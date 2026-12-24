@@ -3,7 +3,7 @@ import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
-import { displayUrl, fieldText, isWebUrl, securityOf } from "../core/url";
+import { fieldText, isWebUrl, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
@@ -12,8 +12,6 @@ import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
 import { KeptMark } from "./KeptMark";
-import { LensRing } from "./EngineLens";
-import type { LensView } from "../lens";
 import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
 import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
@@ -36,8 +34,7 @@ function useThrottled<T>(value: T, ms: number): T {
 }
 
 interface OmniboxProps {
-  tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
-  /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
+  tab: Tab | null; /** Name of the engine when it is not the one new tabs open in: said in the field's tooltip, never drawn. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   /** The parent can recheck its exact live address surface before executing a still-painted choice. */ canCommit?(): boolean;
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
@@ -52,7 +49,7 @@ export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onBackground, onCopyLink }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onBackground, onCopyLink }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -182,20 +179,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     setFocused(false);
     setText("");
     setDraft("initial");
-    setTurned(false);
   }, [tabId]);
-
-  // The lens turned (the engine of the shown tab changed): the ring pulses once, unless motion is reduced (styles.css).
-  const lensKey = lens ? `${tab?.id}:${lens.kind}` : "";
-  const lastLens = useRef(lensKey);
-  const [turned, setTurned] = useState(false);
-  useEffect(() => {
-    const prev = lastLens.current; lastLens.current = lensKey;
-    if (!lens || !prev || prev.split(":")[0] !== lensKey.split(":")[0] || prev === lensKey) return;
-    setTurned(true);
-    const t = setTimeout(() => setTurned(false), 700);
-    return () => clearTimeout(t);
-  }, [lensKey]);
 
   useEffect(() => { if (apiRef) apiRef.current = { focus: () => { input.current?.focus(); input.current?.select(); } }; return () => { if (apiRef) apiRef.current = null; }; }, []);
 
@@ -367,7 +351,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
-      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}${lens ? ` lens lens-${lens.kind}` : ""}${turned ? " lens-turn" : ""}`}>
+      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`} title={engineBadge && !focused ? `Opened in ${engineBadge}` : undefined}>
         {focused || sec === "none" || blank
           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
           : <button type="button" class={`omni-ind sec-${sec}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
@@ -413,8 +397,6 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
         {tab && !focused && <CutMark tab={tab} onOpen={onCuts ?? onSite} />}
         {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
         {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
-        {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
-          : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {noMatches && <div role="status" class="sug muted">No matching tabs</div>}
       {note && !noMatches && <div role="status" class="sug muted">{note}</div>}
@@ -428,12 +410,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
-              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : (() => {
+          {searchingTabs ? <div class="sug-foot"><span><Kbd>↑</Kbd><Kbd>↓</Kbd> select</span><span><Kbd>{formatShortcut("Enter")}</Kbd> switch tab</span></div> : (() => {
             // Two hints at rest; the full list (Tab completes, Alt+Enter opens beside) lives in the footer's title and still works.
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");

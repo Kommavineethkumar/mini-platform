@@ -16,13 +16,20 @@ const media = (query: string) => present(css.slice(css.indexOf(query)).split(/\n
 describe("panels beside the page", () => {
   it("keeps the stage and the toolbar clear of the side each panel is on", () => {
     const wide = media("@media (min-width: 761px) {\n  .reader { --pad-l");
-    expect(wide).toContain(".reader:has(.side:not(.review):not(.study)) { --pad-l: 280px; }");
-    // Review and Study (Labs) sit on the right.
-    expect(wide).toContain(".reader:has(.side.review), .reader:has(.side.study) { --pad-r: 340px; }");
+    expect(wide).toContain(".reader:has(.side:not(.review):not(.study):not(.labs)) { --pad-l: 280px; }");
+    // Review, Study and the other Labs tools sit on the right.
+    expect(wide).toContain(".reader:has(.side.review), .reader:has(.side.study), .reader:has(.side.labs) { --pad-r: 340px; }");
     expect(wide).toContain("margin-left: var(--pad-l); margin-right: var(--pad-r)");
     expect(wide).toContain("left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2)");
   });
   it("starts a panel under the toolbar in a narrow pane", () => {
     expect(media("@media (max-width: 760px) {\n  .side")).toMatch(/\.side \{ top: calc\(54px/);
+  });
+  it("keeps the toolbar, the find bar and the menus off the kept page, which can be wider than a panel", () => {
+    const labs = readFileSync(new URL("../src/labs/labs.css", import.meta.url), "utf8");
+    const beside = ".reader:has(.side.labs.beside)";
+    expect(labs).toContain(`${beside} { --pad-r: clamp(240px, var(--beside-share, 44%), calc(100% - 380px - var(--pad-l, 0px))); }`);
+    expect(labs).toContain(`${beside} > .lg:not(.pop):not(.findbar) { width: max(340px, min(var(--left-w) - 20px, 760px)); }`);
+    expect(labs).toContain(`${beside} > .pop { right: calc(var(--pad-r) + `);
   });
 });

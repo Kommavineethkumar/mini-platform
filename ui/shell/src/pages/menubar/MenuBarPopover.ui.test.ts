@@ -5,10 +5,12 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
+import { picturePending } from "../../state/screenPicture";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
 import { formatChord, osOf } from "../../state/shortcutsModel";
-import { GLOBAL_PALETTE_CHORD, headLine, MenuBarPopover, PAUSE_LABEL, PAUSE_MINUTES, RESUME_LABEL } from "./MenuBarPopover";
+import { CHAT_FRESH_MS, GLOBAL_PALETTE_CHORD, headLine, MenuBarPopover, PAUSE_LABEL, PAUSE_MINUTES, RESUME_LABEL } from "./MenuBarPopover";
+import { tileColumns } from "./ControlPanel";
 
 const model = (over: Partial<GlanceModel> = {}): GlanceModel => ({
   v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [],
@@ -24,7 +26,7 @@ let root: HTMLElement;
 let send: ReturnType<typeof vi.fn>;
 let answer: (r: presenter.GlanceActResult) => void;
 const show = async (m: GlanceModel | null, snap = snapshot()) => {
-  await act(() => { presenter.glance.value = m; bridge.menubarSession.value = { shown: true, snapshot: snap as never }; });
+  await act(() => { presenter.glance.value = m; bridge.menubarSession.value = { ...bridge.menubarSession.peek(), shown: true, snapshot: snap as never }; });
 };
 const text = () => root.textContent ?? "";
 /** What the eye sees: the text without the words only a screen reader hears. */
@@ -32,6 +34,19 @@ const seen = (el: Element) => { const c = el.cloneNode(true) as Element; c.query
 /** The element, or a failed test when it is not there. */
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("not found"); return x; };
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+/** A button named only for a screen reader (an icon button). */
+const named = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const tap = (el: HTMLElement | null | undefined) => act(() => { must(el).click(); });
+const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+const key = (k: string, over: KeyboardEventInit = {}) => act(() => { (document.activeElement ?? window).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over })); });
+const type = (t: string) => act(() => { const el = must(root.querySelector("textarea")); el.value = t; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const box = () => must(root.querySelector("textarea"));
+const view = () => root.querySelector(".mb-pop")?.getAttribute("data-view");
+const ASK = { ask: ["agent", "builder", "notes"] as GlanceModel["ask"], voice: true as const };
+const turns = (busy = false): GlanceModel["chat"] => ({
+  at: Date.now(), ...(busy ? { busy: true } : { canOpen: true as const }),
+  turns: [{ id: "q", who: "you", text: "What is on today?" }, busy ? { id: "a", who: "mini", text: "", state: "working", line: "Reading your calendar", done: 1, total: 3 } : { id: "a", who: "mini", text: "**Two** things.\n\n- Lunch", state: "done" }],
+});
 const press = async (name: string) => { await act(() => { must(button(name)).click(); }); };
 /** Waits out the click-through guard on Allow once (spec 5.10). */
 const armed = () => act(() => new Promise<void>((r) => setTimeout(r, CLICK_GUARD_MS + 20)));
@@ -47,53 +62,64 @@ beforeEach(async () => {
 afterEach(() => { act(() => render(null, root)); root.remove(); presenter.glance.value = null; vi.restoreAllMocks(); });
 
 describe("the menu bar popover", () => {
-  it("draws today's rows when no model has arrived", () => {
+  it("shows the desktop's own counts until a model has arrived, and never says all is quiet", () => {
     expect(text()).toContain("Approvals");
     expect(text()).toContain("Services");
-    expect(text()).toContain("Command palette");
-    expect(text()).toContain("Background tasks");
-    expect(text()).not.toContain("All quiet");
-    expect(button("Customize…")).toBeUndefined();
+    expect(text()).toContain("Find anything in Mini");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("3 waiting for you");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(named("Control panel")).toBeNull();
   });
 
-  it("without a model, shows a count only above 0 and leaves Settings to the head's gear", async () => {
+  it("without a model, shows a count only above 0", async () => {
     await show(null, snapshot({ pendingApprovals: 0, services: 2, routines: 0 }));
     expect([...root.querySelectorAll(".mb-stat")].map((b) => b.getAttribute("aria-label"))).toEqual(["Running services: 2"]);
     await show(null, snapshot({ pendingApprovals: 0, services: 0, routines: 0 }));
     expect(root.querySelector(".mb-metrics")).toBeNull();
-    // What the tiles opened is still one press away: Open Mini and Background tasks; Settings is the gear in the head.
     expect(button("Open Mini")).toBeDefined();
-    expect(text()).toContain("Background tasks");
-    expect(text()).not.toContain("Settings…");
-    expect(root.querySelector('.mb-head button[aria-label="Settings"]')).not.toBeNull();
   });
 
-  it("names Pause by what it does, in the tray menu's words", async () => {
+  it("keeps the rest under More: pause, background tasks, customizing, Settings and Quit", async () => {
+    const menubar = vi.spyOn(bridge, "sendMenubarAction").mockReturnValue(true as never);
+    const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+    const words = () => items().map((i) => i.textContent?.trim());
+    await tap(named("More"));
+    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Keep this window open", "Settings", "Quit Mini"]);
+    await tap(items()[1]);
+    expect(menubar).toHaveBeenLastCalledWith("running");
+    expect(items()).toEqual([]);
+    await show(model());
+    await tap(named("More"));
+    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Keep this window open", "Customize this window…", "Settings", "Quit Mini"]);
+    await tap(items()[3]);
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "customize" });
+  });
+
+  it("names Pause by what it does, in the tray menu's words, and offers Resume while paused", async () => {
     // crates/mini-desktop/src/background.rs: PAUSE_MINUTES = 60, tray item "Pause background work for 1 hour".
     expect(PAUSE_MINUTES).toBe(60);
     expect(PAUSE_LABEL).toBe("Pause background work for 1 hour");
-    expect(button("Pause")?.getAttribute("aria-label")).toBe(PAUSE_LABEL);
-    await show(null, snapshot({ pausedUntil: Date.now() + 30 * 60_000 }));
-    expect(button("Resume")?.getAttribute("aria-label")).toBe(RESUME_LABEL);
     expect(RESUME_LABEL).toBe("Resume background work");
+    const menubar = vi.spyOn(bridge, "sendMenubarAction").mockReturnValue(true as never);
+    await show(model(), snapshot({ pausedUntil: Date.now() + 30 * 60_000 }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Paused · 30 min left");
+    await tap(named(RESUME_LABEL));
+    expect(menubar).toHaveBeenLastCalledWith("resume");
   });
 
-  it("writes the global palette key for this computer, and no stale Settings key", () => {
+  it("writes the global palette key for this computer", () => {
     // The desktop registers Super+Shift+K on a Mac and Control+Shift+K elsewhere (crates/mini-desktop/src/app.rs).
     expect(formatChord(GLOBAL_PALETTE_CHORD, "mac")).toBe("⇧⌘K");
     expect(formatChord(GLOBAL_PALETTE_CHORD, "windows")).toBe("Ctrl+Shift+K");
-    const keys = [...root.querySelectorAll(".mb-list .kbd")].map((k) => k.textContent);
+    const keys = [...root.querySelectorAll(".mb-find .kbd")].map((k) => k.textContent);
     expect(keys).toEqual([formatChord(GLOBAL_PALETTE_CHORD, osOf(platformKind()))]);
   });
 
-  it("all quiet when the model is empty", async () => {
-    await show(model());
-    expect(root.querySelector(".mb-quiet")?.textContent).toBe("All quiet");
-    expect(root.querySelectorAll(".mb-sec").length).toBe(0);
+  it("says all is quiet when nothing waits or works, whatever is pinned", async () => {
+    await show(model({ actions: [{ appId: "dev.mini.remote", id: "follow", label: "Follow active app" }] }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("All quiet");
+    expect(button("Follow active app")).toBeDefined();
     expect(text()).not.toContain("Approvals");
-    expect(button("Open Mini")).toBeDefined();
-    expect(button("Customize…")).toBeDefined();
-    expect(button("Quit Mini")).toBeDefined();
   });
 
   it("shows each request in the Line form, and offers Allow once and Don't allow only", async () => {
@@ -216,9 +242,10 @@ describe("the menu bar popover", () => {
     expect(text()).toContain("2 waiting for you · 3 running");
     expect(button("Allow once")).toBeUndefined();
     expect(button("Don't allow")).toBeUndefined();
-    expect(button("Customize…")).toBeUndefined();
-    expect(button("Pause")).toBeUndefined();
-    expect(button("Open & Unlock Mini")).toBeDefined();
+    expect(named("More")).toBeNull();
+    expect(named("Control panel")).toBeNull();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(button("Unlock Mini")).toBeDefined();
   });
 
   it("does not draw an unlocked model once the desktop says Mini is locked", async () => {
@@ -254,10 +281,23 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.notes" } });
   });
 
-  it("Customize asks the main window for the dialog", async () => {
-    await show(model());
-    await press("Customize…");
-    expect(send).toHaveBeenCalledWith({ kind: "open", target: "customize" });
+  it("says a running focus session once: its row on home, its line where there is no row", async () => {
+    const entry = { key: "dev.mini.focus/@island", appId: "dev.mini.focus", appName: "Focus", title: "Focus · 25m left", actions: [] };
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left" };
+    const counts = { requests: 0, urgent: 0, activities: 1 };
+    await show(model({ ...ASK, activities: [entry], widgets: [row], counts }));
+    expect(root.querySelector("[aria-label='Working now']")).toBeNull();
+    expect(root.querySelector("[aria-label='Status']")?.textContent).toBe("Focus12 min left");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 running");
+    expect(root.querySelector("[aria-label='Try one of these']")).toBeNull();
+    await tap(named("Control panel"));
+    expect(text()).toContain("Focus · 25m left");
+    await tap(named("Back"));
+    // Without the row, or once the session has ended, its own line is what there is.
+    await show(model({ ...ASK, activities: [entry], counts }));
+    expect(text()).toContain("Focus · 25m left");
+    await show(model({ ...ASK, activities: [{ ...entry, title: "Focus block complete", ended: true }], widgets: [row], counts }));
+    expect(text()).toContain("Focus block complete");
   });
 
   it("announces a request that arrives while it is open, once", async () => {
@@ -280,37 +320,372 @@ describe("the menu bar popover", () => {
   it("puts the keyboard on the first request when it opens", async () => {
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }); });
     await act(() => { bridge.menubarSession.value = { shown: true, snapshot: snapshot() as never }; });
+    await frame();
     expect(document.activeElement).toBe(button("Don't allow"));
   });
 
   it("says in one line under the name what Mini is doing", async () => {
     const at = { locked: false, pausedUntil: null, now: 1000, waiting: 0, running: 0 };
-    expect(headLine(at)).toBe("Up to date");
+    expect(headLine(at)).toBe("All quiet");
     expect(headLine({ ...at, waiting: 2, running: 1 })).toBe("2 waiting for you · 1 running");
     expect(headLine({ ...at, pausedUntil: 1000 + 40 * 60_000 })).toBe("Paused · 40 min left");
     expect(headLine({ ...at, locked: true, waiting: 2 })).toBe("Locked");
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 2 } }));
     expect(root.querySelector(".mb-line")?.textContent).toBe("1 waiting for you · 2 running");
-    expect(root.querySelector(".mb-pop")?.getAttribute("data-mood")).toBe("attn");
+    expect(root.querySelector(".mb-face")?.getAttribute("data-mood")).toBe("needs-you");
   });
 
-  it("keeps the three shortcuts in reach in every unlocked state, smaller when there is something to show", async () => {
-    const tiles = () => [...root.querySelectorAll(".mb-list .mb-tile")].map((b) => b.textContent?.replace(/\s+/g, " ").trim().replace(/(palette).*/, "$1"));
-    expect(tiles()).toEqual(["Command palette", "Start voice", "Background tasks"]);
-    await show(model());
-    expect(tiles().length).toBe(3);
-    expect(root.querySelector(".mb-list.compact")).toBeNull();
-    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    expect(tiles().length).toBe(3);
-    expect(root.querySelector(".mb-list.compact")).not.toBeNull();
-    await show(model({ audience: "locked" }), snapshot({ locked: true }));
-    expect(root.querySelector(".mb-list")).toBeNull();
+  it("sends a chat message, clears the box and turns into the conversation", async () => {
+    await show(model(ASK));
+    expect([...root.querySelectorAll(".mb-mode")].map((b) => b.textContent)).toEqual(["Chat", "Build", "Note"]);
+    expect(named("Send to Mini")?.disabled).toBe(true);
+    await type("  What is on today?  ");
+    box().focus();
+    await key("Enter", { shiftKey: true });
+    expect(send).not.toHaveBeenCalled();
+    await key("Enter");
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "agent", text: "What is on today?" });
+    await key("Enter");
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    expect(view()).toBe("chat");
+    expect(box().value).toBe("");
+    expect(root.querySelector(".mb-head.is-chat .mb-face")?.getAttribute("data-mood")).toBe("thinking");
+    expect(text()).toContain("Reading your calendar");
+    expect(text()).toContain("1 of 3");
+    await press("Stop");
+    expect(send).toHaveBeenLastCalledWith({ kind: "chat", op: "stop" });
+    await show(model({ ...ASK, chat: turns() }));
+    expect(root.querySelector(".mb-answer strong")?.textContent).toBe("Two");
+    expect(root.querySelector("[aria-live=polite]")?.textContent).toBe("Mini answered");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Your conversation");
+    await tap(named("Open Mini"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "chat" });
+  });
+
+  it("copies the last answer, sends a failed message again, and brings it back with Up", async () => {
+    const write = vi.fn(async () => {});
+    const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+    const open = async (chat: GlanceModel["chat"]) => {
+      await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat }); });
+      await act(() => { bridge.menubarSession.value = { shown: true, snapshot: snapshot() as never }; });
+    };
+    await open(turns());
+    expect(button("Try again")).toBeUndefined();
+    await tap(named("Copy the answer"));
+    expect(write).toHaveBeenCalledWith("**Two** things.\n\n- Lunch");
+    await act(() => Promise.resolve());
+    expect(named("Copied")).not.toBeNull();
+    await act(() => { box().focus(); });
+    await key("ArrowUp");
+    expect(box().value).toBe("What is on today?");
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "Hi" }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(named("Copy the answer")).toBeNull();
+    await press("Try again");
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Hi" });
+    // The picture that went with it is not kept here: the words alone would ask something else.
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "What is this?", files: [{ name: "Copied picture", kind: "image" }] }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(root.querySelector(".mb-you-files")?.textContent).toBe("Copied picture");
+    expect(button("Try again")).toBeUndefined();
+    if (own) Object.defineProperty(navigator, "clipboard", own); else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("keeps the words when they could not be sent, and says why", async () => {
+    await show(model(ASK));
+    await type("Hello");
+    await tap(named("Send to Mini"));
+    await act(async () => { answer({ ok: false, message: "Mini is not open" }); await Promise.resolve(); });
+    expect(box().value).toBe("Hello");
+    expect(root.querySelector(".mb-ask .mb-err")?.textContent).toBe("Mini is not open");
+    expect(view()).toBe("home");
+  });
+
+  it("Build and Note stay where they are and show what they made", async () => {
+    await show(model(ASK));
+    await tap(root.querySelectorAll<HTMLElement>(".mb-mode")[1]);
+    expect(box().placeholder).toBe("Describe an app to make");
+    await type("A habit tracker");
+    await tap(named("Start the app"));
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "builder", text: "A habit tracker" });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(model({ ...ASK, made: { to: "builder", title: "Habit tracker", line: "Draft ready in Builder", canOpen: true } }));
+    expect(view()).toBe("home");
+    await press("Open");
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "made" });
+  });
+
+  it("offers only the places that can take words now, and no choice when there is one", async () => {
+    await show(model({ ask: ["notes"] }));
+    expect(root.querySelector(".mb-modes")).toBeNull();
+    expect(box().placeholder).toBe("Write a note");
+  });
+
+  it("lists runs at work with Stop, and chats to go back to", async () => {
+    await show(model({ ...ASK,
+      work: [{ key: "a", appId: "dev.mini.agent", appName: "Agent", title: "Tidy the handbook", line: "Rewriting chapter 3", canStop: true }],
+      recent: [{ key: "b", appId: "dev.mini.agent", appName: "Agent", title: "Plan the open day", at: Date.now() - 60_000 }] }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 running");
+    await press("Stop");
+    expect(send).toHaveBeenLastCalledWith({ kind: "stop", key: "a" });
+    await tap([...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("Plan the open day")));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "b" } });
+  });
+
+  it("goes on in one of the Agent's chats right here, and opens it in Mini when it has to stay there", async () => {
+    const recent = [{ key: "b", appId: "dev.mini.agent", appName: "Agent", title: "Plan the open day", here: true as const }];
+    const row = () => [...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("Plan the open day"));
+    await show(model({ ...ASK, recent }));
+    await tap(row());
+    expect(send).toHaveBeenLastCalledWith({ kind: "resume", key: "b" });
+    await tap(row());
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ ok: false, message: "A bot's chat stays with the bot" }); await Promise.resolve(); });
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "b" } });
+    expect(view()).toBe("home");
+    await tap(row());
+    await act(async () => { presenter.glance.value = model({ ...ASK, chat: turns() }); answer({ ok: true }); await Promise.resolve(); });
+    expect(view()).toBe("chat");
+  });
+
+  it("a first starter fills the box and sends nothing", async () => {
+    await show(model(ASK));
+    await tap([...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("A habit tracker")));
+    expect(box().value).toBe("A habit tracker with a weekly chart");
+    expect(box().placeholder).toBe("Describe an app to make");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("opens the control panel, sets its switches in place and starts things from it", async () => {
+    const menubar = vi.spyOn(bridge, "sendMenubarAction").mockReturnValue(true as never);
+    const tile = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(".mb-tile")].find((t) => t.querySelector(".t")?.textContent === label);
+    const on = model({ ...ASK, switches: { dnd: false, presenting: true }, actions: [{ appId: "dev.mini.remote", id: "follow", label: "Follow active app" }] });
+    await show(on);
+    await tap(named("Control panel"));
+    expect(view()).toBe("panel");
+    expect(tile("Do Not Disturb")?.getAttribute("aria-pressed")).toBe("false");
+    expect(tile("Presenting")?.getAttribute("aria-pressed")).toBe("true");
+    await tap(tile("Do Not Disturb"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "switch", name: "dnd", on: true });
+    expect(tile("Do Not Disturb")?.disabled).toBe(true);
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show({ ...on, audience: "dnd", switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } });
+    expect(tile("Do Not Disturb")?.querySelector(".s")?.textContent).toBe("until 6:00 PM");
+    await tap(tile("Pause work"));
+    expect(menubar).toHaveBeenLastCalledWith("pause");
+    expect(view()).toBe("panel");
+    await tap(tile("Follow active app"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "action", appId: "dev.mini.remote", id: "follow" });
+    await tap(tile("New app"));
+    expect(view()).toBe("home");
+    expect(box().placeholder).toBe("Describe an app to make");
+  });
+
+  it("opens a pinned app and All apps from the control panel", async () => {
+    await show(model({ ...ASK, apps: [{ appId: "dev.mini.browser", name: "Browser" }, { appId: "com.example.later", name: "later" }] }));
+    await tap(root.querySelector<HTMLElement>('[aria-label="Control panel"]')!);
+    const app = (name: string) => root.querySelector<HTMLElement>(`.mb-app[aria-label="${name}"]`)!;
+    expect(app("Open Browser").querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg/);
+    expect(app("Open later").querySelector(".mb-app-letter")?.textContent).toBe("L");
+    await tap(app("Open Browser"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.browser" } });
+    await tap(app("All apps"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "apps" });
+  });
+
+  it("leaves no tile alone on a row", () => {
+    for (let n = 5; n <= 12; n++) expect(n % tileColumns(n), `${n} tiles`).not.toBe(1);
+    expect([1, 3, 4, 5, 7, 8].map(tileColumns)).toEqual([1, 3, 4, 3, 4, 4]);
+  });
+
+  it("holds a message written while Mini works and sends it when the answer is in, not after a stop", async () => {
+    const asks = () => send.mock.calls.map((c) => c[0] as { kind: string }).filter((x) => x.kind === "ask");
+    const begin = async () => {
+      await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+      await show(model({ ...ASK, chat: turns(true) }));
+      await type("And tomorrow?");
+      await act(() => { box().focus(); });
+      await key("Enter");
+      expect(asks()).toEqual([]);
+      expect(text()).toContain("Sends when Mini is done");
+    };
+    await begin();
+    await key("Enter");
+    expect(text()).not.toContain("Sends when Mini is done");
+    await key("Enter");
+    await show(model({ ...ASK, chat: { at: Date.now(), turns: [{ id: "q", who: "you", text: "Hi" }, { id: "a", who: "mini", text: "Stopped.", state: "stopped" }] } }));
+    expect(asks()).toEqual([]);
+    expect(box().value).toBe("And tomorrow?");
+    await begin();
+    await show(model({ ...ASK, chat: turns() }));
+    expect(asks()).toEqual([{ kind: "ask", to: "agent", text: "And tomorrow?" }]);
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    expect(box().value).toBe("");
+  });
+
+  it("holds a message sent from home while Mini works, in the conversation it is about", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await tap(named("Back"));
+    expect(view()).toBe("home");
+    await type("And tomorrow?");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    expect(view()).toBe("chat");
+    expect(box().value).toBe("And tomorrow?");
+    expect(text()).toContain("Sends when Mini is done");
+    await show(model({ ...ASK, chat: turns() }));
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "And tomorrow?" });
+  });
+
+  it("sends held words into the run at once when asked, and keeps them held when it is too late", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await type("Shorter, please");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    const now = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Send now")!;
+    await tap(now());
+    expect(send).toHaveBeenLastCalledWith({ kind: "steer", text: "Shorter, please" });
+    await act(async () => { answer({ ok: false, message: "Mini is just finishing. This goes next." }); await Promise.resolve(); });
+    expect(text()).toContain("This goes next");
+    expect(text()).toContain("Sends when Mini is done");
+    await tap(now());
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    expect(box().value).toBe("");
+    expect(text()).not.toContain("Sends when Mini is done");
+  });
+
+  it("says a run once in the conversation; the head adds only other work", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true), work: [{ key: "a", appId: "x", appName: "X", title: "This one", line: "" }] }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Your conversation");
+    expect(box().placeholder).toBe("Write your next message");
+    await show(model({ ...ASK, chat: turns(true), work: [{ key: "a", appId: "x", appName: "X", title: "This one", line: "" }, { key: "b", appId: "x", appName: "X", title: "Another", line: "" }] }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 more running");
+  });
+
+  it("opens again on the control panel when that was used last; typing there goes to the box", async () => {
+    const m = model({ ...ASK, switches: { dnd: false, presenting: false } });
+    await show(m);
+    await tap(named("Control panel"));
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    await show(m);
+    expect(view()).toBe("panel");
+    await key("h");
+    expect(view()).toBe("home");
+    expect(box().value).toBe("h");
+  });
+
+  it("asks how long Do Not Disturb should last once it is on, without holding it up", async () => {
+    const at = (switches: GlanceModel["switches"]) => model({ ...ASK, switches });
+    await show(at({ dnd: false, presenting: false }));
+    await tap(named("Control panel"));
+    expect(button("For 1 hour")).toBeUndefined();
+    await tap([...root.querySelectorAll<HTMLElement>(".mb-tile")].find((t) => t.textContent?.includes("Do Not Disturb")));
+    expect(send).toHaveBeenLastCalledWith({ kind: "switch", name: "dnd", on: true });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(at({ dnd: true, presenting: false }));
+    await press("For 1 hour");
+    const sent = send.mock.calls.at(-1)?.[0] as { until: number };
+    expect(sent).toMatchObject({ kind: "switch", name: "dnd", on: true });
+    expect(sent.until - Date.now()).toBeGreaterThan(3_500_000);
+    expect(button("For 1 hour")).toBeUndefined();
+  });
+
+  it("hands over what it is left with, and a new window starts from it", async () => {
+    await show(model(ASK));
+    await tap(root.querySelectorAll<HTMLElement>(".mb-mode")[2]);
+    await type("Buy oat milk");
+    const hide = () => act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    await hide();
+    expect(send).toHaveBeenLastCalledWith({ kind: "keep", keep: { text: "Buy oat milk", to: "notes" } });
+    await show(model(ASK));
+    await hide();
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(() => { render(null, root); presenter.glance.value = null; });
+    await act(() => { render(h(MenuBarPopover, {}), root); });
+    await show(model({ ...ASK, switches: { dnd: false, presenting: false }, keep: { text: "Buy oat milk", to: "notes", view: "panel" } }));
+    expect(view()).toBe("panel");
+    await key("Escape");
+    expect(box().value).toBe("Buy oat milk");
+  });
+
+  it("talks to one of your bots, picked from the name on top", async () => {
+    const bot = { id: "b1", title: "Invoices", line: "Watches what is overdue", look: { seed: "b1" } };
+    const who = () => root.querySelector<HTMLElement>(".mb-who");
+    const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((i) => i.textContent?.includes(name));
+    await show(model(ASK));
+    expect(who()).toBeNull();
+    await show(model({ ...ASK, bots: [bot] }));
+    await tap(who());
+    await tap(item("Invoices"));
+    expect(view()).toBe("chat");
+    expect(who()?.textContent).toBe("Invoices");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Watches what is overdue");
+    expect(box().placeholder).toBe("Message Invoices");
+    await type("Any overdue?");
+    await tap(named("Send"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Any overdue?", bot: "b1" });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(model({ ...ASK, bots: [bot], chat: { ...must(turns()), with: bot } }));
+    expect(root.querySelector(".mb-answer strong")?.textContent).toBe("Two");
+    expect(named("New chat")).toBeNull();
+    await tap(who());
+    await tap(item("Mini"));
+    expect(view()).toBe("home");
+    expect(text()).toContain("Back to Invoices");
+    await tap(root.querySelector<HTMLElement>(".mb-row.is-held"));
+    expect(who()?.textContent).toBe("Invoices");
+    await key("Escape");
+    expect(view()).toBe("home");
+  });
+
+  it("comes back from taking a picture to the view and the words the person left", async () => {
+    const m = model({ ...ASK, chat: turns() });
+    await show(m);
+    await type("About this");
+    expect(view()).toBe("home");
+    // A plain close and open would go back to the conversation, which just moved.
+    picturePending.value = true;
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    picturePending.value = false;
+    await show(m);
+    expect(view()).toBe("home");
+    expect(box().value).toBe("About this");
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    await show(m);
+    expect(view()).toBe("chat");
+  });
+
+  it("Escape goes one step back, then closes", async () => {
+    const close = vi.spyOn(bridge, "closeMenubarPopover").mockReturnValue(true as never);
+    await show(model(ASK));
+    await tap(named("Control panel"));
+    await key("Escape");
+    expect(view()).toBe("home");
+    expect(close).not.toHaveBeenCalled();
+    await key("Escape");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens on a conversation that just moved, and on home when it is old", async () => {
+    const open = async (at: number) => {
+      await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: { ...must(turns()), at } }); });
+      await act(() => { bridge.menubarSession.value = { shown: true, snapshot: snapshot() as never }; });
+    };
+    await open(Date.now() - 60_000);
+    expect(view()).toBe("chat");
+    await open(Date.now() - CHAT_FRESH_MS - 1000);
+    expect(view()).toBe("home");
+    await tap(root.querySelector<HTMLElement>(".mb-row.is-held"));
+    expect(view()).toBe("chat");
   });
 
   it("Up, Down, Home and End walk the controls", async () => {
     await show(model());
     const all = [...root.querySelectorAll<HTMLElement>("button:not(:disabled)")];
-    const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
     await key("Home");
     expect(document.activeElement).toBe(all[0]);
     await key("ArrowDown");
@@ -325,5 +700,148 @@ describe("the menu bar popover", () => {
     expect(root.querySelector(".mb-pop.is-open")).not.toBeNull();
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
     expect(root.querySelector(".mb-pop.is-open")).toBeNull();
+  });
+});
+
+describe("dragged off the menu bar", () => {
+  let posted: Record<string, unknown>[];
+  const kept = async (on: boolean) => { await act(() => { bridge.receiveMenubarShown({ shown: true, kept: on, snapshot: snapshot() }); }); };
+  const down = (el: Element | null, button = 0) => act(() => { must(el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button })); });
+  beforeEach(async () => {
+    posted = [];
+    vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
+    vi.stubGlobal("ipc", { postMessage: (raw: string) => { posted.push(JSON.parse(raw)); } });
+    await kept(false);
+    await show(model(ASK));
+    posted.length = 0;
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const drags = () => posted.filter((m) => m.type === "menubar.drag" || m.op === "startDrag");
+
+  it("the head moves the window, and its buttons and the other mouse buttons do not", async () => {
+    await down(named("Control panel"));
+    await down(root.querySelector(".mb-head"), 2);
+    expect(drags()).toEqual([]);
+    await down(root.querySelector(".mb-name"));
+    // The desktop hears first that it is a drag of this window, then moves it.
+    expect(drags()).toEqual([{ type: "menubar.drag" }, { type: "window", op: "startDrag" }]);
+  });
+
+  it("on Linux it waits for the pointer to move, so a plain click is never taken for a drag", async () => {
+    vi.stubGlobal("__MINI__", { desktop: true, platform: "linux" });
+    const at = (type: string, x: number, y: number) => act(() => { must(root.querySelector(".mb-name")).dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })); });
+    await at("mousedown", 50, 20);
+    await at("mousemove", 51, 21);
+    await at("mouseup", 51, 21);
+    await at("mousemove", 90, 60);
+    expect(drags()).toEqual([]);
+    await at("mousedown", 50, 20);
+    await at("mousemove", 57, 20);
+    await at("mousemove", 70, 20);
+    expect(drags()).toHaveLength(2);
+  });
+
+  it("More keeps it open without a drag, and is not offered twice", async () => {
+    await tap(named("More"));
+    await tap([...document.querySelectorAll<HTMLElement>("[role='menuitem']")].find((m) => m.textContent?.includes("Keep this window open")));
+    expect(posted).toContainEqual({ type: "menubar.keep" });
+    await kept(true);
+    await tap(named("More"));
+    expect(document.body.textContent).not.toContain("Keep this window open");
+  });
+
+  it("kept open, it has a Close button in every view, and Escape no longer closes it", async () => {
+    expect(named("Close")).toBeNull();
+    await kept(true);
+    await key("Escape");
+    expect(posted.filter((m) => m.type === "menubar.close")).toEqual([]);
+    await tap(named("Control panel"));
+    expect(named("Close")).not.toBeNull();
+    await show(model({ ...ASK, chat: turns() }));
+    await tap(named("Back"));
+    await tap(root.querySelector<HTMLElement>(".mb-row.is-held"));
+    expect(view()).toBe("chat");
+    await tap(named("Close"));
+    expect(posted.filter((m) => m.type === "menubar.close")).toHaveLength(1);
+    await kept(false);
+    expect(named("Close")).toBeNull();
+  });
+});
+
+describe("the window comes out of Mini's icon (labs.unfold)", () => {
+  const session = (over: Record<string, unknown>) => act(() => { bridge.receiveMenubarShown({ shown: true, snapshot: snapshot(), ...over }); });
+  const phase = () => root.querySelector(".mb-pop")?.getAttribute("data-unfold");
+  const layer = () => root.querySelector<HTMLElement>(".mb-unfold");
+  const reopen = async (over: Record<string, unknown>) => { await session({ shown: false }); await session(over); };
+  let covered: ReturnType<typeof vi.spyOn>, drawn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    covered = vi.spyOn(bridge, "menubarUnfolded").mockImplementation(() => {});
+    drawn = vi.spyOn(bridge, "menubarUnfolding").mockImplementation(() => {});
+  });
+  afterEach(() => { document.documentElement.removeAttribute("data-motion"); localStorage.clear(); });
+
+  it("plays from where the desktop says the icon is, over a window that can already be used", async () => {
+    await show(model(ASK));
+    await reopen({ unfold: { x: 180, below: false } });
+    expect(phase()).toBe("play");
+    expect(layer()?.style.getPropertyValue("--mu-x")).toBe("180px");
+    expect(layer()?.style.getPropertyValue("--mu-y0")).toBe("-14px");
+    expect(layer()?.getAttribute("aria-hidden")).toBe("true");
+    await type("hello");
+    expect(box().value).toBe("hello");
+  });
+
+  it("tells the desktop when its first frames are drawn, once each time, and not when nothing plays", async () => {
+    const frames = () => act(() => new Promise<void>((r) => setTimeout(r, 80)));
+    await reopen({});
+    await frames();
+    expect(drawn).not.toHaveBeenCalled();
+    await reopen({ unfold: { x: 180, below: false } });
+    await frames();
+    expect(drawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("rises out of a taskbar under it", async () => {
+    await reopen({ unfold: { x: 90, below: true } });
+    const at = (k: string) => Number.parseFloat(layer()?.style.getPropertyValue(`--mu-${k}`) ?? "");
+    expect(at("y0")).toBe(innerHeight + 14);
+    expect(at("y1")).toBeLessThan(innerHeight);
+  });
+
+  it("opens as before when the desktop names no icon, and when it is only told more about an open window", async () => {
+    await reopen({});
+    expect([phase(), layer()]).toEqual([null, null]);
+    await session({ unfold: { x: 180, below: false } });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("news about the open window does not start it again or cut it short, and closing ends it", async () => {
+    await reopen({ unfold: { x: 180, below: false } });
+    const el = layer();
+    await session({ kept: true });
+    expect(layer()).toBe(el);
+    await session({ shown: false });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("a key ends it at once and tells the desktop that the window is there", async () => {
+    await reopen({ unfold: { x: 180, below: false } });
+    await key("a");
+    expect(phase()).toBe("skip");
+    expect(covered).toHaveBeenCalled();
+    await act(() => new Promise<void>((r) => setTimeout(r, 200)));
+    expect([phase(), layer()]).toEqual(["done", null]);
+  });
+
+  it("does not play with reduced motion, whatever the desktop says", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await reopen({ unfold: { x: 180, below: false } });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("refuses a place that is not a number", async () => {
+    await reopen({ unfold: { x: "left" } });
+    expect(bridge.menubarSession.peek().unfold).toBeUndefined();
+    expect(phase()).toBeNull();
   });
 });

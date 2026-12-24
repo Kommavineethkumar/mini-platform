@@ -2,7 +2,7 @@ import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
-import { cmdPill, commandAlert, type CmdRun } from "./cmdStatus";
+import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -11,6 +11,7 @@ import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type Ope
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
+import { dividerKey, tabStep } from "./barKeys";
 import {
   MAX_PANES, closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, newTabKey, pane, panes, readPlaces, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split,
   tabOf, type Divider, type Place, type SplitDir, type Tab,
@@ -22,13 +23,15 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
+import { CoverItem, useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowTip, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
+import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -241,12 +244,28 @@ export function App() {
   const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
+  /** Setting "Screen reader support", for the button that turns it on from here. */
+  const [reading, setReading] = useState(settingsRef.current.screenReader);
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
   const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const tabStripRef = useRef<HTMLDivElement>(null);
+  /** The tab holding the row's one Tab stop while the keyboard is in the row; the active tab otherwise. */
+  const [tabStop, setTabStop] = useState<string | null>(null);
+  /** The key of the tab the next arrange gives the keyboard back to, or "" for wherever it is, instead of the terminal. */
+  const keepKeys = useRef<string | null>(null);
+  const focusTab = (key: string | null | undefined) => tabStripRef.current?.querySelector<HTMLElement>(`[data-tab-key="${key}"]`)?.focus();
+  const sideListRef = useRef<HTMLDivElement>(null);
+  // The row of the session in front is on screen in the list too, not only its tab.
+  const sideShown = useRef<string | null>(null);
+  useEffect(() => {
+    const row = sideListRef.current?.querySelector('[aria-current="true"]');
+    if (!row || sideShown.current === activeId) return;
+    sideShown.current = activeId;
+    row.scrollIntoView?.({ block: "nearest" });
+  }, [activeId, sessions]);
   /** Marks which edges of the tab strip hide more tabs, so the strip can fade there (CSS) and show that it scrolls. */
   const edgeCue = useCallback(() => {
     const el = tabStripRef.current;
@@ -378,7 +397,7 @@ export function App() {
       return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
     },
     // Kin: the link names the session row it was followed from (`kinFrom`, the host stamps the Terminal as sender).
-    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); },
+    onLink: (uri) => openLink(uri),
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
@@ -391,6 +410,7 @@ export function App() {
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
     onActivity: () => activityRefresh(),
+    onLogChange: () => commandLabs.current?.changed(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
@@ -416,6 +436,13 @@ export function App() {
       reportPaste(text, token);
     },
   }), []);
+
+  /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
+  const commandLabs = useRef<CommandLabs | null>(null);
+  /** Labs: Project set-ups (setupsLab.tsx). */
+  const setups = useRef<Setups | null>(null);
+  /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
+  const snipForm = useRef(0);
 
   // ---- Living seams (labs; seams.ts, CONTRACT § 5). A paste from another pane is kept here with a token the shell gets in its
   // place; only the person's press of Undo or Take the change in the seam's ledger sends `seam.undo` or `seam.update`, which
@@ -470,6 +497,8 @@ export function App() {
     const t = tabsRef.current.find((x) => x.key === activeTabRef.current);
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
+    const keep = keepKeys.current, take = keep === null;
+    keepKeys.current = null;
     if (activeRef.current !== focus) {
       setHistOpen(null); setSnipOpen(null);
       pasteScope.current++;
@@ -491,9 +520,11 @@ export function App() {
       const r = where.get(id);
       if (!r || !lookingRef.current) { s.hide(); continue; }
       s.place(r, id === focus, GAP);
-      if (!s.shown) s.show(id === focus); else s.scheduleFit();
-      if (id === focus) s.focus();
+      if (!s.shown) s.show(take && id === focus); else s.scheduleFit();
+      if (take && id === focus) s.focus();
     }
+    // A tab that moved in the row lost the keyboard with the move.
+    if (keep) focusTab(keep);
     if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
     updateSelection("");
   }, [attach, updateSelection, setHistOpen, setSnipOpen]);
@@ -514,7 +545,12 @@ export function App() {
     show();
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(show);
     ro?.observe(el);
-    return () => ro?.disconnect();
+    // Tabs grow too: a longer title, a bigger text size, the names that arrive after a restart. One before the selected tab
+    // pushes it out of view just the same, so all are watched, until the person scrolls the strip to look elsewhere.
+    for (const t of el.querySelectorAll('[role="tab"]')) ro?.observe(t);
+    const letGo = () => ro?.disconnect();
+    el.addEventListener("wheel", letGo, { passive: true });
+    return () => { ro?.disconnect(); el.removeEventListener("wheel", letGo); };
   }, [tabs, activeTab, edgeCue]);
 
   const refresh = useCallback(async (prefetched?: { asked: number; list: Promise<PtySession[]> }) => {
@@ -578,8 +614,11 @@ export function App() {
     }
   }, [saveLayout, setEnded, setTabs]);
 
+  /** The plus on Terminal's row in Mini's sidebar: `ready` once the tabs are restored, `asked` when it was pressed before that. */
+  const plus = useRef({ ready: false, asked: false });
+
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string; setup?: PaneStart } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -589,7 +628,7 @@ export function App() {
     opening.current.add(s);
     try {
       // Fit immediately while visible. A parked frame may never run an animation callback.
-      if (lookingRef.current) {
+      if (lookingRef.current && !opts.setup?.behind) {
         s.show();
         s.safeFit();
       }
@@ -597,7 +636,12 @@ export function App() {
       // A remembered folder may be gone or no longer allowed, and the host then refuses it: open in the default
       // folder instead, so "New session" on an ended pane always gives a shell.
       const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
-      const created = await spawn(opts.cwd).catch((e: unknown) => { if (remembered) return spawn(); throw e; });
+      const created = await spawn(opts.cwd).catch(async (e: unknown) => {
+        if (!remembered && !(opts.setup && opts.cwd)) throw e;
+        const again = await spawn();
+        opts.setup?.folderGone();
+        return again;
+      });
       const id = String(created.id);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
@@ -612,7 +656,10 @@ export function App() {
       const followSplit = !cur || (cur.key === splitFrom?.key && cur.focus === splitFrom.focus);
       const into = opts.into;
       const home = into ? tabOf(next, into) : undefined;
-      if (into && home) {
+      if (opts.setup) {
+        const put = opts.setup.place(next, id, active);
+        next = put.tabs; active = put.active;
+      } else if (into && home) {
         next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
         active = home.key;
         forgetEnded(into);
@@ -693,6 +740,11 @@ export function App() {
     const view = sessionsRef.current.find((x) => x.id === id);
     void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
+
+  const openLink = (uri: string) => {
+    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
+      .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {});
+  };
 
   const openFileLink = (l: FileLink, cwd: string) => {
     const path = resolvePath(l.path, cwd);
@@ -878,7 +930,7 @@ export function App() {
     setRenaming(null);
     const t = tabsRef.current.find((x) => x.key === key);
     if (!t) return;
-    if (keyboard && activeTabRef.current === key) activeLive()?.focus();
+    if (keyboard) { if (activeTabRef.current === key) activeLive()?.focus(); else focusTab(key); }
     const name = value.trim().slice(0, 80);
     const ids = panes(t.layout);
     if (ids.length === 1) {
@@ -888,6 +940,35 @@ export function App() {
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
+  };
+  /** A key on a tab itself (not on its close button or its name field). */
+  const onTabKey = (e: KeyboardEvent, t: Tab, i: number) => {
+    if (e.target !== e.currentTarget || e.isComposing) return;
+    const list = tabsRef.current;
+    const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { keepKeys.current = t.key; setTabs(moveTab(list, i, Math.max(0, i + (e.key === "ArrowLeft" ? -1 : 1)))); }
+    else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) setTabMenu({ x: at.left, y: at.bottom + 4, key: t.key });
+    else if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    else if (e.key === "Enter" || e.key === " ") { if (t.key === activeTabRef.current) activeLive()?.focus(); else setTabs(list, t.key); }
+    else if (e.key === "F2") setRenaming({ key: t.key, value: tabLabel(t) });
+    else if (e.key === "Delete") void closeTabByKey(t.key, i);
+    else {
+      const to = tabStep(e.key, i, list.length);
+      if (to === null) return;
+      focusTab(list[to]?.key);
+    }
+    e.preventDefault();
+  };
+  /** Closing from the row keeps the keyboard in it: on the tab that took the place, or New tab once there is none. */
+  const closeTabByKey = async (key: string, i: number) => {
+    keepKeys.current = "";
+    await closeTab(key);
+    keepKeys.current = null;
+    requestAnimationFrame(() => {
+      const list = tabsRef.current;
+      if (list.length) focusTab(list[Math.min(i, list.length - 1)]?.key);
+      else tabStripRef.current?.parentElement?.querySelector<HTMLElement>(":scope > button")?.focus();
+    });
   };
   const tabLabel = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
 
@@ -927,6 +1008,8 @@ export function App() {
       case "broadcast": toggleBroadcast(); break;
       case "export": void exportSession(); break;
       case "snippets": openSnippets(); break;
+      case "leave": focusTab(activeTabRef.current); break;
+      case "commands": commandLabs.current?.toggleCommands(); break;
       default:
         if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
         break;
@@ -1108,6 +1191,9 @@ export function App() {
         // The restored tabs, now that the list is known (arrange waited for it). Sessions survive a host restart only
         // when Keep terminals is on (docs/ARCHITECTURE.md): each pane whose session is gone says "Session ended" in place, so no separate notice is needed.
         arrange();
+        const extra = plus.current.asked;
+        plus.current = { ready: true, asked: false };
+        if (extra && (list.length || endedRef.current.size) && !opening.current.size && !ptyTaken()) { await newSession(); return; }
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
           requestedSession = undefined;
@@ -1177,7 +1263,10 @@ export function App() {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
       settingsRef.current = next;
+      setReading(next.screenReader);
       live.current.forEach((s) => { s.apply(next); });
+      commandLabs.current?.refresh();
+      setups.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
@@ -1288,7 +1377,7 @@ export function App() {
     });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const sc = shortcutFor(e, OS, false);
+      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList);
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
@@ -1339,9 +1428,15 @@ export function App() {
     const offs = [
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
       mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
+      // The plus on Terminal's row. A Terminal that opens for it with no shell starts one by itself: that is the one asked for.
+      (mini.sidebar.on as (command: string, fn: () => unknown) => () => void)("create", async () => {
+        if (!plus.current.ready) { plus.current.asked = true; return { ok: true }; }
+        if (opening.current.size) return { ok: true };
+        return { started: !!(await newSession()) };
+      }),
     ];
     return () => offs.forEach((f) => { f(); });
-  }, [select, close]);
+  }, [select, close, newSession]);
 
   // The running clock ticks once a second, and only while the focused session runs a command.
   const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];
@@ -1381,7 +1476,7 @@ export function App() {
     const epoch = pasteScope.current;
     const samePane = () => pasteScope.current === epoch && target === activeLive();
     try { await target.pasteFromClipboard(); }
-    catch { if (samePane()) mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
+    catch { if (samePane()) mini.ui.toast(`Press ${OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"} to paste`); }
     if (samePane()) target.focus();
   };
   // ---- Labs: Drop files to paste paths. The pane dropped on takes the keyboard, then the quoted paths go in through the normal
@@ -1418,7 +1513,26 @@ export function App() {
   const takenBanner = ptyTakenBanner(taken, (sessions ?? []).filter((s) => !s.ended).length, held);
   const noStart = busy || !!takenBanner;
   const run = activeId ? cmdRuns[activeId] : undefined;
+  // A command that ends says so, for the session in front only, and never for one that had ended before it came to the front.
+  const [cmdSaid, setCmdSaid] = useState("");
+  const running = useRef<{ id: string; since: number } | null>(null);
+  useEffect(() => {
+    const was = running.current;
+    running.current = activeId && run && run.took === undefined ? { id: activeId, since: run.since } : null;
+    if (running.current) setCmdSaid("");
+    else if (was && run && was.id === activeId && was.since === run.since) setCmdSaid(commandSaid(run));
+  }, [activeId, run]);
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
+  const lists = useCommandLabs({
+    activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
+  });
+  commandLabs.current = lists;
+  const setupsLab = useSetups({
+    settings: () => settingsRef.current, tabs: () => tabsRef.current, sessions: () => sessionsRef.current, places: () => places.current, live: (id) => live.current.get(id),
+    start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
+  });
+  setups.current = setupsLab;
   const actions = (
     <>
       {pill && (
@@ -1427,6 +1541,7 @@ export function App() {
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
       )}
+      {lists.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -1440,7 +1555,7 @@ export function App() {
       {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
-        onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - 260), y: r.bottom + 4 }); }} />
+        onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
     </>
   );
 
@@ -1448,9 +1563,13 @@ export function App() {
   const labelSeen = new Map<string, number>();
   const labelTotal = new Map<string, number>();
   for (const t of tabs) labelTotal.set(tabLabel(t), (labelTotal.get(tabLabel(t)) ?? 0) + 1);
+  const stopKey = tabs.some((t) => t.key === tabStop) ? tabStop : activeTab;
+  // The Sessions list says the same: a row carries its tab's number, and its place when the tab is split.
+  const placeOf = new Map<string, { name: string; dup: number; pane?: number; front: boolean }>();
   const tabBar = (
     <div class="tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
       <div ref={tabStripRef} class="tab-strip" role="tablist" aria-label="Terminal tabs" onScroll={edgeCue}
+        onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node) || !tabStripRef.current?.contains(e.relatedTarget)) setTabStop(null); }}
         onWheel={(e) => { const el = e.currentTarget as HTMLElement; if (!e.deltaX && e.deltaY && el.scrollWidth > el.clientWidth) { el.scrollLeft += e.deltaY; e.preventDefault(); } }}>
       {tabs.map((t, i) => {
         const name = tabLabel(t);
@@ -1458,24 +1577,23 @@ export function App() {
         labelSeen.set(name, nth);
         const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
         const ids = panes(t.layout);
+        for (const [k, id] of ids.entries()) placeOf.set(id, { name, dup, front: t.key === activeTab, ...(ids.length > 1 ? { pane: k + 1 } : {}) });
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
+        const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
-          <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
+            onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
             onDblClick={() => setRenaming({ key: t.key, value: tabLabel(t) })}
             onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") setTabs(tabsRef.current, t.key);
-              if (e.key === "F2") setRenaming({ key: t.key, value: tabLabel(t) });
-              if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); setTabs(moveTab(tabsRef.current, i, i + (e.key === "ArrowLeft" ? -1 : 1))); }
-            }}
-            title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`}>
+            onKeyDown={(e) => onTabKey(e, t, i)}
+            title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
             {ta
               ? <>
                   <span class="tagent" role="img" aria-label={ta.agent.label} title={ta.agent.label}>{ta.agent.mark}</span>
@@ -1487,7 +1605,7 @@ export function App() {
                 </>
               : <span class="dot" aria-hidden="true" />}
             {renaming?.key === t.key ? (
-              <input class="tabname" autoFocus value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
+              <input class="tabname" autoFocus ref={takeFocus} onFocus={(e) => { e.currentTarget.select(); e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }} value={renaming.value} aria-label="Tab name" onClick={(e) => e.stopPropagation()}
                 onInput={(e) => { if (renameDraft.current?.key === t.key) setRenaming({ key: t.key, value: e.currentTarget.value }); }}
                 onCompositionStart={(e) => { renameComposition.current = e.currentTarget; }}
                 onCompositionEnd={() => { renameComposition.current = null; }}
@@ -1498,22 +1616,22 @@ export function App() {
                   e.preventDefault();
                   if (e.repeat || renameDraft.current?.key !== t.key) return;
                   if (e.key === "Enter") void commitRename(t.key, e.currentTarget.value, true);
-                  else { setRenaming(null); if (activeTabRef.current === t.key) activeLive()?.focus(); }
+                  else { setRenaming(null); if (activeTabRef.current === t.key) activeLive()?.focus(); else focusTab(t.key); }
                 }}
                 onBlur={(e) => {
                   if (renameComposition.current === e.currentTarget) { renameComposition.current = null; return; }
                   void commitRename(t.key, e.currentTarget.value, false);
                 }} />
-            ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
+            ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
             {ids.length > 1 && <span class="tcount" title={`${ids.length} sessions in this tab`}>{ids.length}</span>}
-            <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it)" onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+            <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { e.stopPropagation(); if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
       </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
       {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
-      {busy && <Spinner />}
+      {busy && !empty && <Spinner />}
       <span style={{ flex: 1 }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
     </div>
@@ -1526,7 +1644,11 @@ export function App() {
 
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
-      <div class="main">
+      <main class="main">
+        <h1 class="sr-only">Terminal</h1>
+        {/* The screen is a picture to a screen reader until this is on. It is for the reader's own cursor, so Tab passes it. */}
+        <button type="button" class="sr-only" tabIndex={-1} aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
+        <div class="sr-only" role="status">{cmdSaid}</div>
         {tabBar}
         {takenBanner
           ? (
@@ -1541,14 +1663,25 @@ export function App() {
           <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
             {tab && dividers(tab.layout).map((d) => (
               <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
+                tabIndex={0} aria-label={d.dir === "row" ? "Resize the panes side by side" : "Resize the panes above and below"} title="Drag, or use the arrow keys. Enter evens the panes out."
+                onKeyDown={(e) => {
+                  const ratio = e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ? null : dividerKey(e.key, d.dir, d.ratio);
+                  if (ratio === null) return;
+                  e.preventDefault();
+                  keepKeys.current = "";
+                  setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: setRatio(x.layout, d.path, ratio) } : x)));
+                }}
                 style={d.dir === "row"
                   ? { left: `calc(${d.at * 100}% - 2px)`, top: `${d.span.y * 100}%`, height: `${d.span.h * 100}%` }
                   : { top: `calc(${d.at * 100}% - 2px)`, left: `${d.span.x * 100}%`, width: `${d.span.w * 100}%` }}
                 onPointerDown={startDrag(d)} onDblClick={() => setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x)))} />
             ))}
+            {/* The panes are appended to the screen by hand; this keeps the dividers before them, since Tab stops at a terminal. */}
+            <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
-            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {activeId && tab && lists.filter(rects(tab.layout).get(activeId))}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -1557,7 +1690,7 @@ export function App() {
                 style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
                 <EmptyPanel icon="term" level={2} title="Session ended"
                   body={places.current[id]
-                    ? `This shell stopped when Mini quit or while Terminal was closed. A new session opens in ${places.current[id].cwd}.`
+                    ? <>This shell stopped when Mini quit or while Terminal was closed. A new session opens in <span class="endcwd">{places.current[id].cwd}</span></>
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
                   actions={<>
                     <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
@@ -1573,27 +1706,34 @@ export function App() {
                   style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
               );
             })}
-            {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
+            {empty && busy && !error && <div class="overlay starting" role="status"><Spinner size={16} />Starting a terminal…</div>}
+            {!(empty && busy && !error) && (empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
-                  body={error ? undefined : "Start a shell in your workspace folder; it keeps running when you close this view."}
-                  actions={<Button kind="primary" icon="plus" disabled={noStart} onClick={() => void newSession()}>New session</Button>} />
+                  body={error ? "No shell was started. The reason is above." : "Start a shell in your workspace folder; it keeps running when you close this view."}
+                  actions={<Button kind="primary" icon={error ? "refresh" : "plus"} disabled={noStart} onClick={() => void newSession()}>{error ? "Try again" : "New session"}</Button>} />
               </div>
             )}
           </div>
         </div>
-      </div>
+      </main>
 
-      {!compact && (
+      {lists.panel}
+      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
+      {!compact && !lists.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}</div>
-          <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
-            {(sessions ?? []).map((s) => (
-              <button type="button" key={s.id} class={`srow ${dotState(s)}`} title={rowTip(s)} aria-current={s.id === activeId} onClick={() => select(s.id)}>
-                <span class="dot" aria-hidden="true" />
-                <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
-              </button>
-            ))}
+          <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
+            {inTabOrder(sessions ?? [], [...placeOf.keys()]).map((s) => {
+              const at = placeOf.get(s.id);
+              const sub = subline(s, !!at?.front, at?.pane);
+              return (
+                <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+                  <span class="dot" aria-hidden="true" />
+                  <span class="t"><b><span class="sname">{s.title}</span>{!!at?.dup && at.name === s.title && <span class="tdup"> {at.dup}</span>}</b><span>{sub}</span></span>
+                </button>
+              );
+            })}
             {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
@@ -1614,7 +1754,7 @@ export function App() {
             </>
           )}
         >
-          <pre class="pastepre">{pastePreview(pasteAsk.text)}</pre>
+          <PastePreview text={pasteAsk.text} />
         </Dialog>
       )}
 
@@ -1633,6 +1773,8 @@ export function App() {
             <p role="status">{patternsState === "loading" ? "Loading saved agent commands…" : "Mini couldn’t read your saved agent commands. Nothing was changed."}</p>
           </Dialog>)}
 
+      {setupsLab.dialog}
+
       {newMenu && (
         <ProfileMenu x={newMenu.x} y={newMenu.y} profiles={profiles} onClose={() => setNewMenu(null)}
           open={(profile, split) => { setNewMenu(null); void newSession({ profile, split }); }}
@@ -1640,17 +1782,21 @@ export function App() {
       )}
 
       {moreMenu && (
-        <Popover x={moreMenu.x} y={moreMenu.y} width={260} onClose={() => setMoreMenu(null)} label="More">
+        <Popover x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} label="More">
           {activeId && <>
-            <MenuItem icon="columns" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
-            <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
-            <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
+            <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
+            <MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+            <MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
+            {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
+            {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
+          {setupsLab.rows(() => setMoreMenu(null), noStart)}
           {(activeId || broadcastable) && <MenuSep />}
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
@@ -1659,10 +1805,10 @@ export function App() {
       )}
 
       {tabMenu && menuTab && (
-        <Popover x={tabMenu.x} y={tabMenu.y} width={260} onClose={() => setTabMenu(null)} label="Tab menu">
+        <Popover x={tabMenu.x} y={tabMenu.y} width={menuWidth()} onClose={() => setTabMenu(null)} label="Tab menu">
           <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: tabLabel(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
-          <MenuItem icon="columns" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
-          <MenuItem icon="split" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+          <MenuItem icon="split" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
+          <MenuItem icon="dock" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
           {panes(menuTab.layout).length > 1 && <MenuItem icon="grid" onClick={() => { setTabMenu(null); setTabs(tabsRef.current.map((x) => (x.key === menuTab.key ? { ...x, layout: equalize(x.layout) } : x))); }}>Even out panes</MenuItem>}
           {(panes(menuTab.layout).length > 1 || menuTab.broadcast) && <MenuItem icon="speaker" onClick={() => { setTabMenu(null); toggleBroadcast(menuTab.key); }} shortcut={sk("broadcast")}>{menuTab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
@@ -1686,9 +1832,27 @@ export function App() {
           splitRight={() => { setMenu(null); void newSession({ split: "row" }); }}
           splitDown={() => { setMenu(null); void newSession({ split: "col" }); }}
           exportOutput={() => { setMenu(null); void exportSession(); }}
+          leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
       )}
     </div>
+  );
+}
+
+/** Wide enough for the longest row ("Broadcast input to all panes") beside its shortcut, and never wider than the view. */
+const menuWidth = () => Math.min(320, Math.max(0, window.innerWidth - 16));
+
+/** `autofocus` works once per page, so a field that comes and goes takes the keyboard itself. One function, so only a new field does. */
+const takeFocus = (el: HTMLInputElement | null) => { el?.focus({ preventScroll: true }); };
+
+/** What is about to be pasted, a numbered line each. */
+function PastePreview({ text }: { text: string }) {
+  const { lines, more } = pastePreview(text);
+  return (
+    <pre class="pastepre">
+      {lines.map((l, i) => <span key={i} class="pl">{l}</span>)}
+      {more > 0 && <span class="pmore">and {more.toLocaleString("en-US")} more {more === 1 ? "line" : "lines"}</span>}
+    </pre>
   );
 }
 
@@ -1723,7 +1887,7 @@ function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
         <span ref={mark} hidden />
         {profiles.slice(PROFILES_AT_REST).map((p) => <MenuItem key={p.id} icon="term" onClick={() => open(p.id)}>{p.name}</MenuItem>)}
         {splittable.length > 0 && <MenuSep />}
-        {splittable.map((p) => <MenuItem key={`s-${p.id}`} icon="columns" onClick={() => open(p.id, "row")}>Split right: {p.name}</MenuItem>)}
+        {splittable.map((p) => <MenuItem key={`s-${p.id}`} icon="split" onClick={() => open(p.id, "row")}>Split right: {p.name}</MenuItem>)}
       </>}
       <MenuSep />
       <MenuItem icon="gear" onClick={manage}>Terminal profiles…</MenuItem>
@@ -1738,16 +1902,18 @@ function TerminalMenu(p: {
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
+  /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
+  leave: () => void;
   closePane?: () => void;
 }) {
   const [more, setMore] = useState(false);
   const mark = useLandAfterMore(more);
   const { sk } = p;
   return (
-    <Popover x={p.x} y={p.y} width={Math.min(300, Math.max(0, window.innerWidth - 16))} onClose={p.onClose} label="Terminal menu">
-      {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
+    <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
+      {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
-      <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
+      <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
@@ -1759,10 +1925,11 @@ function TerminalMenu(p: {
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
         <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>
-        <MenuItem icon="columns" onClick={p.splitRight} shortcut={sk("splitRight")}>Split right</MenuItem>
-        <MenuItem icon="split" onClick={p.splitDown} shortcut={sk("splitDown")}>Split down</MenuItem>
+        <MenuItem icon="split" onClick={p.splitRight} shortcut={sk("splitRight")}>Split right</MenuItem>
+        <MenuItem icon="dock" onClick={p.splitDown} shortcut={sk("splitDown")}>Split down</MenuItem>
         <MenuItem icon="download" onClick={p.exportOutput} shortcut={sk("export")}>Export output…</MenuItem>
       </>}
+      <MenuItem icon="up" onClick={p.leave} shortcut={sk("leave")}>Go to the tabs</MenuItem>
       {p.closePane && <><MenuSep /><MenuItem icon="x" onClick={p.closePane} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
     </Popover>
   );

@@ -1,4 +1,5 @@
-// Pure note logic shared by the worker (headless actions) and the UI. No imports: it is bundled into worker.js.
+// Pure note logic shared by the worker (headless actions) and the UI. Imports types only: it is bundled into worker.js.
+import type { LauncherAnswer } from "@mini/types";
 
 /**
  * What a kept thing is. Notes is the one place kept things live: a plain `note`, a `clip` saved from a web page, a
@@ -48,6 +49,12 @@ export interface Note {
    * caller. Published as a `forked` link while that note is a pinned row here too, so the copy reads "Copied from Queue notes".
    */
   forkedFrom?: string;
+  /**
+   * "read": agents and other apps may read this note and never change it (D91). On the note, so it goes where the note goes
+   * and holds for every agent; absent means they may change it as the person's own rules allow. Only the person sets it,
+   * from Notes (`mayGuard`); the worker checks it on every change, by the actor the host stamped.
+   */
+  agentAccess?: "read";
 }
 
 /**
@@ -72,12 +79,13 @@ export type NotesActions = {
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
+  "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
@@ -161,8 +169,8 @@ function isWs(c: number): boolean {
   return c === 32 || c === 9 || c === 13 || c === 11 || c === 12 || c === 160 || c === 0xfeff;
 }
 
-/** First non-empty line, minus markdown heading/list markers. */
-export function titleOf(text: string): string {
+/** Where a note's title stands in its text (first non-empty line, minus markdown heading/list markers); null when there is none. */
+export function titleSpan(text: string): { start: number; end: number } | null {
   const len = text.length;
   let start = 0;
   while (start <= len) {
@@ -196,15 +204,20 @@ export function titleOf(text: string): string {
       }
       let hi = end;
       while (hi > i && isWs(text.charCodeAt(hi - 1))) hi--;
-      if (hi > i) {
-        const line = text.slice(i, hi);
-        return line.length > 80 ? `${line.slice(0, 79)}…` : line;
-      }
+      if (hi > i) return { start: i, end: hi };
     }
     if (end === len) break;
     start = end + 1;
   }
-  return "Untitled";
+  return null;
+}
+
+/** First non-empty line, minus markdown heading/list markers. */
+export function titleOf(text: string): string {
+  const at = titleSpan(text);
+  if (!at) return "Untitled";
+  const line = text.slice(at.start, at.end);
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
 /** Unchecked task-list items outside fenced code blocks, in document order. */
@@ -241,18 +254,48 @@ export function buildAgentActionPrompt(noteTitle: string, items: string[], conte
   ].join("\n");
 }
 
-/** Text after the title line, flattened, for list previews. */
+/** Lines that only draw: a code fence, a rule, the line under a table's heading. */
+const DRAWN_LINE = /^(?:`{3,}.*|~{3,}.*|(?:[-*_][ \t]*){3,}|={3,}|(?=.*\|)[-:| \t]+)$/;
+/** A longer line is not Markdown a person wrote by hand: it is flattened and left as it is. */
+const PLAIN_LINE_MAX = 4_000;
+
+/** One Markdown line as a person reads it: its words without the marks (`#`, `-`, `[ ]`, `>`, `|`, `**`, a link's address). */
+export function plainLine(line: string): string {
+  let s = line.trim();
+  if (s.length > PLAIN_LINE_MAX) return s.replace(/\s+/g, " ");
+  if (!s || DRAWN_LINE.test(s)) return "";
+  s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
+  if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
+  return s
+    .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
+    .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
+    .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
+    .replace(/`+([^`]+)`+/g, "$1")
+    .replace(/\s+/g, " ").trim();
+}
+
+const LIST_LINE = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s/;
+
+/** `line` joined to the plain text before it: list items follow each other with a comma, everything else with a space. */
+function joinPlain(before: string, line: string, bothItems: boolean): string {
+  if (!before) return line;
+  return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
+}
+
+/** Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows. */
 export function previewOf(text: string, max = 110): string {
   const start = text.search(/\S/);
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : "";
-  const words = /\S+/g;
-  words.lastIndex = end + 1;
-  let preview = "";
-  for (let word = words.exec(text); word; word = words.exec(text)) {
-    if (preview) preview += " ";
-    preview += word[0];
+  let preview = "", item = false;
+  for (let at = end + 1; at < text.length;) {
+    const next = text.indexOf("\n", at);
+    const stop = next < 0 ? text.length : next;
+    const raw = text.slice(at, stop), line = plainLine(raw), isItem = LIST_LINE.test(raw);
+    if (line) preview = joinPlain(preview, line, item && isItem);
+    item = isItem;
     if (max > 0 && preview.length > max) break;
+    at = stop + 1;
   }
   return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
 }
@@ -281,6 +324,31 @@ export function withKind<T extends { kind?: NoteKind }>(note: T, kind: NoteKind)
 }
 
 export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text), kind: kindOf(n) });
+
+/** What agents and other apps may do with a note: change it as the person's own rules allow, or only read it. */
+export type AgentAccess = "read" | "change";
+
+export const agentsOnlyRead = (n: { agentAccess?: unknown } | null | undefined): boolean => n?.agentAccess === "read";
+
+/** `note` as it is stored with `access`: a note agents may change carries no key at all, as every note did before. */
+export function withAgentAccess<T extends { agentAccess?: "read" }>(note: T, access: AgentAccess): T {
+  if (access === "read") return { ...note, agentAccess: "read" };
+  const { agentAccess: _was, ...rest } = note;
+  return rest as T;
+}
+
+/**
+ * Whether a call comes from the person: themselves, or Notes' own window acting for them. Everyone else (Mini's Agent, an
+ * external agent, another app, which may run a model of its own) may not change a note marked read-only, nor set or
+ * clear the mark. The actor is the one the host stamped, never something the call says.
+ */
+export const fromPerson = (actor: unknown): boolean => {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  return a?.kind === "user" || (a?.kind === "app" && a.appId === APP_ID);
+};
+
+/** Said to an agent or app that tried to change a note it may only read. It names what still works, so a run can go on. */
+export const AGENTS_ONLY_READ = "The person marked this note so that agents can only read it. Leave it as it is; to write something down, make a new note.";
 
 /** Whether a worker call comes from an agent (Mini's Agent or an external one), from its `ctx.actor`. Structural: no imports here. */
 export const byAgent = (actor: unknown): boolean => {
@@ -332,9 +400,9 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
   return true;
 }
 
-/** A short excerpt around the first matching word. */
+/** A short excerpt around the first matching word, without Markdown marks. */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
@@ -569,11 +637,18 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   });
 }
 
-/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview, no menu. Structural type. */
-export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number }
+/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview. Structural type. */
+export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number; actions: { id: string; label: string }[] }
 
-/** Recently edited notes the sidebar lists under the pinned ones: a handful. */
-export const RECENT_IN_SIDEBAR = 5;
+const RENAME_ROW = { id: "rename", label: "Rename…" };
+/** The menu of a note's row that holds no place: the recent ones and one that is only open. */
+export const noteActions = (pinned: boolean): { id: string; label: string }[] => [pinned ? { id: "unpin", label: "Unpin" } : { id: "pin", label: "Pin" }, RENAME_ROW];
+
+/**
+ * Recently edited notes the sidebar lists under the pinned ones: about ten rows with "All notes" (docs/dev/SIMPLE_FIRST.md), since
+ * Classic, the default layout, shows every `item` row of an app with no fold.
+ */
+export const RECENT_IN_SIDEBAR = 9;
 /** How many of the newest edited notes the recent rows are picked from (pinned ones among them are dropped). */
 export const RECENT_WINDOW = RECENT_IN_SIDEBAR * 2;
 
@@ -602,7 +677,7 @@ export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window =
   const out: RecentNoteEntry[] = [];
   for (let i = 0; i < top.length && out.length < maxOut; i++) {
     const n = top[i]!;
-    if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt });
+    if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt, actions: noteActions(false) });
   }
   return out;
 }
@@ -628,7 +703,7 @@ const MORE_PLACES_MAX = 3;
 export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = []): { id: string; label: string }[] {
   return [
     ...(place === "kept" ? [{ id: "place", label: "Back to where you were" }] : []),
-    { id: "unpin", label: "Unpin" },
+    ...noteActions(true),
     { id: "spot", label: "Remember this spot" },
     ...(place === "kept" && more.length < MORE_PLACES_MAX ? [{ id: "addPlace", label: "Keep another place in this note" }] : []),
     ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
@@ -855,8 +930,6 @@ export function extractWikiLinks(markdown: string): string[] {
   }
   return [...seen.values()];
 }
-
-const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
 export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {

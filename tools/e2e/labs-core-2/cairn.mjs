@@ -40,7 +40,7 @@ try {
 
   // 2. ON
   await openLabs(page);
-  await setLab(page, "Cairn", true);
+  await setLab(page, "A note when you leave a pane", true);
   await shot(page, "cairn-2-labs-on");
   await page.clock.install();
   await closePal();
@@ -83,7 +83,7 @@ try {
 
   // 4. OFF again
   await openLabs(page);
-  await setLab(page, "Cairn", false);
+  await setLab(page, "A note when you leave a pane", false);
   await page.keyboard.press("Escape");
   await palette("Stones");
   log("OFF-again palette rows:", JSON.stringify(await rows()));
@@ -115,7 +115,7 @@ try {
   await shot(page, "cairn-12-off-privacy");
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   await openLabs(page);
-  await setLab(page, "Cairn", true);
+  await setLab(page, "A note when you leave a pane", true);
   await page.keyboard.press("Escape");
   await palette("Stones"); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
   const back = (await page.locator("[role=dialog]").first().allInnerTexts())[0] ?? "(none)";

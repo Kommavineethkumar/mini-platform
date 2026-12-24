@@ -1,0 +1,50 @@
+/* Team debrief (Debrief.tsx). The page is the same scrolling column as Talk to Mini (`.vbody`); these are the draft's own parts. */
+.voice .debrief p { margin: 0; }
+.voice .debrief h2, .voice .debrief h3 { margin: 0; }
+.voice .debrief .deb-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink); }
+.voice .debrief .deb-said { padding: 0 var(--sp-05); font-size: var(--fs-sm); }
+.voice .debrief .deb-hint { margin-top: calc(-1 * var(--sp-1)); }
+.voice .debrief .rec-time { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.voice .deb-draft { gap: var(--sp-4); }
+.voice .deb-group { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+/* The fold's own padding hangs outside the column, so its arrow lines up with the headings around it. */
+.voice .deb-draft .deb-fold { margin: 0 calc(-1 * var(--sp-2)); }
+.voice .deb-more { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: var(--sp-1); }
+.voice .deb-field { display: flex; flex-direction: column; gap: var(--sp-15); }
+
+/* The words sit in a textarea on top of a hidden copy of themselves, which gives the box its height. Blocks, not a grid:
+   WebKit does not measure generated words again when a grid gets narrower, and the last line was cut. */
+.voice .line-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-width: 0; }
+.voice .line-row > .mini-check { margin-top: var(--sp-15); }
+.voice .line-body { flex: 1; min-width: 0; }
+.voice .line-grow { position: relative; min-width: 0; }
+.voice .line-grow::after { content: attr(data-text); display: block; visibility: hidden; white-space: pre-wrap; }
+.voice .line-grow > textarea.inp { position: absolute; inset: 0; height: 100%; min-height: 0; resize: none; overflow: hidden; }
+.voice .line-grow::after, .voice .line-grow > textarea.inp {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--field-h);
+  padding: calc(var(--sp-1) + var(--bw)) var(--sp-25);
+  font-size: var(--field-fs);
+  line-height: 1.45;
+  letter-spacing: var(--track-body);
+  overflow-wrap: anywhere;
+}
+.voice .line-row[data-out] textarea.inp { color: var(--muted); background: transparent; }
+.voice .line-row[data-out] .sub { margin-top: var(--sp-1); }
+.voice .task-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin-top: var(--sp-15); padding-inline-start: calc(var(--sp-4) + var(--sp-25)); }
+.voice .task-who > select.inp { flex: 0 1 180px; width: auto; min-width: 0; }
+.voice .task-note { flex: 1 1 200px; margin: 0; }
+.voice .task-row + .task-row { margin-top: var(--sp-15); }
+.voice .excerpt { padding: var(--sp-05) 0; line-height: 1.45; overflow-wrap: anywhere; }
+.voice .excerpt.removed .mini-check > span:last-child { color: var(--muted); }
+.voice .deb-fix { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.voice .deb-fix > .inp { flex: 1 1 130px; width: auto; min-width: 0; }
+
+.voice .deb-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.voice .deb-items > li { padding: var(--sp-25) 0; border-top: 1px solid var(--line); }
+/* The kind, then the title beside it however long it is, and who it is for under the title. */
+.voice .deb-item-h { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.voice .deb-item-h > .muted { grid-column: 2; font-size: var(--fs-sm); }
+.voice .deb-item-h strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; min-width: 0; }
+.voice .deb-notes { margin-top: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

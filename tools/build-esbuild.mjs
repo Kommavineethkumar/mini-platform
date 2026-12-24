@@ -13,7 +13,7 @@ const req = createRequire(import.meta.url);
 const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
-const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
 const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
 const BOOT_PACKS_TOKEN = "/*__MINI_BOOT_PACKS__*/{}";
 const LOOK_PROPS = [
@@ -198,17 +198,21 @@ function injectHeadTag(html, tag, { prepend = false } = {}) {
 export async function buildSdkJsWithEsbuild(pkgDir) {
   const outDir = join(pkgDir, "dist");
   mkdirSync(outDir, { recursive: true });
-  await esbuild.build({
-    entryPoints: [join(pkgDir, "src/layoutEditIife.ts")],
+  const iife = (entry, globalName, file) => esbuild.build({
+    entryPoints: [join(pkgDir, entry)],
     bundle: true,
     format: "iife",
-    globalName: "miniLayoutEditBundle",
+    globalName,
     target: "es2022",
     minify: true,
     sourcemap: false,
-    outfile: join(outDir, "layout-edit.iife.js"),
+    outfile: join(outDir, file),
     logLevel: "error",
   });
+  await Promise.all([
+    iife("src/layoutEditIife.ts", "miniLayoutEditBundle", "layout-edit.iife.js"),
+    iife("src/teamRecordsIife.ts", "miniTeamRecordsBundle", "team-records.iife.js"),
+  ]);
 }
 
 export async function buildShellWithEsbuild(shellDir) {

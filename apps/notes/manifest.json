@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.7.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -175,7 +175,16 @@
           "notes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "text": {"type": "string"},
+                "kind": {"type": "string"},
+                "pinned": {"type": "boolean"},
+                "createdAt": {"type": "number", "description": "ms time"},
+                "updatedAt": {"type": "number", "description": "ms time"}
+              }
             }
           }
         },
@@ -224,7 +233,17 @@
           "notes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "text": {"type": "string"},
+                "kind": {"type": "string"},
+                "pinned": {"type": "boolean"},
+                "createdAt": {"type": "number", "description": "ms time"},
+                "updatedAt": {"type": "number", "description": "ms time"},
+                "snippet": {"type": "string", "description": "the words around the match"}
+              }
             }
           }
         },
@@ -242,7 +261,7 @@
     {
       "id": "notes.get.v1",
       "title": "Read a note",
-      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read.",
+      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read. agentAccess read means agents may read this note but not change it.",
       "input": {
         "type": "object",
         "properties": {
@@ -262,7 +281,16 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "title": {"type": "string"},
+              "text": {"type": "string"},
+              "kind": {"type": "string"},
+              "pinned": {"type": "boolean"},
+              "createdAt": {"type": "number", "description": "ms time"},
+              "updatedAt": {"type": "number", "description": "ms time"}
+            }
           }
         },
         "required": [
@@ -275,7 +303,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
+      "description": "Changes a note's text, pinned state and/or kind. A note whose agentAccess is read may be read by agents and never changed, moved to Trash or put back by them; only the person can change that mark.",
       "input": {
         "type": "object",
         "properties": {
@@ -690,6 +718,32 @@
       "handler": "ui"
     },
     {
+      "id": "notes.launcher.search.v1",
+      "title": "Search notes in the launcher",
+      "description": "Your notes as a screen of Mini's launcher: recent ones, or the ones that match. To read notes, use notes.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.about.v1",
       "title": "Find what is kept about something",
       "description": "Finds what Notes already keeps about a web page, an Agent chat or a document. Give one of url, chatId or path. For a page: clips saved from it, other notes that cite it, and a few kept from the same site. For a chat: the notes it made and the notes that cite it. For a document: the notes that name its path. Changes nothing; notes in Trash are left out.",
@@ -985,6 +1039,39 @@
       }
     ]
   },
+  "launcher": {
+    "commands": [
+      {
+        "id": "search",
+        "title": "Search notes",
+        "subtitle": "Find a note, then open, copy or pin it",
+        "icon": "search",
+        "keywords": [
+          "find note"
+        ],
+        "mode": "screen",
+        "action": "notes.launcher.search.v1"
+      },
+      {
+        "id": "jot",
+        "title": "Save a quick note",
+        "icon": "plus",
+        "keywords": [
+          "jot",
+          "write down"
+        ],
+        "mode": "run",
+        "action": "notes.create.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "Note",
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
   "intents": [
     {
       "intent": "share.url",
@@ -1026,12 +1113,13 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned and recently edited notes in Mini's sidebar",
+      "create": "New note",
+      "reason": "Show your pinned, open and recently edited notes in Mini's sidebar",
       "privacy": "private"
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -1042,11 +1130,20 @@
         "moldable.notebook.run.v1",
         "moldable.notebook.stop.v1",
         "moldable.notebook.runs.v1",
-        "recipes.note.schedule.v1"
+        "recipes.note.schedule.v1",
+        "portal.page.publish.v1",
+        "portal.page.takeDown.v1"
       ]
     }
   ],
   "settings": [
+    {
+      "key": "labsToday",
+      "type": "boolean",
+      "title": "Labs: A note for today",
+      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Labs.",
+      "default": false
+    },
     {
       "key": "sort",
       "type": "enum",
@@ -1056,6 +1153,55 @@
         "title"
       ],
       "default": "recent"
+    },
+    {
+      "key": "labsQuickInsert",
+      "type": "boolean",
+      "title": "Labs: Type / to add",
+      "description": "Type / at the start of a line or after a space for a small menu that adds a heading, a to-do, a list, a table, today's date and more, with no marks to remember. Type [[ to link to another note by its title. Cells pasted from a spreadsheet become a table, and a web address pasted over chosen words makes them a link; Undo takes either back to the plain text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsOutline",
+      "type": "boolean",
+      "title": "Labs: Outline of a long note",
+      "description": "A note with three or more headings gets an outline beside its text, or behind one button where there is no room. It marks the heading you are under as you scroll or write, shows how many to-dos are done under each, and takes you to a heading when you press it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFindInNote",
+      "type": "boolean",
+      "title": "Labs: Find and replace in a note",
+      "description": "Press Cmd+F (Ctrl+F on Windows and Linux) in an open note, or choose Find in this note in its More menu, for a bar that marks every match in the text and counts them. Enter goes to the next one, and Replace changes one or all of them, with one Undo to take it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTodos",
+      "type": "boolean",
+      "title": "Labs: To-dos in one place",
+      "description": "Adds To-dos to the notes list: every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRelated",
+      "type": "boolean",
+      "title": "Labs: Notes that belong together",
+      "description": "Under the open note, shows up to three other notes that share its unusual words or tags and are not linked to it yet, each with what they share. Press one to open it, or Link to add it at the end of the note, with Undo. Worked out on this device; nothing shows when nothing clearly belongs. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFollowUp",
+      "type": "boolean",
+      "title": "Labs: A follow-up from meeting notes",
+      "description": "Adds Write a follow-up to a note's More menu: a message ready to copy, made on this device from the note's own lines. It gathers what was decided, open to-dos under the people they name, and open questions. Change the words, choose which lines go in, then copy it or save it as a new note. Nothing is sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteTables",
+      "type": "boolean",
+      "title": "Labs: Tables that are easy to fill in",
+      "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

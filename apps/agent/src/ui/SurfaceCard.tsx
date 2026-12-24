@@ -1,13 +1,15 @@
 // Labs: generative UI. The surface of a `show_ui` step, drawn in the thread: answerable while a run waits on it or
 // while it is the last thing in the chat, read-only with what the person did from then on (ui/surfaceModel.ts).
 import { Surface, createSurfaceStore, type ActionMessage, type SurfaceStore } from "@mini/genui";
-import { Button } from "@mini/kit";
+import { surfaceBlocks } from "@mini/genui/slides";
+import { Button, IconButton } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { pressedLabel, type SurfaceShown } from "../core/surface";
 import type { Run, Step } from "../core/types";
 import { Dot } from "./AskCard";
 import { useCtl } from "./common";
 import type { Controller } from "./controller";
+import { saveAsSlides } from "./slides";
 import { surfaceMode, surfaceNote } from "./surfaceModel";
 
 /** The stores of answerable surfaces by step id, kept while the chat redraws so what the person typed stays. */
@@ -65,6 +67,10 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
     setState(sent ? {} : { error: "That was not sent. Try again, or write it in the message box." });
     if (sent) setSaid("Sent.");
   };
+  const toSlides = async () => {
+    const now = store.get(shown.surfaceId);
+    if (now) await saveAsSlides(c, shown.title, surfaceBlocks(now));
+  };
   const note = surfaceNote(step, mode);
   const drawn = store.get(shown.surfaceId)?.components.has("root");
   return (
@@ -78,9 +84,13 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
       }}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-        <div>
-          <div class="q">{shown.title}</div>
-          {note && <div class="sub">{note}</div>}
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div class="q">{shown.title}</div>
+            {note && <div class="sub">{note}</div>}
+          </div>
+          {/* A card the run waits on asks for an answer; saving it is for one that has something to show. */}
+          {drawn && mode !== "waiting" && <IconButton icon="present" size={14} label="Save as slides" title="Save as slides (a PowerPoint file you can edit)" onClick={() => void toSlides()} />}
         </div>
         {drawn
           ? <fieldset class="surface-body" disabled={!live || state.busy}><Surface store={store} surfaceId={shown.surfaceId} {...(live ? { onAction: (m: ActionMessage) => void act(m) } : {})} /></fieldset>

@@ -15,6 +15,7 @@ import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotic
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
+import { Panel, Rows } from "../moves";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
@@ -99,7 +100,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
   return (
     <Page>
-      <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
+      <PageHead title="Projects" sub={projectsLine(all.filter((r) => r.kind === "project").length)}
         right={s.isAdmin ? <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined}
         more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : undefined} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
@@ -124,12 +125,13 @@ function ScopedProjects({ session: s }: { session: Session }) {
       <Fold id="projects-filters" title="Filters" sub="Show, workspace and order" autoOpen={scope !== "all" || !!ws || sort !== "attention"}>
         <div class="portal-toolbar">
           <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
-          {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
-          {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
+          {s.org.workspaces.length > 1 && <Select ariaLabel="Workspace" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
+          {view === "cards" && <Select<RowSort> ariaLabel="Sort projects" width={190} value={sort} options={SORTS} onChange={setSort} />}
         </div>
       </Fold>
       {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
+      <Panel shows={view}>
       {!inCards && lost.length > 0 && (
         <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
       )}
@@ -142,21 +144,25 @@ function ScopedProjects({ session: s }: { session: Session }) {
         <Roadmap rows={rows} today={today} onOpen={(key, tab, milestone) => setOpenKey({ key, tab, milestone })} />
       ) : (
         <>
-          {(live.length > 0 || lost.length > 0 || archived.length === 0) && <ul class="portal-cards portal-list" aria-label="Projects">
+          {(live.length > 0 || lost.length > 0 || archived.length === 0) && <Rows keys={[...lost.map((n) => n.id), ...live.map((r) => r.key)]} view={JSON.stringify([scope, ws])} class="portal-cards portal-list" aria-label="Projects">
             <NoticeItems list={lost} onChanged={notices.reload} />
             {live.map(card)}
-          </ul>}
+          </Rows>}
           {archived.length > 0 && <Fold id="projects-archived" title="Archived projects" sub={String(archived.length)} autoOpen={typed.trim() !== "" && live.length === 0}>
             <ul class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</ul>
           </Fold>}
         </>
       )}
+      </Panel>
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
       {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
 }
+
+/** What the page holds, with the number in words rather than a bare count beside the line. */
+export const projectsLine = (n: number) => `${n ? `${plural(n, "project")}. ` : ""}Progress, overdue work and what is yours, across every project you can see.`;
 
 /** The notices a search still matches: by the project or workspace name, as the project rows are. */
 export function lostMatching(list: AccessNotice[], q: string): AccessNotice[] {
@@ -196,7 +202,8 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
-        {(countsStatus === "known" || row.healthFrom !== "tasks") && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
+        {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}
+        {(row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0)) && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
       {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">

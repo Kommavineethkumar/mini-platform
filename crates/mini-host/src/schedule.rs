@@ -293,9 +293,44 @@ pub fn describe(spec: &Spec) -> String {
                 }
             }
         }
-        Spec::Cron { expr } => format!("Cron {expr}"),
+        Spec::Cron { expr } => monthly(expr).or_else(|| hourly(expr)).unwrap_or_else(|| format!("Cron {expr}")),
         Spec::Calendar { .. } => "Calendar schedule".into(),
     }
+}
+
+/// A cron line that names one time on a day of every month, in words.
+fn monthly(expr: &str) -> Option<String> {
+    let [m, h, day, "*", "*"] = expr.split(' ').collect::<Vec<_>>()[..] else { return None };
+    let (m, h) = (m.parse::<u8>().ok()?, h.parse::<u8>().ok()?);
+    let days = match day.split_once('-') {
+        Some((a, b)) => format!("days {} to {}", a.parse::<u8>().ok()?, b.parse::<u8>().ok()?),
+        None => format!("day {}", day.parse::<u8>().ok()?),
+    };
+    Some(format!("Every month on {days} at {h:02}:{m:02}"))
+}
+
+/// A cron line that repeats within some hours of the day (`*/15 9-17 * * *`, `0 9-18/2 * * 1,2,3,4,5`), in words.
+fn hourly(expr: &str) -> Option<String> {
+    let [m, h, "*", "*", days] = expr.split(' ').collect::<Vec<_>>()[..] else { return None };
+    let (hours, step) = match h.split_once('/') {
+        Some((r, s)) => (r, s.parse::<i64>().ok()?),
+        None => (h, 1),
+    };
+    let (from, to) = hours.split_once('-')?;
+    let (from, to) = (from.parse::<u8>().ok()?, to.parse::<u8>().ok()?);
+    let (every, until) = match m.strip_prefix("*/") {
+        Some(n) if step == 1 => (plural(n.parse().ok()?, "minute"), to + 1),
+        None if m == "0" => (plural(step, "hour"), to),
+        _ => return None,
+    };
+    let days: Vec<u8> = if days == "*" { Vec::new() } else { days.split(',').map(|d| d.parse().ok().filter(|n| *n < 7)).collect::<Option<_>>()? };
+    // The words `Daily` uses for the same days, without its time.
+    let on = match describe(&Spec::Daily { at: String::new(), days }).trim_end_matches(" at ") {
+        "Daily" => String::new(),
+        d => format!(", {}", if d.starts_with("Week") { d.to_lowercase() } else { d.to_string() }),
+    };
+    let between = if from == 0 && to == 23 { String::new() } else { format!(" from {from:02}:00 to {until:02}:00") };
+    Some(format!("{every}{between}{on}"))
 }
 
 fn plural(n: i64, unit: &str) -> String {
@@ -548,19 +583,7 @@ impl Cron {
     }
 }
 
-/// (year, month 1–12, day 1–31) of a day count since 1970-01-01 (Howard Hinnant's algorithm).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
+use mini_contract::civil_from_days;
 
 /// The first run strictly after `from` (unix ms), on a minute boundary.
 pub fn next_after(spec: &Spec, tz_offset_minutes: i32, from: i64) -> Option<i64> {
@@ -1943,6 +1966,15 @@ mod tests {
         assert_eq!(parse_spec(&json!({ "every": "2h" })).unwrap(), Spec::Every { minutes: 120 });
         assert_eq!(parse_spec(&json!({ "every": 1 })).unwrap(), Spec::Every { minutes: 1 });
         assert_eq!(describe(&Spec::Every { minutes: 1 }), "Every minute");
+        let cron = |expr: &str| describe(&Spec::Cron { expr: expr.into() });
+        assert_eq!(cron("5 9 1 * *"), "Every month on day 1 at 09:05");
+        assert_eq!(cron("0 18 28-31 * *"), "Every month on days 28 to 31 at 18:00");
+        assert_eq!(cron("0 9-18 * * 1,2,3,4,5"), "Every hour from 09:00 to 18:00, weekdays");
+        assert_eq!(cron("*/15 9-17 * * *"), "Every 15 minutes from 09:00 to 18:00");
+        assert_eq!(cron("0 0-23/3 * * 1"), "Every 3 hours, Mon");
+        assert_eq!(cron("5 9-18 * * *"), "Cron 5 9-18 * * *");
+        assert_eq!(cron("0 9 1 1 *"), "Cron 0 9 1 1 *");
+        assert_eq!(cron("*/5 9 1 * *"), "Cron */5 9 1 * *");
         assert_eq!(describe(&Spec::Every { minutes: 120 }), "Every 2 hours");
         assert!(parse_spec(&json!({ "every": 0 })).is_err());
         assert!(parse_spec(&json!({ "every": "8d" })).is_err());

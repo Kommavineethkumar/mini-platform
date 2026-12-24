@@ -58,7 +58,21 @@ host report against the actual window, verifies the cookie round trip and tests 
   the traffic lights are moved to the sidebar's first row (centre 25 pt below the top, 16 pt from the left; the
   title bar container is grown to 50 pt) and put back after every resize (not in full screen). The shell's theme
   sets the window's `NSAppearance` (`{type:"window",op:"appearance"}`). WebKit's automatic content insets are switched
-  off on the shell webview so CSS `y = 0` is the window's top. Linux: normal decorations, opaque.
+  off on the shell webview so CSS `y = 0` is the window's top.
+* Linux: normal decorations, opaque (`src/gtk_window.rs`, `src/gtk_appearance.rs`).
+  * A frame the desktop draws (KDE, X11) is never touched. Where GTK draws the title bar (GNOME on Wayland) it keeps its height
+    and buttons and takes the colour of the shell's top edge (`edge` of `{type:"window",op:"ground"}`), as does the area behind
+    the web view, so nothing of the GTK theme's grey shows.
+  * The title is what is open, then the window's name: "Notes - Mini" (`op:"title"` from the main window; other systems ignore it).
+  * Sizes come from `gtk_window_get_size`: tao's `inner_size` counts a client-side title bar and its shadow. On Wayland no
+    position is saved, since there is none to read.
+  * Light or Dark chosen in Mini holds whatever the desktop prefers; System follows the settings portal, or GNOME's own setting
+    where no portal runs. System accent is the desktop's accent colour (portal `accent-color`, GNOME 47 `accent-color`), shown as
+    the nearest of Mini's accents.
+  * The palette and tray popover are dialogs with no taskbar entry on the pointer's monitor. On Wayland the desktop places them:
+    over Mini's window when it has the keyboard, else where the desktop puts a new window.
+  * A second launch hands its activation token over (`<profile>/activation-token`, one use), so the running window may take the keyboard.
+  * Fields are spell checked when a dictionary for the desktop's language is installed (enchant: hunspell, aspell).
 * The shell webview loads the host URL. An initialization script (main frame only, so app iframes never see it) sets
   `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux" | "windows", vibrant, windowId, windows: true }`
   (`windowId` is `main` here; `windows: true` says the desktop can open pop-outs) and the classes
@@ -203,7 +217,8 @@ own and rounds edges, `ui/shell/src/frame/rect.ts`) plus the app's container off
 message, normally 0), `snap` to whole device pixels at the backing scale, and on macOS `appkit_frame` (bottom-left
 origin unless the parent view is flipped), set directly with `setFrame` in f64. Pages are re-placed on every window
 resize. Linux: each page is a `GtkOverlay` child whose exact rect is returned from `get-child-position` (with FILL
-alignment; START alignment let the webview's natural width win, so pages could not shrink). The shell re-sends the
+alignment; START alignment let the webview's natural width win, so pages could not shrink); there is no top inset, and the zoom
+is the desktop's text scale (GNOME's Large Text, a font DPI over 96), by which WebKitGTK draws every page larger. The shell re-sends the
 rect on every layout change: ResizeObserver, layout and sidebar signals, drags, CSS transitions, window resize and
 full screen, coalesced per animation frame and only when it changed.
 
@@ -343,9 +358,10 @@ Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `M
   `__MINI_SHELL__.shortcut(name, "down"|"up")`, the answer to `shortcutResult({name, ok, reason?})`, and the session's ability to
   `globalShortcuts({supported, reason?})` (pushed before each register answer). macOS, Windows and X11 use the `global-hotkey` crate;
   a Wayland session uses the `org.freedesktop.portal.GlobalShortcuts` portal (a grab through XWayland would register and never fire),
-  and says `supported: false` when the portal or its backend is missing. There is no Hyper key: all four modifiers held together is
+  one portal session per shortcut (a session binds once), and says `supported: false` when the portal or its backend is missing. There is no Hyper key: all four modifiers held together is
   the chord. Windows refuses F12 and the Office chords (Ctrl+Alt+Shift+Win with W, T, Y, O, P, D, L, X, N, Space), and any shortcut
-  needs a modifier except F-keys. Test: `xvfb-run -a cargo test -p mini-desktop --test shortcuts_x11` (real X server, `xdotool`).
+  needs a modifier except F-keys. Test: `xvfb-run -a cargo test -p mini-desktop --test shortcuts_x11` (real X server, `xdotool`)
+  and `--test shortcuts_portal` (the Wayland path against a stand-in portal on a private bus; needs `dbus-daemon`).
 * **Inspector.** Checked under Xvfb with developer mode on: Chrome's DevTools frontend draws in Mini's inspector window ("Developer Tools — <page title>") for a
   Chromium page (Elements panel and a mirror of the page). `tools/desktop-check.sh` takes a screenshot (`6-inspector.png`). Loading the
   frontend can take longer than the 10 s answer limit of the `inspect` call on a loaded machine; the window still opens.
@@ -393,14 +409,14 @@ Settings > General > Background has two switches, both **off** by default: *Keep
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Icon | menu-bar extra (`NSStatusItem`, template image) | notification-area icon | StatusNotifierItem over D-Bus (`ksni` backend; needs a tray host; GNOME needs the AppIndicator extension) |
-| Click | left click opens the main window, right click shows the menu | same | the host's "activate" opens the window; the host draws the menu |
+| Click | left click opens the menu bar window, right click shows the menu | same | the host's "activate" opens the menu bar window; the host draws the menu, which has "Chat, build or note…" for hosts that never send it (GNOME) |
 | Start at login | `SMAppService.mainApp` (macOS 13+); LaunchAgent plist `~/Library/LaunchAgents/dev.mini.Mini.login.plist` only when `SMAppService` cannot work | `HKCU\...\Run` value `Mini` = `mini.exe [--profile DIR] --background` | `$XDG_CONFIG_HOME/autostart/mini.desktop` |
 | Dock | hidden (activation policy accessory) while no window is open, back with the next window | - | - |
 | Tested here | compile-only (`aarch64-apple-darwin`) | compile-only (`x86_64-pc-windows-gnu`) | run under Xvfb (process lifetime, schedule fires), file formats on disk |
 
 * **Closing the last window** with the setting on and the icon up hides the main window (its shell and pages stay alive, so showing it again restores everything and reloads nothing); pop-outs stay open. With the setting off, or no icon on screen, Mini quits as before. "Quit Mini" in the icon menu (and Cmd-Q, SIGTERM) ends the host, helpers and workers.
 * **The icon cannot be hidden** while the setting is on: the app has no switch for it. If the desktop has no tray host (Linux), the switch is disabled with the reason, and a stored `true` makes Mini quit with its last window rather than run invisibly.
-* **Icon menu** (`background::menu_model`): Open Mini, a status line (counts of routines and helpers), approvals waiting, Pause background work for 1 hour / Resume, Settings, Quit Mini. Counts only; while Mini is locked only Open, "Mini is locked" and Quit. The tooltip is the constant `Mini`. Pause: routines skip their turns, helpers are stopped and cannot start, until the hour ends or Resume (in memory, so Quit ends it).
+* **Icon menu** (`background::menu_model`): Open Mini, on Linux "Chat, build or note…" (the menu bar window), a status line (counts of routines and helpers), approvals waiting, Pause background work for 1 hour / Resume, Settings, Quit Mini. Counts only; while Mini is locked only Open, "Mini is locked" and Quit. The tooltip is the constant `Mini`. Pause: routines skip their turns, helpers are stopped and cannot start, until the hour ends or Resume (in memory, so Quit ends it).
 * **Login launch**: Windows, Linux and the LaunchAgent pass `--background`; with the setting on Mini then opens with no window. `SMAppService.mainApp` cannot pass an argument, so on macOS Mini counts as login-launched when the item is enabled and the process started within 2 minutes of the console login (`utmpx`). A wrong guess is safe (a window shows, or Mini waits in the menu bar).
 * **Unregistering**: turning the switch off removes the entry. `mini` has no uninstall hook of its own: the Windows installer deletes the Run value, `install.sh --uninstall` deletes the autostart file, and for macOS a removed `Mini.app` takes its `SMAppService` item with it (a LaunchAgent plist, if the fallback was used, is removed by turning the switch off before uninstalling; the Homebrew formula has no hook for it).
 * **`SMAppService` and signing.** Apple's pages (SMAppService, `mainApp`, `register()`, `Status`, read 2026-11-08) say that `mainApp` is macOS 13+, that the app launches at later logins "subject to user approval", that `register()` throws `kSMErrorAlreadyRegistered` / `kSMErrorLaunchDeniedByUser`, and that `requiresApproval` means the person must act in System Settings. They say **nothing** about ad-hoc or self-signed apps; a third-party implementation reports it needs a real `.app` bundle. Mini therefore calls it only from inside a `.app` bundle, shows `requiresApproval` as "Allow Mini in System Settings > General > Login Items", and falls back to the LaunchAgent when the class is missing, Mini is not in a bundle, or the service is `notFound`. How an ad-hoc or self-signed build behaves is not verified: check it (list below).
@@ -540,6 +556,7 @@ names and counts are printed.
 | `src/ipc.rs` | shell IPC messages, `window.open` requests and the pop-out URL, `openExternal` |
 | `src/window_state.rs` | `window.json` (main) and `windows.json` (pop-outs): placement, cascade, clamping |
 | `src/cookies.rs` | cookie type, validation, JSON and per-engine conversions (platform neutral, unit tested) |
+| `src/gtk_window.rs`, `src/gtk_appearance.rs` | Linux windows: title bar colours, content size, icons, focus, page menu, spell checking; light, dark and accent |
 | `src/gtk_cookies.rs` | Linux cookie export/import (`cfg(target_os = "linux")`) |
 | `src/win.rs` | Windows: backdrop, title bar theme, snapshots, cookies, folders, links, random bytes (`cfg(windows)`) |
 | `src/notifications/` | native OS notifications: `mod.rs` (backend trait, wiring to the host), `linux.rs` (+ mock-server tests), `macos.rs`, `windows.rs` |

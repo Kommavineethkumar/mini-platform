@@ -4,7 +4,7 @@
 // drills into its own list. An item with more than one section shows them as tabs under the bar (app.tsx).
 import { Field, Icon, Kbd, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NavId, NavItem } from "./nav";
 import { findPages, type FindHit } from "./navFind";
 import type { SectionId } from "./perms";
@@ -62,15 +62,32 @@ export function NarrowSectionBar({ title, onBack, children }: { title: string; o
   );
 }
 
+/** Moving between the list and a page replaces the control that was pressed, so focus goes on with the person: into the
+ *  list, on the row they came from (the open page, or Admin), and into a page, on its Back button. Left alone when
+ *  something else has focus, or when nothing of the drill-down had it. `level` is what the pane shows; null when wide. */
+export function useDrillFocus(level: "page" | "list" | "admin" | null): void {
+  const was = useRef(level);
+  const had = useRef(false);
+  // Read before the change is drawn: whether the control about to go has focus.
+  if (was.current !== level && typeof document !== "undefined") had.current = !!document.activeElement?.closest(".portal-topbar, .portal-drill");
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = level;
+    if (from === level || !from || !level || !had.current) return;
+    had.current = false;
+    const a = document.activeElement;
+    if ((a && a !== document.body) || !document.hasFocus()) return;
+    const rows = [...document.querySelectorAll<HTMLElement>(".portal-drill .portal-drill-list button")];
+    const row = level === "list" && from === "admin" ? rows[rows.length - 1] : rows.find((r) => r.matches("[aria-current]")) ?? rows[0];
+    (level === "page" ? document.querySelector<HTMLElement>(".portal-drill-back") : row)?.focus();
+  }, [level]);
+}
+
 const rowStyle = (on: boolean) => ({
   margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left" as const, fontSize: "var(--fs-sm)",
-  background: on ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: on ? "var(--c-row-sel-ink-c, var(--accent))" : undefined,
+  background: on ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: on ? "var(--c-row-sel-ink-c, var(--ink))" : undefined,
   fontWeight: on ? "var(--fw-semibold)" : "var(--fw-regular)",
 });
-const countStyle = {
-  fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)",
-  borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)",
-};
 
 /** One side-nav row, drawn as the kit's SubNav draws its rows. */
 function NavRow({ icon, label, count, on, onClick, expanded, controls }: {
@@ -78,9 +95,9 @@ function NavRow({ icon, label, count, on, onClick, expanded, controls }: {
 }) {
   return (
     <button type="button" class="row" onClick={onClick} aria-current={on ? "page" : undefined} aria-expanded={expanded} aria-controls={controls} style={rowStyle(on)}>
-      <span style={{ color: on ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={icon} size={14} /></span>
+      <span style={{ color: on ? "var(--c-row-sel-ink-c, var(--ink))" : "var(--muted)", display: "flex" }}><Icon name={icon} size={14} /></span>
       <span class="t">{label}</span>
-      {count ? <span class="num" style={countStyle}>{count}</span> : null}
+      {count ? <span class="pt-count">{count}</span> : null}
     </button>
   );
 }
@@ -95,10 +112,9 @@ export function AdminFold({ open, onToggle, admin, operator, current, badge, onO
   const list = (items: NavItem[]) => items.map((n) => <NavRow key={n.id} icon={n.icon} label={n.label} count={badge(n)} on={n.id === current} onClick={() => onOpen(n.id)} />);
   return (
     <div class="portal-navadmin">
-      <button type="button" class="row" onClick={onToggle} aria-expanded={open} aria-controls="portal-navadmin-items" style={rowStyle(false)}>
-        <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="key" size={14} /></span>
+      <button type="button" class="row portal-navadmin-head" onClick={onToggle} aria-expanded={open} aria-controls="portal-navadmin-items">
         <span class="t">Admin</span>
-        {!open && total > 0 ? <span class="num" style={countStyle}>{total}<span class="sr-only"> waiting</span></span> : null}
+        {!open && total > 0 ? <span class="pt-count">{total}<span class="sr-only"> waiting</span></span> : null}
         <span style={{ color: "var(--muted)", display: "flex" }} aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>
       </button>
       <div id="portal-navadmin-items" hidden={!open}>

@@ -1,7 +1,7 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { Fragment, type ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
@@ -9,6 +9,7 @@ import { avatarLook, initialsOf } from "./avatar";
 import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
 import { withFreshPortalReads } from "./portal";
+import { Count, answered } from "./moves";
 
 // ---------------------------------------------------------------- toasts
 
@@ -160,9 +161,9 @@ export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Res
 
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)", padding: "var(--sp-15) var(--sp-05)" }}>
+    <Waiting role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)", padding: "var(--sp-15) var(--sp-05)" }}>
       {Array.from({ length: rows }, (_, i) => <div key={i} style={{ display: "flex", flexDirection: "column", gap: 7 }}><Skeleton width={`${62 - (i % 3) * 14}%`} height={11} /><Skeleton width={`${38 + (i % 2) * 12}%`} height={9} /></div>)}
-    </div>
+    </Waiting>
   );
 }
 
@@ -191,6 +192,7 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
     const r = await fn();
     if (what.signal?.aborted) return true;
     toast(typeof what.done === "function" ? what.done(r) : what.done, "ok", what.undo);
+    answered();
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
@@ -326,7 +328,7 @@ export function PageHead(props: PageHeadProps) {
   return (
     <div class="portal-head embedded">
       <h1 class="sr-only">{title}</h1>
-      {count !== undefined && <Badge>{count}</Badge>}
+      {count !== undefined && <Badge><Count n={count} /></Badge>}
       {sub && <div class="muted portal-head-sub">{sub}</div>}
       {right && <div class="portal-head-right">{right}</div>}
     </div>
@@ -386,7 +388,7 @@ export function downloadText(name: string, text: string, type = "text/csv;charse
 export function SearchBox({ value, onInput, placeholder = "Search" }: { value: string; onInput: (v: string) => void; placeholder?: string }) {
   return (
     <div style={{ position: "relative", flex: 1, minWidth: 160, maxWidth: 320 }}>
-      <span style={{ position: "absolute", left: 9, top: 7, color: "var(--muted)" }}><Icon name="search" size={15} /></span>
+      <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="search" size={15} /></span>
       <input class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30 }}
         // Esc empties a search that has words in it, and stays in the field; an empty search lets Esc through (a sheet closes).
         onKeyDown={(e) => { if (e.key === "Escape" && value !== "" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onInput(""); } }} />

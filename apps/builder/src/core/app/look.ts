@@ -160,15 +160,16 @@ export function frameFor(style: Style): { markup: string; helpers: string } {
 
 /** The signatures of kit.ts `APP_HELPERS`, as the model reads them. app-look.test.ts checks each name exists there. */
 export const HELPER_SIGNATURES = [
-  'uid() -> "m4k2x9ab3f": a new id for a record',
+  'uid() -> "m4k2x9ab3f": a new id, for something that is not a table record',
   'load(key, fallback) -> the value saved under "app:"+key, or fallback; save(key, value) -> true, or false if it could not',
-  "demo(examples) -> copies marked demo: true; real(list) -> the list without them (export and reminders take real(list))",
+  "demo(examples) -> copies marked demo: true, for examples outside the tables; real(list) -> any list without its examples (export and reminders take real(list))",
   'days(records, "date", "amount", 14) -> [{ day: "2026-12-05", label: "Dec 5", value: 0 }, ...], oldest first, a day with nothing is 0',
   "ticks(max, 4) -> { top: 100, values: [0, 25, 50, 75, 100] }: a round chart axis",
 ].join("\n");
 
 const HEADER = (action: string) => `  <header class="toolbar"><h1 class="grow">Title</h1><button class="button primary" id="add">${action}</button></header>`;
-const EMPTY = '<div class="empty" id="empty" hidden><h2>Nothing here yet</h2><p>One line on what to add.</p></div>';
+const ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
+const EMPTY = `<div class="empty" id="empty" hidden>${ART}<h2>Nothing here yet</h2><p>One line on what to add.</p></div>`;
 const MORE = '<button class="button quiet" id="more" aria-haspopup="menu">More</button>';
 
 const FRAMES: Readonly<Record<Layout, string>> = {

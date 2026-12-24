@@ -277,17 +277,32 @@ impl Claim {
 }
 
 tokio::task_local! {
-    static CLAIM: Claim;
+    static CLAIM: Option<Claim>;
 }
 
 /// Run `f` so that the worker calls of any action it invokes are narrowed to `claim`.
 pub async fn with_claim<F: std::future::Future>(claim: Claim, f: F) -> F::Output {
-    CLAIM.scope(claim, f).await
+    CLAIM.scope(Some(claim), f).await
+}
+
+/// The id of the surface a background run travels under (`bgwork.rs`).
+pub const BACKGROUND: &str = "background";
+
+/// Whether an action runs under its own app's permissions although the call comes from a claim: a **background run** reading from
+/// another app (CONTRACT § 3.15 "Reading another app"). `target` is the app the action belongs to, `reads_only` its declared
+/// `sideEffect: "none"`. The caller was already held to its claim (`actions.invoke` listed) and to the actions its manifest names.
+pub fn reads_another_app_in_background(target: &str, reads_only: bool) -> bool {
+    reads_only && current_claim().is_some_and(|c| c.surface.id == BACKGROUND && c.app_id != target)
+}
+
+/// Run `f` with no claim: see [`reads_another_app_in_background`].
+pub async fn without_claim<F: std::future::Future>(f: F) -> F::Output {
+    CLAIM.scope(None, f).await
 }
 
 /// The claim of the call being served, if it runs under one.
 pub fn current_claim() -> Option<Claim> {
-    CLAIM.try_with(|c| c.clone()).ok()
+    CLAIM.try_with(|c| c.clone()).ok().flatten()
 }
 
 /// The claim of a surface token, from the installed manifest (never from what the token holder says).
@@ -382,6 +397,9 @@ impl HostEnv for NarrowedEnv {
     }
     fn workspace_folder(&self, context: &Context) -> Option<std::path::PathBuf> {
         self.inner.workspace_folder(context)
+    }
+    fn personal_workspace_unbound(&self, context: &Context) -> bool {
+        self.inner.personal_workspace_unbound(context)
     }
     fn emit(&self, event: Event) {
         self.inner.emit(event)

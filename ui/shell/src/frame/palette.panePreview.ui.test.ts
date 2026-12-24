@@ -7,6 +7,7 @@
 // until Return. Never for another app's action, one that sends data out or deletes, one with a secret in its input, a
 // floating palette or with the lab off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ActionInfo } from "@mini/types";
@@ -152,7 +153,7 @@ describe("a dry run in the pane", () => {
     // Each new ask takes the one before away first.
     expect(runs.at(-2)).toMatchObject({ type: "bar.preview.end", seq: must(runs.at(-3), "earlier ask").seq });
     // Until the app answers, the ghost line keeps the sentence from the catalog.
-    expect(ghostLine()?.querySelector(".pal-ghost-line-cap")?.textContent).toBe("Preview · ↵ run · esc cancel");
+    expect(ghostLine()?.querySelector(".pal-ghost-line-cap")?.textContent).toBe(`Preview · ${formatShortcut("Enter")} run · esc cancel`);
     say(notesWin, { type: "bar.preview.shown", seq: ask.seq, shown: true, label: "A new note at the top of the list" });
     await flush();
     // The app's own drawing takes the ghost line's place at the pane's bottom edge.
@@ -175,7 +176,7 @@ describe("a dry run in the pane", () => {
     say(notesWin, { type: "bar.preview.shown", seq: must(ask.seq, "seq") - 1, shown: true, label: "Too old" });
     await flush();
     expect(root.querySelector(".pal-app-preview-pane")).toBeNull();
-    expect(ghostLine()?.querySelector(".pal-ghost-line-cap")?.textContent).toBe("Preview · ↵ run · esc cancel");
+    expect(ghostLine()?.querySelector(".pal-ghost-line-cap")?.textContent).toBe(`Preview · ${formatShortcut("Enter")} run · esc cancel`);
   });
 
   it("moving to a row with no dry run, and closing, take the drawing away", async () => {

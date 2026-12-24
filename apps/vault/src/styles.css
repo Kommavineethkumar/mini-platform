@@ -137,7 +137,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .search:focus-within {
   color: var(--ink2);
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .search input {
   border: 0;
@@ -188,6 +188,9 @@ h1, h2, h3, p { margin: 0; }
   align-items: start;
 }
 .item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
   background: var(--c-card-c, var(--raised));
@@ -403,7 +406,7 @@ h1, h2, h3, p { margin: 0; }
 /* The secret box's own input drops its outline, so the box shows the ring. */
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
   outline: none;
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }
@@ -413,7 +416,7 @@ h1, h2, h3, p { margin: 0; }
 .use-generated {
   flex: 0 0 auto;
   margin-top: 5px;
-  height: 31px;
+  min-height: max(31px, var(--hit-sm));
   border: 0;
   border-radius: var(--c-btn-r, 7px);
   padding: 0 var(--sp-25);
@@ -424,7 +427,7 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
 }
 .use-generated:hover:not(:disabled) { background: var(--hover); }
-.use-generated:disabled { cursor: not-allowed; opacity: 0.5; }
+.use-generated:disabled { cursor: not-allowed; opacity: var(--op-disabled); }
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -453,7 +456,7 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-25);
 }
 .secret-box {
-  height: 36px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: var(--sp-15);
@@ -480,8 +483,7 @@ h1, h2, h3, p { margin: 0; }
   flex: none;
 }
 .inline-btn, .secret-inline-actions .mk-swap {
-  height: 26px;
-  min-height: 26px;
+  min-height: max(26px, var(--hit-sm));
   padding: 0 var(--sp-2);
   border: 0;
   border-radius: var(--c-btn-r, var(--r-sm));
@@ -545,7 +547,7 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 26px;
+  min-height: max(26px, var(--hit-sm));
   padding: 0 var(--sp-2);
   border-radius: var(--c-chip-r, var(--r-sm));
   font: 500 calc(11.5px * var(--text-scale)) var(--mono);
@@ -554,12 +556,13 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
   cursor: pointer;
 }
+/* On has an ink edge: the tint and the hairline alone were under 2:1, so on and off looked alike. */
 .checks input:checked + span {
   background: var(--sel);
   color: var(--ink);
-  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair3));
+  box-shadow: inset 0 0 0 1.5px var(--ink2); /* style-ok: the edge of a chip that is on */
 }
-.checks input:disabled + span { cursor: not-allowed; opacity: 0.6; }
+.checks input:disabled + span { cursor: not-allowed; opacity: var(--op-disabled); }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .strength {
@@ -585,7 +588,7 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 640px) {
   .browse.with-detail { grid-template-columns: 1fr; }
-  .secret-box { height: auto; flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
+  .secret-box { flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
   /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
@@ -622,3 +625,10 @@ h1, h2, h3, p { margin: 0; }
 }
 .reuse-note > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink, var(--muted)); }
 .reuse-note small { display: block; color: var(--muted); font-size: var(--fs-meta); }
+
+/* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
+@media (forced-colors: active) {
+  .search, .secret-box, .segments, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
+  .segments button.active, .checks input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .item-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}

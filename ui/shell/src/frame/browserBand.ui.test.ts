@@ -142,11 +142,12 @@ it("hosts a solo pane's tabs only while the focused sidebar shows them", async (
     publish("b1");
     await tick();
     const toggle = () => must(q<HTMLButtonElement>(".th-workspace button"));
-    expect(toggle().textContent).toContain("Workspace");
+    expect(toggle().textContent).toBe("Show everything");
     expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(true);
     publish("b1", state({ hosted: true, hostedTabs: true }));
     act(() => toggle().click());
     await tick();
+    expect(toggle().textContent).toBe("Show only tabs");
     expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(false);
     act(() => toggle().click());
     publish("b1", state({ hosted: true, hostedTabs: true }));
@@ -308,7 +309,7 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, note: { text: "2 changes since Tue", title: "Changed since Tue." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web", enter: true }];
   await type("ledge");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(1);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   expect(must(q(".bb-foot")).textContent).toContain("open at the change");
@@ -316,7 +317,15 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true }];
   await type("ledg");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
+  // The footer names this computer's keys: words on key caps on Windows, plain glyphs on a Mac.
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+  await type("led");
+  expect([...must(q(".bb-foot")).querySelectorAll(".kbd")].map((k) => k.textContent)).toEqual(expect.arrayContaining(["Enter", "Alt+Enter", "Ctrl+Enter"]));
+  vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+  await type("ledg");
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go⌥↵ open beside⌘↵ ask the agent");
+  vi.unstubAllGlobals();
 });
 
 it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the footer says Return asks, and Return hands the row back", async () => {
@@ -330,10 +339,10 @@ it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the foote
   await tick();
   const options = [...root.querySelectorAll<HTMLElement>('[role="option"]')];
   expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining(`Ask Mini: ${words}`), expect.stringContaining("Search the web")]);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ ask Mini");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) ask Mini/);
   // Moving onto the search row: Return goes there instead.
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: words, row: { kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, alt: false, meta: false });
@@ -749,84 +758,14 @@ it("the pill makes room for the change chip", () => {
   expect(after).toBeLessThan(before);
 });
 
-// Engine as a lens (the Browser's Labs switch): the ring is on the Browser's own address field, which steps aside for the band.
-const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. This tab uses the engine you chose in Settings." } as const;
-
-it("rings the address pill for the engine the app names, with a mark that says it in words and opens the app's lens", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect(pill.classList.contains("lens")).toBe(true);
-  expect(pill.classList.contains("lens-chromium")).toBe(true);
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.closest('[data-testid="band-pill"]')).toBe(pill);
-  expect(b.closest(".bb-text")).toBeNull(); // beside the address button, never inside it
-  expect(b.getAttribute("aria-label")).toBe(LENS.label);
-  expect(b.title).toBe(LENS.label);
-  act(() => { b.click(); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // Another engine: the colour class follows, and a remembered site is said.
-  publish("b1", state({ lens: { ...LENS, kind: "webkit", name: "WebKit", site: true } }));
-  const turned = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([turned.classList.contains("lens-webkit"), turned.classList.contains("lens-chromium")]).toEqual([true, false]);
-});
-
-it("no ring and no mark when the app says nothing (the switch is off) or the page is a built-in one", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  expect(q('[data-testid="band-lens"]')).not.toBeNull();
-  publish("b1");
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-  publish("b1", state({ lens: LENS, web: false, url: "mini://history" }));
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-});
-
-it("says the engine's name in the mark's name and tooltip even when the app's sentence leaves it out", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: { ...LENS, kind: "builtin", name: "Built-in", label: "This tab opened here." } }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.getAttribute("aria-label")).toBe("Engine lens: Built-in. This tab opened here.");
-  expect(b.title).toBe(b.getAttribute("aria-label"));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens-builtin")).toBe(true);
-});
-
-it("the mark is a real button in the pill: it takes focus, and Enter presses it like a click", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.tagName).toBe("BUTTON");
-  expect(b.getAttribute("type")).toBe("button");
-  expect(b.tabIndex).toBe(0);
-  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
-  b.focus();
-  expect(document.activeElement).toBe(b);
-  // A native button turns Enter and Space into a click; the band answers the click by asking the app for its lens.
-  act(() => { b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // The dot is drawn for the eye only: the name is in the mark's text and its accessible name.
-  expect(must(b.querySelector(".bb-lens-dot")).getAttribute("aria-hidden")).toBe("true");
-  expect(b.textContent).toContain("Chromium");
-});
-
-it("without a lens the pill is exactly as before, and it goes back to that when the lens goes", () => {
+// Engine as a lens was a Labs switch, now gone. An older Browser with it saved on may still send the field.
+it("never rings or marks the pill for an engine, even when an older Browser still sends its lens", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   const plain = must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML;
-  publish("b1", state({ lens: LENS }));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).not.toBe(plain);
-  publish("b1");
+  const lens = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium." };
+  publish("b1", must(parseToolbarState({ ...state(), lens })));
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).toBe(plain);
-});
-
-it("an engine kind the shell does not know never rings the pill (the field is dropped, the rest of the bar stays)", () => {
-  show({ mode: 1, items: [web] });
-  act(() => { toolbarStates.value = { b1: must(parseToolbarState({ ...state(), lens: { ...LENS, kind: "gecko" } })) }; });
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([...pill.classList].some((c) => c.startsWith("lens"))).toBe(false);
-  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
 });
 
 // An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.

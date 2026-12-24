@@ -11,12 +11,12 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import type { EditConfirmation } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
-import { lossWords, type PlaceResult } from "./graphBoard";
+import { insideFrame, lossWords, type PlaceResult } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
 import { TEXT_SIZE, type Measure } from "./graph/measure";
 import { MermaidImport } from "./MermaidImport";
 import { boardMermaid, copyWords, costWords, placeMermaid, readMermaid, type MermaidRead } from "./mermaidBoard";
-import { frameAt, toLocal, type DocOp, type ShapeId, type World } from "./model";
+import { frameAt, toLocal, type DocOp, type ParentId, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
 import type { Pt, Viewport } from "./tools";
 
@@ -37,6 +37,8 @@ export interface MermaidHost {
   /** Only the explicitly reviewed import waits for the board receipt. */
   commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
   setSelection: (ids: ShapeId[]) => void;
+  /** Bring these shapes into view when some of them are out of it. */
+  show?: (ids: ShapeId[]) => void;
   /** The font the canvas draws text in, or null before it has been read. */
   font: () => string | null;
   /** Tell the person: `ok` for something done, otherwise something that could not be. */
@@ -95,7 +97,8 @@ export function useMermaid(host: MermaidHost): Mermaid {
     const world = h.layout(), parent = frameAt(world, at), font = h.font();
     let measure: Measure | undefined;
     if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
-    const placed = placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
+    const placeIn = (parent: ParentId) => placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
+    const inFrame = placeIn(parent), placed = inFrame.ok && !insideFrame(world.doc, parent, inFrame.bounds) ? placeIn("root") : inFrame;
     if (!placed.ok) { h.say(placed.message, false); return; }
     return placed;
   };
@@ -109,6 +112,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
     if (!placed) return false;
     if (!h.commit(placed.ops)) { h.say("The diagram could not be added to this board.", false); return false; }
     h.setSelection(placed.top);
+    h.show?.(placed.top);
     tellAdded(h, read, placed, from);
     return true;
   }, []);
@@ -181,7 +185,9 @@ export function useMermaid(host: MermaidHost): Mermaid {
           if (activeReview.current !== review || !boardCurrent()) return "unconfirmed";
           if (receipt === "confirmed") {
             const now = live.current;
-            now.setSelection(placed.top.filter(id => now.layout().doc.has(id)));
+            const here = placed.top.filter(id => now.layout().doc.has(id));
+            now.setSelection(here);
+            now.show?.(here);
             tellAdded(now, read, placed);
             close(review);
           }

@@ -95,7 +95,7 @@ describe("The stack's Undo puts back what a pane showed", () => {
     expect(asks()).toEqual([["n0", "nn"]]);
     expect(focusedId.value).toBe("b");
     expect(calls().some((c) => (c[2] as { action?: string } | undefined)?.action === `${KIN_UNSTACK_ACTION}g_k`)).toBe(true);
-    expect(politeText.value).toBe("The stack was taken apart and the panes put back as they were. Its tabs are loose again.");
+    expect(politeText.value).toBe("The tabs are ungrouped, and the panes are back as they were.");
   });
 
   it("asks both panes again when they were already the columns on screen, with no layout change", async () => {
@@ -112,7 +112,7 @@ describe("The stack's Undo puts back what a pane showed", () => {
     expect(layout.value).toEqual(three);
     expect(asks()).toEqual([["c0", "aa"], ["n0", "nn"]]);
     expect(focusedId.value).toBe("b");
-    expect(politeText.value).toBe("The stack was taken apart and the panes put back as they were. Its tabs are loose again.");
+    expect(politeText.value).toBe("The tabs are ungrouped, and the panes are back as they were.");
   });
 
   it("leaves a pane where the person picked another row since, and one whose earlier row is gone or private", async () => {
@@ -129,7 +129,7 @@ describe("The stack's Undo puts back what a pane showed", () => {
     act(() => must(lastToast().onAction, "undo")());
     await flush();
     expect(asks()).toEqual([]);
-    expect(politeText.value).toBe("The stack was taken apart. Its tabs are loose again.");
+    expect(politeText.value).toBe("The tabs are ungrouped.");
 
     // A private note shown before is never asked for, and never noted.
     layout.value = three;

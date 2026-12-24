@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useKeepFocus, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { useVScrollCue } from "./paletteFit";
@@ -267,6 +267,7 @@ export function QuickStylePanel() {
     },
     trap: true, restore: false, first: '.qs-theme [aria-checked="true"]',
   });
+  useKeepFocus(ref); // a Look deleted or just saved takes its button or field with it
   useExit(ref); // closing leaves a fading copy (kit exit.ts, motion.css)
 
   const pref = motionPref.value;

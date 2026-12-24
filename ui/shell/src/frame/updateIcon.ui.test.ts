@@ -8,13 +8,13 @@ import { api, HostError } from "../api/client";
 import { UpdateButton, tipCentre } from "./UpdateButton";
 import { UpdateReview } from "./UpdateReview";
 import { Screenshots } from "../pages/library/Screenshots";
-import { updateFailures, updateOffers, updateReview, updatingApps, UPDATE_TIP } from "../state/updates";
+import { recentUpdates, updateFailures, updateOffers, updateReview, updatingApps, UPDATE_TIP } from "../state/updates";
 import type { UpdateOffer } from "../state/updatesModel";
 import { must } from "../testSupport";
 
 let root: HTMLElement;
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); updateFailures.value = {}; updateReview.value = null; updatingApps.value = new Set(); updateOffers.value = {}; });
-afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); updateFailures.value = {}; recentUpdates.value = {}; updateReview.value = null; updatingApps.value = new Set(); updateOffers.value = {}; });
+afterEach(() => { act(() => { render(null, root); }); root.remove(); document.getElementById("mini-overlay-root")?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const offer = (o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId: "a", name: "Alpha", from: "1.0.0", to: "1.1.0", added: [], policy: "click", locked: false, ...o });
 const mount = (o?: UpdateOffer) => act(() => { render(h(UpdateButton, { appId: "a", offer: o }), root); });
@@ -31,7 +31,7 @@ describe("update icon", () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 20, width: 20, bottom: 40 } as DOMRect);
     mount(offer());
     act(() => { must(btn()).dispatchEvent(new MouseEvent("mouseenter")); });
-    expect(root.querySelector<HTMLElement>(".upd-tip")!.style.left).toBe("98px");
+    expect(document.querySelector<HTMLElement>(".upd-tip")!.style.left).toBe("98px");
   });
   it("is a real button, reachable by keyboard, named with the tip and the app", () => {
     mount(offer());
@@ -44,13 +44,13 @@ describe("update icon", () => {
     mount(offer());
     const b = must(btn());
     act(() => { b.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); b.dispatchEvent(new MouseEvent("mouseenter")); });
-    expect(root.querySelector('[role="tooltip"]')?.textContent).toBe("Update available - click to update");
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Update available - click to update");
     act(() => { b.dispatchEvent(new MouseEvent("mouseleave")); });
-    expect(root.querySelector('[role="tooltip"]')).toBeNull();
-    act(() => { b.dispatchEvent(new FocusEvent("focus")); });
-    expect(root.querySelector('[role="tooltip"]')?.textContent).toBe(UPDATE_TIP);
-    act(() => { b.dispatchEvent(new FocusEvent("blur")); });
-    expect(root.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    act(() => { b.focus(); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(UPDATE_TIP);
+    act(() => { b.blur(); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
   });
   it("is hidden when the policy is off, and when nothing is on offer", () => {
     mount(offer({ policy: "off" }));
@@ -119,8 +119,8 @@ describe("update icon", () => {
     await flush();
     mount(offer());
     expect(must(btn()).dataset.state).toBe("error");
-    act(() => { must(btn()).dispatchEvent(new FocusEvent("focus")); });
-    expect(root.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Update to 1\.1\.0 failed\./);
+    act(() => { must(btn()).focus(); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Update to 1\.1\.0 failed\./);
   });
 });
 

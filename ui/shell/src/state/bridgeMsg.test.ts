@@ -36,9 +36,10 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.run", key: 3 })).toBeNull();
     expect(ok({ mini: 1, type: "shell.run" })).toBeNull();
   });
-  it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
+  it("accepts a forwarded lab key only by its name (the cue sheet's, the Commons' and the desk's keys)", () => {
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+D" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+D" });
     // A reserved combo is not a lab key, and a lab key is not a reserved combo.
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+K" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+Shift+G" })).toBeNull();
@@ -153,18 +154,6 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "commandResult", re: "c1", output: { a: 1 } })).toMatchObject({ re: "c1", output: { a: 1 } });
     expect(ok({ mini: 1, type: "commandResult", re: "c1", error: { code: "x", message: "bad" } })).toMatchObject({ error: { code: "x", message: "bad" } });
     expect(ok({ mini: 1, type: "commandResult" })).toBeNull();
-  });
-  it("toolbar.state keeps the engine lens the Browser names, and drops one it can't draw without dropping the state", () => {
-    const state = { v: 1, url: "https://huddle.example/", text: "huddle.example", security: "secure", web: true, items: [], menu: [] };
-    const lens = { id: "engine", kind: "webkit", name: "WebKit", label: "Engine lens: WebKit. WebKit is the engine new tabs use." };
-    const kept = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: { ...lens, pageTitle: "Secret plans" } } });
-    expect(kept).toMatchObject({ type: "toolbar.state", state: { lens } });
-    expect((kept as { state: { lens: object } }).state.lens).toEqual(lens); // a field the contract does not name never reaches the band
-    for (const bad of [{ ...lens, kind: "gecko" }, { ...lens, kind: "WEBKIT" }, { ...lens, name: "" }, { ...lens, id: "back" }]) {
-      const out = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: bad } }) as { state: { lens?: unknown; url: string } } | null;
-      expect(out?.state.url, JSON.stringify(bad)).toBe(state.url);
-      expect(out?.state.lens, JSON.stringify(bad)).toBeUndefined();
-    }
   });
   it("recognizes only an explicit full-width page declaration", () => {
     const msg = { mini: 1, type: "webview.bounds", pageId: "cef_test", bounds: { x: 3, y: 48, w: 800, h: 600 } };

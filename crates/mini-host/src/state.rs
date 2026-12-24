@@ -988,16 +988,39 @@ impl HostState {
     }
 
     pub fn create_local_workspace(&self, name: &str, folder: Option<String>) -> MiniResult<LocalWorkspace> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 80 {
-            return Err(MiniError::invalid("Workspace name must be 1–80 characters."));
-        }
-        if let Some(f) = &folder {
-            validate_folder(f)?;
-        }
-        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name: name.into(), folder, created_at: now_ms() };
+        let name = mini_contract::workspace_name(name)?;
+        let folder = folder.as_deref().map(folder_from).transpose()?;
+        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name, folder, created_at: now_ms() };
         self.store.workspace_insert(&ws)?;
         Ok(ws)
+    }
+
+    /// The folder a team workspace has on this computer (D104), or `None`. `workspace` is its id here (`acct_…/ws_…`).
+    pub fn team_folder(&self, workspace: &str) -> MiniResult<Option<String>> {
+        Ok(self.store.kv_get(TEAM_FOLDERS, workspace)?.and_then(|v| v.as_str().map(String::from)))
+    }
+
+    /// Every team workspace's folder on this computer, by workspace id.
+    pub fn team_folders(&self) -> MiniResult<HashMap<String, String>> {
+        let rows = self.store.kv_get_prefix(TEAM_FOLDERS, "")?;
+        Ok(rows.into_iter().filter_map(|(id, v)| v.as_str().map(|f| (id, f.to_string()))).collect())
+    }
+
+    /// Give a team workspace a folder on this computer, or take it away (the files stay). The caller checks the folder and
+    /// that the workspace is the person's.
+    pub fn set_team_folder(&self, workspace: &str, folder: Option<&str>) -> MiniResult<()> {
+        match folder {
+            Some(f) => self.store.kv_set(TEAM_FOLDERS, workspace, &Value::String(f.to_string())),
+            None => self.store.kv_delete(TEAM_FOLDERS, workspace).map(|_| ()),
+        }
+    }
+
+    /// An account was removed from this computer: forget which folders its workspaces had. The files stay.
+    pub fn forget_team_folders(&self, account: &str) -> MiniResult<()> {
+        for (workspace, _) in self.store.kv_get_prefix(TEAM_FOLDERS, &format!("{account}/"))? {
+            self.store.kv_delete(TEAM_FOLDERS, &workspace)?;
+        }
+        Ok(())
     }
 
     pub fn seed_starter_workspace(&self, ws_id: &str) -> MiniResult<LocalWorkspace> {
@@ -1052,6 +1075,26 @@ impl HostState {
     }
 }
 
+/// Which folder each team workspace has on this computer, by workspace id. Only this host reads it: it is never sent to a
+/// portal, so nobody else learns a path of the person's.
+const TEAM_FOLDERS: &str = "core:team-folders";
+
+/// A folder as the person typed it, checked: a leading `~` is their home folder, and what is stored is the full path.
+pub fn folder_from(raw: &str) -> MiniResult<String> {
+    let raw = raw.trim();
+    let folder = match raw.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
+            let home = std::env::home_dir().ok_or_else(|| MiniError::invalid("Your home folder could not be found."))?;
+            let rest = rest.trim_start_matches(std::path::is_separator);
+            if rest.is_empty() { home } else { home.join(rest) }
+        }
+        _ => PathBuf::from(raw),
+    };
+    let folder = folder.to_str().ok_or_else(|| MiniError::invalid("Folder must be a path Mini can read."))?.to_string();
+    validate_folder(&folder)?;
+    Ok(folder)
+}
+
 pub fn validate_folder(f: &str) -> MiniResult<()> {
     let p = std::path::Path::new(f);
     if !p.is_absolute() {
@@ -1071,6 +1114,74 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
         (dir, state)
+    }
+
+    fn team_account() -> AccountRow {
+        AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1" }),
+            me: json!({ "orgs": [{ "id": "org1", "workspaces": [{ "id": "w1", "projects": [{ "id": "p1" }] }] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    /// A team workspace's folder is this computer's, for the workspace and its projects, and goes with the membership.
+    #[test]
+    fn a_team_folder_follows_the_address_and_the_membership() {
+        let (_dir, state) = bare_state();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().to_str().unwrap();
+        state.store.account_upsert(&team_account()).unwrap();
+        let ctx = |account: Option<&str>, workspace: &str, project: Option<&str>| Context {
+            account: account.map(String::from),
+            org: Some("org1".into()),
+            workspace: workspace.into(),
+            project: project.map(String::from),
+        };
+        let env = crate::env::host_env(&state);
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", None)), None);
+        state.set_team_folder("acct1/w1", Some(path)).unwrap();
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", None)), Some(PathBuf::from(path)));
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", Some("p1"))), Some(PathBuf::from(path)));
+        // Another workspace, a project that is not there, or an address with no account opens nothing.
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w2", None)), None);
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", Some("p2"))), None);
+        assert_eq!(env.workspace_folder(&ctx(None, "acct1/w1", None)), None);
+        // Taken out of the workspace: the folder is no longer opened for it.
+        state.store.account_upsert(&AccountRow { me: json!({ "orgs": [] }), ..team_account() }).unwrap();
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", None)), None);
+        state.forget_team_folders("acct1").unwrap();
+        assert!(state.team_folders().unwrap().is_empty());
+        assert!(folder.path().is_dir(), "the files stay");
+    }
+
+    /// Only a personal workspace whose record names no folder is known to have none (project hooks rely on this).
+    #[test]
+    fn a_personal_workspace_is_unbound_only_when_its_record_says_so() {
+        let (_dir, state) = bare_state();
+        let env = crate::env::host_env(&state);
+        let unbound = |id: &str| env.personal_workspace_unbound(&Context { workspace: id.into(), ..Default::default() });
+        let plain = state.create_local_workspace("Plain", None).unwrap();
+        assert!(unbound(&plain.id));
+        let folder = tempfile::tempdir().unwrap();
+        let bound = state.create_local_workspace("Bound", Some(folder.path().to_str().unwrap().into())).unwrap();
+        assert!(!unbound(&bound.id));
+        folder.close().unwrap();
+        assert!(!unbound(&bound.id), "a folder that is set but gone from the disk is not proof");
+        assert!(!unbound("local:unknown"));
+        assert!(!unbound("acct1/w1"), "a team workspace is answered by workspace_folder");
+    }
+
+    #[test]
+    fn a_typed_folder_may_start_at_home() {
+        let home = std::env::home_dir().expect("tests run with a home folder");
+        assert_eq!(folder_from(" ~ ").unwrap(), home.to_str().unwrap());
+        assert_eq!(folder_from("~nobody").unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        assert_eq!(folder_from("projects/mini").unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
     }
 
     /// Every subscriber gets the one event [`HostState::emit`] wrapped, not a copy, and it goes out byte for byte as before.

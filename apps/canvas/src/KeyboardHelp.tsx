@@ -3,6 +3,7 @@
 // the Arrange menu's (Tidy.tsx) and the key map (keymap.ts, navigation.tsx), so it never names a key that does
 // nothing; keymap tests check each row against the real handlers. Keys are spelled the way the first-run card does
 // (⌘Z on a Mac, Ctrl+Z elsewhere). The kit's Dialog traps focus, closes on Escape or a press outside, and hands focus back.
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
@@ -33,6 +34,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text", keys: ["Enter"] },
+      { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
+      { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });
   }
   const selection: KeyRow[] = [
@@ -43,6 +46,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     selection.push(
       { label: "Move a little", keys: [ARROWS] },
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
+      { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
@@ -54,6 +58,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
+    { label: "Move around the board, with nothing selected", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
     { label: "Zoom in", keys: ["Mod+="] },
     { label: "Zoom out", keys: ["Mod+-"] },
@@ -115,7 +120,7 @@ export function KeyboardHelpSheet({ groups, onClose }: { groups: readonly KeyGro
                 <dd>
                   {r.hold && <span class="canvas-keys-or">Hold</span>}
                   {r.keys.map((k, i) => (
-                    <span key={k}>{i > 0 && <span class="canvas-keys-or">or</span>}<Kbd>{hintText(k)}</Kbd></span>
+                    <Fragment key={k}>{i > 0 && <span class="canvas-keys-or">or</span>}<Kbd>{hintText(k)}</Kbd></Fragment>
                   ))}
                 </dd>
               </div>

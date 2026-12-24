@@ -2,12 +2,13 @@
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
+import { runModeWords } from "../core/chat-mode";
 import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
@@ -20,6 +21,7 @@ import type { Controller, GoalModelReview, InspectorTab, UiState } from "./contr
 import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
+import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
@@ -36,7 +38,6 @@ import { NumbersMasked, shownMasked } from "./numbersShown";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
-const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 
 const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
 const head = (text: string) => <div class="cap">{text}</div>;
@@ -64,7 +65,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   // The footer's own end for a run that is over, so the two never tell different times.
   const ended = run.status === "running" || run.status === "waiting" ? undefined : runEnd(run);
   const rows: [string, string][] = [
-    ["Mode", `${IMODE[run.interactionMode ?? "act"]} · ${run.mode}`],
+    ["Mode", runModeWords(run)],
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
@@ -108,7 +109,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
-        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>Open trace</Button>
+        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>See steps</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
       {run.consumedContext && (
@@ -263,9 +264,9 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   if (!plan && !todo.length && !goal && !graph && !unreadable) {
     return (
       <>
-        {empty(graphId ? "Saved plan details aren’t available here."
-          : "No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
-        {!graphId && s.interactionMode !== "plan" && <Button size="sm" icon="list" onClick={() => c.setInteractionMode("plan")} style={{ alignSelf: "flex-start" }}>Switch to Plan</Button>}
+        {graphId ? empty("Saved plan details aren’t available here.")
+          : <EmptyPanel size="compact" icon="list" announce title="No plan in this chat." body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
+              secondary={s.interactionMode === "plan" ? undefined : { label: "Switch to Plan", onClick: () => c.setInteractionMode("plan") }} />}
         {savedProgress}
       </>
     );
@@ -876,6 +877,25 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // Another section picked: its content settles into the body (the body stays, so its scroll and the tabs do not move).
   const body = useRef<HTMLDivElement>(null);
   useSettle(body, s.inspectorTab, SETTLE_SM);
+  // Over the thread (`sheet`) it takes the keyboard when the keyboard opened it. Closed from inside, the keyboard goes back
+  // to where it was, or to the header's Details button.
+  const panel = useRef<HTMLElement>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const shown = !!s.inspectorOpen;
+  useEffect(() => {
+    const el = panel.current;
+    const from = document.activeElement;
+    if (!shown || !el) return;
+    if (from instanceof HTMLElement && from !== document.body && !el.contains(from)) {
+      cameFrom.current = from;
+      if (sheet && document.hasFocus()) el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (!el.contains(document.activeElement)) return;
+      const back = cameFrom.current;
+      (back?.isConnected ? back : document.querySelector<HTMLElement>('.ag-topbar [aria-label="Details"]') ?? messageBox())?.focus({ preventScroll: true });
+    };
+  }, [shown, sheet]);
   if (!s.inspectorOpen) return null;
   const conv = s.conv;
   const runId = inspectorRunId(s);
@@ -923,7 +943,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   return (
     <NumbersMasked.Provider value={true}>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
-      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
+      <aside ref={panel} class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div class="ag-insp-head" data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
           <InspectorTabs tabs={shownTabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />

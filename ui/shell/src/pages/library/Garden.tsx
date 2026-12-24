@@ -66,7 +66,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
           const whyId = `grow-why-${a.id}`;
           return (
             <li key={a.id} class="grow-tile" data-size={size} data-stage={t?.stage ?? "growing"}>
-              <button type="button" class="grow-open" aria-describedby={whyId} onClick={() => onOpen(a.id)} title={`${a.manifest.name} settings`}>
+              <button type="button" class="grow-open" data-app-row={a.id} aria-describedby={whyId} onClick={() => onOpen(a.id)} title={`${a.manifest.name} settings`}>
                 <span class="grow-icon" aria-hidden="true"><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={ICON[size]} /></span>
                 <span class="grow-name">{a.manifest.name}</span>
               </button>

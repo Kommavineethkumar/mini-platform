@@ -5,7 +5,7 @@ import { ACTOR_KINDS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, rul
 import { connectBody, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "../settings/accountsLogic";
 import { modelOptions, parseModels, providerBody, validateProvider, ROUTING_TASKS } from "../settings/modelsLogic";
 import { emptyItem, filterItems, itemBody, mask, revealedFields, validateItem } from "../settings/vaultLogic";
-import { validateWorkspace } from "../settings/workspacesLogic";
+import { folderError, teamFolderRows, validateWorkspace } from "../settings/workspacesLogic";
 import { mcpHelp } from "../settings/mcp";
 
 const rule = (o: Partial<Rule> = {}): Rule => ({ id: "r1", actorKind: "agent", actionPattern: "terminal.*", where: "*", decision: "ask", source: "local", createdAt: 1, ...o });
@@ -175,7 +175,22 @@ describe("workspaces and mcp", () => {
     expect(validateWorkspace({ name: "Mini", folder: "" }, ["Mini"], "Mini")).toEqual({});
     expect(validateWorkspace({ name: "x", folder: "rel/path" }).folder).toBeDefined();
     expect(validateWorkspace({ name: "x", folder: "~/projects" })).toEqual({});
-    expect(validateWorkspace({ name: "x".repeat(70), folder: "" }).name).toBeDefined();
+    // The host's own limit (@mini/types/workspace): a name it keeps can always be saved again from here.
+    expect(validateWorkspace({ name: "x".repeat(80), folder: "" })).toEqual({});
+    expect(validateWorkspace({ name: "x".repeat(81), folder: "" }).name).toMatch(/80 characters/);
+  });
+
+  it("lists each team workspace with the folder it has on this computer", () => {
+    const ws = (id: string, name: string, folder?: string) => ({ id, name, role: "member", projects: [], folder });
+    const tree = { local: [], active: { workspace: "local:a" }, accounts: [{ id: "acct1", portalUrl: "", user: { id: "", email: "", name: "" },
+      orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [ws("acct1/w1", "Eng", "/eng"), ws("acct1/w2", "Ops")] }] }] };
+    expect(teamFolderRows(tree)).toEqual([
+      { id: "acct1/w1", name: "Eng", org: "Acme", folder: "/eng", context: { account: "acct1", org: "o1", workspace: "acct1/w1" } },
+      { id: "acct1/w2", name: "Ops", org: "Acme", context: { account: "acct1", org: "o1", workspace: "acct1/w2" } },
+    ]);
+    expect(teamFolderRows(null)).toEqual([]);
+    expect(folderError("")).toBeUndefined();
+    expect(folderError("team/files")).toMatch(/full folder path/);
   });
   it("gives connection instructions for the running host", () => {
     const h = mcpHelp("http://127.0.0.1:7410/");

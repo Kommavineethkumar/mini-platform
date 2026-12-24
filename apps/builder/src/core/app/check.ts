@@ -1,10 +1,14 @@
 // Checks for the html app engine (build plan §1.6). They run on the sanitised html, before the smoke
 // run. Errors start a repair turn; warnings never do. Every check is regex-level: it is a quality
 // signal that catches what small models commonly get wrong, not a security boundary (the CSP and
-// the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
-import { ICONS } from "@mini/kit/src/icons";
+// the sandbox are). Pure: no DOM, no Preact. The only import is the symbols an app's icon can have.
+import { isGlyph } from "../appIcon";
 import type { AppHeader } from "./format";
+import { pagelessScripts, readJobs } from "./jobs";
+import { readSamples } from "./samples";
+import { readTools, toolUseProblems } from "./tools";
 import { fetchProblems } from "./reach";
+import { tableProblems } from "./records";
 import { BRIDGE_ATTR, scriptType } from "./sanitize";
 
 export type CheckCode =
@@ -13,6 +17,10 @@ export type CheckCode =
   | "html.network"
   | "html.fetch-url"
   | "html.mini-call"
+  | "app.job"
+  | "app.tool"
+  | "app.sample"
+  | "app.tables"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
@@ -38,14 +46,14 @@ const SIZE_ERROR_BYTES = 96 * 1024;
 const MAX_PER_CODE = 5;
 
 const MESSAGES = {
-  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use and mini.inbox.',
+  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.table, mini.inbox and mini.open.',
   noScript: "The app has no script, so nothing on it can respond.",
-  navigate: "The app tries to open another page or website. Mini apps stay on one screen.",
-  network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") or declared mini.net.fetch instead; each site the app reaches must be declared in the header. Otherwise keep everything in the page.',
+  navigate: 'The app tries to open another page or website. Mini apps stay on one screen. To open a website in the person\'s browser, call mini.open("https://…") from a button press, with no href and no window.open.',
+  network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead, with the address written inside the call. Otherwise keep everything in the page.',
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
   color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
-  icon: "The icon the app asked for is not one of Mini's, so it uses the box icon.",
+  icon: "The icon the app asked for is not one of Mini's, so it shows the app's initials.",
   dialog: 'The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.',
 } as const;
 
@@ -68,8 +76,8 @@ const REMOTE_URL_RES: readonly RegExp[] = [
  * a problem the model is asked to rewrite as a plain call.
  */
 const SCRIPT_MINI_RES: readonly RegExp[] = [
-  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox)\b/g,
-  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|inbox)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|inbox|table)\s*\?\.\s*\(/g,
   /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
   /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use)\s*(?=[;,)\n}]|\.bind\b)/g,
 ];
@@ -140,7 +148,11 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     }
   }
 
-  for (const { body, at } of scripts) {
+  // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
+  for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
+  for (const p of readSamples(html).problems) found.add("app.sample", "error", p.at, p.message);
+  for (const p of readTools(html).problems) found.add("app.tool", "error", p.at, p.message);
+  for (const { body, at } of [...scripts, ...pagelessScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
     for (const re of SCRIPT_MINI_RES) found.each(body, at, re, "html.mini-call", "error", MESSAGES.miniCall);
     for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);
@@ -155,6 +167,13 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
       for (const m of literal[0].matchAll(PLACEHOLDER_RE)) found.add("html.placeholder", "warn", at + literal.index + m.index, placeholderMessage(m[0]));
     }
   }
+
+  for (const message of tableProblems(html, [...scripts, ...pagelessScripts(html)].map((s) => s.body).join("\n")).slice(0, MAX_PER_CODE)) {
+    found.problems.push({ code: "app.tables", severity: "error", message });
+  }
+
+  const toolUses = readTools(html).problems.length === 0 ? toolUseProblems(html, scripts.map((s) => s.body).join("\n")) : [];
+  for (const message of toolUses.slice(0, MAX_PER_CODE)) found.problems.push({ code: "app.tool", severity: "error", message });
 
   // Markup text only: tags keep their attributes (placeholder= and title= are seen), script and style bodies are blank.
   for (const m of markup.matchAll(EMOJI_RE)) found.add("html.emoji", "warn", m.index, emojiMessage(m[0]));
@@ -174,7 +193,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
   }
 
-  if (!Object.hasOwn(ICONS, header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
+  if (!isGlyph(header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
 
   return found.problems;
 }

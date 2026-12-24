@@ -154,8 +154,6 @@ export interface Settings {
   /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
   labsRewrite: boolean;
 
-  /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
-  labsLens: boolean;
   /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
   labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
@@ -192,7 +190,6 @@ export const DEFAULT_SETTINGS: Settings = {
   labsXray: false,
   labsRewrite: false,
 
-  labsLens: false,
   labsExtHole: false,
   labsDesignPick: false,
   labsPractice: false,
@@ -261,6 +258,8 @@ export const KV = {
   siteZoom: "browser.siteZoom",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
+  /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
+  agentReadPages: "browser.agentReadPages",
   /**
    * Agent storage (agentStorage.ts): not one key but a prefix. Each site keeps its own key, `browser.agentStorage.<origin>`,
    * so listing this prefix lists every site that has agent storage. Never written from private tabs.

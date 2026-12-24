@@ -107,7 +107,7 @@ describe("debrief view", () => {
     const root = await mount(fake().p);
     await act(() => button(root, "Record a debrief")!.click());
     await flush();
-    expect(root.querySelector('[role="alert"]')?.textContent).toMatch(/microphone/i);
+    expect(root.querySelector('.mini-banner [aria-live="assertive"]')?.textContent).toMatch(/microphone/i);
     expect(root.querySelector("textarea")).not.toBeNull();
     root.remove();
   });
@@ -118,12 +118,15 @@ describe("debrief view", () => {
     const root = await mount(p);
     await act(() => button(root, "Record a debrief")!.click());
     await flush();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("Recording");
+    // Said once, and the clock beside it is not in what is read.
+    const said = () => [...root.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])')].map((e) => e.textContent).filter(Boolean);
+    expect(said()).toEqual(["Recording. Only this view is recording, and only until you stop."]);
     await act(() => button(root, "Cancel")!.click());
     await flush();
     expect(cancelled).toBe(1);
     expect(root.textContent).toContain("Draft discarded");
     expect(root.textContent).not.toContain("Recording");
+    expect(said()).toEqual(["Draft discarded. Nothing was kept or shared."]);
     root.remove();
   });
 });
@@ -143,9 +146,33 @@ describe("debrief draft, calm by default", () => {
   it("keeps a flagged line unchecked inside a closed More options", async () => {
     const { root } = await draft();
     expect(head(root).getAttribute("aria-expanded")).toBe("false");
-    const flagged = [...root.querySelectorAll<HTMLLabelElement>("label.excerpt")].find((l) => l.textContent?.includes("hunter2"));
+    const flagged = [...root.querySelectorAll<HTMLElement>(".excerpt")].find((l) => l.textContent?.includes("hunter2"));
     expect(must(flagged?.querySelector<HTMLInputElement>('input[type="checkbox"]')).checked).toBe(false);
     expect(shown(flagged)).toBe(false);
+    root.remove();
+  });
+
+  it("shows a line that will not be shared as unticked, says why, and ticking it brings it back", async () => {
+    const { root } = await draft();
+    const row = () => must([...root.querySelectorAll<HTMLElement>(".line-row")].find((r) => r.querySelector("textarea")?.value.includes("hunter2")));
+    const tick = () => must(row().querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    expect(tick().checked).toBe(false);
+    expect(row().textContent).toContain("Left out: it looks like a secret");
+    await act(() => tick().click());
+    expect(tick().checked).toBe(true);
+    expect(row().textContent).not.toContain("Left out");
+    root.remove();
+  });
+
+  it("says so when there is no project to share to, and reads the projects again when the person comes back", async () => {
+    let list: { id: string; name: string }[] = [];
+    const { root } = await draft({ projects: async () => list });
+    expect(root.textContent).toContain("Voice found no team projects in Board");
+    list = [{ id: "prj_1", name: "Apollo" }];
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await flush();
+    expect(root.textContent).not.toContain("Voice found no team projects in Board");
+    expect(must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')).disabled).toBe(false);
     root.remove();
   });
 

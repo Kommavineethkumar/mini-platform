@@ -3,11 +3,12 @@ import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
-import { HANDOFF_SEEN_KEY } from "./core/handoff";
+import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
+import { canvasShelf } from "./core/kitShelf";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
@@ -46,9 +47,15 @@ function teamScope(): ScopeLike | null {
 
 async function openInitialDraft(inside: boolean, store: Store) {
   let draft = draftOf(DEFAULT_BLUEPRINT);
+  // A view opened for a new app (another view of Builder is building) starts with none: a copy of the last app here would be
+  // older than the one being built there.
+  if (inside && startParam(mini.view.params)) return draft;
   try { draft = await store.open(); } catch { /* the studio opens on the first blueprint */ }
   if (inside) {
     const p = mini.view.params;
+    // Opened on one of the person's apps (its row in the sidebar): that app from the first frame, not the one used last.
+    const project = projectParam(p);
+    if (project) { try { draft = await store.project(project); } catch { /* gone since: App says so on Start */ } }
     if (p && typeof p === "object" && "source" in p && p.source === "shell") {
       const title = "appName" in p && typeof p.appName === "string" ? p.appName : "My widget";
       draft = await store.create(`${title} widget`, "live");
@@ -68,12 +75,16 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
-/** Mini's installed apps, id and version: Publish looks here to see when the person added the app. */
-async function installedApps(): Promise<{ id: string; version: string }[]> {
+/** The name an installed app goes by. */
+const nameIn = (manifest: unknown): { name?: string } =>
+  manifest && typeof manifest === "object" && "name" in manifest && typeof manifest.name === "string" ? { name: manifest.name } : {};
+
+/** Mini's installed apps, id, version and name: Publish looks here to see when the person added the app. */
+async function installedApps(): Promise<{ id: string; version: string; name?: string }[]> {
   const result: unknown = await mini.request("GET", "/api/v1/apps");
   const rows: unknown[] = Array.isArray(result) ? result : [];
   return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
-    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "" }] : []);
+    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "", ...nameIn("manifest" in r ? r.manifest : null) }] : []);
 }
 
 /** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
@@ -131,6 +142,8 @@ async function boot() {
           new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
         ])
       : null,
+    kits: inside ? canvasShelf((action, input) => mini.call(action, input)) : null,
+    ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,
@@ -177,8 +190,10 @@ async function boot() {
         credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
-      install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
+      install: (name: string, base64: string, how?: { naming: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       installed: installedApps,
+      side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
+      another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share,
     } : {}),
     model: inside ? hostModel(mini.model) : null,

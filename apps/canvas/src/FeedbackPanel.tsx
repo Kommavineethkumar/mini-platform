@@ -388,7 +388,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       requestClose();
     }}>
       <header class="chat-head">
-        <h2 class="chat-title" tabIndex={-1} ref={heading}>{title}</h2>
+        <h2 class="chat-title" tabIndex={-1} ref={heading} title={focus ? title : undefined}>{title}</h2>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={e => showComments(null, e.currentTarget)}>All comments</Button>}
           <IconButton icon="x" label="Close comments" onClick={requestClose} />
@@ -418,12 +418,12 @@ export function FeedbackPanel(p: FeedbackProps) {
             {state.status === "offline"
               ? `Saved on this device: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
-                : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
+                : open ? `${plural(open, "open thread")}${resolved ? `, ${resolved} resolved` : ""}` : "Every thread is resolved"}
           </p>}
-          {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="pin" title={focus ? "No comments on this frame yet." : "No comments yet."}
+          {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="chat" title={focus ? "No comments on this frame yet" : "No comments yet"}
             sub={focus ? "Comments on this frame appear here."
               : readOnly ? "Comments on this board appear here." : "Select a frame on the board to comment on it."} /></div>}
-          {reviewQueue &&
+          {reviewQueue && views.length > 0 &&
             <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
           <ol aria-label="Threads" ref={threadList}>
@@ -643,7 +643,8 @@ function SavedFeedbackComposer(p: {
                   : saved.kind === "reply" && saved.thread === note.thread)) d.acknowledge(id);
           });
         }} />}
-    {discardVisible && <div class="chat-note">
+    <div class="fb-draft-line">
+    {discardVisible && <div class="fb-discard" data-review={discardReview?.text === d.text ? "" : undefined}>
       {discardReview?.text === d.text ? <>
         <p>Discard this unsent draft from this device?</p>
         <Button size="sm" kind="ghost" onClick={() => confirmDiscard(undefined)}>Keep draft</Button>
@@ -652,15 +653,16 @@ function SavedFeedbackComposer(p: {
           confirmDiscard();
           void d.discard();
         }}>Discard local copy</Button>
-      </> : <Button size="sm" kind="ghost" class="flush" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
+      </> : <Button size="sm" kind="ghost" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
     </div>}
     {d.cleanupFailed && !p.copyLabel && <Button size="sm" kind="ghost" onClick={d.retryCleanup}>Retry local cleanup</Button>}
-    <p class="chat-note" role="status">{d.confirmed ? (kind === "reply" ? "Reply sent." : "Comment sent.") : d.sending
+    <p class="fb-draft-note" role="status">{d.confirmed ? (kind === "reply" ? "Reply sent." : "Comment sent.") : d.sending
       ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
         : "Delivery not confirmed. Mini won't send this comment again from the draft."
       : !d.ready ? (d.readFailed ? "" : "Reading your local draft…") : d.saving ? "Saving on this device…"
         : d.refused ? "This comment was not accepted. Your draft is kept on this device and won't be retried automatically."
           : d.text && !d.problem ? "Draft saved on this device only." : p.checkingCopy && !d.text ? "No saved reply on this device." : ""}</p>
+    </div>
   </>;
 }
 
@@ -771,7 +773,7 @@ function ThreadItem(p: {
       )}
       {p.tagStatus?.map((s) => <p key={s.key} class="fb-tagstatus" role="status" data-kind={s.kind}>{statusLine(s)}</p>)}
       {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
-        : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
+        : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {v.value.resolved.by.id === p.me.id ? "you" : name(v.value.resolved.by)}</Pill></p>}
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
           {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending || p.roomFull} onClick={() => p.onReplying(true)}>Reply</Button>}
@@ -876,7 +878,7 @@ function Composer(p: {
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
         {listed && <TagList bots={listed.bots} active={highlightedIndex} onPick={pickTag} />}
-        <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
+        <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.submit === "Reply" ? "Write a reply" : p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(null); }}
           onKeyUp={at} onClick={at}
           onCompositionStart={e => { composing.current = true; p.onComposition?.(e.currentTarget, true); }}

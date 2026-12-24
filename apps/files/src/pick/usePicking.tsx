@@ -1,0 +1,164 @@
+// Pick several files (Labs, `labsPick`): App hands this what the list shows and the guards it already keeps; it answers with
+// what the rows, the keyboard and the foot of the list need. With the switch off every answer is "not mine" and nothing is drawn.
+import type { ComponentChildren } from "preact";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Icon } from "@mini/kit";
+import { FolderPicker } from "../FolderPicker";
+import { labSwitchOn, useLabSwitch } from "../labSwitch";
+import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
+import { topMost, type NamePlan, type PickedItem } from "./names";
+import { JobLine, JobProgress, PickBar } from "./PickFoot";
+import { RenameSheet } from "./RenameSheet";
+import { steps, useJobs, type JobHost, type Jobs } from "./useJobs";
+import { leafName, usePicks, type PickRow } from "./usePicks";
+import "./pick.css";
+
+export const PICK_KEY = "labsPick";
+
+export interface PickHost extends JobHost {
+  folder: string;
+  /** Anything else that makes this another list: the filter and the search. */
+  view: string;
+  shown: readonly PickRow[];
+  /** No other change is running and this render still shows what is open. */
+  available: () => boolean;
+  /** Ask before unsaved edits are dropped, then go on. */
+  guard: (action: () => void) => void;
+  refuse: (words: string) => void;
+  copy: (text: string) => Promise<boolean>;
+  /** Compare two files, while Labs' Compare two files is on. */
+  compare?: (a: string, b: string) => void;
+}
+
+export interface Picking {
+  on: boolean;
+  /** At least one row is picked, so every row shows its box. */
+  active: boolean;
+  has: (path: string) => boolean;
+  /** Answers true when the press picked something, so the row is not opened. */
+  press: (event: MouseEvent, row: PickRow, open: string | null) => boolean;
+  /** A key on the list itself. True when it was one of ours. */
+  key: (event: KeyboardEvent, current: string | null | undefined) => boolean;
+  /** Shift with an arrow: everything between is picked. */
+  extend: (event: KeyboardEvent, from: string | null | undefined, to: string) => boolean;
+  /** Under the list; `summary` is what stands there while nothing is picked. */
+  foot: (summary: ComponentChildren) => ComponentChildren;
+  layers: ComponentChildren;
+  /** The one job over many items, and its Undo, which tidying a folder (tidy/) runs through too. */
+  jobs: Jobs;
+}
+
+export function usePicking(host: PickHost): Picking {
+  const on = useLabSwitch(PICK_KEY);
+  const scope = JSON.stringify([host.workspace, host.folder, host.view]);
+  const picks = usePicks(on, scope, host.shown, host.refuse);
+  const jobs = useJobs(host);
+  const [chooser, setChooser] = useState<{ verb: "Move" | "Copy"; items: PickRow[]; scope: string }>();
+  const [renaming, setRenaming] = useState<{ items: PickedItem[]; scope: string }>();
+  // What was chosen belongs to the list it was chosen in, and a job's line to its workspace.
+  useEffect(() => { setChooser(undefined); setRenaming(undefined); }, [scope, on]);
+  const start = (kind: JobKind, items: JobItem[], folder?: string) => {
+    if (!items.length || !host.available()) return;
+    const go = () => {
+      setChooser(undefined); setRenaming(undefined); picks.clear();
+      jobs.start({ owner: PICK_KEY, kind, total: items.length, run: (watch) => runJob(kind, items, folder, steps, watch), back: (job, watch) => undoJob(job, steps, watch) });
+    };
+    // Unsaved edits are asked about before their file is moved or trashed, as for one file. A rename and a copy keep them.
+    if ((kind === "move" || kind === "trash") && items.some((item) => host.holdsDraft(item.path))) { setChooser(undefined); host.guard(go); } else go();
+  };
+  const undo = () => {
+    const job = jobs.ended?.result;
+    if (!job || job.undo || !host.available()) return;
+    const go = () => { setChooser(undefined); setRenaming(undefined); picks.clear(); jobs.undo(); };
+    if (job.done.some((d) => d.to && host.holdsDraft(d.to))) host.guard(go); else go();
+  };
+  const choose = (verb: "Move" | "Copy") => { if (host.available()) setChooser({ verb, items: topMost(picks.picked), scope }); };
+  const pickFolder = (folder: string) => {
+    if (!chooser || chooser.scope !== scope) { setChooser(undefined); return; }
+    start(chooser.verb === "Move" ? "move" : "copy", chooser.items.map(({ path }) => ({ path })), folder);
+  };
+  const rename = (plans: NamePlan[]) => {
+    if (!renaming || renaming.scope !== scope) { setRenaming(undefined); return; }
+    // Deepest first (search results, the tree): a name inside a picked folder is given before that folder's own changes its path.
+    const depth = (plan: NamePlan) => plan.path.split("/").length;
+    start("rename", [...plans].sort((a, b) => depth(b) - depth(a)).map((plan) => ({ path: plan.path, name: plan.next })));
+  };
+  const copyNames = () => {
+    const names = picks.picked.map((row) => leafName(row.path));
+    void host.copy(names.join("\n")).then((ok) => {
+      if (ok) mini.ui.toast(names.length === 1 ? "Copied the name" : `Copied ${names.length} names`);
+      else mini.ui.toastError("Files could not copy the names.");
+    });
+  };
+  const clear = () => { picks.clear(); host.focusList(); };
+  const chosen = useMemo(() => chooser?.items.map((row) => row.path) ?? [], [chooser]);
+  const active = picks.picked.length > 0;
+  const { running } = jobs;
+  const busy = !!running;
+
+  // Two files, and nothing else, can be compared.
+  const [one, two] = picks.picked;
+  const pair = host.compare && one && two && picks.picked.length === 2 && one.kind === "file" && two.kind === "file" ? () => host.compare?.(one.path, two.path) : undefined;
+  const foot = (summary: ComponentChildren) => {
+    // A finished job is said while the lab that ran it is on.
+    const result = jobs.ended && labSwitchOn(jobs.ended.owner) ? jobs.ended.result : undefined;
+    if (!on && !running && !result) return summary;
+    const state = running ? <JobProgress job={running} onStop={jobs.stop} />
+      : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
+        onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} />
+      : summary;
+    // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
+    const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
+    return <>
+      <span class="sr-only" role="status">{said}</span>
+      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
+      {state}
+    </>;
+  };
+
+  return {
+    on, active, foot, jobs,
+    has: picks.has,
+    press(event, row, open) {
+      if (!on) return false;
+      const box = event.target instanceof Element && !!event.target.closest("[data-pick-box]");
+      if (event.shiftKey) { picks.range(row.path, open); return true; }
+      if (event.metaKey || event.ctrlKey || box) { picks.toggle(row); return true; }
+      picks.startAt(row.path);
+      return false;
+    },
+    key(event, current) {
+      if (!on || !(event.currentTarget instanceof Element) || !/^(listbox|tree)$/.test(event.currentTarget.getAttribute("role") ?? "") || event.isComposing || event.altKey) return false;
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.shiftKey && event.key.toLowerCase() === "a") { event.preventDefault(); picks.all(); return true; }
+      if (mod) return false;
+      if (event.key === " ") {
+        // Handled here even with nothing under the cursor, so Space does not also press the row button it is on.
+        event.preventDefault();
+        const row = host.shown.find((item) => item.path === current);
+        if (row && !event.repeat) { if (event.shiftKey) picks.range(row.path, row.path); else picks.toggle(row); }
+        return true;
+      }
+      if (event.key === "Escape" && active) { event.preventDefault(); picks.clear(); return true; }
+      return false;
+    },
+    extend(event, from, to) {
+      if (!on || !event.shiftKey) return false;
+      picks.range(to, from ?? null);
+      return true;
+    },
+    layers: <>
+      {chooser && chooser.scope === scope && chooser.items[0] && <FolderPicker verb={chooser.verb} target={chooser.items[0].path} start={host.folder} pending={false} error=""
+        many={{ title: `${chooser.verb} ${chosen.length === 1 ? leafName(chosen[0] ?? "") : countItems(chosen.length)}`, paths: chosen }}
+        onPick={pickFolder} onClose={() => setChooser(undefined)} />}
+      {renaming && renaming.scope === scope && <RenameSheet items={renaming.items} onRename={rename} onClose={() => setRenaming(undefined)} />}
+    </>,
+  };
+}
+
+/** The tick box of a row. The row is the control: a press here picks it, and `aria-selected` says whether it is picked. */
+export function PickBox({ picked }: { picked: boolean }) {
+  return <span class="pick-box" data-pick-box="" data-picked={picked ? "" : undefined} aria-hidden="true"><i>{picked && <Icon name="check" size={11} />}</i></span>;
+}

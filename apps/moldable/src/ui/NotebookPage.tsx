@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, MenuItem, MenuSep, TextArea } from "@mini/kit";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, MenuItem, MenuSep, TextArea, useListMotion } from "@mini/kit";
 import { backlinks, fromMarkdown, newSnippet, toMarkdown, type Page, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -13,6 +13,9 @@ interface Props {
   pages: Page[];
   services: Services;
   inspect: SurfaceProps["inspect"];
+  /** Text typed in Import markdown, kept by the notebook so that opening another page does not drop it. */
+  markdown: string;
+  onMarkdown(text: string): void;
   onChange(page: Page): void;
   onOpenTitle(title: string): void;
   onOpenPage(id: string): void;
@@ -22,14 +25,22 @@ interface Props {
 
 const ADD: [SnippetKind, string][] = [["text", "Text"], ["script", "Script"], ["example", "Example"]];
 
-export function NotebookPage({ page, pages, services, inspect, onChange, onOpenTitle, onOpenPage, onImport, onDelete }: Props) {
+export function NotebookPage({ page, pages, services, inspect, markdown, onMarkdown, onChange, onOpenTitle, onOpenPage, onImport, onDelete }: Props) {
   const { session, copy } = services;
   const examples = useExamples(session);
   const { runs, run, runPage } = useSnippetRuns(session);
   const [dialog, setDialog] = useState<"delete" | "import">();
-  const [markdown, setMarkdown] = useState("");
   const [note, setNote] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  // A snippet is added at the foot of the page, and the keyboard goes to it: its menu button is up in the toolbar.
+  const added = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = added.current, last = page.snippets[page.snippets.length - 1];
+    added.current = null;
+    if (id && last?.id === id) [...(list.current?.querySelectorAll<HTMLElement>(".sf-snip") ?? [])].pop()?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [page.snippets]);
+  // A snippet that is added, moved up or down, or deleted goes there; the others make room.
+  useListMotion(list, page.snippets.map((s) => s.id), { selector: ":scope > .sf-snip" });
   const linked = useMemo(() => backlinks(pages, page.title), [pages, page.title]);
 
   const setSnippets = (snippets: Page["snippets"]) => onChange({ ...page, snippets });
@@ -41,7 +52,10 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
   };
   const remove = (i: number) => {
     setSnippets(page.snippets.filter((_, j) => j !== i));
-    requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>(".sf-snip")[Math.min(i, page.snippets.length - 2)]?.focus());
+    requestAnimationFrame(() => {
+      const near = list.current?.querySelectorAll<HTMLElement>(".sf-snip")[Math.min(i, page.snippets.length - 2)];
+      (near ?? list.current?.closest(".sf-page")?.querySelector<HTMLElement>('.sf-toolbar button[aria-haspopup="menu"]'))?.focus();
+    });
   };
   const exportMarkdown = async () => setNote((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
   // A copy the person makes, as a notebook note in Notes; the page here stays as it is.
@@ -58,7 +72,7 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
         <Button icon="play" onClick={() => void runPage(page.snippets)}>Run page</Button>
         <MenuButton icon="plus" label="Add snippet">
           {(close) => ADD.map(([kind, label]) => (
-            <MenuItem onClick={() => { close(); setSnippets([...page.snippets, newSnippet(kind)]); }}>{label}</MenuItem>
+            <MenuItem onClick={() => { close(); const made = newSnippet(kind); added.current = made.id; setSnippets([...page.snippets, made]); }}>{label}</MenuItem>
           ))}
         </MenuButton>
         <MenuButton icon="more" label="More" iconOnly>
@@ -90,8 +104,8 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
       {dialog === "delete" && <ConfirmDialog title="Delete this page?" message={`"${page.title || "Untitled"}" and its snippets will be removed.`} confirm="Delete page" onConfirm={onDelete} onCancel={() => setDialog(undefined)} />}
       {dialog === "import" && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}
-          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!markdown.trim()} onClick={() => { onImport(fromMarkdown(markdown)); setDialog(undefined); setMarkdown(""); }}>Import as new page</Button></>}>
-          <TextArea label="Markdown" rows={10} mono value={markdown} onInput={setMarkdown} />
+          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!markdown.trim()} onClick={() => { onImport(fromMarkdown(markdown)); setDialog(undefined); onMarkdown(""); }}>Import as new page</Button></>}>
+          <TextArea label="Markdown" rows={10} mono value={markdown} onInput={onMarkdown} />
         </Dialog>
       )}
     </article>

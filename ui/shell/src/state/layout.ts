@@ -6,6 +6,7 @@
 // slots, so a pane's iframe is never remounted by a move.
 import type { Layout, Slot } from "@mini/types";
 import type { ViewTransfer } from "./runtime";
+import { restingParams } from "./agentHandoff";
 import { isTeamFrameReader } from "./teamFrameRoute";
 
 export type ItemSlot = "pane" | "dock" | "sidebar-panel";
@@ -160,11 +161,15 @@ export function closeView(l: ShellLayout, id: string): Change {
   return { layout: { ...l, mode, items }, id: null, closed: [victim] };
 }
 
-/** Change the number of columns. Extra columns (rightmost first) are closed and returned. */
-export function setMode(l: ShellLayout, mode: Mode): Change {
+/** Change the number of columns. Extra columns (rightmost first) are closed and returned; the one `keep` names stays, whichever it is. */
+export function setMode(l: ShellLayout, mode: Mode, keep?: string | null): Change {
   const cols = columns(l);
   const drop = cols.slice(mode);
   const kept = cols.slice(0, mode);
+  const mine = drop.findIndex((c) => c.id === keep);
+  const last = kept.at(-1);
+  // It is the rightmost of those kept, so it takes the place of that one and not its old column number.
+  if (mine >= 0 && last) { kept.splice(-1, 1, stripCol(drop[mine] as ViewItem)); drop.splice(mine, 1, last); }
   const slots: (ViewItem | null)[] = Array.from({ length: mode }, () => null);
   const unplaced: ViewItem[] = [];
   for (const p of kept) {
@@ -363,13 +368,13 @@ export function fromLayout(raw: Partial<Layout> | null | undefined): ShellLayout
     if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string" || isTeamFrameReader(p.appId, p.viewId)) continue;
     if (items.filter((i) => i.slot === "pane").length >= 3) break;
     const rawCol = (p as { col?: unknown }).col;
-    items.push({ id: uid(p.id), appId: p.appId, viewId: p.viewId, slot: "pane", ...(isCol(rawCol) && rawCol < mode ? { col: rawCol } : {}), size: typeof p.size === "number" ? p.size : undefined, params: p.params });
+    items.push({ id: uid(p.id), appId: p.appId, viewId: p.viewId, slot: "pane", ...(isCol(rawCol) && rawCol < mode ? { col: rawCol } : {}), size: typeof p.size === "number" ? p.size : undefined, params: restingParams(p.appId, p.params) });
   }
   const keptId = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   const d = raw.dock as (Layout["dock"] & { id?: unknown; params?: unknown; span?: unknown }) | null | undefined;
-  if (d && typeof d.appId === "string" && typeof d.viewId === "string" && !isTeamFrameReader(d.appId, d.viewId)) items.push({ id: uid(keptId(d.id)), appId: d.appId, viewId: d.viewId, slot: "dock", size: typeof d.size === "number" ? d.size : DEFAULT_DOCK, params: d.params });
+  if (d && typeof d.appId === "string" && typeof d.viewId === "string" && !isTeamFrameReader(d.appId, d.viewId)) items.push({ id: uid(keptId(d.id)), appId: d.appId, viewId: d.viewId, slot: "dock", size: typeof d.size === "number" ? d.size : DEFAULT_DOCK, params: restingParams(d.appId, d.params) });
   const s = raw.sidebarPanel as (Layout["sidebarPanel"] & { id?: unknown; params?: unknown }) | null | undefined;
-  if (s && typeof s.appId === "string" && typeof s.viewId === "string" && !isTeamFrameReader(s.appId, s.viewId)) items.push({ id: uid(keptId(s.id)), appId: s.appId, viewId: s.viewId, slot: "sidebar-panel", params: s.params });
+  if (s && typeof s.appId === "string" && typeof s.viewId === "string" && !isTeamFrameReader(s.appId, s.viewId)) items.push({ id: uid(keptId(s.id)), appId: s.appId, viewId: s.viewId, slot: "sidebar-panel", params: restingParams(s.appId, s.params) });
   const cols = items.filter((i) => i.slot === "pane").length;
   // `dock.span` is not in @mini/types yet (it needs a change request): it rides along as an extra field old hosts keep or drop.
   const span = d && d.span === "all" && items.some((i) => i.slot === "dock") ? { dockSpan: "all" as const } : {};

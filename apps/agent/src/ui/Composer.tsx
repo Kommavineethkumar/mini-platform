@@ -6,11 +6,12 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import type { BotProposal } from "../core/bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
@@ -31,24 +32,26 @@ import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
+import { messageBox, useKeepFocus } from "./keyFocus";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
-import { PortholeCard, usePorthole } from "./Porthole";
-import { BrowserPeek } from "./BrowserPeek";
+import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
+import { useKeepClear } from "./keepClear";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
+import { keyOf, whileAny } from "./motion";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -65,6 +68,9 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
     const edge = 8;
     const over = r.right - (window.innerWidth - edge);
     const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
+    // As tall as the space over its button allows, so the last rows are not below a fold when there is room for them.
+    const top = opener.current?.getBoundingClientRect().top;
+    if (!below && top) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(top - LIST_MARGIN)))}px`;
     if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
   }, []);
   useEffect(() => {
@@ -87,7 +93,11 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
       }
     };
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      // A row that was picked goes with the menu: the keyboard is back on the button, or in the box while that is busy.
+      if (el?.contains(document.activeElement)) (opener.current && !opener.current.disabled ? opener.current : messageBox())?.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <>
@@ -109,7 +119,7 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
-const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps";
+const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
@@ -184,7 +194,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
               <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
-              <span class="s">{RESEARCH_TITLE}</span>
+              <span class="s">{RESEARCH_SUB}</span>
             </button>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
               <span class="l"><Icon name="users" size={12} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
@@ -227,9 +237,25 @@ export function modelLabel(m: ModelInfo): string {
 /** The model's name as the host gives it, for the button's tooltip: the one place a raw id may show. */
 const modelFullName = (m: ModelInfo) => m.name ?? m.id;
 
+/** The room kept between a popover and the pane's edge: half of what `.effort-pop`'s `max-width` leaves. */
+const POP_EDGE = 12;
+
 /** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
 function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
   const ref = useRef<HTMLDivElement>(null);
+  // It opens at its button and moves left as far as it must to stay in the pane: in a side panel the button is near the middle.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const place = () => {
+      el.style.left = "0px";
+      const box = el.getBoundingClientRect(), room = document.documentElement.clientWidth - POP_EDGE;
+      el.style.left = `${Math.round(Math.max(Math.min(0, room - box.right), POP_EDGE - box.left))}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [width]);
   useEffect(() => {
     const el = ref.current;
     const back = document.activeElement as HTMLElement | null;
@@ -334,7 +360,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const options = modelOptions(s.models, s.modelProviders);
   return (
     <span class="pick-model" style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${label === "Model" ? "none chosen" : label}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero ? <Spark /> : <span class="pick-model-ic" aria-hidden="true"><Icon name="cpu" size={12} /></span>}
         <span class="pick-label">{label}</span>
         {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
@@ -419,17 +445,20 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
   const draft = o.draft;
   const leave = () => { focusComposer?.(); c.cancelSkillOffer(); };
   return (
-    <section ref={card} class="req" aria-label="Turn this into a skill?" tabIndex={-1}>
-      <Icon name="wand" size={16} color="var(--agent-ink)" />
+    <section ref={card} class="req" aria-label={o.phase === "meet" || o.phase === "admitting" ? "Add this bot?" : "Turn this into a skill?"} tabIndex={-1}>
+      <Icon name={o.phase === "meet" || o.phase === "admitting" ? "agent" : "wand"} size={16} color="var(--agent-ink)" />
       <div style={{ flex: 1, minWidth: 0 }}>
         {o.phase === "offer" && <>
-          <div class="q" role="status">Turn this into a skill?</div>
-          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}</div>
+          <div class="q" role="status">{!o.bot ? "Turn this into a skill?" : o.bot.kind === "existing" ? `Ask ${o.bot.name} for this?` : "Have this done for you?"}</div>
+          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}{o.bot?.kind === "new" && ` A bot could do it ${lowerFirst(o.bot.when)}.`}{o.bot?.kind === "existing" && " That bot already does this kind of work."}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>
+            {o.canSkill !== false && <Button size="sm" kind={o.bot ? undefined : "primary"} onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>}
+            {o.bot?.kind === "new" && <Button size="sm" kind="primary" onClick={() => c.meetBot()}>Meet the bot</Button>}
+            {o.bot?.kind === "existing" && <Button size="sm" kind="primary" onClick={() => void c.askBotInstead()}>Ask {o.bot.name}</Button>}
           </div>
         </>}
+        {(o.phase === "meet" || o.phase === "admitting") && o.bot?.kind === "new" && <BotIntroduction c={c} o={o} bot={o.bot} onNotNow={() => { focusComposer?.(); void c.dismissSkillOffer(); }} />}
         {o.phase === "drafting" && <>
           <div class="q" role="status">Writing the skill…</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -490,6 +519,40 @@ export function SkillAskCard({ ask, onStart, onCancel }: { ask: SkillAsk; onStar
         </div>
       </div>
     </form>
+  );
+}
+
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+/**
+ * A bot asks to be let in: what it would do, when, what it may touch and what each time costs. It does not exist yet; "Add this
+ * bot" makes it, and it still runs only when asked until its schedule is turned on in its own chat.
+ */
+function BotIntroduction({ c, o, bot, onNotNow }: { c: Controller; o: SkillOfferUi; bot: BotProposal; onNotNow: () => void }) {
+  const id = useFieldId("bot-offer");
+  const name = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const busy = o.phase === "admitting";
+  const admit = () => { if (!busy && !composing.current && name.current) void c.admitBot(name.current.value); };
+  return (
+    <>
+      <div class="q" role="status">Hello. I could do this for you {lowerFirst(bot.when)}.</div>
+      <label class="lbl" for={id}>My name</label>
+      <input ref={name} id={id} class="inp" defaultValue={bot.name} disabled={busy} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${id}-error` : undefined}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); admit(); } }} />
+      <ul class="sub" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)" }}>
+        <li>I'd be asked: “{bot.prompt.length > 160 ? `${bot.prompt.slice(0, 160)}…` : bot.prompt}”</li>
+        <li>{bot.uses.length ? `I'd read what you can, and ask you before I use: ${bot.uses.join(", ")}.` : "I'd only read. I couldn't change or send anything."}</li>
+        <li>Each time took about {kTokens(bot.tokens)} tokens so far.</li>
+        <li>I'd start on my own only after you turn that on in my chat.</li>
+      </ul>
+      {o.error && <div id={`${id}-error`} class="sub" role="alert">{o.error}</div>}
+      <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <Button size="sm" disabled={busy} onClick={onNotNow}>Not now</Button>
+        <Button size="sm" kind="primary" disabled={busy} onClick={admit}>{busy ? "Adding…" : "Add this bot"}</Button>
+      </div>
+    </>
   );
 }
 
@@ -580,6 +643,10 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
 const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
 const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
 
+/** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
+const SUGGESTIONS_ID = "ag-suggestions";
+const suggestionId = (i: number) => `${SUGGESTIONS_ID}-${i}`;
+
 /** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
 interface SaveLastRow { title: string; onSave: () => void }
 
@@ -593,16 +660,17 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
   const room = useRoomAbove(ref, 300);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
-    <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: room, overflowY: "auto" }}>
+    <div ref={ref} class="slash" style={{ maxHeight: room, overflowY: "auto" }}>
       {filter && onFilter && (
         <fieldset class="ag-slash-filter" style={{ display: "flex", border: "none", margin: 0, gap: "var(--sp-1)", padding: "var(--sp-1) var(--sp-15)" }}>
           <legend class="visually-hidden">Show skills</legend>
           {SLASH_FILTERS.map(([f, label]) => (
-            <button type="button" class="pick" aria-pressed={filter === f} onMouseDown={(e) => { e.preventDefault(); onFilter(f); }}>{label}</button>
+            <button type="button" class="pick" aria-pressed={filter === f} onMouseDown={(e) => { e.preventDefault(); onFilter(f); }} onClick={() => onFilter(f)}>{label}</button>
           ))}
         </fieldset>
       )}
       {filter && filter !== "all" && !items.length && <div class="menu-head" role="status">{filter === "team" ? "No team skills match" : "None of your skills match"}</div>}
+      <div role="listbox" id={SUGGESTIONS_ID} aria-label="Skills and commands">
       {SLASH_GROUPS.map(([kind, title]) => {
         const rows = items.filter((it) => it.kind === kind);
         if (!rows.length) return null;
@@ -612,7 +680,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
             {rows.map((it) => {
               const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
               return (
-                <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                <button type="button" role="option" tabIndex={-1} id={suggestionId(items.indexOf(it))} aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
                   <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                   {sub && <span class="s">{sub}</span>}
                 </button>
@@ -622,11 +690,12 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
         );
       })}
       {save && (
-        <button type="button" role="option" aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
+        <button type="button" role="option" tabIndex={-1} id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
           <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
           <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
         </button>
       )}
+      </div>
     </div>
   );
 }
@@ -709,14 +778,14 @@ export function noMentionsNote(at: AtMention): string {
 
 export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const room = useRoomAbove(ref, 260);
+  const room = useRoomAbove(ref, 300);
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
-    <div ref={ref} class="slash ag-mention-menu" {...(note ? { role: "status" } : { role: "listbox", "aria-label": "Mentions" })} style={{ maxHeight: room, overflowY: "auto" }}>
+    <div ref={ref} class="slash ag-mention-menu" {...(note ? { role: "status" } : { role: "listbox", id: SUGGESTIONS_ID, "aria-label": "Mentions" })} style={{ maxHeight: room, overflowY: "auto" }}>
       {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
-        <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+        <button type="button" role="option" tabIndex={-1} id={suggestionId(i)} aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
           <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
@@ -761,7 +830,10 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
   const close = () => { setOpen(false); setView("main"); setPath(""); setMatches([]); setLooked(false); setHalted(false); lastQuery.current = ""; latest.current++; asked.current = new Map(); };
   // A row that opens more moves the focus onto what it opened, as the menu does when it first opens.
-  useEffect(() => { if (open && view !== "main") body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  // Back does the same, onto the first way to add.
+  useEffect(() => { if (open) body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  // The button turns itself off while something is read: typing goes on in the box meanwhile.
+  useLayoutEffect(() => { if (s.attaching && opener.current && document.activeElement === opener.current) messageBox()?.focus({ preventScroll: true }); }, [s.attaching]);
   // After a pause in typing, look up files by that name: once per distinct query, and never again once a search gives no answer.
   useEffect(() => {
     const q = view === "files" && !halted && typeof c.searchFiles === "function" ? fileSearchQuery(path) : undefined;
@@ -854,9 +926,9 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
-          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{a.label}</Chip>
+          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
       })}
     </>
@@ -909,7 +981,7 @@ function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText:
   useLayoutEffect(() => { input.current?.focus(); }, []);
 
   return (
-    <form class="queue ag-queue-chip ag-queue-edit" onSubmit={(e) => {
+    <form class="queue ag-queue-chip ag-queue-edit" data-queued="" onSubmit={(e) => {
       e.preventDefault();
       const finished = input.current?.value.trim();
       if (!composingNow.current && finished) onFinish(finished);
@@ -961,7 +1033,17 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const [dragging, setDragging] = useState<string | null>(null);
   // Reorder: the queue goes out from the top. Buttons, Alt+↑/↓ on a chip, or drag a chip onto another.
   const canMove = canChange && st.queue.length > 1 && typeof c.moveQueuedMessage === "function";
-  const move = (id: string, delta: number) => c.moveQueuedMessage(id, delta);
+  const move = (id: string, delta: number) => { moved.current = document.activeElement; c.moveQueuedMessage(id, delta); };
+  // Moving a row takes it out of the page and puts it back, and the keyboard is lost on the way: it goes back to where it was,
+  // or to the row when the row is now at the end and that arrow is off.
+  const moved = useRef<Element | null>(null);
+  const order = st.queue.map((q) => q.id).join("\n");
+  useLayoutEffect(() => {
+    const at = moved.current;
+    moved.current = null;
+    if (!(at instanceof HTMLElement) || !at.isConnected || !at.closest(".ag-queue-chip")) return;
+    ((at as HTMLButtonElement).disabled ? at.closest<HTMLElement>(".ag-queue-chip") : at)?.focus({ preventScroll: true });
+  }, [order]);
   const beginEdit = (id: string, text: string) => {
     const convId = s.conv?.id;
     if (activeEdit.current?.id === id && activeEdit.current?.convId === convId) return;
@@ -1000,7 +1082,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             onFinish={(text) => finishEdit(editing, text)} />;
         }
         return (
-          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
+          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} data-queued="" key={q.id}
             {...(canMove ? {
               draggable: true, tabIndex: 0, "aria-roledescription": "Reorderable queued message",
               "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${said}. Alt+Up or Alt+Down moves it.`,
@@ -1114,6 +1196,19 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
 }
 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
+/** How long a chat's saved draft may take to read before the composer says that it waits for it. */
+const DRAFT_WAIT_MS = 700;
+
+/** Reading the saved draft is quick: only a slow one is said, so opening a chat never flashes a line and moves the box. */
+function DraftWait() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), DRAFT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return slow ? <div class="ag-slash-unknown ag-draft-wait" role="status">Checking the saved draft…</div> : null;
+}
+
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
@@ -1152,7 +1247,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
   const look = useLook();
   const mic = dictationOffered(look, shades, recognitionCtor());
-  // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
+  // Labs: Porthole (off by default): the live preview in the chat says what the run is doing in its app (Porthole.tsx).
   const porthole = usePorthole(c);
   const pre = s.prefill;
   const convId = s.conv?.id;
@@ -1254,7 +1349,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         setText(next);
         c.saveDraft(convId, next);
         if (!retry || focusDraft) el?.focus();
-        if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
+        if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => { if (el.ownerDocument.activeElement === el) el.setSelectionRange(next.length, next.length); }); }
         c.consumePrefill(pre.n);
       } else if (existing && !el?.value) {
         edits.current++;
@@ -1450,13 +1545,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   /** A `/` command the composer carries out itself. False: it could not (the reason is shown); a string: text to leave in the box. */
   const uiCommand = async (name: string, arg: string, how?: "queue" | "steer"): Promise<boolean | string> => {
     const fail = (error: string) => { c.set({ error }); return false; };
+    // What follows the command is sent; a skill in it that asks for its details first stays in the box, without the command.
+    const sendRest = async (rest: string, as?: "queue" | "steer") => !!(await c.send(rest, as ? { how: as } : {})) || (c.state.skillAsk?.convId === convId && rest.startsWith(`/${c.state.skillAsk?.name}`) ? rest : false);
     try {
       switch (name) {
         case "goal": return await c.goalCommand(arg);
         case "resume": return !!(await c.send(`/resume${arg ? ` ${arg}` : ""}`));
         case "plan": case "act": case "review":
           c.setInteractionMode(name);
-          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
+          return arg ? await sendRest(arg, how) : true;
         case "fork": return !!(await c.forkChat(undefined, arg || undefined));
         case "branch": {
           const last = s.conv?.items[s.conv.items.length - 1];
@@ -1481,7 +1578,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         }
         case "chat": case "work": case "vibe":
           c.setChatMode(name);
-          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
+          return arg ? await sendRest(arg, how) : true;
         case "mode": {
           const q = arg.toLowerCase();
           if (q === "chat" || q === "work" || q === "vibe") { c.setChatMode(q); return true; }
@@ -1692,6 +1789,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
   const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
+  // Mini's notices stay off the box and what sits on it (queued messages, notes); on the welcome page, off the box alone.
+  useKeepClear(c.mini?.ui, () => (hero ? box.current : box.current?.closest<HTMLElement>(".composer-inner") ?? null));
+  // A notice, a queued message or a chip that goes away with the keyboard on it hands it to the message box.
+  const wrap = useRef<HTMLDivElement>(null);
+  useKeepFocus(wrap, () => ta.current, { only: ".queue, .ensemble-badge, .chips" });
+  // Queued messages and attachments the person adds, moves or takes away. They are followed from boxes that stay, so the
+  // first one, which brings its row with it, is seen to arrive too. The last one takes its row along and the box closes over
+  // the place, so it leaves no picture behind (`whileAny`).
+  useListMotion(whileAny(wrap, s.session.queue), s.session.queue.map((q) => q.id), { selector: ".ag-queue-tray > [data-queued]" });
+  useListMotion(whileAny(box, s.attachments), s.attachments.map(keyOf), { selector: ":scope > .chips > .chip" });
   const live = useRef({ c, noModels, takeImages, takeDocuments });
   live.current = { c, noModels, takeImages, takeDocuments };
   useEffect(() => {
@@ -1769,9 +1876,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />} /> : <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />}
-      {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
-      {!porthole && <BrowserPeek c={c} s={s} />}
+      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -1872,7 +1977,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
   }
   return (
-    <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
+    <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
       {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: "var(--sp-2)" }}>
         <small>Schedules</small>
         {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>
@@ -1901,7 +2006,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
-          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
+          {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
             <span class="composer-tagline" title={`Agent: ${hero.tagline}`} style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>Agent:</b> <span class="k">{hero.tagline}</span></span>
@@ -1942,7 +2047,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           {draftLocked && (draftFailure || checkingDraftRetry ? <div class="ag-slash-unknown" role={checkingDraftRetry ? "status" : "alert"}>
             <span>{checkingDraftRetry ? "Checking the saved draft…" : "Could not read this chat’s saved draft. Retry before editing it."}</span>
             <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
-          </div> : <div class="ag-slash-unknown" role="status">Checking the saved draft…</div>)}
+          </div> : <DraftWait key={convId} />)}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -1954,7 +2059,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
             placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
-            aria-expanded={menuLen > 0}
+            aria-autocomplete="list"
+            aria-controls={menuLen > 0 ? SUGGESTIONS_ID : undefined}
+            aria-activedescendant={menuLen > 0 ? suggestionId(active) : undefined}
             onCompositionStart={() => {
               if (!draftWritable()) return;
               compositionTarget.current = draftTarget;
@@ -2048,7 +2155,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
-            {!hero && mode.preset === "vibe" && s.conv && !s.conv.bot && s.conv.items.length > 0 && <TalkButton c={c} who={{ id: s.conv.id, title: s.conv.title, kind: "chat" }} />}
+            {mode.preset === "vibe" && !s.conv?.bot && <TalkButton c={c} who={s.conv?.items.length ? { id: s.conv.id, title: s.conv.title, kind: "chat" } : undefined} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
@@ -2071,7 +2178,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </div>
         {pasteCheck.line}
         {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}{tabSlow && <>{" "}<Button size="sm" kind="ghost" onClick={() => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane" })}>Open the Browser</Button></>}</p>}
-        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
+        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">

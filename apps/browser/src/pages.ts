@@ -47,7 +47,7 @@ import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
-import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
+import { activeTab, dispatch, history, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { loadErrorFailed, noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
@@ -98,6 +98,20 @@ let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
 const wvToTab = new Map<string, string>();
 const loadVersion = new Map<string, number>();
+/** The page (webview id) of each tab whose first address is in History already. */
+const firstVisit = new Map<string, string>();
+
+/**
+ * Record the page a tab was opened at. The built-in engine reports an address only when it changes, so a page opened straight in a
+ * new tab starts loading without ever saying "navigated". Once a page; and not when a tab that was asleep, moved or restored makes
+ * its page again, because its visit has been recorded since the tab was opened. A page the Browser paints itself always says it.
+ */
+function noteFirstVisit(tab: Tab, wvId: string, url: string) {
+  if (firstVisit.get(tab.id) === wvId) return;
+  firstVisit.set(tab.id, wvId);
+  const since = tab.openedAt ?? tab.lastActive;
+  if (!history.peek().some((h) => h.url === url && h.visitedAt >= since)) noteVisit(tab, url);
+}
 const bumpLoad = (id: string) => loadVersion.set(id, (loadVersion.get(id) ?? 0) + 1);
 // Commands awaiting their first load event cannot be settled by an idle host snapshot.
 const pendingLoads = new Map<string, Set<symbol>>();
@@ -934,7 +948,7 @@ export function perTabStateForTests(): Record<string, number> {
     recordGen: recordGen.size, liveAdoptions: liveAdoptions.size, pendingCommits: pendingCommits.size,
     pendingTransferOwners: pendingTransferOwners.size, commitWaiters: commitWaiters.size, reclaiming: reclaiming.size,
     reclaimBackoff: reclaimBackoff.size, settling: settling.size, taking: taking.size, pendingNativeHides: pendingNativeHides.size,
-    reopening: reopening.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
+    reopening: reopening.size, firstVisit: firstVisit.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
   };
 }
 
@@ -1521,6 +1535,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
+  firstVisit.delete(tabId);
   scrollRestore.delete(tabId);
   recordGen.delete(tabId);
   progressGate.cancel(tabId);
@@ -2114,6 +2129,7 @@ export function startPageEffects() {
       untracked(() => { endFinishedTasks(list); endPageMarks(list); endBeforeMarks(list); endPopupOpenerMarks(list); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
+      for (const id of firstVisit.keys()) if (!open.has(id)) firstVisit.delete(id);
       // What was kept for a page that was never made (a reopened tab closed before it was shown) or that is still waking.
       for (const table of [scrollRestore, sleptAt, waking, claimedFrom]) for (const id of [...table.keys()]) if (!open.has(id)) table.delete(id);
     }),
@@ -2613,7 +2629,7 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
   if (!answersScripts(tabId)) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
   const r =await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
-  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : {}), url: r.url };
+  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true, links: r.url } : { tables: true, links: r.url }), url: r.url };
   if (!opts.typeset) return article;
   const want = figuresWanted(article);
   if (!want.length) return article;
@@ -2816,9 +2832,9 @@ function onEvent(e: WebviewEvent) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
         if (isWebUrl(e.url) && stopTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
-        if (isWebUrl(e.url)) noteVisit(tab, e.url);
+        if (isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
         dropTabPrompts(tabId);
-      } else if (e.url && isWebUrl(e.url)) noteVisit(tab, e.url);
+      } else if (e.url && isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
       break;
     case "title":
       if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
@@ -2827,6 +2843,7 @@ function onEvent(e: WebviewEvent) {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
+      if (on && e.url && isWebUrl(e.url) && !isOff(pages.value[tabId])) noteFirstVisit(tab, e.id, e.url);
       // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
       // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
       if (on) void readOnGoing(tabId).catch(() => false);

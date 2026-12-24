@@ -25,7 +25,7 @@ import type { TabAction } from "../core/tabs";
 import manifest from "../../manifest.json";
 
 const IDS = {
-  close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
+  close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
   backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1",
@@ -134,11 +134,13 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.tidy)?.sideEffect).toBe("destructive");
     expect(entry(IDS.mute)?.sideEffect).toBe("local");
     expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
+    expect(entry(IDS.agentsRead)?.sideEffect).toBe("local");
+    expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.12.0");
+    expect((manifest as { version: string }).version).toBe("1.15.0");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });
@@ -225,6 +227,23 @@ describe("Tidy inactive tabs", () => {
     await noTabs();
     setDays(7);
     expect(await refusal(IDS.tidy, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a tab first." });
+  });
+});
+
+describe("Let agents only read this page", () => {
+  it("marks the page, then takes the mark off on the next run", async () => {
+    await fresh(() => open("news"));
+    expect(await run(IDS.agentsRead, ctxOf(user))).toEqual({ readOnly: true });
+    expect(toastText()).toContain("Agents can only read this page now.");
+    expect(await run(IDS.agentsRead, ctxOf(user))).toEqual({ readOnly: false });
+  });
+
+  it("refuses a private tab and a page that is not on the web", async () => {
+    await fresh(() => open("hush", { private: true, title: "Secret plans" }));
+    await front("hush");
+    expect(await refusal(IDS.agentsRead, ctxOf(user))).toMatchObject({ code: "conflict" });
+    await fresh(() => open("start", { url: "mini://newtab" }));
+    expect(await refusal(IDS.agentsRead, ctxOf(user))).toMatchObject({ code: "conflict" });
   });
 });
 

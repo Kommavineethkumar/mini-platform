@@ -44,13 +44,13 @@ const press = (c: Chord, target: EventTarget = canvas, type: "keydown" | "keyup"
 const called = (): string[] =>
   (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`))
     .filter((c) => c !== 'laserKey("off")' && c !== 'focusKey("escape")' && !c.startsWith("hopKey("));
-/** The same, without the first looks at each key: the mind map's, and Frame hop's (Labs) whether an offer is up. */
-const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey(") && !c.startsWith("focusKey("));
+/** The same, without the first looks at each key: Enter's at the picked tool, the mind map's, and Frame hop's (Labs) whether an offer is up. */
+const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey(") && !c.startsWith("focusKey(") && c !== "place()");
 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -80,9 +80,9 @@ afterEach(() => { act(() => { render(null, el); }); el.remove(); canvas.remove()
 describe("the board's keys", () => {
   it("Space on the canvas holds the pan key until it is let go", () => {
     expect(press({ key: " " })).toBe(true);
-    expect(host.spaceDown.current).toBe(true);
+    expect([host.spaceDown.current, canvas.style.cursor]).toEqual([true, "grab"]);
     press({ key: " " }, canvas, "keyup");
-    expect(host.spaceDown.current).toBe(false);
+    expect([host.spaceDown.current, canvas.style.cursor]).toEqual([false, ""]);
     expect(called()).toEqual([]);
   });
 
@@ -245,9 +245,12 @@ describe("the board's keys", () => {
     ["Shift+ArrowRight", { key: "ArrowRight", shift: true }, "nudge(10,0)"],
     ["Delete", { key: "Delete" }, "removeSelection()"],
     ["Backspace", { key: "Backspace" }, "removeSelection()"],
-  ])("%s acts on the selection, and on nothing without one", (_name, chord, expected) => {
-    expect(press(chord)).toBe(false);
-    expect(did()).toEqual([]);
+  ])("%s acts on the selection, and not on it without one", (_name, chord, expected) => {
+    // The arrows move the view then (keyboardBoard.ui.test.tsx); the other keys do nothing.
+    const arrow = chord.key.startsWith("Arrow");
+    expect(press(chord)).toBe(arrow);
+    expect(did()).toEqual(arrow ? [`pan("${QUICK_DIR[chord.key]}",${!!chord.shift})`] : []);
+    acts.pan.mockClear();
     host.selRef.current = [A];
     expect(press(chord)).toBe(true);
     expect(did()).toEqual([expected]);

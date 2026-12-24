@@ -249,7 +249,7 @@ describe("One surface on the Team board", () => {
     await open();
     await state(linked("Plan\nfirst line"));
     await openSheet();
-    const title = need(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]'), "title");
+    const title = need(document.querySelector<HTMLInputElement>('[aria-label="Task title"]'), "title");
     title.value = "Plan for Friday";
     await act(async () => { title.dispatchEvent(new Event("input", { bubbles: true })); });
     await state(linked("Plan\nfirst line"));
@@ -257,6 +257,44 @@ describe("One surface on the Team board", () => {
     await act(async () => { need(button(/^Save$/), "Save").click(); });
     await tick();
     expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan for Friday\nfirst line" }]);
+  });
+
+  it("two versions kept: the card says so on its face, and its sheet offers one press to choose", async () => {
+    await open();
+    const st = linked("Plan\nfirst line", 3);
+    await state({ on: true, objects: st.objects.map((o) => ({ ...o, others: [{ where: "Notes", text: "Plan\nfrom the note" }] })) });
+    expect(host.querySelector(".t-also")?.textContent?.trim()).toBe("Two versions: open to choose");
+    await openSheet();
+    const strip = need(document.querySelector(".tb-surface"), "strip");
+    expect([...strip.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Choose a version"]);
+    await act(async () => { need(button(/^Choose a version$/), "Choose a version").click(); });
+    await tick();
+    await act(async () => { need(document.querySelector<HTMLButtonElement>('button[aria-label="Keep this version: From Notes"]'), "Keep").click(); });
+    expect(sent("surface.choose")).toEqual([{ id: "obj_abcd1", rev: 3, pick: 1 }]);
+    expect(document.querySelector(".mini-sheet")).not.toBeNull();
+    await state(linked("Plan\nfrom the note", 4, 3));
+    expect(saved().tasks[0]).toMatchObject({ notes: "first line" });
+    await act(async () => { need(button(/^Close$/), "Close").click(); });
+    await tick();
+    expect(saved().tasks[0]).toMatchObject({ title: "Plan", notes: "from the note" });
+  });
+
+  it("a card that grew too long tells the shell and says so in its sheet; one behind a longer note says why", async () => {
+    sdk.kv.set(KEY, { v: 1, seq: 1, createdAt: 1, tasks: [card({ notes: "x".repeat(4001) })], comments: [] } satisfies PersonalState);
+    await open();
+    await state(linked("Plan\nfirst line"));
+    expect(sent("surface.long")).toEqual([{ id: "obj_abcd1", long: true }]);
+    expect(sent("surface.edit")).toEqual([]);
+    await openSheet();
+    expect(document.querySelector(".tb-surface-warn")?.textContent).toMatch(/^Too long to share \(4,000 characters at most\)/);
+  });
+
+  it("a card that was gone before the board opened is unlinked after a moment", async () => {
+    sdk.kv.set(KEY, { v: 1, seq: 1, createdAt: 1, tasks: [], comments: [] } satisfies PersonalState);
+    await open();
+    await state(linked("Plan\nfirst line"));
+    expect(sent("surface.unlink")).toEqual([]);
+    await vi.waitFor(() => expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]), { timeout: 4500 });
   });
 
   it("'Make a separate copy' breaks the link and leaves every text as it is", async () => {
@@ -302,7 +340,7 @@ describe("One surface on the Team board", () => {
     await open("acct/ws_team");
     await state({ on: true, objects: [] });
     const answer = await need(sdk.handlers.get("surface.take"), "take")({ id: "obj_new01", text: "Plan" });
-    expect(answer).toEqual({ refused: "This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one." });
+    expect(answer).toEqual({ refused: "This is your team's board, and a linked card stays on this device. Only your personal board, in a personal workspace, can hold one." });
     expect(document.body.textContent).not.toContain("Put this note on your board?");
   });
 

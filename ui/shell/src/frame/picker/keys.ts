@@ -1,0 +1,32 @@
+// Small keyboard pieces the launcher's parts share.
+import { createContext } from "preact";
+import { useContext, useEffect, useRef } from "preact/hooks";
+import { platformKind } from "@mini/kit";
+import { shortcutMatches } from "@mini/types/topbar";
+
+export const onMac = (): boolean => platformKind() === "mac";
+export const keyIs = (chord: string, e: KeyboardEvent): boolean => shortcutMatches(chord, e, onMac());
+
+/** An input method is choosing text with this press. WebKit ends one with a Return that only `keyCode` 229 gives away. */
+export const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
+
+/** What Escape closes first: the last layer that opened (the Actions menu, a form, a place) before the launcher itself. */
+export type Layers = (() => void)[];
+export const LayersContext = createContext<{ current: Layers }>({ current: [] });
+export function useLayer(onEscape: () => void): void {
+  const layers = useContext(LayersContext);
+  const fn = useRef(onEscape);
+  fn.current = onEscape;
+  useEffect(() => {
+    const layer = () => fn.current();
+    layers.current.push(layer);
+    return () => { layers.current = layers.current.filter((x) => x !== layer); };
+  }, [layers]);
+}
+
+/** The next option for an arrow key in a list, or in a grid of `cols` columns; null for a key that moves nothing. */
+export function moveBy(key: string, at: number, count: number, cols = 1): number | null {
+  const to = key === "ArrowDown" ? at + cols : key === "ArrowUp" ? at - cols : cols > 1 && key === "ArrowRight" ? at + 1 : cols > 1 && key === "ArrowLeft" ? at - 1 : null;
+  if (to === null || !count) return null;
+  return Math.max(0, Math.min(count - 1, to));
+}

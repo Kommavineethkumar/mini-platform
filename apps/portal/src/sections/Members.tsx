@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
@@ -11,6 +11,7 @@ import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordRe
 import { AccessReviews } from "./AccessReviews";
 import type { Invite, InviteCreated, Member } from "../types";
 import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
+import { Arrive, Panel, TableRows } from "../moves";
 
 /** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
 const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
@@ -37,6 +38,10 @@ export function Members() {
   // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
+  const box = useRef<HTMLDivElement>(null);
+  const setBox = useCallback((el: HTMLDivElement | null) => { box.current = el; boxRef(el); }, [boxRef]);
+  // The page buttons follow the table when a row leaves it.
+  const underTable = { box, selector: ".portal-pager" };
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -119,7 +124,8 @@ export function Members() {
   };
   // The request can fail before supplying a page, but the previous cursor is still known.
   const nextCursor = page?.nextCursor;
-  const pager = (page?.paged || cursors.length > 0) ? <section aria-label="Member pages" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-2)" }}>
+  // One page needs no pager: it shows once there is a page to go to.
+  const pager = (nextCursor || cursors.length > 0) ? <section class="portal-pager" aria-label="Member pages" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-2)" }}>
     <Button disabled={!cursors.length} onClick={() => setBreadcrumbs({ filter, cursors: cursors.slice(0, -1) })}>Previous page</Button>
     <span role="status">Page {cursors.length + 1}</span>
     <Button disabled={!nextCursor || list.loading} onClick={() => {
@@ -152,7 +158,7 @@ export function Members() {
   };
 
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
-    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
@@ -207,16 +213,16 @@ export function Members() {
         </>}
       </div>
       {tab === "active" && roleHelp && (
-        <dl class="portal-rolehelp" aria-label="What each role can do">
+        <Arrive><dl class="portal-rolehelp" aria-label="What each role can do">
           {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
-        </dl>
+        </dl></Arrive>
       )}
 
-      <div ref={boxRef} class={narrow ? "portal-stacked" : undefined} style={{ minWidth: 0 }}>
+      <Panel shows={tab} box={setBox} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <Table rows={rows} label="Members" columns={narrow ? [
+            <TableRows key="active" keys={rows.map((m) => m.userId)} under={underTable}><Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
@@ -228,17 +234,17 @@ export function Members() {
                 </div>) },
             ] : [
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
-              { key: "role", title: "Role", width: 170, render: roleCell },
-              { key: "status", title: "Status", width: 130, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
-            ]} />
+              { key: "role", title: "Role", width: 140, render: roleCell },
+              { key: "status", title: "Status", width: 100, render: (m) => <StatusPill status={m.status} /> },
+              ...(manage ? [{ key: "act", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: actions }] : []),
+            ]} /></TableRows>
           )}
         </Async>
       ) : tab === "removed" && manage ? (
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" keys={rowsR.map((m) => m.userId)} under={underTable}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
@@ -252,14 +258,14 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} /> },
               { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
               { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
-              { key: "act", title: "", width: 110, align: "right", render: restoreButton },
-            ]} /></>
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 110, align: "right", render: restoreButton },
+            ]} /></TableRows></>
           )}
         </Async>
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
-            <Table rows={rowsI} label="Invitations" columns={narrow ? [
+            <TableRows key="invited" keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>
@@ -275,13 +281,13 @@ export function Members() {
               { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
               { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: revokeButton },
-            ]} />
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
+            ]} /></TableRows>
           )}
         </Async>
       )}
       {(tab === "active" || removedTab) && pager}
-      </div>
+      </Panel>
 
       {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
@@ -296,7 +302,7 @@ const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 da
 export function CodeRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-      <span class="muted" style={{ width: 80, fontSize: "var(--fs-sm)" }}>{label}</span>
+      <span class="muted" style={{ flex: "none", minWidth: 80, whiteSpace: "nowrap", fontSize: "var(--fs-sm)" }}>{label}</span>
       <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} />
     </div>
   );
@@ -718,11 +724,11 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button kind="ghost" disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       {resuming}
       <div>
         <label class="lbl" for="invite-emails">People</label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
           {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}>×</button></span>)}
           <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onCompositionStart={() => { if (isCurrent() && !running.current) composingRecipient.current = true; }}

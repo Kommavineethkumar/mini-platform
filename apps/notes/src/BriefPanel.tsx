@@ -2,7 +2,7 @@
 // else is editing, and a panel to compare and recover drafts kept when a write could not land. Everything here is
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom, formatShortcut } from "@mini/kit";
 import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, splitSections, BriefShareRefused, type BriefArrangement, type BriefPublisher, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
 export interface BriefPanelProps {
@@ -414,9 +414,9 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         </section>
       ) : null}
 
-      {!room && !error ? <p class="muted" role="status"><Spinner /> Opening the brief…</p> : null}
+      {!room && !error ? <p class="muted" role="status"><Spinner color="currentColor" /> Opening the brief…</p> : null}
       {accessEnded && <p class="brief-note" role="status">This brief is no longer available here.</p>}
-      {room && state.status === "loading" && <p class="muted" role="status"><Spinner /> Opening the brief…</p>}
+      {room && state.status === "loading" && <p class="muted" role="status"><Spinner color="currentColor" /> Opening the brief…</p>}
       {roomReadable && !displayedSections.length ? (state.status === "offline"
         ? <p class="brief-note" role="status">No sections are available offline. Reconnect to check the brief.</p>
         : <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} />) : null}
@@ -441,7 +441,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">
-                    <Button size="sm" kind="primary" disabled={busy || unfinished} onClick={() => void save()} title="Ctrl/⌘+Enter">{deletedEdit ? "Keep local draft" : "Save"}</Button>
+                    <Button size="sm" kind="primary" disabled={busy || unfinished} onClick={() => void save()} title={formatShortcut("Mod+Enter")}>{deletedEdit ? "Keep local draft" : "Save"}</Button>
                     <Button size="sm" disabled={busy || unfinished} onClick={() => { if (!closed.current && !savingEdit.current && !composition.current) stopEdit(); }} title="Escape">Cancel</Button>
                   </div>
                 </div>
@@ -451,7 +451,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
                   onFocus={() => setSel(s.id)}>
                   <h3>{s.heading || <span class="muted">Untitled section</span>}</h3>
                   {editing.length ? <p class="brief-editing">{names(editing)} {editing.length === 1 ? "is" : "are"} editing</p> : null}
-                  <p class="brief-body">{s.body}</p>
+                  <p class="brief-body">{s.body || <span class="muted">No text yet</span>}</p>
                   {!readOnly ? (
                     <div class="brief-actions">
                       <Button size="sm" disabled={!!edit || busy} onClick={() => startEdit(s)} label={`Edit ${s.heading || "section"}`}>Edit</Button>
@@ -464,7 +464,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
           );
         })}
       </ul>
-      {room && !readOnly ? <Button size="sm" icon="plus" disabled={!!edit || busy} onClick={() => void add()}>Add section</Button> : null}
+      {room && !readOnly ? <Button size="sm" icon="plus" class={`brief-add${displayedSections.length ? "" : " first"}`} disabled={!!edit || busy} onClick={() => void add()}>Add section</Button> : null}
 
       {review ? (
         <Dialog alert title="Delete this shared section?" sub={review.section.heading || "Untitled section"}

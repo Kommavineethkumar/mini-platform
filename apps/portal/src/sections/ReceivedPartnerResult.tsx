@@ -10,7 +10,7 @@ const KEEP_CHANGE_DRAFT = "Your unsent change request is still here. Cancel it b
 
 function ReadOnlyArtifact({ artifact, version }: { artifact: api.OpenedPartnerResult["artifact"]; version: "Original" | "Revised" }) {
   return <section aria-label={`${version} attached artifact: ${artifact.title}`}
-    style={{ maxHeight: "32rem", overflow: "auto", marginBlock: "1em" }}>
+    style={{ maxHeight: "32rem", overflow: "auto", marginBlock: "var(--sp-35)" }}>
     <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>{artifact.content}</pre>
   </section>;
 }

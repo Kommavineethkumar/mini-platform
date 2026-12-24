@@ -723,6 +723,27 @@ it("waits for the Reader password composition before submitting", async () => {
   }
 });
 
+it("ties what is wrong with a PDF password to its field, and says a wrong one", async () => {
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...before, status: "password", name: "plan.pdf", passwordRetry: false }; reader.observe(149); });
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]'));
+    const why = () => document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(why()).toBe("plan.pdf is password protected.");
+    expect(field.hasAttribute("aria-invalid")).toBe(false);
+    const alert = must(field.form?.querySelector('[role="alert"]'));
+    expect(alert.textContent).toBe("");
+    await act(() => { reader.state = { ...reader.state, passwordRetry: true }; reader.observe(148); });
+    expect(alert.isConnected && alert.textContent).toBe(" That password was not right.");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(why()).toContain("not right");
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
+it("heads the page view with the document's title", () => {
+  expect(host.querySelector("main h1")?.textContent).toBe(session().state.title);
+});
+
 it.each(["submit", "cancel"] as const)("retires the old Reader password form when another PDF opens (%s)", async action => {
   const reader = session(), before = reader.state;
   const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);
@@ -1996,6 +2017,8 @@ it("discloses the limit when Reader Find can only step through the first matches
   });
   const count = () => host.querySelector(".findbar .count")?.textContent;
   await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  // The count shows a moment before the effect that starts a new search at its first match; a step must come after both.
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Enter", bubbles: true, cancelable: true, shiftKey,
   }));

@@ -5,7 +5,9 @@ import { Async, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, ru
 import { can, canOpenSection } from "../perms";
 import { useSession } from "../session";
 import { bare } from "../util";
+import { osName } from "../adminWords";
 import type { Device } from "../types";
+import { Rows, TableRows } from "../moves";
 
 export function Devices() {
   const s = useSession();
@@ -75,48 +77,46 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
 
   return (
     <Page>
-      <PageHead title="Devices" count={visible.data ? all.length : undefined} sub={visible.data ? `${waiting.length} waiting` : s.org.name}
+      <PageHead title="Devices" count={visible.data ? all.length : undefined} sub={visible.data ? (waiting.length ? `${waiting.length} waiting for approval` : "No devices are waiting.") : res.loading ? <span role="status">Checking device approvals…</span> : s.org.name}
         more={[{ label: "Open device policy", icon: "shield", onClick: () => s.go("policies", { area: "devices" }) }]} />
       {!manage && <Note icon="lock">Only owners and admins can approve or revoke devices.</Note>}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 26, alignItems: "start" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
-          {visible.data && findable && <SearchBox value={q} onInput={setQ} placeholder="Find a device" />}
-          {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
-          <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."} />}>
-            {() => (
-              <Table rows={rows} columns={[
-                { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
-                { key: "o", title: "Owner", render: owner },
-                { key: "os", title: "OS", render: (d) => d.os },
-                { key: "v", title: "Mini", width: 80, render: (d) => <span class="mono">{d.miniVersion}</span> },
-                { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
-                { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
-                ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
-              ]} />
-            )}
-          </Async>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
-          <div>
-            <div style={{ fontWeight: 650, fontSize: textPx(13.5), marginBottom: "var(--sp-2)" }}>Waiting for approval</div>
-            {res.loading ? <p role="status">Checking device approvals…</p>
-              : res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
+      {/* What needs a decision sits above the list, and only while something does. */}
+      {!res.loading && (res.error || waiting.length > 0) && (
+        <section aria-label="Waiting for approval" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>Waiting for approval</h3>
+            {res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
                 <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
               </div>
-              : waiting.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No devices are waiting.</div> : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+              : (
+              <Rows as="div" keys={waiting.map((d) => d.id)} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 {waiting.map((d) => (
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
-                    <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: textPx(11.5) }}>{owner(d)} · {d.os}</div></div>
+                    <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: textPx(11.5) }}>{owner(d)} · {osName(d.os)}</div></div>
                     {manage && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}
-              </div>
+              </Rows>
             )}
-          </div>
-        </div>
+        </section>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
+        {visible.data && findable && <SearchBox value={q} onInput={setQ} placeholder="Find a device" />}
+        {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
+        <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."} />}>
+          {() => (
+            <TableRows keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={[
+              { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
+              { key: "o", title: "Owner", render: owner },
+              { key: "os", title: "OS", render: (d) => osName(d.os) },
+              { key: "v", title: "Mini", width: 110, render: (d) => <span class="num">{d.miniVersion}</span> },
+              { key: "s", title: "Status", width: 110, render: (d) => <StatusPill status={d.status} /> },
+              { key: "seen", title: "Last seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
+              ...(seesAudit ? [{ key: "audit", title: <span class="sr-only">Audit log</span>, width: 100, align: "right" as const, render: auditLink }] : []),
+              ...(manage ? [{ key: "a", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
+            ]} /></TableRows>
+          )}
+        </Async>
       </div>
     </Page>
   );

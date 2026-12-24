@@ -7,6 +7,8 @@ export type CursorStyle = "block" | "bar" | "underline";
 export type RendererPref = "auto" | "webgl" | "dom";
 
 export interface TermSettings {
+  /** Put the screen and new output where a screen reader can read them (xterm draws on a canvas, which it cannot). */
+  screenReader: boolean;
   /** Extra font family tried before the platform defaults ("" = platform defaults only). */
   fontFamily: string;
   fontSize: number;
@@ -32,6 +34,20 @@ export interface TermSettings {
   labsCopilot: boolean;
   /** Labs: Drop files to paste paths. A file dropped on a terminal pastes its path at the prompt, quoted for the shell (never its contents, never Enter). */
   labsTermDrop: boolean;
+  /** Labs: Commands in this session. A list of what was run here, to go back to, copy, or turn into a snippet or steps. In memory only. */
+  labsCommandList: boolean;
+  /** Labs: Keep the command in sight. A pinned line names the command whose output the pane is scrolled back in. */
+  labsStickyCommand: boolean;
+  /** Labs: Errors you can open. When a command fails, the files and lines its output names can be opened from a list. */
+  labsOpenErrors: boolean;
+  /** Labs: Open what just started. A running command that prints a web address on this computer gets a button that opens it. */
+  labsLocalSite: boolean;
+  /** Labs: Only the lines that match. A command's output is read through a filter, without running it again. */
+  labsOutputFilter: boolean;
+  /** Labs: Cover secrets on screen. Values that look like keys, tokens or passwords are covered in the terminal until they are pressed. */
+  labsCoverSecrets: boolean;
+  /** Labs: Project set-ups (setups.ts, setupsLab.tsx). */
+  labsSetups: boolean;
   /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
   shellIntegration: boolean;
   /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
@@ -52,6 +68,7 @@ export const SCROLLBACK_MAX = 100_000;
 export const LINE_HEIGHT = 1.2;
 
 export const DEFAULTS: TermSettings = {
+  screenReader: false,
   fontFamily: "",
   fontSize: 13,
   cursorStyle: "block",
@@ -68,6 +85,13 @@ export const DEFAULTS: TermSettings = {
   commandMarks: true,
   labsCopilot: false,
   labsTermDrop: false,
+  labsCommandList: false,
+  labsStickyCommand: false,
+  labsOpenErrors: false,
+  labsLocalSite: false,
+  labsOutputFilter: false,
+  labsCoverSecrets: false,
+  labsSetups: false,
   shellIntegration: true,
   agentDetect: true,
   agentNotifyWaiting: true,
@@ -145,6 +169,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
   const r = raw ?? {};
   const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (typeof v === "string" && (ok as readonly string[]).includes(v) ? (v as T) : d);
   return {
+    screenReader: typeof r.screenReader === "boolean" ? r.screenReader : DEFAULTS.screenReader,
     fontFamily: typeof r.fontFamily === "string" ? r.fontFamily.slice(0, 200) : DEFAULTS.fontFamily,
     fontSize: isNum(r.fontSize) ? clampFont(r.fontSize) : DEFAULTS.fontSize,
     cursorStyle: pick(r.cursorStyle, ["block", "bar", "underline"] as const, DEFAULTS.cursorStyle),
@@ -161,6 +186,13 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,
+    labsCommandList: typeof r.labsCommandList === "boolean" ? r.labsCommandList : DEFAULTS.labsCommandList,
+    labsStickyCommand: typeof r.labsStickyCommand === "boolean" ? r.labsStickyCommand : DEFAULTS.labsStickyCommand,
+    labsLocalSite: typeof r.labsLocalSite === "boolean" ? r.labsLocalSite : DEFAULTS.labsLocalSite,
+    labsOutputFilter: typeof r.labsOutputFilter === "boolean" ? r.labsOutputFilter : DEFAULTS.labsOutputFilter,
+    labsCoverSecrets: typeof r.labsCoverSecrets === "boolean" ? r.labsCoverSecrets : DEFAULTS.labsCoverSecrets,
+    labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
+    labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,
@@ -172,6 +204,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
 /** The xterm options that follow from the settings (everything that can change on a live terminal). */
 export function xtermOptions(s: TermSettings, os: OsKind) {
   return {
+    screenReaderMode: s.screenReader,
     fontFamily: fontStack(s.fontFamily, os),
     fontSize: s.fontSize,
     lineHeight: LINE_HEIGHT,

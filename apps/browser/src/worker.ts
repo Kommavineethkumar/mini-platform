@@ -15,6 +15,7 @@ import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { recentPagesWidget, tabsWidget } from "./widgets";
+import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 
 interface Ctx {
@@ -339,6 +340,22 @@ export default {
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
+  },
+
+  /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */
+  async "browser.launcher.tabs.v1"(_input: unknown, ctx: Ctx) {
+    return tabsScreen(await readExportTabs(ctx).catch(() => get<TabsState>(ctx, KV.tabs)));
+  },
+
+  /**
+   * "Search bookmarks and history" in Mini's launcher. The manifest marks it as reading sealed content, as history search is, and
+   * a bookmark made in a private tab is only for the person, as in `browser.bookmarks.list.v1`.
+   */
+  async "browser.launcher.pages.v1"(input: { query?: unknown } | undefined, ctx: Ctx) {
+    const query = typeof input?.query === "string" ? input.query.trim() : "";
+    const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
+    const mine = seesPrivateBookmarks(ctx);
+    return pagesScreen((bookmarks?.items ?? []).filter((b) => mine || !b.private), searchHistory(history ?? [], query, 200), query);
   },
 
   async "browser.history.search.v1"(input: { q?: string; limit?: number; since?: unknown; until?: unknown } | undefined, ctx: Ctx) {

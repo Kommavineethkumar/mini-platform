@@ -593,7 +593,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           title="No sessions yet"
           sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to open one. To name it, type a title above first."}
           action={rs.readOnly ? undefined : (
-            <ul class="kinds-guide" aria-label="Kinds of session">
+            // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+            <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
                   else a plain default one. */}
               {KINDS.map((k) => (

@@ -10,6 +10,7 @@
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
 import type { RepairProblem } from "./prompt";
 
@@ -84,8 +85,9 @@ export function readCatalog(listed: readonly ListedAction[] | undefined): Catalo
 /**
  * The catalog as the planner reads it: how `mini.use` is called, then one line per action, the ones whose words match
  * the person's request first, cut to `CATALOG_TOKEN_BUDGET`. Empty when there is nothing to offer, so nothing is added.
+ * With `matchingOnly` (a change to an app) only the actions the request's words name are listed, so most changes get none.
  */
-export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string): string {
+export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string, matchingOnly = false): string {
   if (!catalog || catalog.length === 0) return "";
   const words = new Set(ask.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
   const score = (a: CatalogAction) => {
@@ -97,7 +99,8 @@ export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: 
   const ranked = catalog.map((a, i) => ({ a, i, s: score(a) })).sort((x, y) => y.s - x.s || x.i - y.i);
   const lines: string[] = [];
   let used = bytes(CATALOG_INTRO) + bytes(CATALOG_OUTRO);
-  for (const { a } of ranked) {
+  for (const { a, s } of ranked) {
+    if (matchingOnly && s === 0) break;
     if (lines.length >= CATALOG_MAX_ACTIONS) break;
     const line = catalogLine(a);
     if (Math.ceil((used + bytes(line) + 1) / 3) > CATALOG_TOKEN_BUDGET) break;
@@ -111,7 +114,7 @@ const CATALOG_INTRO =
   "OTHER APPS ON THIS MINI (the app may read from these, and only these; this replaces \"other apps' data\" under \"Not there\"). Use one only when the request is about what the person already keeps there.";
 const CATALOG_OUTRO = [
   'How it is called: const out = await mini.use("<id>", { ...input }); the id is written as plain text in quotes, never built from variables. It only reads; nothing here can change another app.',
-  "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, the other app is not installed, or this is Builder's preview, where it always fails), show the empty state with one line saying what would show there. Never invent sample data in its place.",
+  "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, or the other app is not installed), show the empty state with one line saying what would show there. Builder's preview answers with a sample answer the page brings for the id; the app itself never invents data.",
   "In the brief's MINI line write each id used, the input sent and the fields read from the answer.",
 ].join("\n");
 
@@ -144,7 +147,7 @@ export function usedActions(html: string): UsedActions {
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
     const type = scriptType(script[1] ?? "");
-    if (type && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
+    if (type && !isPagelessType(type) && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
     const body = script[2] ?? "";
     for (const m of body.matchAll(USE_RE)) {
       const rest = body.slice(m.index + m[0].length);
@@ -286,6 +289,9 @@ function inputFields(schema: unknown): string[] {
     .map(([name, s]) => `${oneLine(name, 30)}${required.includes(name) ? "*" : ""} ${oneLine(typeName(s), 60)}`);
 }
 
+/** A field's own words, when they are short enough to stand beside its name: `updatedAt (ms time)`. */
+const hint = (s: unknown): string => (isObject(s) && typeof s.description === "string" && s.description.length <= 40 ? ` (${oneLine(s.description, 40)})` : "");
+
 /** An output schema as a shape the model can read fields from: `{notes: [{id, title}], total}`. Two levels deep. */
 function shape(schema: unknown, depth: number): string {
   if (!isObject(schema)) return "";
@@ -299,7 +305,7 @@ function shape(schema: unknown, depth: number): string {
     .slice(0, 10)
     .map(([name, s]) => {
       const inner = depth < 2 ? shape(s, depth + 1) : "";
-      return inner ? `${oneLine(name, 30)}: ${inner}` : oneLine(name, 30);
+      return inner ? `${oneLine(name, 30)}: ${inner}` : `${oneLine(name, 30)}${hint(s)}`;
     });
   return `{${keys.join(", ")}}`;
 }

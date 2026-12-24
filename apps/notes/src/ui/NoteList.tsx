@@ -3,16 +3,18 @@
 // Four pieces rather than one component: test/pointParts.test.ts reads App.tsx for the regions the part map names
 // (`note-list`, `note-list/header`, `note-list/items`), so the three elements that carry those marks stay in App.tsx and
 // these are what goes inside and between them. Every piece takes the same `NoteListProps`.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
+import { walkRows } from "../shelf/ShelfRail";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
@@ -37,8 +39,12 @@ export interface NoteListProps {
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
+  lastRow: Ref<{ id: string; at: number; trash: boolean }>;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
+  /** A note for today (labs): the way into it. */
+  todayRow?: ComponentChildren;
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
@@ -49,8 +55,8 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
       <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
-    {/* Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    <IconButton key="sort" icon="filter" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
+    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
+    <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
     <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
     </>
   );
@@ -69,7 +75,7 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   // The most-used tags show; "+N more" opens the rest in place.
   const [allTags, setAllTags] = useState(false);
   const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
@@ -87,6 +93,7 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, 
   const quickShown = (["pinned", "tasks"] as const).filter((q) => quick === q || quickCount[q] > 0);
   return (
     <>
+      {!inTrash && todayRow}
       {!inTrash && !railOn && kinds.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the tag filters below; a fieldset would restyle the chips
         <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">
@@ -137,11 +144,24 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, 
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, pickRow }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, pickRow, lastRow, sortBy }: NoteListProps) {
+  // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
+  const byTitle = !inTrash && !query.trim() && sortBy() === "title";
+  // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
+  const [, redraw] = useState(0);
+  const on = (id: string) => { if (lastRow.current.id !== id) { lastRow.current = { ...lastRow.current, id }; redraw((n) => n + 1); } };
+  const openId = sel.kind === "note" || sel.kind === "trash" ? sel.id : undefined;
+  const opened = useRef(openId);
+  if (opened.current !== openId) { opened.current = openId; if (openId) lastRow.current = { ...lastRow.current, id: openId }; }
+  const ids = sections.flatMap((s) => s.items.map((n) => n.id));
+  const last = lastRow.current;
+  const found = ids.indexOf(last.id);
+  const stopAt = found >= 0 ? found : openId && ids.includes(openId) ? ids.indexOf(openId) : last.trash === inTrash ? Math.min(last.at, ids.length - 1) : 0;
+  if (ids.length) lastRow.current = { id: last.id, at: stopAt, trash: inTrash };
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
-        <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+        <Waiting class="skel skel-rows" role="status" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</Waiting>
       ) : inTrash && shown.length === 0 ? (
         <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
@@ -157,12 +177,16 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : shown.length === 0 && tag && !error && !listError ? (
         <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
       ) : (
-        sections.map((s) => (
-          <div key={s.label || "all"}>
-            {s.label && <div class="sec">{s.label}</div>}
-            {s.items.map((n) => (
-              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
-            ))}
+        sections.map((s, i) => (
+          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
+          <div key={s.label || "all"} onKeyDown={(e) => walkRows(e, e.currentTarget.closest(".scroll"), "button.item:not([data-exit])")}
+            onFocusIn={(e) => { const id = (e.target as HTMLElement).dataset.row; if (id) on(id); }}>
+            {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}><span>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
+            <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
+              {s.items.map((n) => (
+                <li key={n.id}><NoteRow note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} /></li>
+              ))}
+            </ul>
           </div>
         ))
       )}

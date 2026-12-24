@@ -8,7 +8,7 @@ import { blockedByServer, openBlockers } from "./triage";
 
 export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
   const kind = assigneeKind(task);
-  if (!kind) return <span class="no-assignee" style={{ width: size, height: size }} title="Unassigned" aria-label="Unassigned" />;
+  if (!kind) return <span class="no-assignee" style={{ width: size, height: size }} title="Unassigned" aria-hidden="true" />;
   if (kind !== "user") return <span class="agent-av" style={{ width: size, height: size }} title={`${kind === "bot" ? "Bot" : "Agent"}: ${assigneeName(task)}`} aria-hidden="true"><Icon name="agent" size={Math.round(size * 0.6)} /></span>;
   return <Avatar name={assigneeName(task)} size={size} />;
 }
@@ -24,7 +24,7 @@ export function BlockedPill({ task }: { task: Pick<Task, "blocked" | "blockedBy"
   const open = openBlockers(task);
   // names what it waits on, so "why can't this start?" is answered on the card itself (hidden blockers stay unnamed)
   const why = open.length ? `Waiting on: ${open.map((b) => b.title).join(", ")}` : "Waiting on work you cannot see";
-  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock">{open.length === 1 ? `Blocked by ${clip(open[0]!.title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</Pill></span>;
+  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock"><span class="ell">{open.length === 1 ? `Blocked by ${clip(open[0]!.title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</span></Pill></span>;
 }
 
 /** "High risk" on a card, and where its approval stands. Low and medium risk draw nothing: only the exception is worth a pill. */
@@ -50,7 +50,7 @@ export function WorkPill({ work }: { work: TaskWork }) {
 /** The milestone a task belongs to, small and quiet. */
 export function MilestoneBadge({ title }: { title: string | null | undefined }) {
   if (!title) return null;
-  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell">{title}</span></span>;
+  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell"><span class="sr-only">Milestone </span>{title}</span></span>;
 }
 
 export function botRunLabel(status: string): string {
@@ -138,11 +138,20 @@ export function BotRun({ taskId }: { taskId: string }) {
 
 /** Done out of total, with a thin bar. The bar grows with `transform`, never with layout. */
 export function ProgressMark({ done, total }: { done: number; total: number }) {
-  const frac = total > 0 ? Math.min(1, done / total) : 0;
+  if (total <= 0) return <span class="ms-prog muted">No tasks yet</span>;
+  const frac = Math.min(1, done / total);
   return (
     <span class="ms-prog" role="img" aria-label={`${done} of ${total} tasks done`}>
       <span class="num">{done}/{total}</span>
       <span class="ms-bar" aria-hidden="true"><i style={{ transform: `scaleX(${frac})` }} /></span>
     </span>
   );
+}
+
+/** A mention's words with each `@{id}` as the person's name, never the raw id. */
+export function MentionText({ text, people }: { text: string; people: readonly { id: string; name: string }[] }) {
+  return <>{text.split(/(@\{[^}]+\})/).map((part, i) => {
+    const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
+    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : part;
+  })}</>;
 }

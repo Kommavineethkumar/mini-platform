@@ -11,6 +11,7 @@ import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
+import { Panel } from "../moves";
 
 export function Policies() {
   const s = useSession();
@@ -37,7 +38,7 @@ export function Policies() {
             </section>
           ))}
         </nav>
-        <div class="portal-policy-main">
+        <Panel shows={area} class="portal-policy-main">
           <label class="portal-policy-pick">
             <span class="lbl">Policy area</span>
             <select class="inp" value={area} onChange={(e) => setArea((e.target as HTMLSelectElement).value as PolicyArea)}>
@@ -56,7 +57,7 @@ export function Policies() {
               return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onMore={setMore} onChanged={async () => { await res.reload(); }} />;
             }}
           </Async>
-        </div>
+        </Panel>
       </div>
     </Page>
   );
@@ -235,7 +236,7 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled, hid
   if (f.kind === "tags") return <TagsEditor note={note} f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
-  else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "select") control = <Select ariaLabel={f.title} width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} disabled={disabled} />;
   else if (f.kind === "number") control = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
@@ -244,7 +245,7 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled, hid
       {f.unit && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.unit}</span>}
     </span>
   );
-  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
   else if (f.kind === "multi") control = (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 200 }}>
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
@@ -312,14 +313,14 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
       {rules.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
         <div style={{ overflow: "auto", marginTop: "var(--sp-2)" }}>
           <table class="tbl" aria-label="High-risk action rules">
-            <thead><tr><th>Action</th><th>Applies to</th><th>Decision</th><th>Goes to</th><th>SLA (min)</th><th /></tr></thead>
+            <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">SLA (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
             <tbody>
               {rules.map((r, i) => (
                 <tr key={i}>
                   <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
                   <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
-                  <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td><Select ariaLabel="Decision" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
+                  <td>{r.decision === "admin" ? <Select ariaLabel="Goes to" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
                   <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>

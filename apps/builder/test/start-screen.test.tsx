@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-// Start (build plan §2, phase U1): one question, one box, three examples, and the way back to the last draft.
+// Start (build plan §2, phase U1): one question, one box, starters for work, the open app first, and the way back to other work.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel, ModelStatus } from "../src/core/app/model";
 import { draftOf } from "../src/core/blueprints";
-import { STARTERS } from "../src/core/examples";
+import { HOME_STARTERS, WORK_STARTERS } from "../src/core/examples";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
 import { StartScreen, type StartScreenProps, hasRecentWork } from "../src/ui/StartScreen";
@@ -46,23 +46,51 @@ describe("StartScreen", () => {
   it("asks one question, with the box, its send button and the starters", async () => {
     await act(async () => { start(); });
     expect(root.querySelector("h1")?.textContent).toBe("What do you want to make?");
-    expect(box().placeholder).toBe("For example, a habit tracker with streaks and a weekly view");
+    expect(box().placeholder).toBe("For example, an equipment log that shows who has what and when it is due back");
     expect(button("Make it")).toBeTruthy();
-    const chips = [...root.querySelectorAll(".bd-start-chips button")].map((b) => b.textContent?.trim());
-    expect(chips).toEqual(STARTERS.map((x) => x.label));
-    expect(STARTERS.length).toBeGreaterThanOrEqual(5);
+    const cards = [...root.querySelectorAll(".bd-start-card")];
+    expect(cards.map((c) => c.querySelector(".bd-start-card-name")?.textContent)).toEqual(WORK_STARTERS.map((x) => x.label));
+    // Each card says what you would get, not only a name.
+    expect(cards.map((c) => c.querySelector(".bd-start-card-gives")?.textContent)).toEqual(WORK_STARTERS.map((x) => x.gives));
+    expect(cards).toHaveLength(6);
+    expect(button("Clear")).toBeUndefined();
     expect(root.textContent).not.toContain("Continue");
     expect(root.querySelector(".banner, [role=status]")).toBeNull();
   });
 
-  it("a chip fills the box and focuses it, and never sends", async () => {
+  it("a starter fills the box with its whole brief and focuses it, and never sends", async () => {
     let props!: StartScreenProps;
     await act(async () => { props = start(); });
-    const chip = [...root.querySelectorAll<HTMLButtonElement>(".bd-start-chips button")][1];
-    await act(async () => { chip.click(); });
-    expect(box().value).toBe(STARTERS[1].text);
+    const card = [...root.querySelectorAll<HTMLButtonElement>(".bd-start-card")][1];
+    await act(async () => { card.click(); });
+    expect(box().value).toBe(WORK_STARTERS[1].text);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Change any of it first, or make it as it is");
     expect(document.activeElement).toBe(box());
     expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("the starters are briefs for a real app: what it keeps, search or filter, editing, and nothing Mini cannot do", () => {
+    for (const { label, text } of WORK_STARTERS) {
+      expect(text, label).toMatch(/\bKeep each\b/);
+      expect(text, label).toMatch(/\b(search|filter)\b/);
+      expect(text, label).toMatch(/\bedit\b/);
+      expect(text, label).toMatch(/\b(widget|remind)\b/i);
+      // A workspace can keep an app's records together (docs/design/builder-team-data.md); Mini draws the way to turn it on, and
+      // there is no sign-in, no inviting and nothing only some people may do.
+      expect(text, label).not.toMatch(/\b(share|sync|sign in|invite|approve|only managers|private)\b/i);
+    }
+  });
+
+  it("keeps the ideas for home behind More ideas, shown in place", async () => {
+    await act(async () => { start(); });
+    expect(root.querySelector(".bd-start-chips")).toBeNull();
+    expect(button("More ideas")?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { click("More ideas"); });
+    expect([...root.querySelectorAll(".bd-start-chips button")].map((b) => b.textContent?.trim())).toEqual(HOME_STARTERS.map((x) => x.label));
+    await act(async () => { click("Shopping list"); });
+    expect(box().value).toBe(HOME_STARTERS[1].text);
+    await act(async () => { click("Fewer ideas"); });
+    expect(root.querySelector(".bd-start-chips")).toBeNull();
   });
 
   it("Enter sends the trimmed text; Shift+Enter does not send and keeps the newline", async () => {
@@ -94,6 +122,33 @@ describe("StartScreen", () => {
     await act(async () => { props = start({ recent: "Tally" }); });
     await act(async () => { click("Continue Tally"); });
     expect(props.onContinue).toHaveBeenCalledOnce();
+  });
+
+  it("puts the open app first as a card marked Open now, in place of Continue; pressing it goes on with it", async () => {
+    const onOpenApp = vi.fn();
+    const kept = (id: string, name: string, updatedAt: number) => ({ id, name, blueprint: "focus", updatedAt });
+    let props!: StartScreenProps;
+    await act(async () => { props = start({ recent: "Tally", openId: "b", onOpenApp, apps: [kept("a", "Chores", 3), kept("b", "Tally", 2), kept("c", "Leave", 1)] }); });
+    const cards = [...root.querySelectorAll(".bd-app")];
+    expect(cards.map((c) => c.querySelector(".bd-app-name")?.textContent)).toEqual(["Tally", "Chores", "Leave"]);
+    expect(cards.map((c) => c.textContent?.includes("Open now"))).toEqual([true, false, false]);
+    expect(button("Continue Tally")).toBeUndefined();
+    await act(async () => { cards[0].querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
+    expect(props.onContinue).toHaveBeenCalledOnce();
+    expect(onOpenApp).not.toHaveBeenCalled();
+    await act(async () => { cards[1].querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
+    expect(onOpenApp).toHaveBeenCalledWith("a");
+  });
+
+  it("the first time, one quiet line stands where the apps will be, with no heading over it", async () => {
+    await act(async () => { start({ apps: [] }); });
+    expect(root.querySelector("#bd-apps-h")).toBeNull();
+    expect(root.textContent).toContain("Apps you make are kept here");
+  });
+
+  it("still says why an app could not be opened when none are kept", async () => {
+    await act(async () => { start({ apps: [], notice: "This project could not be found." }); });
+    expect(root.textContent).toContain("This project could not be found.");
   });
 
   it("without a model: says so and opens Settings › Models", async () => {
@@ -169,6 +224,26 @@ describe("App with Start", () => {
     expect(root.textContent).toContain("Builder needs a model to write apps.");
     await act(async () => { click("Choose a model"); });
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "models" } });
+  });
+
+  it("without a model, Make it keeps the words and makes no empty app; coming back with a model takes the notice away", async () => {
+    let access: "none" | "ready" = "none";
+    const app = host({ model: { ...model({ access: "none" }), catalog: async () => ({ access }) }, openView: vi.fn() });
+    const create = vi.spyOn(app.store, "create");
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: app }), root); });
+    await settle();
+    await type("A habit tracker");
+    await key({ key: "Enter" });
+    await settle();
+    expect(create).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
+    expect(document.activeElement).toBe(button("Choose a model"));
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Choose a model first. Your words stay here.");
+    access = "ready";
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(root.textContent).not.toContain("Builder needs a model");
+    expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
   });
 
   it("Open permissions opens Builder's page in the Library", async () => {

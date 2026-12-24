@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_MODES, CHAT_MODE_INFO, CHAT_PRESETS, chatModeOf, foldsWork, nextChatMode, runFoldsWork } from "../src/core/chat-mode";
+import { CHAT_MODES, CHAT_MODE_INFO, CHAT_PRESETS, chatModeOf, foldsWork, nextChatMode, runFoldsWork, runModeWords } from "../src/core/chat-mode";
 import { INTERACTION_MODES, type Mode } from "../src/core/types";
 
 describe("Chat, Work and Vibe are presets over the two settings a chat has", () => {
@@ -26,5 +26,11 @@ describe("Chat, Work and Vibe are presets over the two settings a chat has", () 
     expect(foldsWork(undefined)).toBe(false);
     expect(runFoldsWork({ mode: "read" })).toBe(true);
     expect(runFoldsWork({ mode: "read", interactionMode: "review" })).toBe(false);
+  });
+  it("names a finished run's mode in the menu's words, never the stored ids", () => {
+    expect(runModeWords({ mode: "ask" })).toBe("Work");
+    expect(runModeWords({ mode: "read", interactionMode: "act" })).toBe("Chat");
+    expect(runModeWords({ mode: "read", interactionMode: "plan" })).toBe("Plan, looks only");
+    expect(runModeWords({ mode: "ask", interactionMode: "review" })).toBe("Review, asks first");
   });
 });

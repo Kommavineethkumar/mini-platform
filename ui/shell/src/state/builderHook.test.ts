@@ -2,7 +2,7 @@
 // AK15: "Build one" opens the Builder app when it is installed and on; the stand-in dialog only when it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apps, layout } from "./store";
-import { BUILDER_APP, builderInstalled, builderRequest, closeBuilder, openBuilder, type BuilderPrefill } from "./builderHook";
+import { BUILDER_APP, builderInstalled, builderRequest, canNameApp, closeBuilder, nameAppInBuilder, openBuilder, type BuilderPrefill } from "./builderHook";
 
 const app = (id: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name: "Builder", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"] }] } }) as never;
 const PREFILL: BuilderPrefill = { app: "dev.mini.notes", appName: "Notes", action: "notes.search.v1", actionTitle: "Search notes", from: "suggestion" };
@@ -62,5 +62,23 @@ describe("openBuilder with a sentence (an app to build)", () => {
     expect(openBuilder(SENTENCE)).toBe("dialog");
     expect(builderRequest.value).toEqual(SENTENCE);
     expect(layout.value.items).toEqual([]);
+  });
+});
+
+describe("name and icon", () => {
+  const built = (o: object = {}) => ({ id: "com.acme.officeequipment-b836bf", source: "file", manifest: { publisher: { id: "acme" } }, ...o });
+  it("is offered for an app the Builder made, while the Builder is here", () => {
+    expect(canNameApp(built())).toBe(false);
+    apps.value = [app(BUILDER_APP)];
+    expect(canNameApp(built())).toBe(true);
+    expect(canNameApp(built({ id: "dev.mini.notes" }))).toBe(false);
+    expect(canNameApp(built({ source: "portal" }))).toBe(false);
+    expect(canNameApp(built({ manifest: { publisher: { id: "someone" } } }))).toBe(false);
+  });
+  it("opens the Builder on that app", () => {
+    expect(nameAppInBuilder("com.acme.x-b836bf")).toBe(false);
+    apps.value = [app(BUILDER_APP)];
+    expect(nameAppInBuilder("com.acme.x-b836bf")).toBe(true);
+    expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ nameApp: "com.acme.x-b836bf" });
   });
 });

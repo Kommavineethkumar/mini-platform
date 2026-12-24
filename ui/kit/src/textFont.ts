@@ -16,17 +16,26 @@ export const WEB_FONT_NAME = "Google Sans";
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
 export const DEFAULT_STACK = SYSTEM_STACK;
+/** Windows' own stack: Windows 11's interface font, then Windows 10's. Kept in step with `--sans` in windows.css (windows.test.ts). */
+export const WINDOWS_STACK = '"Segoe UI Variable Text", "Segoe UI", "Mini Windows Symbols", var(--cjk), system-ui, sans-serif';
+/** Linux: `--sans` in linux.css. Only `-webkit-system-font` is the desktop's interface font in WebKitGTK; there `system-ui` is
+ *  fontconfig's default sans, and "Segoe UI" is answered with a stand-in ahead of it. "Mini Emoji" is linux.css's colour emoji face. */
+export const LINUX_STACK = '"Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif';
+const WEB_FACES = '"Google Sans", "Product Sans"';
 /** The bundled face ahead of the system stack. Only this stack makes the page fetch the web font. */
-export const WEB_FONT_STACK = `"Google Sans", "Product Sans", ${SYSTEM_STACK}`;
+export const WEB_FONT_STACK = `${WEB_FACES}, ${SYSTEM_STACK}`;
 
 /**
  * Families offered when this device has them. A web view cannot list the installed fonts, so each of these is probed
  * ({@link fontInstalled}) and only the ones found are shown. Interface faces first, in the order they are listed.
  */
 export const FONT_FAMILIES: readonly string[] = [
-  "Inter", "Roboto", "Helvetica Neue", "Avenir Next", "Segoe UI", "Ubuntu", "Cantarell", "Noto Sans", "DejaVu Sans",
+  "Inter", "Roboto", "Helvetica Neue", "Avenir Next", "Segoe UI", "Ubuntu Sans", "Ubuntu", "Adwaita Sans", "Cantarell", "Noto Sans", "DejaVu Sans",
   "Atkinson Hyperlegible", "Arial", "Verdana", "Tahoma", "Trebuchet MS", "Georgia",
 ];
+
+/** Interface fonts of other systems, which fontconfig stands in for with the default sans. */
+const NOT_LINUX: readonly string[] = ["Helvetica Neue", "Avenir Next", "Segoe UI", "Tahoma", "Trebuchet MS", "Verdana"];
 
 /** The name the OS gives its interface font, where it has one name (Linux desktops each choose their own). */
 export function systemFontName(p: PlatformKind = platformKind()): string | null {
@@ -57,9 +66,11 @@ function stored(): TextFont | null {
 }
 
 /** The `--sans` value for a font, or null for the default (the token's own value then stands). */
-export function fontStackOf(font: TextFont): string | null {
-  if (font === "google") return WEB_FONT_STACK;
-  if (FONT_FAMILIES.includes(font)) return `"${font}", ${SYSTEM_STACK}`;
+export function fontStackOf(font: TextFont, p: PlatformKind = platformKind()): string | null {
+  const system = p === "linux" ? LINUX_STACK : p === "windows" ? WINDOWS_STACK : SYSTEM_STACK;
+  if (font === "google") return `${WEB_FACES}, ${system}`;
+  // DejaVu Sans has line-drawn emoji of its own, so the colour ones go ahead of it.
+  if (FONT_FAMILIES.includes(font)) return `${p === "linux" && font === "DejaVu Sans" ? '"Mini Emoji", ' : ""}"${font}", ${system}`;
   return null;
 }
 
@@ -105,10 +116,25 @@ function measurer(doc: Document | undefined): ((font: string) => number) | null 
  * fallback, against two fallbacks so a family that happens to match one of them is still found. False when it cannot
  * be measured.
  */
-export function fontInstalled(family: string, doc: Document | undefined = typeof document === "undefined" ? undefined : document): boolean {
+export function fontInstalled(family: string, doc: Document | undefined = typeof document === "undefined" ? undefined : document, p: PlatformKind = platformKind()): boolean {
   const width = measurer(doc);
   if (!width) return false;
+  // Linux answers Apple's and Microsoft's interface fonts with its own default sans when they are missing: that is no such font.
+  if (p === "linux" && NOT_LINUX.includes(family) && width(`"${family}", monospace`) === width("sans-serif")) return false;
   return ["monospace", "serif"].some((generic) => width(`"${family}", ${generic}`) !== width(generic));
+}
+
+/**
+ * The name of the font the Linux desktop is set to, when it is one of {@link FONT_FAMILIES}: the page cannot read the name, so a
+ * sample in `-webkit-system-font` is compared with the same sample in each. Null when none matches or it cannot be measured.
+ */
+export function desktopFontName(doc: Document | undefined = typeof document === "undefined" ? undefined : document, installed: (family: string) => boolean = (f) => fontInstalled(f, doc)): string | null {
+  const width = measurer(doc);
+  if (!width) return null;
+  // A second fallback tells an engine without the keyword (both samples then follow the fallback) from one that has it.
+  const own = width("-webkit-system-font, monospace");
+  if (own !== width("-webkit-system-font, serif")) return null;
+  return FONT_FAMILIES.find((f) => width(`"${f}", monospace`) === own && installed(f)) ?? null;
 }
 
 export interface FontOption { readonly value: TextFont; readonly label: string }
@@ -118,11 +144,11 @@ export interface FontOption { readonly value: TextFont; readonly label: string }
  * `current` is always listed, so a stored choice that is no longer installed still shows as selected. The system
  * font's own family is not listed twice.
  */
-export function fontOptions(current: TextFont = getTextFont(), installed: (family: string) => boolean = fontInstalled, p: PlatformKind = platformKind()): FontOption[] {
+export function fontOptions(current: TextFont = getTextFont(), installed: (family: string) => boolean = fontInstalled, p: PlatformKind = platformKind(), desktop: string | null = p === "linux" ? desktopFontName() : null): FontOption[] {
   const system = systemFontName(p);
   const families = FONT_FAMILIES.filter((f) => f !== system && (f === current || installed(f)));
   return [
-    { value: "default", label: system ? `${system} (Default)` : "System font (Default)" },
+    { value: "default", label: system ? `${system} (Default)` : desktop ? `${desktop} (Default)` : "System font (Default)" },
     { value: "google", label: WEB_FONT_NAME },
     ...families.map((f) => ({ value: f, label: f })),
   ];

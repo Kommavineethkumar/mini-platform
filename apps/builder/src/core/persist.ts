@@ -1,5 +1,6 @@
 // Named projects in storage.kv, with migration from blueprint drafts and an in-memory fallback.
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
+import { type AppMark, markOf, sameMark } from "./appIcon";
 import { revive } from "./edit";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
@@ -18,6 +19,8 @@ export interface ProjectInfo {
   createdAt?: number;
   /** The project this one was copied from with Try another way (core/another.ts), when it is a copy. */
   copyOf?: string;
+  /** What its icon is drawn from (core/appIcon.ts), once there is an app. Absent on apps kept before Builder noted it. */
+  mark?: AppMark;
 }
 const PROJECTS = "builder:projects:v2";
 const CURRENT = "builder:current";
@@ -213,8 +216,9 @@ export class Store {
     // typing in a file is one write per save instead of four. The cost: `updatedAt` (the list's order) is up to a minute coarse.
     const now = Date.now();
     const known = this.knownProject(id);
-    if (!known || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
-      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}) });
+    const mark = d.app ? markOf(d) : undefined;
+    if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(mark ? { mark } : {}) });
     }
 
     let payloadOk = true;
@@ -242,8 +246,8 @@ export class Store {
     await this.saves;
     return this.readProjects();
   }
-  async create(name: string, bp = DEFAULT_BLUEPRINT): Promise<Draft> {
-    const projectId = uniqueId();
+  /** A new project. With `projectId`, the one kept under that id starts again from nothing (an agent's draft being built). */
+  async create(name: string, bp = DEFAULT_BLUEPRINT, projectId: string = uniqueId()): Promise<Draft> {
     const draft = {
       ...draftOf(bp),
       projectId,
@@ -270,7 +274,17 @@ export class Store {
       const known = (await this.readProjects()).find((p) => p.id === id);
       const blueprint = known?.blueprint ?? (typeof next.blueprint === "string" ? next.blueprint : DEFAULT_BLUEPRINT);
       const copyOf = known?.copyOf ?? (typeof next.copyOf === "string" && next.copyOf ? next.copyOf : undefined);
-      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}) });
+      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}), ...(known?.mark ? { mark: known.mark } : {}) });
+      await this.commitProjects();
+      this.notify();
+    });
+  }
+  /** Note the icons of apps kept before the list had them. Nothing else about an app changes, its place in the list included. */
+  noteMarks(marks: Readonly<Record<string, AppMark>>): Promise<void> {
+    return this.enqueue(async () => {
+      const lacking = (await this.readProjects()).filter((p) => !p.mark && marks[p.id]);
+      if (!lacking.length) return;
+      for (const p of lacking) this.rememberProject({ ...p, mark: marks[p.id] });
       await this.commitProjects();
       this.notify();
     });

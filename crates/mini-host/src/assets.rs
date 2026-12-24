@@ -88,7 +88,17 @@ pub(crate) fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
 }
 
 pub(crate) fn gzip_bytes(raw: &[u8]) -> Option<Bytes> {
-    let mut enc = GzEncoder::new(Vec::with_capacity(raw.len() / 3), Compression::fast());
+    gzip_at(raw, Compression::fast())
+}
+
+/// For a large body that is compressed once and answered many times: the slower level is paid once and saves bytes on
+/// every answer (the catalog is 40% smaller than at the fast level).
+pub(crate) async fn gzip_to_keep(bytes: Bytes) -> Option<Bytes> {
+    tokio::task::spawn_blocking(move || gzip_at(&bytes, Compression::default())).await.ok().flatten()
+}
+
+fn gzip_at(raw: &[u8], level: Compression) -> Option<Bytes> {
+    let mut enc = GzEncoder::new(Vec::with_capacity(raw.len() / 3), level);
     enc.write_all(raw).ok()?;
     enc.finish().ok().map(Bytes::from)
 }
@@ -127,12 +137,14 @@ fn shared_font_response(bytes: &'static [u8]) -> Response {
 /// app's bundle and links this path instead (`SHARED_KIT_CSS_HREF` in `sdk/js/src/vite.ts`).
 pub(crate) const SHARED_KIT_CSS: &str = "/shared/v1/kit.css";
 
-/// The four stylesheets `@mini/kit` loads for every app, in its `index.ts` import order. Not `widgets.css`.
-static KIT_BASE_CSS: [&str; 4] = [
+/// The five stylesheets `@mini/kit` loads for every app, in its `index.ts` import order. Not `widgets.css`. The last holds only
+/// rules for the Linux desktop (every selector names `data-platform="linux"`), here so an app built before it gets them too.
+static KIT_BASE_CSS: [&str; 5] = [
     include_str!("../../../ui/kit/src/tokens.css"),
     include_str!("../../../ui/kit/src/tactile.css"),
     include_str!("../../../ui/kit/src/keyboard.css"),
     include_str!("../../../ui/kit/src/flow.css"),
+    include_str!("../../../ui/kit/src/linux.css"),
 ];
 
 /// Safe CSS comment stripper and whitespace compactor for `/shared/v1/kit.css`.
@@ -1244,7 +1256,7 @@ mod tests {
         }
     }
 
-    /// The shared stylesheet is the kit's four base files joined, with every font URL pointing at the shared fonts
+    /// The shared stylesheet is the kit's five base files joined, with every font URL pointing at the shared fonts
     /// the host serves; the embedded shell and the router answer the same bytes.
     #[tokio::test]
     async fn the_shared_kit_stylesheet_points_its_fonts_at_the_shared_fonts() {

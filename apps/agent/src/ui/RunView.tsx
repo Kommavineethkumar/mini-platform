@@ -1,4 +1,6 @@
+import { RunAnnouncer } from "./RunAnnouncer";
 import { costLabel } from "../core/pricing";
+import { runModeWords } from "../core/chat-mode";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
@@ -38,7 +40,7 @@ import { AwayRecapCard, useAwayRecap } from "./AwayRecap";
 import { PlanTodoList, usePlanActual } from "./PlanActual";
 
 function fmtTime(ms: number) {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 function recordedTraceEnd({ startedAt, endedAt }: Step): number | undefined {
@@ -84,7 +86,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
         const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
         const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
-        const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
@@ -107,7 +109,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
           </div>
           {open && at && (
-            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1", fontFamily: "var(--sans)" }}>
+            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1" }}>
               <div role="cell"><ReplayTraceActions c={c} run={run} at={at} stepId={s.id} /></div>
             </div>
           )}
@@ -189,7 +191,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
   );
 }
 
-const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "offered" };
+const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "available" };
 const STATUS_PILL: Partial<Record<RunSkillStatus, { kind: "warn" | "danger" | "neutral"; label: string }>> = {
   superseded: { kind: "warn", label: "Superseded" },
   retracted: { kind: "danger", label: "Retracted" },
@@ -237,7 +239,8 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   }, [c, scope, workspace, project, canCheck]);
   return (
     <>
-      <div class="cap">Skills used</div>
+      {/* A skill the run was only offered was not used: say which of the two this list is. */}
+      <div class="cap">{list.some((sk) => sk.uses.some((u) => u !== "listed")) ? "Skills" : "Skills it could use"}</div>
       {canCheck && current === undefined && <div>
         <span class="muted" role="status">{result?.retrying ? "Checking saved skill versions…" : "Could not read the saved skill list. The recorded versions are unchanged."}</span>{" "}
         <Button size="sm" busy={result?.retrying} onClick={() => retryRead.current()}>Retry skill versions</Button>
@@ -249,7 +252,7 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
           return (
             <li class="touch" data-skill={sk.id}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="id">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
+                <div class="nm">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
                 <div class="s">{[sourceLabel(sk.source, sk.scope), sk.uses.map((u) => USE_LABEL[u]).join(", ")].join(" · ")}</div>
               </div>
               {pill && <Pill kind={pill.kind}>{pill.label}</Pill>}
@@ -619,6 +622,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   return (
     <div class="run"><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
+        <RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} />
         <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div class="run-head-text">
@@ -627,7 +631,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
-                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>
             </div>
           </div>
           {live && (run.takenOver

@@ -5,13 +5,13 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { FOCUS_MS, focusAlpha, focusAmount, focusKeep, type FocusLook } from "./focus";
 import { measure } from "./measure";
-import { frameHidden, reducedMotion } from "@mini/kit";
+import { frameHidden, onDisplayScale, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { tellGlide } from "./glideSignal";
-import { fingerOf, hoverOf } from "./handleHover";
+import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
@@ -79,6 +79,8 @@ export interface DrawLoopHost {
   deps: readonly unknown[];
   /** Follow the flow (Labs): on, the selection shows where it leads (flow.ts). */
   flowRef?: { current: boolean };
+  /** Whether only the slide should show (presenting): no dot grid round it, and no outline under the pointer. */
+  plain?: () => boolean;
   /** The lit grid (Labs, `labsLantern`): when on, the grid's dots brighten around your pointer and each collaborator. */
   lanternRef?: { current: boolean };
   /** Loops (Labs, `labsLoops`): lines that go back to an earlier step are drawn quieter and dashed (loops.ts). */
@@ -755,7 +757,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: guides.guides,
-      grid: true,
+      grid: !host.plain?.(),
+      crisp: true,
       ...(flat ? {} : { depth: true }),
       ...(flowing.look ? { flow: flowing.look } : {}),
       ...(lighting.list ? { lanterns: lighting.list } : {}),
@@ -778,6 +781,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(readout ? { readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
+      ...(!flat && m.kind === "idle" && shapeUnder(mode) && !host.plain?.() ? { under: shapeUnder(mode) } : {}),
     };
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
@@ -807,6 +811,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); paintNow(); }) : null;
     ro?.observe(stage);
     window.addEventListener("resize", clearRect);
+    const offScale = onDisplayScale(() => { clearRect(); paintNow(); });
     window.addEventListener("scroll", clearRect, true);
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
@@ -816,6 +821,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return () => {
       offGrow();
       ro?.disconnect();
+      offScale();
       mo.disconnect();
       window.removeEventListener("resize", clearRect);
       window.removeEventListener("scroll", clearRect, true);

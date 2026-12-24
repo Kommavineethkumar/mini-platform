@@ -793,7 +793,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
                 <span class="chat-body">{i.text}</span>
                 <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
-              {!p.readOnly && <Button size="sm" kind="ghost" pressed={on} icon={on ? "check" : undefined} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
+              {!p.readOnly && <Button size="sm" class="wk-vote" pressed={on} icon={on ? "check" : undefined} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
                 onClick={() => void vote(i.id, !on)}>{on ? "Voted" : "Vote"}</Button>}
             </li>
           );
@@ -1036,7 +1036,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
     if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
-    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, on an organisation workspace."); return; }
+    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, in a team workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
     const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);

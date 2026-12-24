@@ -41,8 +41,7 @@ async function chat(messages, numPredict, logFile) {
   let buf = "", text = "", last = {};
   for await (const chunk of res.body) {
     buf += dec.decode(chunk, { stream: true });
-    let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
+    for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
       if (!line) continue;

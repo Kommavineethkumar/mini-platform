@@ -4,8 +4,10 @@
 /* The block scrolls as one: its parts keep their height, or a long status line or the steps would be squeezed under the next part. */
 .notes .run-block > *, .notes .run-body > * { flex-shrink: 0; }
 .notes .run-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.notes .run-sub { flex: 1 1 180px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-.notes .run-actions { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+.notes .run-sub { flex: 99 1 180px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* Beside the words they sit at the right; on a row of their own (a narrow note) Run starts at the block's left edge. */
+.notes .run-actions { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-15); }
+.notes .run-actions > .ib { margin-left: auto; }
 .notes .run-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: 18px; color: var(--ink2); font-size: var(--fs-sm); }
 .notes .run-status:empty { display: none; }
 .notes .run-summary { min-width: 0; overflow-wrap: anywhere; }
@@ -17,6 +19,7 @@
 .notes .run-note.warn { background: var(--warn-wash); color: var(--warn-ink); }
 .notes .run-note.danger { background: var(--danger-wash); color: var(--danger-ink); }
 .notes .run-problems { margin: var(--sp-1) 0 0; padding-left: 18px; } /* style-ok: no exact token for 18px */
+.notes .run-problems code { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: inherit; }
 .notes .run-inputs { margin: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--fill); }
 .notes .run-inputs > * { flex: 1 1 160px; min-width: 0; }
 .notes .run-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15, 6px); }
@@ -26,9 +29,12 @@
 .notes .run-step.tone-warn .run-num { background: var(--warn-wash); color: var(--warn-ink); }
 .notes .run-step.tone-danger .run-num { background: var(--danger-wash); color: var(--danger-ink); }
 .notes .run-step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } /* style-ok: no exact token for 3px */
-.notes .run-step-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
-.notes .run-step-top strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* The app and action keep the right-hand column on every step: a long name wraps beside it. Only where the name would be
+   left with a word or two to a line do they go under it. */
+.notes .run-step-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); }
 .notes .run-kind { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.notes .run-step-top .run-kind { flex: none; max-width: 100%; }
+.notes .run-step-top strong { flex: 1 1 calc(130px * var(--text-scale)); min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .notes .run-state { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .notes .run-state.tone-ok, .notes .run-examples .tone-ok { color: var(--ok-ink); }
 .notes .run-state.tone-warn { color: var(--warn-ink); }
@@ -44,7 +50,7 @@
 .notes .run-records li:first-child { border-top: 0; }
 .notes .run-rec-title { color: var(--ink); font-weight: var(--fw-medium); }
 .notes .run-rec-fields { color: var(--muted); }
-.notes .run-rec-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.notes .run-rec-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-1); padding-left: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .notes .run-fields { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sp-05) var(--sp-25, 10px); font-size: var(--fs-sm); }
 .notes .run-field { display: contents; }
 .notes .run-field dt { color: var(--muted); overflow-wrap: anywhere; }
@@ -52,13 +58,19 @@
 /* A recipe note's schedule (Schedule.tsx). */
 .notes .run-sched { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); color: var(--ink); font-size: var(--fs-sm); }
 .notes .run-sched.paused { background: var(--warn-wash); color: var(--warn-ink); }
-.notes .run-sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15, 6px); }
-.notes .run-sched-row > svg { flex: none; }
-.notes .run-sched-what { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
-.notes .run-sched-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: auto; }
-.notes .run-sched-changed { margin: 0; color: var(--warn-ink); }
-.notes .run-sched-form { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
-.notes .run-sched-form legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
+.notes .run-sched-row { display: flex; align-items: flex-start; gap: var(--sp-15, 6px); }
+/* The clock stands on the first line, which is as tall as the buttons that may share it. */
+.notes .run-sched-row > svg { flex: none; height: var(--hit-sm); }
+.notes .run-sched-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); }
+.notes .run-sched-what { flex: 99 1 220px; min-width: 0; padding: calc((var(--hit-sm) - var(--lh) * var(--fs-sm)) / 2) 0; overflow-wrap: anywhere; }
+.notes .run-sched-acts { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); }
+/* A plain text button's words start where the line above starts. */
+.notes .run-sched-acts > .btn.ghost { margin-left: calc(-1 * var(--sp-2)); }
+.notes .run-sched-changed { flex: 1 1 100%; margin: 0; color: var(--warn-ink); }
+.notes .run-sched-form { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
+/* A question's title is a line inside its card, and the legend is for screen readers: drawn on the border, WebKit cut the
+   line away as far as the card's right corner. */
+.notes .run-card-title { font-weight: var(--fw-semibold); }
 .notes .run-sched-when { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .notes .run-sched-when > * { flex: 1 1 140px; min-width: 0; }
 .notes .run-sched-days { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25, 10px); }
@@ -70,20 +82,26 @@
 .notes .run-sched-more[open] > summary::before { transform: rotate(45deg); }
 .notes .run-sched-more > summary:hover { color: var(--ink); }
 .notes .run-sched-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .run-examples li { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.notes .run-examples li > svg { flex: none; height: calc(var(--lh) * var(--fs-sm)); }
+.notes .run-examples li > span { min-width: 0; }
 .notes .run-examples { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
-.notes .run-answer { padding: var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); color: var(--ink); overflow-wrap: anywhere; }
+/* A finished answer, named. Plain: orange is for the Agent at work. */
+.notes .run-answer { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-25); border-radius: var(--r-lg); background: var(--fill); color: var(--ink); overflow-wrap: anywhere; }
 .notes .run-answer .run-out { padding: 0; background: none; }
-.notes .run-ask { margin: 0; padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
-.notes .run-ask legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
-.notes .run-ask ul { margin: var(--sp-1) 0 var(--sp-2); padding-left: 18px; } /* style-ok: no exact token for 18px */
+.notes .run-answer .run-clip > .btn { margin-left: calc(-1 * var(--sp-2)); }
+.notes .run-ask { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
+.notes .run-ask ul { margin: 0; padding-left: 18px; } /* style-ok: no exact token for 18px */
 .notes .run-ask-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15, 6px); }
 .notes .run-history ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; }
 .notes .run-history li { display: flex; align-items: baseline; gap: var(--sp-2); padding: 5px 0; border-top: 1px solid var(--hair-0); font-size: var(--fs-sm); } /* style-ok: no exact token for 5px */
-.notes .run-h-when { flex: none; color: var(--ink2); }
+.notes .run-h-when { flex: none; min-width: calc(68px * var(--text-scale)); color: var(--ink2); }
 .notes .run-h-what { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .notes .run-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--faint); align-self: center; }
 .notes .run-dot.ok { background: var(--ok); }
-.notes .run-dot.warn { background: var(--warn); }
-.notes .run-dot.danger { background: var(--danger); }
+/* A shape beside each colour: round went well, a diamond needs a look, a square failed. */
+.notes .run-dot.warn { background: var(--warn); border-radius: 0; transform: rotate(45deg) scale(.85); }
+.notes .run-dot.danger { background: var(--danger); border-radius: 0; }
 .notes .run-dot.agent { background: var(--agent); }
+@media (forced-colors: active) { .notes .run-dot, .notes .run-dot:is(.ok, .warn, .danger, .agent) { background: CanvasText; } }
 .notes .run-foot { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

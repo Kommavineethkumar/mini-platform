@@ -3,15 +3,20 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkWidgetData } from "@mini/sdk";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { agentPrompt, basename, lastLines, orderSessions, rowTip, shortCwd, subline, titleFor, toView } from "../src/sessions";
+import { parseAgent } from "../src/agents";
+import { agentPrompt, basename, inTabOrder, lastLines, orderSessions, rowState, rowTip, shellPrefix, shortCwd, subline, titleFor, toView } from "../src/sessions";
 
 describe("session helpers", () => {
+  it("lists sessions in the order of the tabs and their panes, the rest after", () => {
+    const s = ["a", "b", "c", "d"].map((id) => toView({ id }));
+    expect(inTabOrder(s, ["b", "d", "a"]).map((v) => v.id)).toEqual(["b", "d", "a", "c"]);
+  });
   it("titles come from the host, else shell · folder", () => {
     expect(titleFor({ id: "p1", title: "cargo watch" })).toBe("cargo watch");
     expect(titleFor({ id: "p1", shell: "/bin/zsh", cwd: "/Users/v/mini" })).toBe("zsh · mini");
     expect(titleFor({ id: "p1" })).toBe("shell");
     expect(basename("/")).toBe("/");
-    expect(titleFor({ id: "p1", shell: "C:\\Windows\\System32\\cmd.exe", cwd: "C:\\Users\\x\\proj" })).toBe("cmd · proj");
+    expect(titleFor({ id: "p1", shell: "C:\\Windows\\System32\\cmd.exe", cwd: "C:\\Users\\x\\proj" })).toBe("Command Prompt · proj");
     expect(basename("C:\\")).toBe("C:");
     expect(basename("C:\\Users\\x\\proj\\")).toBe("proj");
     expect(shortCwd("/Users/v/mini", "/Users/v")).toBe("~/mini");
@@ -47,6 +52,21 @@ describe("session helpers", () => {
     expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: 0 }, false)).toBe("Ended");
     expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: null }, false)).toBe("Ended");
     expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: 3 }, false)).toBe("Ended with an error");
+    // An idle session out of view says when it started, a pane of a split tab says which, and an agent says what it needs.
+    const noon = new Date(2026, 4, 3, 12, 0).getTime();
+    expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null, startedAt: noon }, false, undefined, noon + 60_000)).toMatch(/^Started 12:00/);
+    expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null, startedAt: noon }, false, undefined, noon + 86_400_000)).toMatch(/^Started .*3/);
+    expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null }, true, 2)).toBe("Pane 2 · In view");
+    const agent = parseAgent({ id: "codex", status: "waiting", reason: "permission", tool: "Bash" });
+    if (!agent) throw new Error("no agent");
+    const asking = { id: "a", title: "Codex", cwd: "", ended: false, exitCode: null, running: true, agent };
+    expect(subline(asking, true)).toBe("Waiting for permission: Bash");
+    expect([rowState(asking), rowState({ ...asking, agent: { ...agent, status: "done" } }), rowState({ ...asking, agent: undefined })]).toEqual(["waiting", "idle", "busy"]);
+  });
+  it("finds the shell in front of a folder's name, and only there", () => {
+    const v = { id: "a", title: "zsh · site", cwd: "/w/site", shell: "/bin/zsh", ended: false, exitCode: null };
+    expect(shellPrefix(v)).toBe("zsh · ");
+    expect([shellPrefix({ ...v, customName: "zsh · site" }), shellPrefix({ ...v, title: "vim · site" }), shellPrefix(undefined)]).toEqual(["", "", ""]);
   });
   it("row tooltips carry the process id and exit code the sub line leaves out", () => {
     expect(rowTip({ id: "a", title: "zsh · w", cwd: "", pid: 4121, ended: true, exitCode: 3 })).toBe("zsh · w · process 4121 · exit code 3");

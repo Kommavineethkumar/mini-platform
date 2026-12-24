@@ -11,6 +11,8 @@ import { toPortalError } from "../host";
 import type { GatewayCapacity, GatewayConfig, GatewayView, Workspace } from "../types";
 import { GatewayRequests } from "./GatewayRequests";
 import { StrategyRehearsal } from "./StrategyRehearsal";
+import { healthWords, monthWords } from "../adminWords";
+import "./admin.css";
 import { MY_SPEND_PRIVACY, Meter } from "./MyAiSpend";
 
 export function Gateway() {
@@ -28,7 +30,7 @@ function GatewayScope({ account, org, operator }: { account: string; org: string
     <Page>
       {provider && (
         <Note icon={provider.status === "healthy" ? "check" : "warn"}>
-          <b>Provider: {provider.status}.</b> {provider.detail} {provider.observedAt ? `Observed ${fmtTime(provider.observedAt)}.` : "Never observed."}{provider.status !== "healthy" && provider.nextCheck ? ` ${provider.nextCheck}` : ""}
+          <b>AI provider: {healthWords(provider.status).toLowerCase()}.</b> {provider.detail}{provider.observedAt ? ` Checked ${fmtTime(provider.observedAt)}.` : ""}{provider.status !== "healthy" && provider.nextCheck ? ` ${provider.nextCheck}` : ""}
         </Note>
       )}
       <Async res={res} rows={6}>
@@ -49,9 +51,9 @@ const capacityUsd = (micros: number) => (micros / 1_000_000).toLocaleString("en-
 });
 
 function CapacityDetail({ capacity }: { capacity: GatewayCapacity }) {
-  return <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "grid", gap: 3 }}>
+  return <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "grid", gap: 3, whiteSpace: "normal" }}>
     <strong>{capacity.availableMicros === null ? "No monthly limit" :
-      `${capacityUsd(capacity.availableMicros)} available${capacity.limitedByOrganization ? " (organization limit)" : ""}`}</strong>
+      `${capacityUsd(capacity.availableMicros)} available${capacity.limitedByOrganization ? " (organisation limit)" : ""}`}</strong>
     <span>AI spend {capacityUsd(capacity.bookedMicros)}
       {capacity.bookedEstimatedMicros !== undefined && <> ({capacityUsd(capacity.bookedEstimatedMicros)} estimated and already counted)</>}
     </span>
@@ -212,15 +214,17 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
 
           <Fold id="gateway.advanced" title="Advanced tools" sub="Models, providers and rehearsal files."
             autoOpen={(canEdit && draft.providers.length === 0) || rehearsal || leaveBlocked || (showErrors && (!!err(errors.providers) || !!err(errors.defaultModel) || Object.keys(errors.provider ?? {}).length > 0))}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-6)" }}>
+            <div class="portal-fold-stack">
           <Section title="Models" sub="what members can ask for">
             <Field label="Default model" placeholder="e.g. claude-sonnet-5-5" mono disabled={!editable} value={draft.defaultModel} onInput={(v) => set("defaultModel", v)} error={err(errors.defaultModel)}
               hint={err(errors.defaultModel) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.defaultModel}</span> : undefined} />
-            <TextArea label="Allowed models (one per line)" rows={4} mono disabled={!editable} value={draft.allowedModels} onInput={(v) => editable && set("allowedModels", v)} placeholder={"claude-sonnet-5-5\nclaude-haiku-5-5"} />
-            <div class="hint">Leave empty to allow any model your providers offer.</div>
+            <div>
+              <TextArea label="Allowed models (one per line)" rows={4} mono disabled={!editable} value={draft.allowedModels} onInput={(v) => editable && set("allowedModels", v)} placeholder={"claude-sonnet-5-5\nclaude-haiku-5-5"} />
+              <div class="hint">Leave empty to allow any model your providers offer.</div>
+            </div>
           </Section>
 
-          <Section title="AI providers" sub="Upstream providers. Keys stay on the portal." right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
+          <Section title={<span class="adm-keep">AI providers</span>} sub="Keys stay on the portal." right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
             {draft.providers.length === 0 && <EmptyState icon="key" title="No provider yet" sub="Add the provider whose models your organisation pays for. Members never see its key." />}
             {draft.providers.map((p, i) => {
               const key = providerKey(p);
@@ -228,7 +232,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
                 onChange={patch => setProvider(key, patch)} onRemove={() => removeProvider(key)} />;
             })}
           </Section>
-          {canEdit && <Section title="Agent strategy rehearsal" sub="Compare synthetic team results before trying a new strategy.">
+          {canEdit && <Section title={<span class="adm-keep">Agent strategy rehearsal</span>} sub="Compare made-up results first.">
             <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
               <Button size="sm" onClick={() => setRehearsal(true)}>Open rehearsal file</Button>
               <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
@@ -248,7 +252,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         <aside style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", minWidth: 0 }} aria-label="Usage this month">
           <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)" }}>
-              <span class="cap">{orgCapacity ? "Committed" : "AI spend"} in {u.month || "this month"}</span>
+              <span class="cap">{orgCapacity ? "Committed" : "AI spend"} in {monthWords(u.month) || "this month"}</span>
               <span style={{ flex: 1 }} />
               {month.level === "danger" && <Pill kind="danger">Budget reached</Pill>}
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
@@ -277,11 +281,11 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         </aside>
       </div>
 
-      <Section title="Usage by workspace" sub={u.month} >
+      <Section title={<span class="adm-keep">Usage by workspace</span>} sub={monthWords(u.month)}>
         {rows.list.length === 0 && !rows.none && u.byWorkspace.length === 0 ? (
           <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use AI models." />
         ) : (
-          <Table rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
+          <Table label="Usage by workspace" rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
             { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
             { key: "s", title: "AI spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
             { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (r) => <span class="num muted">{formatTokens(r.w?.inputTokens ?? 0)} / {formatTokens(r.w?.outputTokens ?? 0)}</span> },
@@ -295,7 +299,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                   <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
                     onInput={(e) => set("workspaceUsd", { ...draft.workspaceUsd, [id]: (e.target as HTMLInputElement).value })}
-                    style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 1.5px var(--danger)" : undefined }} />
+                    style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
                   {used.level !== "none" && <Meter pct={used.pct} level={used.level} label={`${r.name} budget ${r.capacity ? "committed" : "recorded AI spend"}: ${used.pct}%`} />}
                   {r.capacity && <CapacityDetail capacity={r.capacity} />}
                 </div>

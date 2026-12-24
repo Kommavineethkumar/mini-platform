@@ -109,10 +109,17 @@ export const TUNNEL_OPTIONS: { value: RelayConfig["tunnelProtocol"]; label: stri
  * it is not offered.
  */
 export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: string; sub: string }[] = [
-  { value: "quick", title: "Quick tunnel", sub: "A temporary address and no Cloudflare account. The address changes when Relay restarts. Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work." },
+  { value: "quick", title: "Quick tunnel", sub: "A temporary address, with no Cloudflare account. It changes when Relay restarts." },
   { value: "named", title: "Named tunnel", sub: "Your own hostname on Cloudflare. It stays the same and supports live streaming." },
   { value: "direct", title: "Your own address", sub: "Use your HTTPS reverse proxy and a connected account. No Cloudflare tunnel is needed." },
 ];
+
+/** Said once, under the cards, while the quick tunnel is the one chosen: the card itself stays as short as the others. */
+export const QUICK_TUNNEL_LIMIT = "Live updates may not work over a quick tunnel, because it does not carry Server-Sent Events (SSE).";
+
+/** How many devices are paired now, and what stopping does to them; with none there is nothing to sign out. */
+export const pairedSessionsText = (n: number): string =>
+  n === 0 ? "No device is paired now." : `${n} paired remote ${n === 1 ? "session" : "sessions"}. Stopping Relay signs ${n === 1 ? "it" : "them"} out.`;
 
 export const NAMED_UNSUPPORTED = "Named tunnels need macOS for now. A quick tunnel works here.";
 

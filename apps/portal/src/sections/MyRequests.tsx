@@ -5,7 +5,7 @@ import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { toPortalError } from "../host";
-import { bare, fmtDate } from "../util";
+import { bare, fmtDate, plural } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, followUpNames, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
 import { canOpenSection } from "../perms";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
@@ -14,6 +14,7 @@ import { RunHandoffs } from "./RunHandoffs";
 import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
+import { answered, Arrive, Panel, Rows, TableRows } from "../moves";
 
 export function MyRequests() {
   const s = useSession();
@@ -52,9 +53,10 @@ function ScopedMyRequests() {
 
   return (
     <Page>
-      <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
-        right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+      <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
+      <div class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
+      <Panel shows={tab}>
       {tab === "all" ? (
         <Async res={asked}>
           {(d) => {
@@ -84,17 +86,17 @@ function ScopedMyRequests() {
             {chips && <ChipGroup label="Status">
               {SUBMISSION_FILTERS.map((f) => <Chip key={f.value} pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.label} {counts[f.value]}</Chip>)}
             </ChipGroup>}
-            <Table rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
+            <TableRows keys={rows.map((l) => l.id)} view={filter}><Table label="My submissions" rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
               { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
               { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
               { key: "note", title: "Note from reviewer", render: (l) => <span class="muted">{l.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
                 key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
                 name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null },
-            ]} />
+            ]} /></TableRows>
           </>); }}
         </Async>
       ) : tab === "handoffs" ? (
@@ -102,7 +104,7 @@ function ScopedMyRequests() {
       ) : (
         <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
           {(rows) => (
-            <Table rows={rows} columns={[
+            <Table label="Agent requests" rows={rows} columns={[
               { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
               { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
               { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },
@@ -112,6 +114,7 @@ function ScopedMyRequests() {
           )}
         </Async>
       )}
+      </Panel>
     </Page>
   );
 }
@@ -119,7 +122,7 @@ function ScopedMyRequests() {
 async function finishListingWithdrawal(account: string, id: string, signal: AbortSignal, done: string, onChanged: () => Promise<void>) {
   try {
     await api.withdrawListing(id, account);
-    if (!signal.aborted) { toast(done, "ok"); await onChanged(); }
+    if (!signal.aborted) { toast(done, "ok"); answered(); await onChanged(); }
   } catch (e) {
     if (!signal.aborted) toast(toPortalError(e).message, "error");
   }
@@ -166,13 +169,13 @@ function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememb
     </li>
   );
   return (<>
-    <section aria-label="My requests">
+    <Rows as="section" rows="li" keys={[...waiting, ...closed].map((e) => e.r.key)} aria-label="My requests">
       {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
-      {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={String(closed.length)} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
+      {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={plural(closed.length, "request")} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
         <ul class="portal-list gap">{closed.map(line)}</ul>
       </Fold>}
-    </section>
-    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} accessReady={accessReady} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+    </Rows>
+    {chosen && <Arrive key={chosen.key}><RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} accessReady={accessReady} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} /></Arrive>}
   </>);
 }
 
@@ -230,6 +233,7 @@ function RequestDetail({ r, account, org, accessReady, uncertain, setUncertain, 
       confirmStatus(WITHDRAWAL_CONFIRMED);
       if (!scope.signal.aborted) {
         toast("Request withdrawn", "ok");
+        answered();
         await onChanged();
       }
     } finally { review.current = null; }

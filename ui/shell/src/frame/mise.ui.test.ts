@@ -339,6 +339,11 @@ describe("with the lab on", () => {
     expect(root.querySelector(".mise")).toBeNull();
     expect(Object.keys(JSON.parse(localStorage.getItem(MISE_KEY)!).snoozed)).toEqual([`event:ev1:${review.start}`]);
     expect(layout.value).toEqual(start);
+    // Said and with an Undo, as The next thing's Not now is.
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Not now. Mini remembers that on this device.", action: "Undo" });
+    act(() => { toasts.value.at(-1)?.onAction?.(); });
+    expect(root.querySelector(".mise")).not.toBeNull();
+    click(byText("Not now"));
 
     // The same meeting next week is offered again; Never for this rules it out for good, with an Undo.
     const nextWeek = { ...review, start: review.start + 2 * MIN, id: "ev1b" };

@@ -1,11 +1,15 @@
+import teamSource from "@mini/sdk/team-records.iife?raw";
 import preactSource from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSource from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { MAX_USES, actionIdOk, usedActions } from "./app/crossApp";
+import { jobsOf } from "./app/jobs";
 import { appKitStyle } from "./app/kit";
 import { appBootSource } from "./app/runtime";
 import { sanitize } from "./app/sanitize";
+import { teamKeyFor } from "./app/team";
 import { effectiveUses } from "./app/uses";
-import { appIcon, appWorkerSource, surfacesOf } from "./app/surfaces";
+import { appWorkerSource, surfacesOf } from "./app/surfaces";
+import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
 import { appPage } from "./preview";
@@ -47,7 +51,8 @@ export function installPackage(draft: Draft): Uint8Array {
 /**
  * An html app (build plan E12): the manifest, the icon, and the app's own page with the kit stylesheet and one boot script
  * before anything of its own. The boot is the ?mb= theme, `appBootSource()` and installedAppRuntime, which binds the
- * storage shim to Mini; the app's script then runs through `__mb.start` as in the preview. No worker.
+ * storage shim to Mini; the app's script then runs through `__mb.start` as in the preview. The charset is said here, since a
+ * model may leave it out and "·" or "₹" would then show as two wrong characters.
  */
 function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const asked = appCapabilities(app);
@@ -55,15 +60,22 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   // The sites the runtime lets `mini.fetch` reach are the manifest's own `net.fetch` hosts, so the two cannot differ.
   const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
   const use = usedActions(app.html).ids.filter(actionIdOk).slice(0, MAX_USES);
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}) };
-  const worker = appWorkerSource(draft, app);
-  const boot = `${MB_BOOT}\n${appBootSource(surfacesOf(app.html))}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   const page = sanitize(app.html).html;
+  const surfaces = surfacesOf(page);
+  // Changes made behind the open page (the Agent, a job, another pane) reach an app that keeps records or has jobs.
+  const team = teamKeyFor(draft, surfaces);
+  const jobs = jobsOf(page).length > 0;
+  const watch = Boolean(surfaces.tables) || jobs;
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const worker = appWorkerSource(draft, app, reach.sites);
+  const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
-    "icon.svg": appIcon(app.header.icon),
+    "icon.svg": faceSvg(faceOf(draft)),
+    // Each layer of a drawn icon on its own too, which is what lets Mini move them apart (developer/app-icons.md).
+    ...iconLayerFiles(draft),
     ...(worker ? { "worker.js": worker } : {}),
-    "ui/index.html": appPage(page, `\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
+    "ui/index.html": appPage(page, `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });
 }
 

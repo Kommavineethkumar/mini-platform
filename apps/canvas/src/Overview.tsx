@@ -9,7 +9,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { worldBounds } from "./fit";
 import { faceAt, facesBounds, facesKey, union, type Face } from "./mapFaces";
-import { isConnector, type Doc, type Rect } from "./model";
+import { isBox, isConnector, type Doc, type Fill, type Rect } from "./model";
 import type { Palette } from "./render";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
@@ -88,8 +88,10 @@ export function centredOn(c: Pt, v: Viewport, w: number, h: number): Viewport {
   return { zoom: v.zoom, x: c.x - w / 2 / v.zoom, y: c.y - h / 2 / v.zoom };
 }
 
+/** The colours a shape keeps on the overview, so a coloured note can be told from the rest; everything else is grey. */
+const COLOURED: readonly Fill[] = ["ok", "progress", "danger", "private"];
 /** What the overview draws of a board: each shape's box (frames outlined), and the box around all of them. */
-interface Content { doc: Doc; boxes: { r: Rect; frame: boolean }[]; all: Rect | null }
+interface Content { doc: Doc; boxes: { r: Rect; frame: boolean; fill: Fill | null }[]; all: Rect | null }
 function contentOf(layout: Layout): Content {
   const { doc, tree } = layout, hidden = layout.hidden, boxes: Content["boxes"] = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -98,7 +100,7 @@ function contentOf(layout: Layout): Content {
     if (!s || isConnector(s) || hidden.has(id)) continue;
     const r = worldBounds(layout, id);
     if (!r) continue;
-    boxes.push({ r, frame: s.kind === "frame" });
+    boxes.push({ r, frame: s.kind === "frame", fill: isBox(s) && COLOURED.includes(s.fill) ? s.fill : null });
     x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
   }
   return { doc, boxes, all: boxes.length ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null };
@@ -229,7 +231,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
       for (const b of content.current.boxes) {
         const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
         if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
-        else { g.globalAlpha = 0.4; g.fillStyle = ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+        else { g.globalAlpha = b.fill && !forced ? 0.6 : 0.4; g.fillStyle = b.fill && !forced ? pal.fills[b.fill].stroke : ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
       }
       kept.held = null;
       if (kept.last && sameBoxes(kept.last, key) && typeof OffscreenCanvas === "function") {
@@ -240,7 +242,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
     }
     kept.last = key;
     const vp = toMini(m, view), vw = view.w * m.scale, vh = view.h * m.scale;
-    g.globalAlpha = 0.25; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
+    g.globalAlpha = 0.08; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
     g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = ink.view; g.strokeRect(vp.x, vp.y, vw, vh);
     if (people.length) paintFaces(g, m, people, pal, forced, hover.current, ow);
   };

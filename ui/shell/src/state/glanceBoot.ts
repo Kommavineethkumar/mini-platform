@@ -1,24 +1,35 @@
 // Connects the glance relay to the main shell's state: what is published to the menu bar popover and the notch island, and which
 // existing shell functions carry out what the person presses there. Only the main window runs this; it is the single owner of live
 // state (islandActivities.ts), so the surfaces outside it are told what to show rather than keeping lists of their own.
-import { computed, effect, signal } from "@preact/signals";
-import { api } from "../api/client";
+import { computed, effect, signal, untracked } from "@preact/signals";
+import { api, explain } from "../api/client";
+import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
-import { audienceContext, lockedNow } from "./audience";
+import { voiceAvailable } from "../frame/voice/start";
+import { audienceContext, lockedNow, presenting, setPresenting } from "./audience";
+import { openLauncher, sidebarAppSet } from "./launcher";
+import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
-import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceTarget } from "./glanceModel";
-import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
+import { ASK_ACTION, createAsker } from "./glanceAsk";
+import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
+import { atWork, buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { BOTS_LIST, readBots } from "./glanceBots";
+import { recentFrom, workFrom } from "./glanceRows";
+import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { wireIsland } from "./islandWire";
-import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
-import { dnd } from "./proactive";
+import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
+import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
+import { dndEndText } from "./proactiveModel";
+import { entries } from "./sidebar";
 import { stainLabOn, wireStainLab } from "./stainLab";
 import { statusView, wireStatus } from "./status";
-import { appById, islandEntries, navigate, openCore, pendingRequests, reviewRequestId } from "./store";
+import { keyOf } from "./sidebarModel";
+import { appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
-import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
+import { readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
 import { instanceKey, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
 
@@ -29,15 +40,48 @@ export const menubarCustomizeOpen = signal(false);
 export const glanceRefused = signal<Readonly<Record<string, readonly OfferId[]>>>({});
 
 const WIDGET_HOLDER = "menubar";
+const NOTES_APP = "dev.mini.notes";
+const FOCUS_WIDGET = { app: "dev.mini.focus", widget: "active" };
+const ASK_APP: Record<GlanceAskTo, string> = { agent: AGENT_APP, builder: BUILDER_APP, notes: NOTES_APP };
+
+/** The conversation held in the menu bar and what its box last made. In memory only: the Agent, the Builder and Notes keep their own. */
+export const glanceChat = signal<GlanceChat | null>(null);
+export const glanceMade = signal<GlanceMade | null>(null);
+/** The bots the box can talk to: read again each time the window opens. */
+export const glanceBots = signal<readonly GlanceBot[]>([]);
+/** What the menu bar window was last closed with. */
+export const glanceKeep = signal<GlanceKeep | null>(null);
+export const asker = createAsker({
+  invoke: (r) => api.invoke(r),
+  now: () => Date.now(),
+  newId: () => crypto.randomUUID().replace(/-/g, ""),
+  every: (ms, fn) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
+  appOfAction: (action) => [...appById.peek().values()].find((a) => a.manifest.actions?.some((x) => x.id === action))?.manifest.name,
+  explain, chat: glanceChat, made: glanceMade,
+});
+/** Where the box can send words now: an app that is installed, on, and has the action. */
+const askTo = computed(() => GLANCE_ASK_TO.filter((to) => {
+  const a = appById.value.get(ASK_APP[to]);
+  return a?.enabled === true && !!a.manifest.actions?.some((x) => x.id === ASK_ACTION[to]);
+}));
+/** The sidebar's rows of apps that are on (already redacted for whoever is looking). */
+const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appId)?.enabled));
+
+/** The pins of the sidebar, all of them, in its order. */
+const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
+
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
-/** The placed widgets and pinned actions installed apps still offer (menubarPrefs.ts). */
-const placed = computed(() => placedInMenubar(menubarPrefs.value, manifestOf));
+/** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */
+const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf));
 
 /**
  * A placed widget as one line: its title and the text of its `glance`, after the shared redaction function for the top bar surface
  * (never above a glance, whoever is looking). A widget that has not answered yet, or is off, shows its title alone.
+ *
+ * A widget that says it has nothing (`kind: "empty"`) is left out. One the person did not place themselves (menubarPrefs.ts
+ * `MENUBAR_DEFAULT_WIDGETS`) is drawn only when it has words, and not while Presenting: nobody chose to put it on a shared screen.
  *
  * Round one hundred and eighteen: a widget stopped because the person took back an area it needs (round one hundred and nine's
  * record, widgetsTaken.ts) says so in place of the value it last showed, which would otherwise read as live. A widget the
@@ -47,34 +91,71 @@ const placed = computed(() => placedInMenubar(menubarPrefs.value, manifestOf));
  * can reach, the same page the sidebar card's Open in Library opens. Only the row that says it stopped offers it.
  * Round one hundred and forty-five: the row also carries the ids of the areas it stopped for, so the press lands on them there.
  */
-export const glanceWidgets = computed(() => placed.value.widgets.map((w) => {
+export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => {
+  const chosen = hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget });
+  if (!chosen && audienceContext.value.presenting) return [];
   const st = widgetStates.value[instanceKey(w.appId, w.widget)];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
   const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
   if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
+  if (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen) return [];
   return { ...w, text: chip?.text ?? "" };
 }));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));
 
+/** What is going on in the apps the person did not hide from the menu bar. */
+const activitiesNow = computed(() => {
+  const hidden = menubarPrefs.value.hideActivities;
+  // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
+  return buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value)
+    .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
+});
+const work = computed(() => workFrom(rows.value, nameOf));
+/** Something has been at work for a moment (`createSteady`): what the icon in the menu bar says. */
+const busy = signal(false);
+
 export const glanceNow = computed(() => {
   const prefs = menubarPrefs.value;
-  // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
-  const activities = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value)
-    .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !prefs.hideActivities.includes(a.appId));
   const status = statusView.value.shown.filter((s) => !prefs.hideStatus.includes(s.appId))
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
-    audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
+    audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
     widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
+    work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
+    chat: glanceChat.value, made: glanceMade.value,
+    busy: busy.value,
+    keep: glanceKeep.value ?? undefined,
+    switches: { dnd: dnd.value, presenting: presenting.value, ...(dnd.value && dndEnds.value !== undefined ? { dndEnds: dndEndText(dndEnds.value, dndNow.value) } : {}) },
   });
 });
+
+const rowOf = (key: string) => rows.peek().find((e) => keyOf(e) === key);
 
 function open(target: GlanceTarget) {
   // The desktop has already brought the main window forward; this only goes to the right place in it.
   if (target === "mini") return;
+  if (target === "chat") {
+    const at = asker.chatPlace();
+    if (at) openView({ appId: AGENT_APP, params: at });
+    return;
+  }
+  if (target === "made") {
+    const at = asker.madePlace();
+    if (at) openView({ appId: ASK_APP[at.to], params: at.to === "builder" ? { project: at.id } : { noteId: at.id } });
+    return;
+  }
+  if (typeof target === "object" && ("work" in target || "recent" in target)) {
+    const key = "work" in target ? target.work : target.recent;
+    const row = rowOf(key);
+    // A run is shown in its chat.
+    const chat = row?.kind === "run" && row.parentId ? rows.peek().find((e) => e.appId === row.appId && e.id === row.parentId) : row;
+    if (chat) void sidebarCommand(chat, "activate");
+    return;
+  }
   if (target === "requests") routeEnv.openRequests();
+  else if (target === "apps") openLauncher();
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145
@@ -96,6 +177,26 @@ export const glanceEnv: GlanceEnv = {
     await pressTopbarAction(appId, a);
   },
   open,
+  ask(to, text, bot, files) {
+    const who = bot === undefined ? undefined : glanceBots.peek().find((b) => b.id === bot) ?? glanceChat.peek()?.with;
+    asker.ask(to, text, who, files);
+  },
+  chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
+  steer: (text) => asker.steer(text),
+  clearMade: () => asker.clearMade(),
+  async resume(key) {
+    const row = rowOf(key);
+    if (!row) throw new Error("No longer available");
+    await asker.resume(row.id);
+  },
+  setSwitch: (name, on, until) => { if (name === "presenting") setPresenting(on); else if (on && until) void setDndUntil(until); else void setDnd(on); },
+  keep: (k) => { glanceKeep.value = k; },
+  async stopWork(key) {
+    const row = rowOf(key);
+    if (!row) return false;
+    await sidebarCommand(row, "action", { action: "stop" });
+    return true;
+  },
 };
 
 let wired = false;
@@ -109,11 +210,28 @@ export function wireGlance(): void {
   wireWidgets();
   wireMenubarPrefs();
   // Placed widgets refresh only while the popover is on screen and Mini is unlocked, like a hidden or locked top bar.
+  // They are read afresh on opening: the host's last answer can be five minutes old (`refreshSec`), and a task just ticked off or an
+  // event just added would be missing from the one look the person takes.
+  const shownHere = computed(() => (glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets.map((w) => ({ app: w.appId, widget: w.widget })) : []));
   effect(() => {
-    const list = glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets : [];
-    if (list.length) void watchWidgets(WIDGET_HOLDER, list.map((w) => ({ app: w.appId, widget: w.widget })));
+    const list = shownHere.value;
+    if (list.length) void watchWidgets(WIDGET_HOLDER, list).then(() => Promise.all(list.map((w) => readWidget(w, true))));
     else void unwatchWidgets(WIDGET_HOLDER);
   });
+  effect(() => {
+    if (!glancePopoverOpen.value || lockedNow.value || !appById.value.get(AGENT_APP)?.manifest.actions?.some((a) => a.id === BOTS_LIST)) return;
+    void readBots((r) => api.invoke(r)).then((bots) => { glanceBots.value = bots; });
+  });
+  // The focus timer also when Focus says it started, paused or ended while the window is up.
+  const focusSaid = computed(() => islands.value[FOCUS_WIDGET.app]);
+  effect(() => {
+    void focusSaid.value;
+    if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(FOCUS_WIDGET, true); });
+  });
+  // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
+  effect(() => { if (lockedNow.value) { asker.forget(); glanceKeep.value = null; } });
+  const steady = createSteady((on) => { busy.value = on; });
+  effect(() => { steady(atWork({ activities: activitiesNow.value, work: work.value, chat: glanceChat.value })); });
   const publisher = createGlancePublisher(postGlance);
   effect(() => { publisher.offer(glanceNow.value); });
   setGlanceResendHandler(() => publisher.resend());

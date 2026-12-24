@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, focusedId, layout, sidebarSheet, winW } from "../../state/store";
-import { DEFAULT_LAYOUT, folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
+import { DEFAULT_LAYOUT, folded, now, setLens, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { Sidebar } from "../Sidebar";
 import { must } from "../../testSupport";
@@ -61,15 +61,25 @@ it("Up, Down, Home and End walk the visible rows of the Arc list", () => {
 
 it("Left folds a section and Right opens it again; folded rows leave the walk", () => {
   act(() => render(h(Sidebar, { sheet: false }), root));
-  const tabs = head("Tabs");
+  const tabs = head("Open apps");
   act(() => tabs.focus());
   press(tabs, "ArrowLeft");
-  expect(head("Tabs").getAttribute("aria-expanded")).toBe("false");
+  expect(head("Open apps").getAttribute("aria-expanded")).toBe("false");
   expect(row("Spec")).toBeUndefined();
-  press(head("Tabs"), "ArrowLeft"); // already folded: nothing to do
-  expect(head("Tabs").getAttribute("aria-expanded")).toBe("false");
-  press(head("Tabs"), "ArrowRight");
-  expect(head("Tabs").getAttribute("aria-expanded")).toBe("true");
+  press(head("Open apps"), "ArrowLeft"); // already folded: nothing to do
+  expect(head("Open apps").getAttribute("aria-expanded")).toBe("false");
+  press(head("Open apps"), "ArrowRight");
+  expect(head("Open apps").getAttribute("aria-expanded")).toBe("true");
+  expect(row("Spec")).toBeDefined();
+});
+
+it("Left folds an open app's rows and Right opens them again", () => {
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  const app = must(row("Browser"), "Browser row");
+  act(() => app.focus());
+  press(app, "ArrowLeft");
+  expect(row("Spec")).toBeUndefined();
+  press(must(row("Browser"), "Browser row"), "ArrowRight");
   expect(row("Spec")).toBeDefined();
 });
 
@@ -89,10 +99,64 @@ it("leaves modified arrows and keys someone else took alone", () => {
   expect(focused()).toBe(spec);
 });
 
-it("a layout outside the list set keeps its own keys", () => {
+it("the Classic layout's Day and Groups views: the arrows go through group cards, their rows and the folds", () => {
   sidebarLayout.value = "thread";
+  const work = { id: "g1", title: "Work" };
+  sidebarEntries.value = [tab("Docs", { group: work } as never), tab("Spec", { group: work } as never), tab("Mail"), tab("News", { state: { active: true } })];
+  for (const lens of ["day", "stacks"] as const) {
+    setLens("browser", lens);
+    act(() => render(h(Sidebar, { sheet: false }), root));
+    const list = [...nav().querySelectorAll<HTMLElement>("button:is(.th-now, .th-card, .th-ghead, .t, .sb-r, .th-pill)")];
+    expect(list.some((el) => el.matches(".th-card, .th-ghead"))).toBe(true);
+    act(() => must(list[0], "first stop").focus());
+    for (const next of list.slice(1)) { press(must(focused(), "focused element"), "ArrowDown"); expect(focused()).toBe(next); }
+    press(must(focused(), "focused element"), "Home");
+    expect(focused()).toBe(list[0]);
+    const group = must(nav().querySelector<HTMLElement>(".th-card, .th-ghead"), "group");
+    act(() => group.focus());
+    const was = group.getAttribute("aria-expanded");
+    press(group, was === "true" ? "ArrowLeft" : "ArrowRight");
+    expect(must(nav().querySelector<HTMLElement>(".th-card, .th-ghead"), "group").getAttribute("aria-expanded")).not.toBe(was);
+    act(() => render(null, root));
+  }
+  setLens("browser", null);
+});
+
+it("the arrows go on from the open apps into the list below them and back, and from a row's own Close", () => {
+  sidebarLayout.value = "thread";
+  apps.value = [...apps.value, { id: "notes", enabled: true, scope: { kind: "local" }, manifest: { name: "Notes", capabilities: [] } }] as never;
+  layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "notes-view", appId: "notes", viewId: "main", slot: "pane" }] };
+  setLens("browser", "tabs");
   act(() => render(h(Sidebar, { sheet: false }), root));
-  const first = must(nav().querySelector<HTMLElement>(".sb-r"), "first row");
+  const above = [...must(root.querySelector<HTMLElement>(".sb-openapps"), "open apps").querySelectorAll<HTMLElement>(".sb-sechead, .sb-r")];
+  const first = must(nav().querySelector<HTMLElement>(".sb-r"), "first tab");
+  act(() => must(above.at(-1), "last open app").focus());
+  press(must(focused(), "focused element"), "ArrowDown");
+  expect(focused()).toBe(first);
+  press(first, "ArrowUp");
+  expect(focused()).toBe(above.at(-1));
+  const close = must(nav().querySelector<HTMLElement>(".sb-x"), "Close");
+  act(() => close.focus());
+  press(close, "ArrowDown");
+  expect(focused()).toBe(nav().querySelectorAll<HTMLElement>(".sb-r")[1]);
+  setLens("browser", null);
+});
+
+it("a heading that is only words is no stop", () => {
+  sidebarLayout.value = "stacks";
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  const list = [...nav().querySelectorAll<HTMLElement>("button:is(.sb-r, .sb-sechead, .sb-pilerow), .sb-loose > button.t")];
+  act(() => must(list[0], "first stop").focus());
+  press(must(focused(), "focused element"), "End");
+  expect(focused()).toBe(list.at(-1));
+  press(must(focused(), "focused element"), "Home");
+  expect(focused()).toBe(list[0]);
+});
+
+it("a layout with keys of its own keeps them", () => {
+  sidebarLayout.value = "rooms";
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  const first = must(nav().querySelector<HTMLElement>("button"), "first control");
   act(() => first.focus());
   const ev = new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true });
   act(() => { first.dispatchEvent(ev); });
@@ -145,4 +209,14 @@ it("a peek and the Overlay host's sheet stay non-modal", () => {
   act(() => render(h(Sidebar, { sheet: true }), host));
   expect(host.querySelector("aside")?.hasAttribute("aria-modal")).toBe(false);
   act(() => render(null, host));
+});
+
+it("the arrows ask for the focus ring: the last thing this document saw may be a click", () => {
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  const spec = must(row("Spec"), "Spec row");
+  act(() => spec.focus());
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  press(spec, "ArrowDown");
+  expect(focus.mock.lastCall).toEqual([{ focusVisible: true }]);
+  focus.mockRestore();
 });

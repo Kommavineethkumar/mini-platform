@@ -83,7 +83,7 @@ export interface AgentSettings {
   labsNightCrew: boolean;
   /** Labs: Worktree setup file (off by default). A new worktree thread applies the repository's `.mini/worktree.json`. */
   labsWorktreeSeed: boolean;
-  /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
+  /** Labs: Porthole (off by default). The live preview in the chat follows the run through every app (see `ui/Porthole.tsx`). */
   labsPorthole: boolean;
   /**
    * Labs: Notebook (off by default). Memory reads as a notebook with who said each line and where; lines whose words came
@@ -136,7 +136,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
     labsLiveBoard: s.labsLiveBoard === true,
-    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "auto",
+    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "ask",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,

@@ -4,6 +4,7 @@
 //
 // The pane's `scroll-padding` is the part of it covered by chrome (the floating toolbar, a sidebar's breathing room): the
 // layout sees the pane without it, and `.pages` sits inside it, so page 1 clears the toolbar at the top.
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
@@ -13,6 +14,7 @@ import {
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import type { LinkTarget } from "./links";
+import type { Passage } from "../labs/passage";
 import type { FindOptions } from "./find";
 import { boxStyle, PageView, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
@@ -55,7 +57,9 @@ export interface StudyMark {
 export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
-export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null }
+export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null;
+  /** One passage on one page to light instead (the Labs tools), with no query. */
+  passage?: Passage & { page: number } }
 
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;
@@ -78,6 +82,8 @@ export interface PageScrollerProps {
   find?: ScrollerFind | null;
   /** Study's marks and their margin dots, or null for none. They never take a press meant for the page's words. */
   study?: ScrollerStudy | null;
+  /** Something more to lay over a page near the view (the Labs tools), placed by its box. */
+  over?: (box: PageBox) => ComponentChildren;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -134,7 +140,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -715,6 +721,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const fq = find?.query ?? "", fOpts = find?.opts, hitPage = find?.hit?.page ?? 0, hitOrdinal = find?.hit?.ordinal ?? -1;
   const pageFind = useMemo<PageFind | null>(() => (fq && fOpts ? { query: fq, opts: fOpts, current: null } : null), [fq, fOpts]);
   const hitFind = useMemo<PageFind | null>(() => (fq && fOpts && hitOrdinal >= 0 ? { query: fq, opts: fOpts, current: hitOrdinal } : null), [fq, fOpts, hitOrdinal]);
+  const passage = find?.passage;
+  const litFind = useMemo<PageFind | null>(() => (passage && fOpts ? { query: "", opts: fOpts, current: null, passage } : null), [passage, fOpts]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
@@ -738,9 +746,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={b.page === hitPage ? hitFind : pageFind} />
+            find={litFind && b.page === passage?.page ? litFind : b.page === hitPage ? hitFind : pageFind} />
         : empty(b))}
       {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
+      {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}
       {lit && litBox && (
         <div class="placeLit" aria-hidden="true" data-place-lit={lit.out ? "out" : "on"}
           style={{ left: `${litBox.x + lit.x * litBox.w}px`, top: `${litBox.y + lit.y * litBox.h}px`, width: `${lit.w * litBox.w}px`, height: `${lit.h * litBox.h}px` }} />

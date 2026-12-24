@@ -11,6 +11,8 @@ export interface TaskWidget {
   items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
+  /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
+  glance?: { text: string; icon: string };
 }
 
 /** The configured Done column (else last) is its "done" column (as the portal says, `MyTask.done`). */
@@ -52,10 +54,14 @@ export function myOpenWidget(data: BoardData, input: { limit?: number } | undefi
   const open = data.tasks.filter((t) => !isDone(t, data)).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order);
   const base = { title: "My open tasks", subtitle: where(data), updatedAt: now };
   if (!open.length) return { ...base, kind: "empty", empty: { text: "Nothing assigned to you is open. Nice." } };
-  return { ...base, kind: "list", items: open.slice(0, limit).map((t) => item(t, data, today, false)), footer: footer(`${open.length} open`) };
+  const overdue = open.filter((t) => t.due && t.due < today).length;
+  return {
+    ...base, kind: "list", items: open.slice(0, limit).map((t) => item(t, data, today, false)), footer: footer(`${open.length} open`),
+    glance: { text: `${open.length} open${overdue ? `, ${overdue} overdue` : ""}`, icon: "kanban" },
+  };
 }
 
 /** What a widget shows outside an organisation workspace. */
-export const notInOrganisation = (title: string, now = Date.now()): TaskWidget => ({ kind: "empty", title, updatedAt: now, empty: { text: "The team board lives in an organisation workspace. Switch to one to see its tasks." } });
+export const notInOrganisation = (title: string, now = Date.now()): TaskWidget => ({ kind: "empty", title, updatedAt: now, empty: { text: "The team board lives in a team workspace. Switch to one to see its tasks." } });
 /** A personal board that could not be read (Mini locked, or storage not granted): it exists, so the widget does not send you to an organisation. */
 export const personalUnreadable = (title: string, now = Date.now()): TaskWidget => ({ kind: "empty", title, updatedAt: now, empty: { text: "Your board can't be read right now." } });

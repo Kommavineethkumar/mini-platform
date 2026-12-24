@@ -25,6 +25,7 @@ import { satisfies, validRange } from "./semver.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 import { requiresProblem } from "@mini/types/requires.ts";
+import { launcherProblem } from "@mini/types/launcher.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -41,7 +42,7 @@ export interface MiniAppOptions {
   /** Rewrite @mini/kit woff2 fonts to host-shared `/shared/v1/fonts/*` at build time (default true). */
   sharedFonts?: boolean;
   /**
-   * Leave the kit's base stylesheets (tokens, tactile, keyboard, flow) out of the app's CSS and link the host's shared
+   * Leave the kit's base stylesheets (tokens, tactile, keyboard, flow, linux) out of the app's CSS and link the host's shared
    * `/shared/v1/kit.css` from each page that uses them (default true). Pass false for a build that must carry its own copy
    * (a page served by something other than a Mini host).
    */
@@ -67,8 +68,8 @@ function miniSharedFonts(): Plugin {
 
 /** Where a Mini host serves the kit's base stylesheets, as one file shared by every app. */
 export const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
-/** The four stylesheets `@mini/kit` loads for every app, by resolved path (the workspace's `ui/kit`, or an installed `@mini/kit`). Not `widgets.css`. */
-const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+/** The five stylesheets `@mini/kit` loads for every app, by resolved path (the workspace's `ui/kit`, or an installed `@mini/kit`). Not `widgets.css`. */
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
 const STYLESHEET_LINK_RE = /([ \t]*)<link\b[^>]*\brel=["']?stylesheet\b[^>]*>/i;
 
 /** True for a module id that is one of the kit's base stylesheets imported as CSS. An id with a query (`?raw`, `?inline`, `?url`) asks for the text or a URL, and keeps it. */
@@ -223,6 +224,9 @@ export function checkManifest(m: any): string[] {
   // Requires (CONTRACT § 2): optional, only capabilities the manifest declares, once each.
   const rq = requiresProblem(m);
   if (rq) p.push(rq);
+  // Launcher commands (CONTRACT § 2): the host's rules and words, from the same fixture.
+  const lp = launcherProblem(m);
+  if (lp) p.push(lp);
   return p;
 }
 

@@ -1,5 +1,5 @@
-// Labs live check for the Browser app's nine labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
-// xray, lens) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
+// Labs live check for the Browser app's eight labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
+// xray) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
 // Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
@@ -20,13 +20,13 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const BROWSER = "dev.mini.browser";
 const LABS = {
-  labsHands: "Visible hands", labsLookAgain: "Look again", labsAskWhere: "Ask from where it asked", labsGathered: "Gathered highlights",
-  labsDownloads: "Downloads land", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "X-ray", labsLens: "Engine as a lens",
+  labsHands: "Pause the Agent's pointer", labsLookAgain: "What changed on a page", labsAskWhere: "Answer a site under its address", labsGathered: "Gathered highlights",
+  labsDownloads: "A card for finished downloads", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "Other sites a page contacts",
 };
 // Each switch's row on the Labs page, by the lab's id in the registry.
 const ROWS = {
   labsHands: "hands", labsLookAgain: "lookagain", labsAskWhere: "askwhere", labsGathered: "gathered", labsDownloads: "downloads",
-  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray", labsLens: "lens",
+  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray",
 };
 const SHORT ="The keeper reads the tide ledger aloud each evening.";
 
@@ -76,8 +76,6 @@ const call = async (method, path, body, token = t.host.shellToken) => {
   const x = await r.text();
   try { return JSON.parse(x); } catch { return x; }
 };
-const saved = async () => (await call("GET", `/api/v1/apps/${BROWSER}/settings`));
-const settingOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k];
 
 // The shell's own Settings > Labs page. Before the Browser is installed it is looked at in a window of its own; after
 // that the one window holding the Browser is used, as a person would, because a second shell window mounts the Browser
@@ -85,7 +83,7 @@ const settingOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k]
 let shellPage = await t.browser.newPage({ viewport: { width: 1440, height: 960 } });
 const toLabs = async () => {
   await openLabsTab(shellPage);
-  await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
+  await shellPage.getByRole("switch", { name: LABS.labsXray }).waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
 const waitFor = async (what, fn, ms = 10000) => {
@@ -94,12 +92,12 @@ const waitFor = async (what, fn, ms = 10000) => {
 };
 
 try {
-  await check("before the Browser is installed its nine switches are there, off, and cannot be turned on", async () => {
+  await check("before the Browser is installed its eight switches are there, off, and cannot be turned on", async () => {
     await shellPage.goto(t.host.url); await shellPage.waitForTimeout(2000);
     await shellPage.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
     await toLabs();
     // The switches can be turned until the list of installed apps has loaded.
-    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsLens").isDisabled());
+    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsXray").isDisabled());
     for (const k of Object.keys(LABS)) {
       assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
       assert.equal(await labSwitch(k).isDisabled(), true, `${k} cannot be turned on`);
@@ -124,10 +122,6 @@ try {
   const { page, frame } = await t.open(BROWSER, { shell: "Browser", w: 1400, h: 900 });
   await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
   await shellPage.close(); shellPage = page;
-  const toBrowser = async () => {
-    await page.getByRole("button", { name: "Browser", exact: true }).first().click({ timeout: 5000 });
-    await page.locator('[data-testid="band-pill"]').first().waitFor({ timeout: 8000 });
-  };
 
   const tid = (id) => page.locator(`[data-testid="${id}"]`).first();
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -151,36 +145,6 @@ try {
     await page.getByRole("menuitem", { name }).first().click({ timeout: 4000 });
   };
   const until = waitFor;
-
-  await check("lens: the Labs switch writes the Browser's own setting, the open Browser rings the address at once, and off takes it away", async () => {
-    await go(`${site}/article`);
-    assert.equal(await tid("band-lens").count(), 0, "no lens mark with the switch off");
-    await toLabs();
-    await labSwitch("labsLens").click();
-    await until("the switch reads on", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "true");
-    assert.equal(settingOf(await saved(), "labsLens"), true, "the Browser's own setting was written");
-    await toBrowser();
-    await until("the lens mark shows in the open Browser", async () => (await tid("band-lens").count()) === 1);
-    assert.match(await tid("band-pill").getAttribute("class"), /lens-chromium/);
-    assert.match((await tid("band-lens").getAttribute("aria-label")) ?? "", /Chromium/);
-    await tid("band-lens").click();
-    const panel = frame.locator('[data-testid="lens-panel"]');
-    await panel.waitFor({ timeout: 5000 });
-    assert.match(await panel.textContent(), /Chromium/);
-    await shot("lens");
-    await toLabs();
-    await labSwitch("labsLens").click();
-    await until("the switch reads off", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "false");
-    assert.equal(settingOf(await saved(), "labsLens"), false);
-    await toBrowser();
-    await until("the mark and its panel go", async () => (await tid("band-lens").count()) === 0 && (await panel.count()) === 0);
-    assert.doesNotMatch(await tid("band-pill").getAttribute("class"), /lens-/);
-    // What the Browser writes for itself reads back on the Labs page.
-    await set("labsLens", true); await toLabs();
-    await until("the Labs page reads it on", async () => (await labSwitch("labsLens").getAttribute("aria-checked")) === "true");
-    await toBrowser();
-    await set("labsLens", false);
-  });
 
   await check("lookagain: a page seen before says what changed, in a chip by the address; off, Reload is plain again", async () => {
     await set("labsLookAgain", true);

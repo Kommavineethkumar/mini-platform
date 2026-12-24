@@ -1,10 +1,13 @@
-import { ICONS } from "@mini/kit/src/icons";
+import { tableProblems } from "../src/core/app/records";
+import { isGlyph } from "../src/core/appIcon";
 import { describe, expect, it } from "vitest";
 import { applyEdits } from "../src/core/app/edits";
 import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
 import {
   BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
+  briefSystemPrompt,
   createMessages,
   EDIT_INSTRUCTION,
   editMessages,
@@ -32,6 +35,13 @@ describe("systemPrompt", () => {
     expect(systemPrompt()).toMatchSnapshot();
   });
 
+  it("plans for a team where the app is for one, and promises no roles or hidden records", () => {
+    const plan = briefSystemPrompt();
+    expect(plan).toContain("everyone in it sees and changes the same records");
+    expect(plan).toContain("There are no roles and no hidden records");
+    expect(plan).not.toMatch(/Not there:[^\n]*several people/);
+  });
+
   it("carries the house rules the probes showed small models need", () => {
     const prompt = systemPrompt();
     expect(prompt).toContain("Compute every number from one function");
@@ -48,26 +58,31 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("never a fixed colour");
     // No fixed sizes that contradict the compact density, and no load and save for the model to write itself.
     expect(prompt).not.toContain("inputs keep min-height 40px");
-    expect(prompt).toContain("state read with load()");
+    expect(prompt).toContain("tables and settings, one render function per view");
     expect(prompt).toContain("Check the worked example before returning the file.");
     for (const gone of ["data-mini-look", "THE LOOK", "art director", "PATTERNS", "Build everything the brief asks for", "20-35 KB"]) expect(prompt).not.toContain(gone);
   });
 
-  it("keeps examples apart from the person's records: ids from uid(), saves under app: keys", () => {
+  it("keeps records in tables, examples apart from them, and only settings under app: keys", () => {
     const prompt = systemPrompt();
-    expect(prompt).toContain("Use uid() for local record IDs. Save real edits under app: keys inside try/catch. Keep examples in demo state.");
+    expect(prompt).toContain('mini.table("leads")');
+    expect(prompt).toContain("shows examples until the person has a record of their own");
+    expect(prompt).toContain("Keep settings and single values under app: keys with load() and save().");
+    // The declaration it is shown is one the checks take.
+    const shown = /<script type="application\/json" data-mini-tables>[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
+    expect(tableProblems(shown, 'mini.table("leads"); mini.table("contacts");')).toEqual([]);
   });
 
   it("never offers schedule, which html apps cannot use", () => {
     expect(systemPrompt()).not.toContain('"schedule"');
   });
 
-  it("lists only icons the kit has", () => {
+  it("lists only symbols an app can have", () => {
     const list = /"icon":"<one of: ([^>]+)>"/.exec(systemPrompt());
     expect(list).not.toBeNull();
     const icons = (list?.[1] ?? "").split(",").map((name) => name.trim());
     expect(icons.length).toBeGreaterThan(5);
-    for (const icon of icons) expect(Object.keys(ICONS)).toContain(icon);
+    for (const icon of icons) expect(isGlyph(icon), icon).toBe(true);
   });
 });
 
@@ -155,8 +170,9 @@ describe("repairMessages", () => {
 });
 
 describe("budgets", () => {
-  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000))", () => {
-    expect(maxTokens("")).toBe(22000);
+  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000)), and all of it for a new app", () => {
+    expect(maxTokens("")).toBe(28000);
+    expect(maxTokens(sized(1 * KB))).toBe(22000);
     expect(maxTokens(sized(40 * KB))).toBe(22000);
     expect(maxTokens(sized(50 * KB))).toBe(25187);
     expect(maxTokens(sized(60 * KB))).toBe(28000);
@@ -167,7 +183,7 @@ describe("budgets", () => {
     const messages = polishMessages(html, [{ code: "layout.overlap", message: "Text overlaps other text." }]);
     expect(messages?.[0]).toEqual({ role: "system", content: systemPrompt() });
     expect(messages?.[1].content).toBe(`The app's current file:\n${html}\n\n${POLISH_INSTRUCTION}\nDefects (measured by rendering the app):\n- Text overlaps other text.`);
-    expect(polishMessages(sized(BUILD_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
+    expect(polishMessages(sized(EDIT_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
   });
 
   it("polishMessages names what the first frame keeps, at most 350 characters, and at most three defects", () => {

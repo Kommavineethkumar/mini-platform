@@ -9,6 +9,7 @@
 .canvas-app .canvas-cmd-row[data-first-other] { margin-top: var(--sp-1); border-top: 1px solid var(--hair); border-top-left-radius: 0; border-top-right-radius: 0; }
 .canvas-app .canvas-cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .canvas-cmd-recent { color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .canvas-cmd-list:empty { display: none; } /* no match: the message sits under the field, not under an empty list */
 .canvas-app .canvas-cmd-none { margin: var(--sp-2) 0 0; color: var(--muted); }
 
 /* Presenting: the editing chrome goes, the board stays, and a slim bar sits over its bottom edge. */
@@ -42,4 +43,8 @@
 /* Under a look the hairline edge is a few percent dark and this presenter toast has no shadow, so it left no edge on a white board; it takes the overlay shadow the presenting bar and deck already use. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .canvas-app .canvas-follow li { box-shadow: var(--pop-shadow); }
+}
+/* Forced colours drop the washes that say which command the arrows are on and which slide is showing; both take the system's highlight. */
+@media (forced-colors: active) {
+  .canvas-app .canvas-cmd-row[aria-selected="true"], .canvas-app .canvas-present-deck li[data-current] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

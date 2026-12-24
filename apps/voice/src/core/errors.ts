@@ -4,10 +4,15 @@ import type { VoiceError } from "./types";
 const code = (e: unknown) => (e as { code?: string })?.code;
 const msg = (e: unknown) => (e as { message?: string })?.message ?? String(e);
 
+const NO_ANSWER = "Mini did not answer. Try again in a moment.";
+/** What went wrong, in the words it came with; one that never reached Mini names an address nobody can use, so it is said plainly. */
+export const said = (e: unknown): string => (code(e) === "network_error" || /https?:\/\//i.test(msg(e)) ? NO_ANSWER : msg(e) || NO_ANSWER);
+
 export const SETUP: VoiceError = { kind: "setup", message: "Set up a voice model in Settings › Models. Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API." };
 
 /** A failed `model/transcribe` call. */
 export function explainTranscribe(e: unknown): VoiceError {
+  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech provider has no API key yet. Add one in Settings › Models." };
   switch (code(e)) {
     case "not_found": return SETUP;
     case "capability_not_granted":
@@ -18,7 +23,7 @@ export function explainTranscribe(e: unknown): VoiceError {
     case "network_error": return { kind: "transcribe", message: "Can't reach Mini right now. Is it still running?" };
     case "request_denied": return { kind: "transcribe", message: "Sending your voice to the speech provider was not allowed." };
     case "request_expired": return { kind: "transcribe", message: "Nobody answered the approval request in time." };
-    default: return { kind: "transcribe", message: msg(e) || "Something went wrong while transcribing." };
+    default: return { kind: "transcribe", message: said(e) };
   }
 }
 
@@ -56,6 +61,9 @@ const currentOs = (): Os => {
  * only web links), so the card says so and lists the exact steps instead of an "Open System Settings" button.
  */
 export const NO_DEEP_LINK = "Mini can't open these settings for you.";
+
+/** A settings path never starts a line with its "›". For the screen; the words that are published keep plain spaces. */
+export const path = (t: string) => t.replace(/ ›/g, "\u00a0›");
 
 export function micSteps(kind: "denied" | "missing", os: Os): string[] {
   if (kind === "denied") {
@@ -105,7 +113,25 @@ export function explainWebSpeech(errorCode: string): VoiceError {
 export const NO_SPEECH: VoiceError = { kind: "no_speech", message: "I didn't catch anything. Check that the right microphone is selected, then try again." };
 export const TOO_SHORT: VoiceError = { kind: "too_short", message: "That was too short. Hold the key a little longer, or tap once to start and tap again to finish." };
 
+/** An error as Voice's own card says it: a title of its own, whether it is only a slip (nothing is broken: say it again), and the words. */
+export interface ErrorCard { title: string; text: string; slip: boolean }
+
+/** Pure. The island has room for one label ("Needs attention") and the message; the card names what happened and leaves out what its steps say. */
+export function errorCard(e: { kind: string; message: string; steps?: readonly string[] }): ErrorCard {
+  const steps = !!e.steps?.length;
+  switch (e.kind) {
+    case "no_speech": return { title: "I didn't catch that", text: "Check that the right microphone is selected, then try again.", slip: true };
+    case "too_short": return { title: "That was too short", text: path(e.message.replace(/^That was too short\.\s*/, "")), slip: true };
+    case "mic_denied": return { title: "Mini can't use the microphone", text: steps ? `${NO_DEEP_LINK} Here is how to turn it on yourself:` : path(e.message), slip: false };
+    case "mic_missing": return steps ? { title: "No microphone found", text: "Mini needs one to hear you. Here is what to check:", slip: false } : { title: "The microphone did not start", text: path(e.message), slip: false };
+    case "mic_grant": return { title: "Voice needs your microphone", text: path(e.message), slip: false };
+    case "transcribe": return { title: "Your words were not understood", text: path(e.message), slip: false };
+    case "send": return { title: "Your words were not sent", text: path(e.message), slip: false };
+    default: return { title: "Needs attention", text: path(e.message), slip: false };
+  }
+}
+
 /** A failed hand-off to the Agent. */
-export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${msg(e)}` });
+export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
 /** A voice message that could not be kept. */
-export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${msg(e)}` });
+export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${said(e)}` });

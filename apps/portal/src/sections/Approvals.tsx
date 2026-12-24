@@ -1,3 +1,4 @@
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
@@ -13,7 +14,9 @@ import type { AgentRequest, Device } from "../types";
 import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
 import { Fold } from "../fold";
+import "./admin.css";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
+import { Panel, Rows, useShown } from "../moves";
 
 type DecisionCheck = {
   reviewed: string;
@@ -87,15 +90,20 @@ export function Approvals() {
     setListingSel(id);
   };
 
+  // Another request picked, or the next one after a decision: the panel beside the list settles.
+  const detail = useRef<HTMLDivElement>(null);
+  useShown(detail, kind === "agent" ? cur?.id ?? "" : kind === "listings" ? curListing?.id ?? "" : "");
+
   const after = (r: { reload: () => Promise<unknown> }) => async () => { await r.reload(); await s.refreshBadges(); };
   const refresh = after(res);
 
   return (
-    <div style={{ display: "flex", height: "100%", minHeight: 480 }}>
-      <div style={{ width: 340, flex: "none", borderRight: "1px solid var(--hair)", overflow: "auto", display: "flex", flexDirection: "column" }}>
+    <div class="adm-queue">
+      <div class="adm-queue-list">
         <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="pt-queue-head">
-            <PageHead title="Approvals" count={projectRows ? totalWaiting(counts) : undefined} />
+            {/* The line below says the count in words, so the head does not show it a second time. */}
+            <PageHead title="Approvals" />
             <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
               : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
           </div>
@@ -108,10 +116,11 @@ export function Approvals() {
             </div>
           </Fold>
         </div>
+        <Panel shows={kind}>
         {kind === "agent" ? (
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={<EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>
           {() => (
-            <div role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
+            <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
               {list.map((r) => (
                 <button key={r.id} type="button" role="listitem" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
                   style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
@@ -123,7 +132,7 @@ export function Approvals() {
                   {r.status === "pending" ? <RiskPill risk={r.risk} /> : <StatusPill status={r.status} />}
                 </button>
               ))}
-            </div>
+            </Rows>
           )}
         </Async>
         ) : kind === "listings" ? <ListingRows list={listingList} selected={curListing?.id ?? ""} onSelect={pickListing} />
@@ -136,20 +145,24 @@ export function Approvals() {
                     <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
                   </Note>}
             </div>}
+        </Panel>
       </div>
-      <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
-        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} /></div>
-        {kind === "agent" ? (cur ? <Detail key={checkKey} r={cur} now={now} onDecided={refresh}
+      <div class="adm-queue-main">
+        {/* Shown while there is one: "Nothing is waiting on a decision" above a request that is waiting for one reads as a contradiction. */}
+        <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} hideEmpty /></div>
+        {kind === "agent" ? (cur ? <Detail key={checkKey} box={detail} r={cur} now={now} onDecided={refresh}
           getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
-        )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} listing={curListing}
+        )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} box={detail} listing={curListing}
           isCurrent={() => activeListing.current === curListing && api.getAccount() === s.account} onDecided={after(listings)} /> : null}
       </div>
     </div>
   );
 }
 
-function Detail({ r, now, onDecided, getCheck, setCheck }: {
+function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
+  /** The panel's own element: it settles when another request is shown. */
+  box: RefObject<HTMLDivElement>;
   r: AgentRequest; now: number; onDecided: () => unknown;
   getCheck: () => DecisionCheck | undefined; setCheck: (value?: DecisionCheck) => void;
 }) {
@@ -241,7 +254,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck }: {
   };
 
   return (
-    <div style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
+    <div ref={box} style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>

@@ -7,6 +7,7 @@ import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
+import { ADD_ON_DATA_MAX } from "@mini/types/extensionPoints";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey, isLabKey, isRunName, type LabKey } from "@mini/types/shellKeys";
@@ -25,6 +26,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
+import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
 export interface FrameCommandReply {
@@ -47,6 +49,8 @@ export type AppMessage =
   | ({ type: "ui/engineAction"; id: string } & EngineActionRequest)
   | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
+  /** The sidebar row this view shows now, or null (state/viewRows.ts). */
+  | { type: "sidebar.shows"; id: string | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -59,7 +63,7 @@ export type AppMessage =
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
   | { type: "shell.key"; combo: ShellKey; point?: ShellKeyPoint }
   | { type: "shell.hyper"; code: string }
-  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
+  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, the desk's ⌘⇧D) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
   | { type: "shell.labkey"; combo: LabKey }
   | { type: "shell.run"; key: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
@@ -85,6 +89,7 @@ export type AppMessage =
   | { type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { type: "webview.bounds.clear"; pageId?: string }
   | { type: "occlude"; on: boolean }
+  | { type: "keepClear"; rects: ClearRect[] }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
@@ -147,6 +152,9 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  // Add-ons in an app's own menu (frame/addOnsBridge.ts checks the point and the row against the manifests).
+  | { type: "addons.menu"; id: string; point: string }
+  | { type: "addons.run"; id: string; point: string; item: string; input: unknown }
   // Customs (labs), the crossing: the Agent asks to take the person's question to another Room (state/roomAsk.ts checks the
   // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
   // `fresh` (round fifty-nine): start a new chat in that Room with nothing at all, the hub's "Start fresh, no note".
@@ -311,6 +319,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (!isObj(d) || d.mini !== 1 || typeof d.type !== "string") return null;
   // Before the generic `id` check: a layout region id may be up to 400 characters.
   if (d.type.startsWith("layoutEdit.")) return parseLayoutEditMessage(d);
+  // Here too: `id` is the row the view shows, and null says it shows none ("New chat"), which the generic check refuses.
+  if (d.type === "sidebar.shows") {
+    const row = d.id === null ? null : str(d.id, LIMITS.id);
+    return row === undefined || row === "" ? null : { type: "sidebar.shows", id: row };
+  }
   const id = optStr(d.id, LIMITS.id);
   if (id === null) return null;
 
@@ -393,6 +406,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ? { type: "webview.bounds.clear", pageId: d.pageId } : null;
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "keepClear": { // where the person types: the shell's toasts stay off it (state/keepClear.ts)
+      const rects = parseKeepClear(d.rects);
+      return rects ? { type: "keepClear", rects } : null;
+    }
     case "seam.crossed": { // Living seams: the kind of thing that arrived and how, never the thing (CONTRACT § 5, "Seam crossings")
       const c = parseSeamCrossed(d);
       return c ? { type: "seam.crossed", ...c } : null;
@@ -409,7 +426,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const m = parseActionDid(d);
       return m ? { type: "action.did", ...m } : null;
     }
-    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open": case "surface.restore":
+    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open": case "surface.restore": case "surface.long": case "surface.choose":
       return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)
     case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
       return parsePointPartMessage(d);
@@ -551,6 +568,17 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
       const place = parseSeamPlace(d.place);
       return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(place ? { place } : {}) };
+    }
+    case "addons.menu": { // needs an id (the answer is `addons.menu.result {re}`)
+      const point = str(d.point, 64);
+      return id && point ? { type: "addons.menu", id, point } : null;
+    }
+    case "addons.run": { // needs an id (the answer is `addons.run.result {re}`); `input` is what the app hands the add-on
+      const point = str(d.point, 64), item = str(d.item, 300);
+      if (!id || !point || !item) return null;
+      let size = Infinity;
+      try { size = (JSON.stringify(d.input) ?? "").length; } catch { /* cyclic: drop */ }
+      return size > ADD_ON_DATA_MAX ? null : { type: "addons.run", id, point, item, input: d.input };
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;

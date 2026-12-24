@@ -177,7 +177,7 @@ describe("the controls", () => {
 
   it("the sidebar's layout, width and tint", async () => {
     await open();
-    expect(buttons('[aria-label="Sidebar layout"] button').map((b) => b.textContent)).toEqual(expect.arrayContaining(["Browser", "Day", "Stacks"]));
+    expect(buttons('[aria-label="Sidebar layout"] button').map((b) => b.textContent)).toEqual(expect.arrayContaining(["Browser", "Day", "Groups"]));
     act(() => byText('[aria-label="Sidebar layout"] button', "Day").click());
     expect(sidebarLayout.value).toBe("day");
     act(() => byText('[aria-label="Sidebar"] button', "Collapsed").click());
@@ -286,8 +286,13 @@ describe("Looks", () => {
     expect(save).toHaveBeenCalledWith("appearance.looks", userLooks.value);
     expect(byText(".qs-look-b", "Ruby").getAttribute("aria-pressed")).toBe("true");
     expect(buttons(".qs-look-x").map((b) => b.getAttribute("aria-label"))).toEqual(["Delete the Look Ruby"]);
-    act(() => buttons(".qs-look-x")[0]!.click());
+    const boxes = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // happy-dom lays nothing out
+    const drop = buttons(".qs-look-x")[0]!;
+    act(() => { drop.focus(); drop.click(); });
     expect(userLooks.value).toEqual([]);
+    await settle();
+    expect(must(panel()).contains(document.activeElement)).toBe(true);
+    boxes.mockRestore();
   });
 });
 

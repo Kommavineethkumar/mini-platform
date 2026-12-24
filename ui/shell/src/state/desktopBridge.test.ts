@@ -170,6 +170,9 @@ describe("desktopBridge lock redaction & receivers", () => {
   it("receives system apps, palette dispatch, and app menu commands", () => {
     expect(receiveSystemApps([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }, { bad: 1 }])).toBe(true);
     expect(systemApps.value).toEqual([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }]);
+    // Linux says what an app is, and gives more words to find it by.
+    expect(receiveSystemApps([{ name: "Calc", path: "/usr/share/applications/calc.desktop", about: "Spreadsheet", keywords: ["Accounting", 3] }])).toBe(true);
+    expect(systemApps.value).toEqual([{ name: "Calc", path: "/usr/share/applications/calc.desktop", about: "Spreadsheet", keywords: ["Accounting"] }]);
 
     const onDispatch = vi.fn();
     setPaletteDispatchHandler(onDispatch);
@@ -228,7 +231,7 @@ describe("MenuBarPopover lock UI", () => {
     act(() => render(h(MenuBarPopover, {}), root));
     expect(root.textContent).toContain("Mini is locked");
     expect(root.textContent).not.toContain("Approvals");
-    expect(root.textContent).toContain("Open & Unlock Mini");
+    expect(root.textContent).toContain("Unlock Mini");
 
     act(() => {
       receiveMenubarShown({
@@ -239,7 +242,7 @@ describe("MenuBarPopover lock UI", () => {
     expect(root.textContent).toContain("Approvals");
     expect(root.textContent).toContain("Services");
     expect(root.textContent).toContain("Routines");
-    expect(root.textContent).toContain("Command palette");
+    expect(root.textContent).toContain("Find anything in Mini");
 
     act(() => render(null, root));
     root.remove();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildGlance, type GlanceModel } from "./glanceModel";
-import { GLANCE_PUBLISH_MS, createGlancePublisher, glanceSurface, performGlanceAct, type GlanceEnv } from "./glanceWire";
+import { BUSY_OFF_MS, BUSY_ON_MS, GLANCE_PUBLISH_MS, createGlancePublisher, createSteady, glanceSurface, performGlanceAct, type GlanceEnv } from "./glanceWire";
 
 /** A host card that the Line form shows whole (What, Where and Undo known), at the given risk. */
 const card = (risk: "low" | "high") => ({
@@ -20,6 +20,27 @@ const model = (n: number, over: Partial<Parameters<typeof buildGlance>[0]> = {})
 });
 const env = (over: Partial<GlanceEnv> = {}): GlanceEnv => ({
   decide: vi.fn(async () => {}), routeActivity: vi.fn(() => "ok" as const), invokeAction: vi.fn(async () => {}), open: vi.fn(), ...over,
+});
+
+describe("the menu bar icon's at work", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("skips work that is over in a moment", () => {
+    const set = vi.fn(), steady = createSteady(set);
+    steady(true); vi.advanceTimersByTime(BUSY_ON_MS - 1); steady(false); vi.advanceTimersByTime(60_000);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("shows work that lasts, once, and does not blink between two steps", () => {
+    const set = vi.fn(), steady = createSteady(set);
+    steady(true); vi.advanceTimersByTime(BUSY_ON_MS / 2); steady(true); vi.advanceTimersByTime(BUSY_ON_MS / 2);
+    expect(set.mock.calls).toEqual([[true]]);
+    steady(false); vi.advanceTimersByTime(BUSY_OFF_MS - 1); steady(true); vi.advanceTimersByTime(60_000);
+    expect(set.mock.calls).toEqual([[true]]);
+    steady(false); vi.advanceTimersByTime(BUSY_OFF_MS);
+    expect(set.mock.calls).toEqual([[true], [false]]);
+  });
 });
 
 describe("publishing the glance model", () => {
@@ -141,5 +162,30 @@ describe("doing what a presenter asked", () => {
     const m = model(0, { activities: [{ key: "app/a", id: "a", appId: "app", appName: "App", kind: "progress", title: "T", actions: [{ id: "stop", label: "Stop" }] } as never] });
     expect(await performGlanceAct(m, { kind: "activity", key: "app/a", action: "stop" }, env({ routeActivity: () => "ignored" }))).toEqual({ ok: false, message: "No longer available" });
     expect(await performGlanceAct(m, { kind: "activity", key: "app/a", action: "stop" }, env())).toEqual({ ok: true });
+  });
+});
+
+describe("the menu bar's box and switches", () => {
+  const m = model(0, { ask: ["agent"], switches: { dnd: false, presenting: false }, work: [{ key: "k", appId: "a", appName: "A", title: "T", line: "L", canStop: true }] });
+
+  it("asks, switches and stops for the menu bar", async () => {
+    const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => true) });
+    expect(await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "menubar")).toEqual({ ok: true });
+    expect(e.ask).toHaveBeenCalledWith("agent", "hi", undefined, undefined);
+    const files = [{ name: "Copied picture", mimeType: "image/png", data: "iVBORw0K" }];
+    await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi", files }, e, "menubar");
+    expect(e.ask).toHaveBeenLastCalledWith("agent", "hi", undefined, files);
+    expect(await performGlanceAct(m, { kind: "switch", name: "presenting", on: true }, e, "menubar")).toEqual({ ok: true });
+    expect(e.setSwitch).toHaveBeenCalledWith("presenting", true, undefined);
+    expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: true });
+  });
+
+  it("the island may do neither, and a run that has gone says so", async () => {
+    const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => false) });
+    expect((await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "island")).ok).toBe(false);
+    expect((await performGlanceAct(m, { kind: "switch", name: "dnd", on: true }, e, "island")).ok).toBe(false);
+    expect(e.ask).not.toHaveBeenCalled();
+    expect(e.setSwitch).not.toHaveBeenCalled();
+    expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: false, message: "No longer available" });
   });
 });

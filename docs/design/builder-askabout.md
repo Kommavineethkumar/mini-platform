@@ -1,10 +1,11 @@
 # Ask without changing (Builder, Labs)
 
-Turned on with the Builder setting `labsAskAbout` (also in Settings › Labs). Off by default.
+Turned on with the Builder setting `labsAskAbout` (also in Settings › Labs). On while the no-code view (`labsNoCode`) is on, until the person moves this switch.
 
 ## What it does
 
-Beside **Send** in Builder's chat there is a second button, **Ask**. Send asks for a change; Ask sends the same words as a
+Once something is typed, a quiet second button, **Ask**, shows beside **Send** in Builder's chat.
+Send asks for a change; Ask sends the same words as a
 question about the app ("Why is the total wrong?", "Could this work offline?", "What would make it quicker to use?"). The answer
 comes into the chat in a few plain sentences, marked **Question**, and ends with "Nothing in your app changed." No turn is added,
 no version is made, and the app gains no capability.

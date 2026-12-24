@@ -61,7 +61,7 @@ function AgentRow({ c, s, node: given, onOpen, waitSaid }: RowProps & { waitSaid
       {runId && (
         <span class="ag-agent-acts">
           {going && <IconButton icon="stop" size={13} label={`Stop ${node.name}`} onClick={() => void c.requestStop(runId)} />}
-          <IconButton icon="history" size={13} label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)} />
+          <IconButton icon="history" size={13} label={`See steps of ${node.name}`} onClick={() => openRun(c, runId)} />
         </span>
       )}
     </div>
@@ -156,7 +156,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
       {runId && (
         <div class="ag-agent-detail-acts" data-lead={going ? "stop" : "trace"}>
           {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(runId)}>Stop</Button>}
-          <Button size="sm" kind="ghost" icon="history" label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)}>Open trace</Button>
+          <Button size="sm" kind="ghost" icon="history" label={`See steps of ${node.name}`} onClick={() => openRun(c, runId)}>See steps</Button>
         </div>
       )}
       <section class="ag-agent-sec" aria-label="Steps">

@@ -295,7 +295,7 @@ describe("organisation board", () => {
     expect([...group.querySelectorAll("span.dep-t")].map((n) => n.textContent)).toEqual(["Legal review"]); // not on this board: nothing to open
     await act(async () => { link.click(); });
     await vi.waitFor(() => {
-      expect(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Fix login redirect");
+      expect(document.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe("Fix login redirect");
     });
   });
 
@@ -315,7 +315,7 @@ describe("organisation board", () => {
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "table", sort: { key: "title", dir: "asc" } });
     await act(async () => { (host.querySelector("tbody .tv-open") as HTMLButtonElement).click(); });
     await flush(2);
-    expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
+    expect((document.querySelector('[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
   });
 
   it.each(["reverse", "clear", "switch view"] as const)("remembers the latest Table sort when quick actions %s before repaint", async action => {
@@ -547,7 +547,7 @@ describe("organisation board", () => {
       await mount();
       const follow = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
       const pick = () => { follow().value = picked.session; follow().dispatchEvent(new Event("change", { bubbles: true })); };
-      const task = () => host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value;
+      const task = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
       await act(() => pick());
       await vi.waitFor(() => expect(task()).toBe("Fix login redirect"));
 
@@ -1377,7 +1377,7 @@ describe("organisation board", () => {
       await key("j", dated);
       expect(document.activeElement).toBe(undated);
       await key("e", undated);
-      expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(title);
+      expect(host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe(title);
       expect(host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe(notes);
       expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
     } finally { media.mockRestore(); }
@@ -2699,7 +2699,7 @@ it("preserves an unsaved task draft when following a blocker until discard is co
   await act(() => link.click());
   await act(() => must(button("Discard", sheet)).click());
   await vi.waitFor(() => {
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Fix login redirect");
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe("Fix login redirect");
   });
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toEqual([]);
 });
@@ -2737,7 +2737,7 @@ it("keeps a task draft and leaves another task's mention unread until deliberate
     notes.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(() => openMention().click());
-  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Write release notes"));
+  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe("Write release notes"));
   expect(mark).toHaveBeenCalledTimes(1);
 });
 
@@ -2770,7 +2770,7 @@ it.each([true, false])("keeps mention readback honest when the read update ackno
   const firstListCount = list.mock.calls.length;
   await act(() => openMention().click());
   await vi.waitFor(() => expect(details.textContent).toContain("Mentions check unavailable"));
-  expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Write release notes");
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe("Write release notes");
   expect(mark.mock.calls).toEqual([["acct", {}]]);
   expect(list).toHaveBeenCalledTimes(firstListCount + 1);
 
@@ -3005,7 +3005,8 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
   expect(host.textContent).toContain("Showing the last confirmed board.");
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   unavailable = false;
-  await refreshBoard();
+  // The note itself offers the way on, without a trip to the More menu.
+  must([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Try again")).click();
   await vi.waitFor(() => expect(host.textContent).not.toContain("Board temporarily unavailable"));
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);

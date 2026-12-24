@@ -6,13 +6,14 @@
 // place in its lane. Pins closer than a fingertip gather into one round bubble that fans them out when pressed.
 import type { JSX, RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
+import { Icon, IconButton, motionLevel, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
   clusterPoints, fanOut, insertMention, mentionAt, mentionsIn, newNoteId, newPinId, openText, PIN_LIMITS, pinHue, pinsLab, pinsRoomOf,
   readSeen, shortTime, splitMentions, suggestPeople, threadIds, threadLabel, threadsOf, validPin, writeSeen,
   type Pin, type PinAnchor, type PinItem, type PinNote, type PinPerson, type Thread,
 } from "./pins";
+import { focusLost } from "./keepFocus";
 import { explain, useRoom } from "./rooms";
 import "./pins.css";
 
@@ -99,6 +100,11 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
   const [nudged, setNudged] = useState<ReadonlySet<string>>(new Set());
   const [bursts, setBursts] = useState<{ key: number; x: number; y: number; hue: number }[]>([]);
   const ghost = useRef<HTMLSpanElement>(null);
+  // Placing started from the keyboard: the cards are what can be chosen, so the keyboard goes to one of them.
+  const [byKeys, setByKeys] = useState(false);
+  /** Where a comment sat that is being resolved or deleted: its pin goes with it, so the keyboard goes there instead. */
+  const leaving = useRef<PinAnchor | null>(null);
+  const dock = useRef<HTMLDivElement>(null);
 
   // ---------------------------------------------------------------- what other people just did
   const known = useRef<{ pins: Set<string>; msgs: Set<string> } | null>(null);
@@ -200,7 +206,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
     if (!placing) return () => lanes.classList.remove("pinning");
     const where = (e: MouseEvent): PinAnchor | null => {
       const target = e.target instanceof Element ? e.target : null;
-      if (!target || target.closest(".pins-layer")) return null;
+      if (!target || target.closest(".pins-layer, .pin-dock")) return null;
       const card = target.closest<HTMLElement>(".card[data-card]");
       if (card?.dataset.card) return { card: card.dataset.card };
       const lane = target.closest<HTMLElement>("section.lane[data-lane]");
@@ -209,7 +215,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
       const fx = r.width > 0 ? (e.clientX - r.left) / r.width : 0;
       return { area: lane.dataset.lane, x: Math.min(1, Math.max(0, Math.round(fx * 1000) / 1000)), y: Math.min(PIN_LIMITS.maxY, Math.max(0, Math.round(e.clientY - r.top))) };
     };
-    const stop = (e: Event) => { if (!(e.target instanceof Element && e.target.closest(".pins-layer"))) { e.preventDefault(); e.stopPropagation(); } };
+    const stop = (e: Event) => { if (!(e.target instanceof Element && e.target.closest(".pins-layer, .pin-dock"))) { e.preventDefault(); e.stopPropagation(); } };
     const click = (e: MouseEvent) => {
       const at = where(e);
       stop(e);
@@ -234,16 +240,40 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
     };
   }, [placing, lanesRef, startDraft]);
 
-  // C comments on the card that has the keyboard, or starts placing; Escape stops placing.
+  const wasPlacing = useRef(false);
+  useEffect(() => {
+    if (wasPlacing.current === placing) return;
+    wasPlacing.current = placing;
+    if (!byKeys || !focusLost()) return;
+    if (!placing) { if (!draft) dock.current?.querySelector<HTMLElement>(".pin-dock-add")?.focus(); return; }
+    const lanes = lanesRef.current;
+    (lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[data-card][tabindex="0"]') ?? dock.current?.querySelector<HTMLElement>("button"))?.focus();
+  }, [placing, byKeys, draft, lanesRef]);
+  useEffect(() => {
+    const on = leaving.current;
+    if (openId || !on) return;
+    leaving.current = null;
+    if (!focusLost()) return;
+    const card = "card" in on ? lanesRef.current?.querySelector<HTMLElement>(`.card[data-card="${CSS.escape(on.card)}"]`) : null;
+    (card && !card.closest("[hidden]") ? card : dock.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+  }, [openId, lanesRef]);
+
+  // C comments on the card that has the keyboard, or starts placing; Enter or Space then picks the card, Escape stops placing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       if (e.key === "Escape" && placing) { e.preventDefault(); setPlacing(false); return; }
+      if (placing && (e.key === "Enter" || e.key === " ") && !e.repeat && e.target instanceof HTMLElement && e.target.matches(".card[data-card]") && lanesRef.current?.contains(e.target)) {
+        e.preventDefault();
+        startDraft({ card: e.target.dataset.card ?? "" });
+        return;
+      }
       if (!canWrite || e.key.toLowerCase() !== PIN_KEY || e.metaKey || e.ctrlKey || e.altKey || e.repeat || isTyping(e.target)) return;
       const card = e.target instanceof Element ? e.target.closest<HTMLElement>(".card[data-card]") : null;
       if (card?.dataset.card && lanesRef.current?.contains(card)) { e.preventDefault(); startDraft({ card: card.dataset.card }); return; }
       if (e.target instanceof Element && e.target.closest("[role=dialog], [role=menu]")) return;
       e.preventDefault();
+      setByKeys(true);
       setPlacing((p) => !p);
     };
     document.addEventListener("keydown", onKey);
@@ -295,6 +325,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
           setBursts((b) => [...b, { key, x: p.x, y: p.y, hue: hueOf(t.by) }]);
           setTimeout(() => setBursts((b) => b.filter((x) => x.key !== key)), BURST_MS);
         }
+        leaving.current = t.on;
         setOpenId(null);
         setSaid(t.by.id === me.id ? "Comment resolved" : `${t.by.name}'s comment resolved`);
       } else setSaid("Comment opened again");
@@ -306,6 +337,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
     if (!room) return "The comments are not ready yet.";
     try {
       await room.batch(threadIds(t).map((id) => ({ op: "del" as const, id })));
+      leaving.current = t.on;
       setOpenId(null);
       setSaid("Comment deleted");
       return null;
@@ -387,7 +419,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
           return (
             <button key={`${e.edge}${e.x}`} type="button" class={`pin-edge ${e.edge}`} style={{ left: `${e.x}px`, top: `${e.y}px` } as JSX.CSSProperties}
               aria-label={`${n === 1 ? "1 comment" : `${n} comments`} ${e.edge === "up" ? "above" : "below"}. Scroll to ${n === 1 ? "it" : "them"}`}
-              onClick={(ev) => { ev.stopPropagation(); e.to?.scrollIntoView({ block: "center", behavior: "smooth" }); }}>
+              onClick={(ev) => { ev.stopPropagation(); e.to?.scrollIntoView({ block: "center", behavior: motionLevel() === "full" ? "smooth" : "auto" }); }}>
               <Icon name={e.edge === "up" ? "up" : "down"} size={12} />{n}
             </button>
           );
@@ -401,16 +433,16 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
       </div>
 
       {room && (open.length > 0 || canWrite) && (
-        <div class={`pin-dock${placing ? " placing" : ""}`} role="toolbar" aria-label="Comments">
+        <div ref={dock} class={`pin-dock${placing ? " placing" : ""}`} role="toolbar" aria-label="Comments">
           {placing ? (
             <>
-              <span class="pin-dock-hint" role="status">Choose a card or a spot</span>
+              <span class="pin-dock-hint" role="status">{byKeys ? "Choose a card, then press Enter" : "Choose a card or a spot"}</span>
               <IconButton icon="x" label="Stop placing a comment" onClick={() => setPlacing(false)} />
             </>
           ) : (
             <>
               {canWrite && (
-                <button type="button" class="pin-dock-add" aria-keyshortcuts="C" title="Comment (C)" onClick={() => { setDraft(null); setOpenId(null); setPlacing(true); }}>
+                <button type="button" class="pin-dock-add" aria-keyshortcuts="C" title="Comment (C)" onClick={(e) => { setDraft(null); setOpenId(null); setByKeys(e.detail === 0); setPlacing(true); }}>
                   <span class="pin-glyph" data-peer-hue={hueOf(me)} aria-hidden="true" />Comment
                 </button>
               )}
@@ -456,7 +488,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
               const t = byId.get(id);
               const on = t?.on;
               const el = !on ? null : "card" in on ? layer?.querySelector<HTMLElement>(`[data-card="${CSS.escape(on.card)}"]`) : layer?.querySelector<HTMLElement>(`section.lane[data-lane="${CSS.escape(on.area)}"]`);
-              el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              el?.scrollIntoView({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
               setTimeout(() => setOpenId(id), 60);
             }} />
         </Popover>

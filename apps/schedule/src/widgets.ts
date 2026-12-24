@@ -5,6 +5,7 @@
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
 import { collabScopeKey } from "@mini/types";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { KIND_ICON, KIND_LABEL, addDays, eventProblem, expandEvents, startOfDay, statusOf, upNext, type Occurrence, type ScheduleEvent, type Stored } from "./model";
 import { JOIN_ACTION, pickJoinable } from "./joinAction";
 import { islandsWords, nextIslands } from "./river";
@@ -28,8 +29,8 @@ export interface ScheduleWidget {
   glance: { text: string; icon: string };
 }
 
-/** A local workspace (or none): its schedule is personal. */
-export const isPersonalContext = (c: WidgetContext) => !c.account || !c.workspace || c.workspace.startsWith("local:");
+/** A personal workspace (or none): its schedule is only this person's. */
+export const isPersonalContext = (c: WidgetContext) => !isTeamWorkspace(c);
 
 export interface Room { prefix: string; /** Whose eyes only: shown redacted while Mini is locked. */ private: boolean }
 

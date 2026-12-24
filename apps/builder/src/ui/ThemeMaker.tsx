@@ -1,13 +1,17 @@
 // BLD-01: the theme maker. Describe a theme (or paste a link to a site you like), see a small Mini window painted with it, say
 // "warmer" to try another way, then Apply to Mini. No ids or JSON are shown; the colours are data, so the preview paints inline.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Field } from "@mini/kit";
-import { defaultFetchPage, makeTheme, toPackFile, type MadeTheme } from "../core/themeMake";
+import { Banner, Button, Chip, ChipGroup, Field, Segmented } from "@mini/kit";
+import { WINDOW, windowUrl } from "../core/draw/themeArt";
+import { defaultFetchPage, makeTheme, paintedOf, toPackFile, type MadeTheme } from "../core/themeMake";
 import type { HostModel } from "../core/app/model";
 import "./ThemeMaker.css";
 
 type Mode = "light" | "dark";
 type Sent = "idle" | "sending" | "applied" | "error";
+
+/** Something to start from, in plain words; a press only fills the field. */
+const IDEAS = ["Warm paper with brown ink", "Calm sea blue", "Soft green, like a garden"] as const;
 
 export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   model?: HostModel | null;
@@ -70,36 +74,28 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   const t = made ? made[mode] : null;
   return (
     <div class="stack" data-testid="start-theme">
-      <Field label={made ? "Try another way" : "Your theme"} value={ask} autoFocus
+      <Field label={made ? "Change this theme" : "Your theme"} value={ask} autoFocus
         placeholder={made ? "Say what to change, like warmer" : "Describe a theme, or paste a link to a site you like"}
         onInput={(v) => { setAsk(v); setError(undefined); }} onEnter={() => void make()} />
+      {!made && !ask && !busy && (
+        <ChipGroup label="Theme ideas">
+          {IDEAS.map((idea) => <Chip key={idea} onClick={() => setAsk(idea)}>{idea}</Chip>)}
+        </ChipGroup>
+      )}
+      {(!made || ask.trim()) && (
+        <div class="row-gap">
+          <Button kind="primary" disabled={!ask.trim() || busy} onClick={() => void make()}>{made ? "Change it" : "Make theme"}</Button>
+        </div>
+      )}
       {busy && <p class="muted small" role="status">Making your theme…</p>}
       {error && <Banner class="note" tone="warn" role="alert">{error}</Banner>}
       {made && t && (
         <div class="stack" data-testid="theme-preview">
           <div class="row-gap">
             <b>{made.name}</b><span class="grow" />
-            <div class="seg" role="group" aria-label="Preview">
-              <button type="button" class={`btn${mode === "light" ? " primary" : ""}`} aria-pressed={mode === "light"} onClick={() => setMode("light")}>Light</button>
-              <button type="button" class={`btn${mode === "dark" ? " primary" : ""}`} aria-pressed={mode === "dark"} onClick={() => setMode("dark")}>Dark</button>
-            </div>
+            <Segmented label="Preview" value={mode} onChange={setMode} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </div>
-          {/* style-ok: the preview is painted with the made theme's own colours, which are data */}
-          <div class="tm-preview" aria-hidden="true" style={{ background: t.ground, color: t.ink }}>
-            <div class="tm-rail" style={{ background: t.wash, borderRadius: `${made.radius}px` }}>
-              <span class="tm-bar" style={{ background: t.accent }} />
-              <span class="tm-bar" style={{ background: t.muted }} />
-              <span class="tm-bar" style={{ background: t.faint }} />
-            </div>
-            <div class="tm-main">
-              <div class="tm-card" style={{ background: t.raised, boxShadow: `inset 0 0 0 1px ${t.hair}`, borderRadius: `${made.radius}px` }}>
-                <b>Good morning</b>
-                <span style={{ color: t.muted }}>Here is what is next.</span>
-                <span class="tm-field tm-card" style={{ background: t.field, borderRadius: `${made.radius}px`, color: t.faint }}>Search</span>
-                <span class="tm-btn" style={{ background: t.accent, color: t["on-accent"], borderRadius: `${made.radius}px` }}>Continue</span>
-              </div>
-            </div>
-          </div>
+          <img class="tm-preview" src={windowUrl(paintedOf(t), made.radius)} alt={`A small Mini window in ${made.name}, ${mode}`} width={WINDOW[0]} height={WINDOW[1]} draggable={false} />
           <div class="row-gap">
             <button type="button" class="btn" disabled={busy} onClick={() => { setRefining(true); setAsk(""); }}>Try another way</button>
             <button type="button" class="btn primary" disabled={busy || sent === "sending" || sent === "applied"} onClick={apply}>

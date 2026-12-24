@@ -69,6 +69,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/local/workspaces", post(create_workspace))
         .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
         .route("/local/workspaces/{id}/seed", post(seed_workspace))
+        .route("/team/workspace-folder", put(set_team_folder))
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
@@ -108,6 +109,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
+        .route("/apps/{id}/rollback", post(roll_back_app))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
@@ -314,7 +316,21 @@ fn capability_availability(s: &S) -> Value {
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
     let active = s.current_context()?;
     let local: Vec<Value> = s.cached_workspaces()?.iter().map(to_value).collect();
-    let accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    let mut accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    // Which team workspaces have a folder on this computer (D104). Added here: the portal does not know it.
+    let folders = s.team_folders()?;
+    if !folders.is_empty() {
+        for account in &mut accounts {
+            for org in account["orgs"].as_array_mut().into_iter().flatten() {
+                for workspace in org["workspaces"].as_array_mut().into_iter().flatten() {
+                    let folder = workspace["id"].as_str().and_then(|id| folders.get(id)).cloned();
+                    if let Some(folder) = folder {
+                        workspace["folder"] = json!(folder);
+                    }
+                }
+            }
+        }
+    }
     Ok(json!({ "local": local, "accounts": accounts, "active": active }))
 }
 
@@ -398,7 +414,7 @@ fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
                 return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
             }
             if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
+                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organization or projects."));
             }
         }
         Some(acct) => {
@@ -439,13 +455,7 @@ async fn seed_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -
 async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let name = match b.get("name") {
-        Some(Value::String(n)) => {
-            let n = n.trim();
-            if n.is_empty() || n.chars().count() > 80 {
-                return Err(err(ErrorCode::InvalidInput, "Workspace name must be 1–80 characters."));
-            }
-            Some(n.to_string())
-        }
+        Some(Value::String(n)) => Some(mini_contract::workspace_name(n)?),
         Some(_) => return Err(err(ErrorCode::InvalidInput, "name must be a string")),
         None => None,
     };
@@ -453,8 +463,7 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
         Some(Value::Null) => Some(None),
         Some(Value::String(f)) if f.is_empty() => Some(None),
         Some(Value::String(f)) => {
-            crate::state::validate_folder(f)?;
-            Some(Some(f.clone()))
+            Some(Some(crate::state::folder_from(f)?))
         }
         Some(_) => return Err(err(ErrorCode::InvalidInput, "folder must be a string")),
         None => None,
@@ -466,14 +475,42 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
     ok(to_value(&s.store.workspace_get(&id)?))
 }
 
+#[derive(Deserialize)]
+struct TeamFolder {
+    context: Context,
+    folder: Option<String>,
+}
+
+/// `PUT /team/workspace-folder`: the folder a team workspace has on this computer (D104); null or "" takes it away. The
+/// person's own choice in Settings: it opens a folder to every app of that workspace that was granted the workspace folder.
+async fn set_team_folder(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<TeamFolder>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    // One folder for the workspace; its projects use it too.
+    let ctx = Context { project: None, ..b.context };
+    let Some(account) = ctx.account.as_deref() else {
+        return Err(err(ErrorCode::InvalidInput, "Set a personal workspace's folder on the workspace itself."));
+    };
+    if !portal::context_known(&portal::account(&s, account)?, &ctx) {
+        return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
+    }
+    let folder = match b.folder.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(f) => Some(crate::state::folder_from(f)?),
+    };
+    s.set_team_folder(&ctx.workspace, folder.as_deref())?;
+    s.emit(Event::new("contexts.changed", json!({ "workspace": ctx.workspace })));
+    ok(json!({ "workspace": ctx.workspace, "folder": folder }))
+}
+
 async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let list = s.store.workspace_list()?;
     if !list.iter().any(|w| w.id == id) {
         return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
     }
-    if list.len() <= 1 && s.store.account_list()?.is_empty() {
-        return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
+    // Bots, reminders and signing out all fall back to a personal workspace, so one always stays (design/workspaces.md).
+    if list.len() <= 1 {
+        return Err(err(ErrorCode::Conflict, "You need at least one personal workspace."));
     }
     // Workspace-scoped installs go with it (package data is kept). Off the async runtime: each uninstall can
     // wait seconds for the app's terminals to exit.
@@ -1213,7 +1250,9 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                             if name.contains("..") || name.starts_with('/') {
                                 return None;
                             }
-                            std::fs::read_to_string(app.dir.join(name)).ok()
+                            let own = std::fs::read_to_string(app.dir.join(name)).ok()?;
+                            // An outline in the text's colour would be drawn black here, whatever is behind it.
+                            Some(if apps::is_first_party(&app) { own } else { crate::icon_tile::tiled(&app.id, &own).unwrap_or(own) })
                         })
                         .or_else(|| apps::local_icon(&id))
                         .unwrap_or_else(|| DEFAULT_ICON.to_string()),
@@ -1419,7 +1458,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         let raw = axum::body::Bytes::from(serde_json::to_vec(&payload).unwrap_or_default());
         let etag = format!("\"{}\"", &crate::state::sha256_hex(&raw)[..16]);
         let gz = if raw.len() >= 1024 {
-            assets::gzip_maybe_offload(raw.clone()).await.filter(|g| g.len() < raw.len())
+            assets::gzip_to_keep(raw.clone()).await.filter(|g| g.len() < raw.len())
         } else {
             None
         };
@@ -1607,6 +1646,23 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     // Off the async runtime: a rollback can wait seconds for the failed version's terminals to exit.
     let s2 = s.clone();
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RollBackBody {
+    scope: ScopeBody,
+    sha256: String,
+    installed_at: i64,
+}
+
+/// `POST /api/v1/apps/{id}/rollback` (shell only): the person puts the version before back while the new one is on probation.
+/// The body names the exact installation they were looking at. Never an app, an agent or the command line.
+async fn roll_back_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<RollBackBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = scope_of(&s, Some(b.scope))?;
+    // Off the async runtime: a rollback can wait seconds for the new version's terminals to exit.
+    ok(blocking(move || updates::rollback_by_person(&s, &id, &scope, &b.sha256, b.installed_at)).await?)
 }
 
 /// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.
@@ -2563,19 +2619,7 @@ fn activity_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value
     Ok(to_value(&s.store.activity_query_page(&query, before_row)?))
 }
 
-/// Days since 1970-01-01 → (y, m, d) (Howard Hinnant's civil_from_days).
-fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
+use mini_contract::civil_from_days as civil;
 
 async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
@@ -2829,6 +2873,8 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     if obj.keys().any(|key| key.starts_with("channels.")) {
         return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
     }
+    // Nobody changes the launcher between its check here and its write below.
+    let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
@@ -2872,6 +2918,10 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         if k == "palette" {
             crate::quicklinks::validate_parent(v)?;
         }
+        // What the person changed about the launcher (CONTRACT § 3.17), checked against what is stored.
+        if k == crate::launcher::SETTING {
+            crate::launcher::validate(v, s.store.setting_get(k)?.as_ref())?;
+        }
         // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
         if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
             crate::engines::devmode::validate_setting(&s, v)?;
@@ -2892,6 +2942,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         batch.push((k.as_str(), (!v.is_null()).then_some(v)));
     }
     s.store.settings_apply_many(&batch)?;
+    drop(launcher);
     let engine_after = crate::engines::current(&s);
     if engine_before != engine_after {
         s.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));

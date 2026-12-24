@@ -9,16 +9,20 @@
   --wg-fill: var(--wgl-fill, var(--mat-thin)); --wg-fill-solid: var(--wgl-fill-solid, var(--raised)); --wg-filter: var(--wgl-filter, var(--mat-thin-filter));
   --wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 .5px var(--hair2)); --wg-shadow: var(--wgl-shadow, var(--card-shadow));
   --wg-specular: var(--wgl-specular, none); --wg-ink: var(--wgl-ink, var(--ink)); --wg-ink-2: var(--wgl-ink-2, var(--ink2)); --wg-ink-3: var(--wgl-ink-3, var(--muted));
-  --wg-accent: var(--wgl-accent, #e4501c); --wg-on-accent: var(--wgl-on-accent, #fff); --wg-hair: var(--wgl-hair, var(--hair)); --wg-chip: var(--wgl-chip, var(--fill2));
+  --wg-accent: var(--wgl-accent, #e4501c); --wg-accent-ink: var(--wgl-accent-ink, color-mix(in oklab, var(--wg-accent) 84%, #000)); --wg-on-accent: var(--wgl-on-accent, #fff); --wg-hair: var(--wgl-hair, var(--hair)); --wg-chip: var(--wgl-chip, var(--fill2));
   --wg-pane: var(--wgl-pane, var(--fill)); --wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 .5px var(--hair)); --wg-solid-pane: var(--wgl-solid-pane, var(--raised));
   --wg-solid-ink: var(--wgl-solid-ink, var(--ink)); --wg-solid-ink-2: var(--wgl-solid-ink-2, var(--muted)); --wg-solid-hair: var(--wgl-solid-hair, var(--hair));
   --wg-radius: var(--wgl-radius, 24px); --wg-radius-s: var(--wgl-radius-s, 20px); --wg-radius-pane: var(--wgl-radius-pane, 15px);
+}
+/* Below a 2x screen the rims are a whole pixel, fainter: at half a pixel a card and its pills kept only two of their four sides. */
+@media (max-resolution: 1.99dppx) {
+  .wg, .wg-themed { --wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0)); --wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0)); }
 }
 .dark :is(.wg, .wg-themed)[data-wmode="auto"], :is(.wg, .wg-themed)[data-wmode="dark"] {
   --wg-fill: var(--wgd-fill, var(--mat-thin)); --wg-fill-solid: var(--wgd-fill-solid, var(--raised)); --wg-filter: var(--wgd-filter, var(--mat-thin-filter));
   --wg-rim: var(--wgd-rim, inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px var(--hair)); --wg-shadow: var(--wgd-shadow, var(--card-shadow));
   --wg-specular: var(--wgd-specular, none); --wg-ink: var(--wgd-ink, var(--ink)); --wg-ink-2: var(--wgd-ink-2, var(--ink2)); --wg-ink-3: var(--wgd-ink-3, var(--muted));
-  --wg-accent: var(--wgd-accent, #ff6a33); --wg-on-accent: var(--wgd-on-accent, #fff); --wg-hair: var(--wgd-hair, var(--hair)); --wg-chip: var(--wgd-chip, var(--fill2));
+  --wg-accent: var(--wgd-accent, #ff6a33); --wg-accent-ink: var(--wgd-accent-ink, color-mix(in oklab, var(--wg-accent) 80%, #fff)); --wg-on-accent: var(--wgd-on-accent, #111216); --wg-hair: var(--wgd-hair, var(--hair)); --wg-chip: var(--wgd-chip, var(--fill2));
   --wg-pane: var(--wgd-pane, var(--fill)); --wg-pane-rim: var(--wgd-pane-rim, inset 0 0 0 1px var(--hair)); --wg-solid-pane: var(--wgd-solid-pane, #0b0b0d);
   --wg-solid-ink: var(--wgd-solid-ink, var(--ink)); --wg-solid-ink-2: var(--wgd-solid-ink-2, var(--muted)); --wg-solid-hair: var(--wgd-solid-hair, var(--hair));
   --wg-radius: var(--wgd-radius, 24px); --wg-radius-s: var(--wgd-radius-s, 20px); --wg-radius-pane: var(--wgd-radius-pane, 15px);
@@ -59,12 +63,18 @@
 .wg[data-wsize="l"] .wg-solid, .wg[data-wsize="xl"] .wg-solid { padding: var(--sp-4) 18px var(--sp-35) 22px; }
 
 /* the pill header chip */
-.wg-hd { display: flex; align-items: center; min-width: 0; flex: none; margin: 0 0 var(--sp-2); padding-right: 52px; }
-.wg-solid ~ .wg-tools, .wg[data-split] .wg-hd { padding-right: 0; }
+.wg-hd { display: flex; align-items: center; min-width: 0; flex: none; margin: 0 0 var(--sp-2); }
+/* The tools show while the card is pointed at or holds focus, so only then does the title leave them room. */
+.wg:not([data-split]):has(> .wg-tools):is(:hover, :focus-within) .wg-hd { padding-right: 52px; }
 .wg-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; height: 24px; padding: 0 var(--sp-25) 0 3px; border-radius: var(--r-pill); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--wg-ink); }
+/* A title with no icon before it keeps the same room on both sides. */
+.wg-chip > .wg-chip-t:first-child { padding-left: var(--sp-2); }
 .wg-chip-ic { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: grid; place-items: center; overflow: hidden; color: var(--wg-ink-2); }
 .wg-chip-ic img { border-radius: var(--r-sm); }
 .wg-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Beside the detail pane the head is narrow, so a longer title takes a second line before it is cut. */
+.wg[data-split] .wg-chip { height: auto; min-height: 24px; border-radius: var(--r-lg); }
+.wg[data-split] .wg-chip-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: 1.25; padding-block: var(--sp-05); overflow-wrap: anywhere; }
 .wg-chip .wg-count { margin-left: var(--sp-05); min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--wg-accent); color: var(--wg-on-accent); font-size: var(--fs-micro); font-weight: var(--fw-bold); display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
 .wg-tools { position: absolute; top: 7px; right: 7px; z-index: 5; display: flex; align-items: center; gap: 1px; color: var(--wg-ink-3); }
 .wg[data-split] .wg-tools { color: var(--wg-solid-ink-2); }
@@ -75,7 +85,7 @@
 /* Scrolls down only: a row's 6px hover bleed past the text must not add a sideways scrollbar under the list. */
 .wv-main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
 .wv .num, .wv-value, .wv-when, .wv-time, .wv-badge { font-variant-numeric: tabular-nums; }
-.wv-accent { color: var(--wg-accent, var(--accent)); }
+.wv-accent { color: var(--wg-accent-ink, var(--accent-text)); }
 
 .wv-metric:not(.wv) { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 0; }
 .wv-mrow { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-05) 7px; min-width: 0; }
@@ -106,7 +116,7 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-title { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--wv-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .wv-sub { font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-when { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wv-when.wv-accent, .wv-li[data-now] .wv-when { color: var(--wg-accent, var(--accent)); font-weight: var(--fw-semibold); }
+.wv-when.wv-accent, .wv-li[data-now] .wv-when { color: var(--wg-accent-ink, var(--accent-text)); font-weight: var(--fw-semibold); }
 .wv-badge { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--wv-ink-2); padding: 1px 7px; border-radius: var(--r-pill); background: var(--fill2); }
 .wv-time { flex: none; font-size: var(--fs-meta); color: var(--wv-ink-2); }
 .wv-act { flex: none; min-height: var(--hit-sm, 26px); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink); font: inherit; font-size: calc(11.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-25); transition: background-color var(--dur-fast) var(--ease); }
@@ -119,6 +129,7 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 
 /* :not(.wv): a chart widget's wrapper is also "wv-chart", and these must not size its footer chevron or its layout. */
 .wv-chart:not(.wv) { flex: 1; min-height: 34px; display: flex; flex-direction: column; gap: var(--sp-1); justify-content: flex-end; }
+.wv-chart:not(.wv) > .wv-cap { flex: none; }
 .wv-chart:not(.wv) > svg { width: 100%; height: 34px; display: block; overflow: visible; }
 .wv-chart.tall:not(.wv) > svg { flex: 1; height: auto; min-height: 40px; }
 .wv-line { stroke: var(--wg-accent, var(--accent)); }
@@ -147,6 +158,7 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-pval { font-size: var(--fs-head); font-weight: var(--fw-bold); letter-spacing: -.02em; }
 .wv-of { font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--wv-ink-2); letter-spacing: 0; }
 .wv-pdetail { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
+.wv-pdetail .wv-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .wv-pbig { font-size: calc(26px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: -.03em; line-height: 1.1; }
 
 .wv-empty { flex: 1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--wv-ink-2); min-height: 0; }
@@ -171,7 +183,7 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-sum-meta { margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding-top: var(--sp-15); }
 .wv-meta { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wg-ink-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wv-meta b { font-weight: var(--fw-bold); color: var(--wg-ink); }
-.wv-meta b.wv-accent { color: var(--wg-accent); }
+.wv-meta b.wv-accent { color: var(--wg-accent-ink); }
 /* The date number sits on the glass pane at 11.5px: the bare accent is 3.5:1 there, so it is deepened toward the ink to read at 4.5:1. */
 .wv-date b.wv-accent { color: color-mix(in srgb, var(--wg-accent) 60%, var(--wg-ink)); }
 .wg[data-wsize="m"] .wv-sum-meta .wv-meta:nth-child(n+2) { display: none; }
@@ -183,7 +195,7 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-rd-bar:nth-child(2n) { width: 62%; }
 .wv-glance { flex-direction: row; align-items: center; gap: var(--sp-2); font-size: calc(20px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: -.02em; }
 .wv-glance[data-tint="ok"] { color: var(--ok-ink); } .wv-glance[data-tint="warn"] { color: var(--warn-ink); } .wv-glance[data-tint="danger"] { color: var(--danger-ink); }
-.wv-glance[data-tint="accent"] { color: var(--wg-accent, var(--accent)); } .wv-glance[data-tint="agent"] { color: var(--agent); }
+.wv-glance[data-tint="accent"] { color: var(--wg-accent-ink, var(--accent-text)); } .wv-glance[data-tint="agent"] { color: var(--agent-ink); }
 .wv-hidden { flex-direction: row; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--wv-ink-2); min-height: 40px; }
 .wv-state { flex: none; display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-2); border-radius: var(--r-pill); font-size: calc(11.5px * var(--text-scale, 1)); background: var(--warn-wash); color: var(--warn-ink); min-width: 0; }
 .wv-state.danger { background: var(--danger-wash); color: var(--danger-ink); }

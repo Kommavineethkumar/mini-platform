@@ -1,6 +1,6 @@
 # Edit text in place (Builder, Labs)
 
-**Switch:** Builder setting `labsWords`, also in Settings › Labs as "Edit text in place". Off by default.
+**Switch:** Builder setting `labsWords`, also in Settings › Labs as "Edit text in place". On while the no-code view (`labsNoCode`) is on, until the person moves this switch, in [Edit mode](builder-no-code.md#edit-mode).
 
 ## What it does
 
@@ -19,7 +19,8 @@ When the words cannot be changed in the page itself, because the app's script wr
 than one place, Builder hands the same change to the AI, pointing at the place you clicked (as Point at your app would), so
 you still never have to say where it is.
 
-Point, Compare and Edit text take turns: starting one stops the others. Edit text waits while another change runs.
+Point, Compare and Edit text take turns: starting one stops the others. Edit text waits while another change runs: words
+pressed then open no box, and the app is still not pressed.
 
 ## Why, and how it goes further
 

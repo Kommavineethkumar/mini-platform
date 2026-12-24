@@ -61,6 +61,7 @@ import {
   digestActivity,
   ASK_SKIPPED,
   gateReason,
+  needsFailed,
   handoffFor,
   isHeartbeat,
   mayRun,
@@ -82,9 +83,15 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
-import { type RunningMark, isLive, recipeEntries } from "./sidebar";
+import { recipesScreen, routinesScreen } from "./launcherScreen";
+import { labOn } from "./labs";
+import { type ListedAction, renderInput } from "./practice";
+import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
+import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
+import { setRest } from "@mini/sdk/openItems";
+import type { SidebarEntry } from "@mini/types";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -698,10 +705,10 @@ async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefine
   return (await kv.get<Recipe>(ctx, KEY.recipe + id)) ?? undefined;
 }
 
-/** Side-effect classes of the actions installed here (to apply the recipe's mode before a step runs). */
-async function sideEffects(ctx: WorkerCtx): Promise<Map<string, SideEffect>> {
-  const r = await ctx.cap<{ actions?: { id: string; sideEffect: SideEffect }[] }>("actions.invoke", "list", {});
-  return new Map((r?.actions ?? []).map((a) => [a.id, a.sideEffect]));
+/** The actions installed here, as the host lists them: a run reads each one's side effect to apply the recipe's mode before a step runs. */
+async function hostActions(ctx: WorkerCtx): Promise<(ListedAction & { sideEffect: SideEffect })[]> {
+  const r = await ctx.cap<{ actions?: (ListedAction & { sideEffect: SideEffect })[] }>("actions.invoke", "list", {});
+  return r?.actions ?? [];
 }
 
 const errCode = (e: unknown) => (e as { code?: string })?.code ?? "";
@@ -743,6 +750,26 @@ async function stopAsked(ctx: WorkerCtx, key: string | undefined): Promise<boole
   try { return (await kv.get<number>(ctx, KEY.noteStop + key)) !== null; } catch { return false; }
 }
 
+/** Wait inside a run, between two tries of a step. The host stops the timer with the call. */
+const pause = (ms: number) => new Promise<void>((resolve) => { if (typeof setTimeout === "function") setTimeout(resolve, ms); else resolve(); });
+
+type Tried = { ok: true; output: unknown; tries: number } | { ok: false; error: unknown; tries: number; noTime?: boolean; stopped?: boolean };
+/** Do a step once, or, for one that may be tried again, up to 3 times while there is time (stepFail.ts) and nobody pressed Stop. */
+async function tryStep(call: () => Promise<unknown>, again: boolean, deadline: number, stop: () => Promise<boolean>): Promise<Tried> {
+  for (let tries = 1; ; tries++) {
+    const at = Date.now();
+    try {
+      return { ok: true, output: await call(), tries };
+    } catch (error) {
+      const wait = again && worthRetry(errCode(error), errDetail(error)) ? RETRY_WAITS[tries - 1] : undefined;
+      if (wait === undefined) return { ok: false, error, tries };
+      if (!roomFor(Date.now(), deadline, wait, Date.now() - at)) return { ok: false, error, tries, noTime: true };
+      await pause(wait);
+      if (await stop()) return { ok: false, error, tries, stopped: true };
+    }
+  }
+}
+
 /** Why a step did not run after the person pressed Stop. */
 const STOPPED = "you stopped the run";
 
@@ -776,7 +803,12 @@ async function publishSidebar(ctx: WorkerCtx) {
     const history = ofRecipes.length ? await kv.many<RunRecord[]>(ctx, ofRecipes.map((r) => KEY.history + r.id)) : new Map<string, RunRecord[]>();
     const runs = [...(manual ?? []), ...[...history.values()].flat()];
     const titles = new Map(recipes.map((r) => [r.id, r.title] as const));
-    await ctx.cap("shell.sidebar", "set", { entries: recipeEntries(runs, marks, (id) => titles.get(id), now) });
+    // Not `set`: the views' rows of recipes not saved yet (src/ui/drafts.ts) are not ours to take away.
+    await setRest({
+      list: async () => (await ctx.cap<{ entries?: SidebarEntry[] }>("shell.sidebar", "list", {})).entries ?? [],
+      upsert: async (entries) => { await ctx.cap("shell.sidebar", "upsert", { entries }); return entries.length; },
+      remove: async (ids) => { await ctx.cap("shell.sidebar", "remove", { ids }); return ids.length; },
+    }, DRAFT_ROW, recipeEntries(runs, marks, (id) => titles.get(id), now));
     for (const m of marks) {
       if (m?.runId && !isLive(m, now)) await kv.del(ctx, KEY.running + m.runId).catch(() => undefined);
     }
@@ -789,8 +821,18 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(started, o.tz), steps: [] as unknown[] };
   const done = vars.steps as { output?: unknown; error?: string }[];
   const steps: StepResult[] = [];
+  let host: Awaited<ReturnType<typeof hostActions>> = [];
   let sides: Map<string, SideEffect> | null = null;
   let stopped = false;
+  // Labs, "When a step fails" (stepFail.ts): with it off, `rule` is always "stop" and `passed` stays empty.
+  const failLab = labOn(ctx.settings, "labsStepRetry");
+  const deadline = ctx.deadlineAt ?? started + RUN_LIMIT_MS;
+  const passed = new Set<number>(); // the steps with no result to use, because they were passed over or needed one that was
+  const passOver = (index: number, r: StepResult) => {
+    steps.push({ ...r, status: "error", passedOver: true, note: failNote({ tries: 1, carried: true }) });
+    passed.add(index);
+    done.push({ error: "failed" });
+  };
   for (const [index, step] of recipe.steps.entries()) {
     const t0 = Date.now();
     const base = { action: step.action, ...(step.label ? { label: step.label } : {}) };
@@ -806,7 +848,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const own = OWN[step.action];
-    if (!own && !sides) sides = await sideEffects(ctx);
+    if (!own && !sides) {
+      host = await hostActions(ctx);
+      sides = new Map(host.map((a) => [a.id, a.sideEffect]));
+    }
     const side = own ? own.side : sides!.get(step.action);
     if (!own && !side) {
       steps.push({ ...base, status: "error", error: `No installed app provides ${step.action}.`, ms: 0 });
@@ -824,36 +869,54 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
+    const needs = passed.size ? renderInput(step.input ?? {}, vars, passed).needs : undefined;
+    if (needs !== undefined) {
+      steps.push({ ...base, status: "skipped", error: needsFailed(needs), ms: 0 });
+      passed.add(index);
+      done.push({ error: "skipped" });
+      continue;
+    }
+    const rule = failRule(step, own ? { side: own.side, app: "dev.mini.recipes" } : host, failLab);
     const input = renderDeep(step.input ?? {}, vars);
     if (step.action === BOT_TRIGGER) {
       const ref = cleanBotRef(input, STEP_EVENT);
       const r: StepResult = typeof ref === "string"
         ? { ...base, status: "error", error: ref, ms: 0 }
         : { ...(await callBot(ctx, ref, dedupeKey({ ...(o.via === "schedule" && o.routineId && o.slot !== undefined ? { routineId: o.routineId, slot: o.slot } : {}), runId, step: index }), step.label)), ...(step.label ? { label: step.label } : {}) };
+      if (r.status === "error" && rule === "carry") { passOver(index, r); continue; }
       steps.push(r);
       if (r.status === "ok") { done.push({ output: r.output }); continue; }
       break;
     }
-    try {
-      const output = own ? await own.run(input, ctx) : await ctx.invoke(step.action, input);
-      steps.push({ ...base, status: "ok", output, ms: Date.now() - t0 });
-      done.push({ output });
-    } catch (e) {
-      const denied = ["request_denied", "denied_by_rule", "request_expired", "timeout"].includes(errCode(e));
-      steps.push({ ...base, status: denied ? "denied" : "error", error: errText(e), ms: Date.now() - t0 });
-      break; // later steps may depend on this one
+    const t = await tryStep(() => (own ? own.run(input, ctx) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
+    const again = t.tries > 1 ? { tries: t.tries } : {};
+    if (t.ok) {
+      const note = failNote({ tries: t.tries, worked: true });
+      steps.push({ ...base, status: "ok", output: t.output, ...(note ? { note } : {}), ...again, ms: Date.now() - t0 });
+      done.push({ output: t.output });
+      continue;
     }
+    const code = errCode(t.error);
+    const denied = ["request_denied", "denied_by_rule", "request_expired", "timeout"].includes(code);
+    const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ms: Date.now() - t0 };
+    if (rule === "carry" && !refused(code, errDetail(t.error))) { passOver(index, r); continue; }
+    if (t.stopped) stopped = true;
+    const note = failNote({ tries: t.tries, noTime: t.noTime });
+    steps.push({ ...r, ...(note ? { note } : {}), ...again });
+    break; // later steps may depend on this one
   }
 
-  const failed = steps.some((s) => s.status === "error" || s.status === "denied");
-  const skipped = steps.some((s) => s.status === "skipped");
+  const failed = steps.some((s) => (s.status === "error" || s.status === "denied") && !s.passedOver)
+    // Every step was passed over or needed one that was, and there is no agent part: nothing was done.
+    || (steps.some((s) => s.passedOver) && !steps.some((s) => s.status === "ok") && !recipe.prompt.trim());
+  const skipped = steps.some((s) => s.status === "skipped" || s.passedOver);
   let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok") ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: runId, recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
   if (!stopped && recipe.prompt.trim() && await stopAsked(ctx, o.stopKey)) stopped = true;
   if (stopped) out.stopped = true;
   if (recipe.prompt.trim() && !failed && !stopped) {
-    const notes = steps.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000));
+    const notes = steps.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(steps));
     const prompt = composePrompt(recipe, render(recipe.prompt, vars), notes);
     out.prompt = prompt;
     if (o.headless) {
@@ -891,7 +954,9 @@ async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string) {
   if (how === "none") return;
   const ok = rec.status === "ok" || rec.status === "handoff";
-  const text = ok ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
+  // A run that went on without a step, as it was told to, did finish.
+  const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver));
+  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
   try {
     await ctx.cap("notify", "toast", { text: text.slice(0, 300) });
     if (how === "island") await ctx.cap("notify", "island", { state: ok ? "done" : "needs", text: label.slice(0, 80) });
@@ -1354,6 +1419,16 @@ export default defineWorker<RecipesActions>({
     const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     return nextRoutinesWidget(routines, (id) => titles.get(id), input);
+  },
+
+  async "recipes.launcher.recipes.v1"(_input, ctx) {
+    return recipesScreen(await allRecipes(ctx));
+  },
+
+  async "recipes.launcher.routines.v1"(_input, ctx) {
+    const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
+    const titles = new Map(recipes.map((r) => [r.id, r.title]));
+    return routinesScreen(routines, (id) => titles.get(id));
   },
 
   async "recipes.activity.v1"(input, ctx) {

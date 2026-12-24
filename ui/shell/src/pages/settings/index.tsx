@@ -1,10 +1,11 @@
 // Settings (A7, V1, V2, V3, PM4, SET-04). Ten items in the side list (nav.ts); an item that owns several sections shows
 // them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, EmptyPanel, SubNav, Tabs, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad, useSettleSm } from "../common/hooks";
-import { Body, Page } from "../common/ui";
+import { AppIcon, Body, Page } from "../common/ui";
 import { Icon } from "@mini/kit";
 import type { PageProps } from "../common/shell";
 import { pageValue, parsePageValue, settingsPages, surfaces, wireSurfaces } from "../../state/surfaces";
@@ -28,6 +29,7 @@ import { Labs } from "./Labs";
 import { Shortcuts } from "./Shortcuts";
 import { TabsSettings } from "./Tabs";
 import { Handoff } from "./Handoff";
+import { appById } from "../../state/store";
 import { labCairn } from "../../state/labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
@@ -37,11 +39,23 @@ import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
-import { searchSettings, stepIndex, type SettingsHit } from "./search";
+import { markRange, searchSettings, stepIndex, type SettingsHit } from "./search";
 import { currentPartRow, partFilterFrom, type PartFilter } from "./partFilter";
 import { PartFilterList, PartMarks } from "./PartFilterList";
 
-type NavItem = { group: string } | { value: string; label: string; icon: string };
+type NavItem = { group: string } | { value: string; label: string; icon: string; right?: ComponentChildren };
+
+/** An app's settings page wears the app's own icon, in the side list and in search. */
+function PageIcon({ appId, size }: { appId: string; size: number }) {
+  const app = appById.value.get(appId);
+  return <span class="set-app-ic" aria-hidden="true"><AppIcon appId={appId} name={app?.manifest.name} category={app?.manifest.category} size={size} /></span>;
+}
+
+/** `text` with the letters that were typed marked, so a result says why it is there. The words stay whole for a screen reader. */
+function marked(text: string, q: string): ComponentChildren {
+  const at = markRange(text, q);
+  return at ? <>{text.slice(0, at[0])}<mark>{text.slice(at[0], at[1])}</mark>{text.slice(at[1])}</> : text;
+}
 
 /** The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. */
 function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: (v: string) => void; hits: SettingsHit[]; onPick: (hit: SettingsHit) => void; inputRef: { current: HTMLInputElement | null } }) {
@@ -83,8 +97,8 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
         <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label="Matching settings">
           {hits.map((h) => (
             <button type="button" key={h.value} id={optId(h.value)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
-              <Icon name={h.icon} size={13} />
-              <span class="tl"><span class="a">{h.label}</span>{h.match && <span class="b">{h.match}</span>}</span>
+              {parsePageValue(h.value) ? <PageIcon appId={parsePageValue(h.value)?.appId ?? ""} size={16} /> : <Icon name={h.icon} size={14} />}
+              <span class="tl"><span class="a">{marked(h.label, h.match ? "" : q)}</span>{h.match && <span class="b">{marked(h.match, q)}</span>}</span>
             </button>
           ))}
         </div>
@@ -129,9 +143,16 @@ export function SettingsPage(props: PageProps) {
   const [jump, setJump] = useState<{ section: string; row: string; n: number; focus?: boolean } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
   // A row named by a link from another section (Privacy's "Where your data lives" → About) arrives as a new route, not a search pick.
   const routeRow = props.params?.row ? String(props.params.row) : "";
+  // The same row asked for again (picked twice in the command bar) carries a new `rowAt`, and jumps again.
+  const rowAt = typeof props.params?.rowAt === "number" ? props.params.rowAt : 0;
+  const lastRowAt = useRef(rowAt);
   useEffect(() => {
-    if (routeRow) setJump((j) => (j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
-  }, [fromRoute, routeRow]);
+    const again = rowAt > 0 && rowAt !== lastRowAt.current;
+    lastRowAt.current = rowAt;
+    if (!routeRow) return;
+    setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    setDrill("page"); // a narrow Settings may be showing its list, also when the section is the same
+  }, [fromRoute, routeRow, rowAt]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
   const sectionBox = useRef<HTMLDivElement>(null);
@@ -206,7 +227,7 @@ export function SettingsPage(props: PageProps) {
   // The side list: the ten items, then the pages apps add under "Apps".
   const sideNav: NavItem[] = [
     ...SETTINGS_NAV.map((i) => ({ value: i.id, label: i.label, icon: i.icon })),
-    ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : []),
+    ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid", right: <PageIcon appId={p.appId} size={16} /> }))] : []),
   ];
   // Search looks through every section (one entry per tab, named by where it is: "Agent › Models") and every app page.
   const searchable = [

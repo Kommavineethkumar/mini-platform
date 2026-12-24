@@ -1,14 +1,15 @@
-import type { ComponentChildren, ComponentType } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentType } from "preact";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
+import { useKeepFocus } from "./keepFocus";
 import { isPdfPath, openTarget, requirePdfPath } from "./policy";
 import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
@@ -19,6 +20,7 @@ import { copyHeld, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
+import { useOpenPdfs } from "./useOpenPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
 import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
@@ -28,6 +30,8 @@ import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
+import { lazyPanel } from "./lazyPanel";
+import { useReaderLabs } from "./labs/useReaderLabs";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { ExcerptChip } from "./study/ExcerptChip";
@@ -37,34 +41,20 @@ import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
-import { stepPage } from "./view/layout";
+import { isTeamWorkspace } from "@mini/types/workspace";
+import { stepPage, type PageBox } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
-
-type PanelPending = { loading?: ComponentChildren; onLoadFailed?: () => void };
-
-/** Defer secondary modal/panel chunks until first open; subsequent opens render synchronously from cache. */
-function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P & PanelPending> {
-  let cached: ComponentType<P> | null = null;
-  let pending: Promise<ComponentType<P>> | null = null;
-  return function LazyPanel(props: P & PanelPending) {
-    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
-    useEffect(() => {
-      if (cached) { setComp(() => cached); return; }
-      let live = true;
-      pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
-      pending.then((c) => { if (live) setComp(() => c); }, () => { if (live) props.onLoadFailed?.(); });
-      return () => { live = false; };
-    }, []);
-    return Comp ? <Comp {...props} /> : props.loading ?? null;
-  };
-}
 
 const Presentation = lazyPanel(() => import("./view/Presentation").then((m) => m.Presentation));
 const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.PrintDialog));
 const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properties));
 const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
+const LabPanels = lazyPanel(() => import("./labs/LabPanels").then((m) => m.LabPanels));
+const PageTables = lazyPanel(() => import("./labs/PageTables").then((m) => m.PageTables));
+const TableDialog = lazyPanel(() => import("./labs/TableDialog").then((m) => m.TableDialog));
+const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 type ReviewTools = {
   source: "document" | "link";
   ownsDocument: () => boolean;
@@ -469,15 +459,15 @@ export function App() {
         .catch((e) => setNotice(explain(e)));
     };
     const bootParams = mini.view.params;
-    let receivedBoot = false, bootFromParams = false;
+    let receivedBoot = false, bootFromParams = false, booted = false;
     // SDK flushes held params before its queued initial intent if this listener subscribes first. During boot the
     // actual queued params take priority over both the startup snapshot and its intent notification.
-    let offBootParams: (() => void) | undefined = mini.on("params", (p) => {
-      if (!live) return;
+    // It stays for what is opened later: a view that is open already is handed its new params here. An intent comes by itself then.
+    const offParams = mini.on("params", (p) => {
+      if (!live || (booted && !!p && typeof p === "object" && "intent" in p)) return;
       receivedBoot = bootFromParams = true;
       openParams(p);
     });
-    const stopBootParams = () => { offBootParams?.(); offBootParams = undefined; };
     const offIntent = mini.on("intent", (d) => {
       if (!live || bootFromParams) return;
       receivedBoot = true;
@@ -492,13 +482,13 @@ export function App() {
       openParams(args);
     });
     queueMicrotask(() => {
-      stopBootParams();
+      booted = true;
       bootFromParams = false;
       if (live && !receivedBoot) openParams(bootParams);
     });
     // What it can touch (accessTaken.ts): the shell's word that the person took the workspace folder back on the map, or put it back.
     const offAccess = mini.on("access", (change) => { session.folder.access(change); });
-    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); stopBootParams(); offIntent(); offCmd(); offAccess(); };
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offParams(); offIntent(); offCmd(); offAccess(); };
   }, [loadRecent]);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
@@ -657,6 +647,37 @@ export function App() {
   });
   placesRef.current = places;
 
+  // ---- open PDFs as sidebar rows (openPdfs.ts, useOpenPdfs.ts) ------------------------------------------------------
+  /** A comment or a reply is written in the review panel and not sent. */
+  const unsentComment = useRef(false);
+  const closePdf = (ownsFocus: boolean) => {
+    setPopover(""); setReview(null);
+    const hadPath = !!session.state.path;
+    const recentAtClose = recentRequest.current;
+    const context = activeContext(), visit = commentsContextVisit.current;
+    const progressSettled = session.close();
+    const idleGeneration = session.state.generation;
+    if (ownsFocus) setFocusAfterClose({ generation: idleGeneration, visit });
+    // Close now, but refresh from the stored page only after its queued write has settled.
+    if (hadPath && recentAtClose) void progressSettled.then(() => {
+      if (recentRequest.current === recentAtClose && commentsContextVisit.current === visit &&
+          session.state.generation === idleGeneration && session.state.status === "idle" &&
+          sameWorkspace(context, activeContext())) loadRecent(context);
+    });
+  };
+  useOpenPdfs({
+    session, isPinned: places.isPinned, readPins: places.readPins, problem: setNotice,
+    close: () => {
+      // The panel keeps the words while this view lives, but Mini may let a view with nothing open go.
+      if (unsentComment.current) { mini.ui.toast("You have a comment you haven't sent. Send or discard it, then close this PDF."); return false; }
+      // Leaving the field saves the words still being typed on an excerpt, while its PDF is open.
+      const field = rootRef.current?.ownerDocument.activeElement;
+      if (field instanceof HTMLElement && isTyping(field)) field.blur();
+      closePdf(false);
+      return true;
+    },
+  });
+
   // ---- Study (Labs: the Reader's `labsStudy`; study/) --------------------------------------------------------------------
   // Excerpts of the PDF become cards beside the pages, under its chapters, and a mind map in Canvas. Off, nothing is read.
   const study = useStudy({ session, pages: pagesHandle, view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t) }, s);
@@ -707,6 +728,12 @@ export function App() {
   const visibleReviewTools = reviewTools && (reviewTools.Panel || currentReviewTools(reviewTools)) ? reviewTools : undefined;
   const ReviewPanel = visibleReviewTools?.Panel;
   const reviewToolbarContextVisit = commentsContextVisit.current;
+  // The Reader's Labs tools (src/labs/): one panel beside the page at a time, never with Study or a review. Off, nothing runs.
+  const labs = useReaderLabs({
+    session, pages: pagesHandle, queue, block: blockTarget, view: () => ui.current.view(), observe: (n) => observePage(n),
+    tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
+    focusPage: () => scroller.current?.focus({ preventScroll: true }),
+  }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
     const visit = ++reviewVisit.current;
@@ -756,6 +783,8 @@ export function App() {
       } } });
     }
   }
+  const overPage = (b: PageBox) => session.doc && <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />;
+  const termIndex = labs.cards;
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -784,7 +813,7 @@ export function App() {
     const { account, org, workspace, project } = mini.context ?? {};
     const opened = activeReview, hash = opened?.verifiedHash;
     const bareId = (id: string | undefined): id is string => !!id && /^[A-Za-z0-9_-]{1,80}$/.test(id);
-    if (!opened || !hash || !bareId(account) || account === "acct_personal" || !bareId(org) || !bareId(project) ||
+    if (!opened || !hash || !bareId(account) || !isTeamWorkspace(mini.context) || !bareId(org) || !bareId(project) ||
         typeof mini.request !== "function" || opened.account !== account || opened.workspace !== workspace) return undefined;
     // Active Host context uses the account-qualified workspace; Portal persists its bare workspace ID.
     const prefix = `${account}/`;
@@ -1009,6 +1038,7 @@ export function App() {
   };
   const pageFindOn = ready && view === "page" && findOpen;
   const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
+  useEffect(() => { if (query) labs.unlight(); }, [query]);
   const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
   const findOpts = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
   const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
@@ -1114,6 +1144,8 @@ export function App() {
     if (!model || agentPending.current === s.generation || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
+    // Words selected in the page kept beside (Labs) are on that page, not on the one being read.
+    const from = (sel && labs.panel === "beside" && selectionSpot(rootRef.current, window.getSelection())?.page) || s.page;
     const text = sel || page?.text || "";
     agentPending.current = s.generation;
     paintHandoffs(n => n + 1);
@@ -1121,7 +1153,7 @@ export function App() {
     setNotice("");
     const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
     try {
-      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } });
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${from}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${from}`, text: text.slice(0, 12_000) }] } });
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Agent is installed to send this to.");
@@ -1313,7 +1345,7 @@ export function App() {
   // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
   // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
   const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false, print: false, presenting: false });
-  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen, print: printOpen, presenting: layers.current.presenting };
+  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen || (!presenting && !!labs.tables.shown), print: printOpen, presenting: layers.current.presenting };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => {
@@ -1382,7 +1414,7 @@ export function App() {
     if (view === "reflow") {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
-        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1390,7 +1422,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} study={presenting ? null : recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on)} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on)} over={labs.on.tables && !presenting ? overPage : undefined} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1403,6 +1435,14 @@ export function App() {
         setNoticeEntry({ text: "Couldn’t open presentation. Your PDF is still open.", presentationGeneration: presented.generation });
       }}>{scrollerEl}</Presentation>;
   };
+
+  // The control with the keyboard went away with what it was in: a closed sidebar gives it to its bar button, and the start
+  // screen (a PDF was chosen) or a notice to the document, where the arrows, Space and Page Down scroll.
+  useKeepFocus(rootRef, (region) => {
+    if (region.startsWith("review")) return; // the review panel places its own
+    const button = region.startsWith("sidebar") ? rootRef.current?.querySelector<HTMLElement>('[role="toolbar"] button[aria-label="Contents and search results"]') : null;
+    (button ?? scroller.current)?.focus({ preventScroll: true });
+  });
 
   return (
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
@@ -1474,6 +1514,11 @@ export function App() {
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);
             study.setOpen(true);
           }}><Icon name="bookmark" size={14} />{study.study.excerpts.length ? "Study this PDF" : "Start studying this PDF"}</button>}
+          {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="split" size={14} />Keep this page beside</button>}
+          {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="columns" size={14} />Compare with another version…</button>}
+          {labs.on.facts && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("facts"); }}><Icon name="list" size={14} />Dates, amounts and duties</button>}
+          {labs.on.tables && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("tables"); }}><Icon name="grid" size={14} />Tables in this PDF</button>}
+          {labs.on.terms && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("terms"); }}><Icon name="book" size={14} />Terms in this PDF</button>}
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
@@ -1509,19 +1554,7 @@ export function App() {
           <hr />
           <button type="button" role="menuitem" onClick={event => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
-            const ownsFocus = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
-            setPopover(""); setReview(null);
-            const recentAtClose = recentRequest.current;
-            const context = activeContext(), visit = commentsContextVisit.current;
-            const progressSettled = session.close();
-            const idleGeneration = session.state.generation;
-            if (ownsFocus) setFocusAfterClose({ generation: idleGeneration, visit });
-            // Close now, but refresh from the stored page only after its queued write has settled.
-            if (s.path && recentAtClose) void progressSettled.then(() => {
-              if (recentRequest.current === recentAtClose && commentsContextVisit.current === visit &&
-                  session.state.generation === idleGeneration && session.state.status === "idle" &&
-                  sameWorkspace(context, activeContext())) loadRecent(context);
-            });
+            closePdf(event.currentTarget.ownerDocument.activeElement === event.currentTarget);
           }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
@@ -1539,7 +1572,7 @@ export function App() {
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to an organisation, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
-          draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
+          unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)}
@@ -1571,6 +1604,11 @@ export function App() {
         <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
+      {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}
+        onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
+      {!presenting && labs.tables.shown && <TableDialog table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
+        onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
+      {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && study.on && study.keeps && view === "page" && picked?.generation === s.generation && (
         <ExcerptChip where={() => pagesHandle.current?.selectionEnd?.() ?? null} root={rootRef} stage={scroller} onExcerpt={study.excerpt} />
@@ -1608,6 +1646,7 @@ export function App() {
         }} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
+        {ready && view === "page" && <h1 class="sr">{s.title}</h1>}
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
@@ -1670,13 +1709,9 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   const shell = inShell();
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
-      {shell
-        ? <><h1 class="sr">Open a PDF</h1><span class="empty-icon" aria-hidden="true"><Icon name="book" size={22} /></span><p class="empty-heading">Open a document</p></>
-        : <><div class="hero" aria-hidden="true"><Icon name="book" size={22} /></div><h1>{APP_NAME}</h1></>}
-      <p class="lead">Read, search and cite your PDFs.</p>
-      <div class="open-row">
-        <button ref={openPrimary} type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
-      </div>
+      {shell && <h1 class="sr">Open a PDF</h1>}
+      <EmptyState icon="book" title={shell ? "Open a document" : <h1>{APP_NAME}</h1>} sub="Read, search and cite your PDFs."
+        action={<button ref={openPrimary} type="button" class="btn primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>} />
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
@@ -1720,14 +1755,16 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
 function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry: boolean; onSubmit: (pw: string) => void; onCancel: () => void }) {
   const password = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  const why = useId();
   return (
     <form class="center" onSubmit={(e) => {
       e.preventDefault();
       if (!composing.current && password.current) onSubmit(password.current.value);
     }}>
       <Icon name="lock" size={22} />
-      <p>{name} is password protected.{retry ? " That password was not right." : ""}</p>
-      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password"
+      <h1 class="sr">{name}</h1>
+      <p id={why}>{name} is password protected.<span role="alert">{retry ? " That password was not right." : ""}</span></p>
+      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password" aria-describedby={why} aria-invalid={retry || undefined}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }} />
       <div class="row2"><Button type="submit" kind="primary">Open</Button><Button onClick={onCancel}>Cancel</Button></div>

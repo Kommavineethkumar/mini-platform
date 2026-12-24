@@ -51,6 +51,9 @@ export interface Draft {
   visual?: import("./visual").VisualProject;
   /** An html app the model writes (build plan §1.11). Never set together with `visual`. */
   app?: AppDraft;
+  /** What an agent asked for on the person's behalf (`builder.draft.create.v1`), in its own words: Start offers it in the box, and
+   *  the app is built in this project once the person presses Make it. Means nothing once there is an `app`. */
+  asked?: string;
   /** Which blueprint this started from (and which parts the manifest builder adds for each surface). */
   blueprint: string;
   id: string;
@@ -69,6 +72,16 @@ export interface Draft {
   copyOf?: string;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
+  icon?: import("./appIcon").IconChoice;
+  /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */
+  drawn?: import("./draw/iconArt").IconArt;
+  /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
+  teamKey?: string;
+  /** What was sent to this Mini lately, newest first: the package's version, and the change (`Turn.id`) it was made from, so
+   *  Publish can say which version of the chat is installed. A sent package counts as installed only once Mini lists that version.
+   *  `look`: what it was called and drawn as (core/naming.ts `lookOf`), so Publish can tell when either has changed since. */
+  sent?: { version: string; turn: string; look?: string }[];
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
@@ -101,6 +114,8 @@ export interface Turn {
    * without a plan.
    */
   plan?: string;
+  /** A turn that changed the app's name or icon: both as they were and as they became, so undo and redo carry them (core/naming.ts). */
+  naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */

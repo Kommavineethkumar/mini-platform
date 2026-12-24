@@ -8,7 +8,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -47,7 +47,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -133,7 +133,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -208,7 +208,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -297,7 +297,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "description": "A task list.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -446,6 +446,190 @@
       {
         "id": "notify",
         "reason": "Tell you when something needs your attention."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "app/jobs": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A task list.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "com.acme.tasks.job-report.v1",
+        "title": "Write the report",
+        "description": "Tasks does this by itself: every weekday at 18:00. Call it to do it now.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "enum": [
+                "time",
+                "start"
+              ],
+              "description": "Set by Mini's own timer. Leave it out."
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "worker",
+        "timeoutMs": 180000
+      },
+      {
+        "id": "com.acme.tasks.job-tidy.v1",
+        "title": "Tidy up",
+        "description": "Tasks does this by itself: every 2 hours. Call it to do it now.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "enum": [
+                "time",
+                "start"
+              ],
+              "description": "Set by Mini's own timer. Leave it out."
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker",
+        "timeoutMs": 30000
+      }
+    ],
+    "background": {
+      "triggers": [
+        {
+          "id": "job-report",
+          "on": "schedule",
+          "action": "com.acme.tasks.job-report.v1",
+          "schedule": {
+            "daily": "18:00",
+            "days": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          },
+          "input": {
+            "why": "time"
+          }
+        },
+        {
+          "id": "job-report-start",
+          "on": "startup",
+          "action": "com.acme.tasks.job-report.v1",
+          "input": {
+            "why": "start"
+          }
+        },
+        {
+          "id": "job-tidy",
+          "on": "schedule",
+          "action": "com.acme.tasks.job-tidy.v1",
+          "schedule": {
+            "every": 120
+          },
+          "input": {
+            "why": "time"
+          }
+        },
+        {
+          "id": "job-tidy-start",
+          "on": "startup",
+          "action": "com.acme.tasks.job-tidy.v1",
+          "input": {
+            "why": "start"
+          }
+        }
+      ],
+      "budget": {
+        "timeMs": 180000,
+        "cpuMs": 2000,
+        "memoryMb": 32
+      },
+      "capabilities": [
+        "storage.kv",
+        "notify",
+        "net.fetch",
+        "model"
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      },
+      {
+        "id": "notify",
+        "reason": "Tell you when something needs your attention."
+      },
+      {
+        "id": "net.fetch",
+        "hosts": [
+          "api.example.org"
+        ],
+        "reason": "Get and send information with api.example.org.",
+        "publicOnly": true
+      },
+      {
+        "id": "model",
+        "reason": "Answer your questions with your AI model."
       }
     ],
     "roles": [

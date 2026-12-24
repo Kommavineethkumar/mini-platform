@@ -82,9 +82,12 @@ export function CallClock({ since, now = Date.now }: { since: number; now?: () =
 export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; empty?: boolean }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** The answers opened up: a row shows two lines of one until then. `cut` is whether the open menu's row has more to show. */
+  const [whole, setWhole] = useState<readonly string[]>([]);
+  const [cut, setCut] = useState(false);
   // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
   if (s.history.length === 0) return empty && s.phase === "off"
-    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the mic to ask something, and it shows up here.</p></>
+    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
     : null;
   const openId = s.phase === "off" ? "" : historyId(s.n);
   const replay = async (reply: string) => {
@@ -110,18 +113,19 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
           return (
             <li key={h.id}>
               <div class="q">{h.text}</div>
-              {h.reply && <div class="a faint">{h.reply}</div>}
+              {h.reply && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
               <div class="meta">
                 {pill(h.agent)}<span class="faint num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
                 {(h.reply || keep || copyIt || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
-                      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); }} />
+                      onClick={(e) => { const b = e.currentTarget as HTMLElement, r = b.getBoundingClientRect(), a = b.closest("li")?.querySelector(".a"); setCut(!!a && a.scrollHeight > a.clientHeight + 1); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); }} />
                   </span>
                 )}
               </div>
               {shown && (
                 <Popover x={menu.x} y={menu.y} width={200} label={`More for “${h.text}”`} onClose={() => setMenu(null)}>
+                  {(cut || whole.includes(h.id)) && <MenuItem icon={whole.includes(h.id) ? "up" : "down"} onClick={pick(() => setWhole((w) => (w.includes(h.id) ? w.filter((x) => x !== h.id) : [...w, h.id])))}>{whole.includes(h.id) ? "Show less" : "Show more of the answer"}</MenuItem>}
                   {h.reply && <MenuItem icon="speaker" onClick={pick(() => void replay(h.reply))}>Replay answer</MenuItem>}
                   {copyIt && <MenuItem icon="copy" onClick={pick(() => void copy(copyIt, h.text))}>{COPY_LABEL}</MenuItem>}
                   {keep && <MenuItem icon="note" onClick={pick(() => keep(h.text))}>{KEEP_LABEL}</MenuItem>}

@@ -4,81 +4,17 @@
 
 use crate::automation::{normalize_origin, AnswerArgs, PromptKind};
 use crate::ops::Store;
+pub use mini_contract::now_ms;
+pub use mini_host::engines::autolog::{clip, Ring, MAX_TEXT, RING};
+pub use mini_host::engines::autostate::{DOM_EVENT_GAP, GRAB_EVENT_GAP, MAX_HOLD, WATCH_MAX};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Whether this engine reports every request with method and status (`network` result `complete`): WebKitGTK
 /// (resource-load signals) and WebView2 (CDP `Network.*`) do; WKWebView only has resource timing.
 pub const NETWORK_COMPLETE: bool = !mini_host::os::Os::current().is_mac();
-
-/// Entries kept per page and per log.
-pub const RING: usize = 500;
-/// Longest console text.
-pub const MAX_TEXT: usize = 2000;
-
-/// Keeps the newest [`RING`] entries, each with a sequence number that only grows (so a caller holding
-/// `next` from an earlier read never sees an entry twice, and learns nothing was lost beyond the ring).
-#[derive(Debug, Clone)]
-pub struct Ring<T> {
-    items: VecDeque<(u64, T)>,
-    seq: u64,
-    cap: usize,
-}
-
-impl<T: Clone> Default for Ring<T> {
-    fn default() -> Self {
-        Ring { items: VecDeque::new(), seq: 0, cap: RING }
-    }
-}
-
-impl<T: Clone> Ring<T> {
-    pub fn with_capacity(cap: usize) -> Self {
-        Ring { items: VecDeque::new(), seq: 0, cap }
-    }
-    /// Add an entry; returns its sequence number (starts at 1).
-    pub fn push(&mut self, item: T) -> u64 {
-        self.seq += 1;
-        self.items.push_back((self.seq, item));
-        while self.items.len() > self.cap {
-            self.items.pop_front();
-        }
-        self.seq
-    }
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-    /// The sequence number of the newest entry ever added (0: none yet).
-    pub fn head(&self) -> u64 {
-        self.seq
-    }
-    /// Entries after `since` (oldest first, at most `limit`) that pass `keep`; without `since`, the newest
-    /// `limit` that pass. Also the cursor to pass as `since` next time: the last entry returned when the
-    /// limit cut the list short, else the head (everything up to it was looked at).
-    pub fn read(&self, since: Option<u64>, limit: usize, keep: impl Fn(&T) -> bool) -> (Vec<(u64, T)>, u64) {
-        let limit = limit.max(1);
-        match since {
-            Some(s) => {
-                let out: Vec<(u64, T)> = self.items.iter().filter(|(n, t)| *n > s && keep(t)).take(limit).cloned().collect();
-                let next = if out.len() == limit { out.last().map(|(n, _)| *n).unwrap_or(s) } else { self.seq.max(s) };
-                (out, next)
-            }
-            None => {
-                let mut out: Vec<(u64, T)> = self.items.iter().rev().filter(|(_, t)| keep(t)).take(limit).cloned().collect();
-                out.reverse();
-                (out, self.seq)
-            }
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.items.clear();
-    }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConsoleEntry {
@@ -171,18 +107,6 @@ pub fn normalize_level(l: &str) -> &'static str {
     }
 }
 
-pub fn clip(s: &str, max_chars: usize) -> String {
-    if s.len() <= max_chars || s.chars().count() <= max_chars {
-        s.to_string()
-    } else {
-        s.chars().take(max_chars).collect()
-    }
-}
-
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
-
 /// The two logs of one page. Kept across navigations; dropped when the page closes.
 #[derive(Debug, Clone)]
 pub struct PageLogs {
@@ -206,13 +130,6 @@ pub struct PageLogs {
     /// `Some(None)` when the response had none.
     doc_cache: Option<Option<String>>,
 }
-
-/// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
-pub const DOM_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(40);
-/// Longest `watch` lease.
-pub const WATCH_MAX: std::time::Duration = std::time::Duration::from_secs(120);
-/// Least time between two `overlayGrab` events of one page (a press is one event; the page side holds 300 ms too).
-pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
@@ -389,15 +306,16 @@ pub const PAGE_RECENT_ACTS: [&str; 4] = ["next", "back", "release", "cancel"];
 /// jumps are Ctrl+1..9 and Ctrl+Cmd+N; elsewhere Alt+1..9, Ctrl+Shift+S and F11 (`RUN_KEYS` of `sdk/types/shellKeys.ts`). The
 /// page names what it sees by modifiers alone and the other platform's names are dropped here.
 #[cfg(target_os = "macos")]
-pub const PAGE_RUN_KEYS: [&str; 10] = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+Mod+N"];
+pub const PAGE_RUN_KEYS: [&str; 12] =
+    ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+Mod+N", "Ctrl+`", "Ctrl+Shift+`"];
 #[cfg(not(target_os = "macos"))]
-pub const PAGE_RUN_KEYS: [&str; 11] =
-    ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Mod+Shift+S", "F11"];
+pub const PAGE_RUN_KEYS: [&str; 13] =
+    ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Mod+Shift+S", "F11", "Ctrl+`", "Ctrl+Shift+`"];
 
 /// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
-pub const PAGE_SHELL_KEYS: [&str; 10] =
-    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H"];
+pub const PAGE_SHELL_KEYS: [&str; 11] =
+    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.
@@ -493,9 +411,6 @@ pub struct Pending<R> {
     pub deadline: Instant,
     pub responder: R,
 }
-
-/// The longest `holdPrompt` keeps a prompt alive, counted from when it was raised (CONTRACT § 3.1.1).
-pub const MAX_HOLD: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 pub struct Prompts<R> {
     next: u64,

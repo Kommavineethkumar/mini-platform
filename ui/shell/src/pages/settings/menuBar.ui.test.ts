@@ -10,6 +10,7 @@ import { glanceEnv } from "../../state/glanceBoot";
 import { EMPTY_MENUBAR, MENUBAR_KEY, menubarPrefs } from "../../state/menubarPrefs";
 import * as store from "../../state/store";
 import { apps } from "../../state/store";
+import { menubarKey, resetMenubarKeyForTest } from "../../state/menubarKey";
 import { SettingsPage } from "./index";
 import { searchSettings, SECTION_KEYWORDS } from "./search";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
@@ -58,6 +59,24 @@ it("saves a choice at once, and Reset to default puts everything back", async ()
   expect(menubarPrefs.value).toEqual(EMPTY_MENUBAR);
 });
 
+it("has the default widgets on, turns one off for good, and brings it back with Reset to default", async () => {
+  apps.value = [
+    app("dev.mini.schedule", { widgets: [{ id: "next", title: "Up next", action: "x", placements: ["menubar"] }] }),
+    app("dev.mini.focus", { widgets: [{ id: "active", title: "Focus timer", action: "x", placements: ["menubar"] }] }),
+  ];
+  const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
+  const count = () => root.querySelector('[data-setting="menubar-widgets"] .mbc-n')?.textContent;
+  const reset = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default"));
+  expect([must(box("Up next")).checked, must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([true, true, "2 of 4", true]);
+  await act(async () => { must(box("Focus timer")).click(); });
+  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, offWidgets: [{ app: "dev.mini.focus", widget: "active" }] } });
+  expect([must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([false, "1 of 4", false]);
+  await act(async () => { reset().click(); });
+  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  expect([must(box("Focus timer")).checked, count()]).toEqual([true, "2 of 4"]);
+});
+
 it("names each menu bar checkbox for its own app without changing which setting it saves", async () => {
   apps.value = [
     app("dev.mini.browser", { name: "Browser", capabilities: [{ id: "notify" }] }),
@@ -94,4 +113,27 @@ it("is found by Settings search, and lands on the part that was asked for", () =
   expect(hits[0]).toMatchObject({ value: "menubar" });
   const pin = searchSettings([{ value: "menubar", label: "Menu bar", icon: "dock" }], "pin an action");
   expect(pin[0]).toMatchObject({ value: "menubar", row: "menubar-actions" });
+});
+
+it("shows the key that opens the window from any app, and leads to where it is changed", async () => {
+  const page = () => act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
+  page();
+  const row = () => root.querySelector<HTMLElement>('[data-setting="menubar-key"]');
+  expect(row(), "a browser has no menu bar window").toBeNull();
+  act(() => render(null, root));
+  vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
+  vi.stubGlobal("ipc", { postMessage: () => {} });
+  menubarKey.value = { chord: "Mod+Shift+J", state: "on" };
+  page();
+  expect(must(row()).querySelectorAll(".kbd").length).toBeGreaterThan(0);
+  expect(must(row()).textContent).toContain("Press it again to close the window.");
+  act(() => { menubarKey.value = { chord: "Mod+Shift+J", state: "refused", reason: "Another application already uses that shortcut." }; });
+  expect(must(row()).textContent).toContain("It works only inside Mini. Another application already uses that shortcut.");
+  act(() => { menubarKey.value = { chord: null, state: "off" }; });
+  expect(must(row()).textContent).toContain("No key opens it now.");
+  const change = must(must(row()).querySelector<HTMLButtonElement>("button"));
+  await act(async () => { change.click(); });
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "shortcuts", row: "key.openMenubar" });
+  expect(searchSettings([{ value: "menubar", label: "Menu bar", icon: "dock" }], "menu bar shortcut")[0]).toMatchObject({ row: "menubar-key" });
+  resetMenubarKeyForTest();
 });

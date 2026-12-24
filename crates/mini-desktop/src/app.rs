@@ -8,6 +8,7 @@ use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, InCallback, ShellIpc, WindowOp};
 use crate::magnet;
 use crate::native::{MainView, MakeIpc, Native, NativeNote, Notify, PopClosed, Reply};
+use crate::native::{MenubarAsk, MENUBAR_WINDOW};
 use crate::registry::{Registry, MAIN_WINDOW};
 use crate::window_state::{EnvironmentId, MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
@@ -271,8 +272,13 @@ pub(crate) enum UserEvent {
     Background(Snapshot),
     /// A click on the icon menu.
     Tray(TrayCommand),
+    /// Linux: the program that draws the tray came or went (`tray::watch_host`).
+    #[cfg(target_os = "linux")]
+    TrayHost,
     /// Left click on the tray icon: toggle the native menu bar popover anchored below `(x, y, w, h)`.
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
+    /// The picture of the screen the menu bar window asked for was taken, or there is none.
+    ScreenPicture(crate::screen_picture::Want, crate::screen_picture::Outcome),
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
     /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
@@ -301,7 +307,7 @@ pub(crate) enum UserEvent {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Occlusion,
     /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
-    /// Low Power Mode went on or off.
+    /// Low Power Mode went on or off. Linux: the desktop's accent colour changed.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     DisplayOptions,
     /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
@@ -618,6 +624,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut cef_views = crate::cef_surface::mac_impl::CefViews::default();
     let window = Rc::new(window.context("opening the window")?);
     let effects = effects.apply(&window);
+    if let Some(ground) = crate::window_state::Ground::load(&profile) {
+        Current::ground(ground);
+    }
+    Current::dress(&window);
 
     let host_url = running.url();
     let env = running.env();
@@ -682,13 +692,34 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
     // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
-    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
     // A launch for a clicked link is never the login item's: it opens a window, and the link waits in the host until
     // the shell in that window asks for it (mini_host::links).
     let login_launch =
         desktop_services && launch_link.is_none() && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    // At login the panel that draws the icon may come up after Mini. Waiting for it is only worth it when the icon decides
+    // whether a window opens.
+    #[cfg(target_os = "linux")]
+    if background::start_hidden(login_launch, &initial.prefs, true) && facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_err() {
+        let tray = crate::tray::wait_for_host(crate::tray::LOGIN_WAIT);
+        let mut f = facts.lock().unwrap_or_else(|e| e.into_inner());
+        f.tray = tray;
+        f.report(&bg_handle);
+    }
+    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
     if let Some(link) = &launch_link {
-        bg_handle.open_link(link);
+        match crate::deeplink::parse(link) {
+            // Said once the shell listens, as for a link macOS hands over while Mini starts (`Event::Opened` below).
+            Some(route) => {
+                let later = proxy.clone();
+                let _ = std::thread::Builder::new().name("mini-deeplink".into()).spawn(move || {
+                    std::thread::sleep(STARTUP_LINK_GRACE);
+                    let _ = later.send_event(UserEvent::DeepLink(route));
+                });
+            }
+            None => {
+                bg_handle.open_link(link);
+            }
+        }
     }
     let link_bg = bg_handle.clone();
     // A standalone app started Mini's engine (`--for-own-apps`): no window and no Dock icon of Mini's own, whatever the
@@ -838,6 +869,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     }
 
     let mut bgrt = BgRuntime::new(proxy.clone(), bg_handle.clone(), facts.clone(), initial);
+    bgrt.set_motion(crate::unfold_dock::Pref::load(&profile));
     if desktop_services {
         // Fledge: while a standalone app is open, closing or quitting Mini keeps its engine; the watcher says when the last
         // one has gone.
@@ -862,6 +894,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         }
     }
     if desktop_services {
+        #[cfg(target_os = "linux")]
+        crate::tray::watch_host(proxy.clone());
         rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths, bgrt.shown_watch()));
     } else {
         let quit = Mutex::new(proxy.clone());
@@ -914,6 +948,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         let mut exit = false;
         match event {
             Event::NewEvents(StartCause::Init) => {
+                #[cfg(target_os = "linux")]
+                {
+                    let proxy = proxy.clone();
+                    crate::gtk_appearance::on_accent_change(move || {
+                        let _ = proxy.send_event(UserEvent::DisplayOptions);
+                    });
+                }
                 if desktop_services {
                     menu.install(&proxy, &opts);
                 }
@@ -1001,8 +1042,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                         ShellIpc::Window(WindowOp::ForceGlass(on)) => native.set_forced_glass(on),
                         // The live web view takes the new ground; only the main window's is the next start's first frame.
-                        ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {
-                            let ground = crate::window_state::Ground { rgb, dark };
+                        ShellIpc::Window(WindowOp::Ground(ground)) => {
                             native.set_ground(&win, ground);
                             if win == crate::registry::MAIN_WINDOW {
                                 ground.save_with(&profile, native.saver());
@@ -1013,6 +1053,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Unfold(pref)) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 pref.save_with(&profile, native.saver());
+                                native.set_unfold(pref);
+                                bgrt.set_motion(pref);
                             }
                         }
                         // The same, and play the opening now (the switch was just turned on): on macOS from the Dock
@@ -1020,6 +1062,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::UnfoldPlay(pref)) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 pref.save_with(&profile, native.saver());
+                                native.set_unfold(pref);
+                                bgrt.set_motion(pref);
                                 #[cfg(target_os = "macos")]
                                 let flew = opening.is_none()
                                     && native.window_rc(&win).is_some_and(|w| match crate::unfold_dock_mac::Overlay::replay(pref, &w) {
@@ -1125,6 +1169,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
                             }
                         }
+                        // A tab pressed in one window's sidebar whose page another window holds: that window puts it in front.
+                        ShellIpc::RuntimeShowTab { window_id, id } => {
+                            if window_id != win && check_move(native.window_environment(&win), native.window_environment(&window_id)) == Move::Allowed {
+                                native.run_in_shell_of(&window_id, &scripts::runtime_show_tab_script(&json!({ "id": id })));
+                            }
+                        }
                         // "Attach here": the other window sends everything it holds with the normal send protocol.
                         ShellIpc::RuntimePull { window_id, edge } => match check_move(native.window_environment(&window_id), native.window_environment(&win)) {
                             Move::Allowed if window_id != win => {
@@ -1166,15 +1216,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                         }
                         ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold } => native.slide_pages_in_window(&win, from_x, to_x, duration_ms, hold),
-                        ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
+                        ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
+                        ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
                         ShellIpc::Windows => {
                             native.push_windows(Some(&win));
                             // A shell that has just loaded (or reloaded in full screen) learns the window's state too.
                             native.push_full_screen(&win, true);
                             // ...and whether it is key: it may have loaded in a window shown without focus.
                             native.push_window_key_now(&win);
+                            #[cfg(target_os = "linux")]
+                            native.push_desktop_accent(&win);
                         }
                         // System-wide shortcuts belong to the main window's shell (the voice island lives there).
                         ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
@@ -1224,7 +1277,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             if !native.accept_glance(model) {
                                 tracing::debug!("the shell published a glance model that was refused");
                             }
-                            bgrt.set_mark(native.glance_mark());
+                            bgrt.set_glance(native.glance_mark(), native.glance_working());
                             if desktop_services {
                                 menu.update_badge(|| native.glance_badge());
                             }
@@ -1248,14 +1301,48 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Glance { .. } | ShellIpc::GlanceAct { .. } | ShellIpc::GlanceResult { .. } => {
                             tracing::debug!(%win, "a glance message from a window that may not send it");
                         }
-                        ShellIpc::MenubarClose => native.hide_menubar(),
+                        ShellIpc::MenubarClose => native.put_back_menubar(),
+                        ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(),
+                        ShellIpc::MenubarKeep if win == MENUBAR_WINDOW => native.keep_menubar(),
+                        ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
+                        ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarToggle => {
+                            if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
+                                bgrt.icon_opened();
+                            }
+                        }
                         ShellIpc::MenubarReady => native.push_menubar_state(),
+                        ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(target, height),
+                        ShellIpc::MenubarSize { .. } => tracing::debug!(%win, "a menu bar size from a window that is not the menu bar's"),
+                        // Only the menu bar window may ask for a picture of the screen, one press at a time.
+                        ShellIpc::MenubarPicture { want } if win == crate::native::MENUBAR_WINDOW => {
+                            use crate::screen_picture::{self as picture, Outcome};
+                            if !picture::offered().contains(&want) {
+                                native.answer_picture(want, &Outcome::Failed);
+                            } else if !picture::ask_permission() {
+                                native.answer_picture(want, &Outcome::NotAllowed);
+                            } else if let Some(screen) = native.hide_for_picture(target) {
+                                let tx = proxy.clone();
+                                picture::take(want, screen, move |outcome| {
+                                    let _ = tx.send_event(UserEvent::ScreenPicture(want, outcome));
+                                });
+                            }
+                        }
+                        ShellIpc::MenubarPictureSettings if win == crate::native::MENUBAR_WINDOW => {
+                            native.hide_menubar();
+                            crate::screen_picture::open_permission_settings();
+                        }
+                        ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings => tracing::debug!(%win, "a picture asked for by a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
                         ShellIpc::IslandReady | ShellIpc::IslandExpand { .. } => tracing::debug!(%win, "an island message from a window that is not the island"),
                         ShellIpc::MenubarAction { op, params } => {
-                            native.hide_menubar();
+                            // A switch changes in place; everything else goes somewhere, so the popover gets out of the way.
+                            if !matches!(op.as_str(), "pause" | "resume") {
+                                native.hide_menubar();
+                            }
                             match op.as_str() {
                                 "open" => bgrt.open(&native, target),
                                 "settings" => {
@@ -1300,7 +1387,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.hide_palette();
                             // The person picked this app by its name, so the failure names it the same way; with
                             // no name the shell says "that app" in its own words.
-                            let name = crate::sysapps::app_name(std::path::Path::new(&path)).unwrap_or_default().to_string();
+                            let name = crate::sysapps::display_name(&path);
                             let tx = proxy.clone();
                             let failed_name = name.clone();
                             let on_failed = move || {
@@ -1352,6 +1439,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                         PaletteKey::Floating => native.toggle_palette(target),
                                         PaletteKey::WindowBar(win) => native.run_in_shell_of(&win, &scripts::shell_command_script("windowBar")),
                                     }
+                                }
+                            } else if name == MENUBAR_WINDOW {
+                                // Handled here, so it answers while the main window is hidden and from any app.
+                                if phase == "down" && native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
+                                    bgrt.icon_opened();
                                 }
                             } else {
                                 native.run_in_shell(&scripts::shortcut_script(&name, phase));
@@ -1540,6 +1632,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
                 TrayCommand::Open => bgrt.open(&native, target),
+                TrayCommand::MenuBar => {
+                    if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
+                        bgrt.icon_opened();
+                    }
+                }
                 TrayCommand::Settings => {
                     bgrt.open(&native, target);
                     let _ = proxy.send_event(UserEvent::Menu(MenuAction::Settings));
@@ -1561,9 +1658,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     let _ = proxy.send_event(UserEvent::UserQuit);
                 }
             },
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(UserEvent::TrayHost) => bgrt.tray_host_changed(),
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
-                native.toggle_menubar(target, x, y, w, h);
+                if native.toggle_menubar(target, MenubarAsk::Icon((x, y, w, h))) {
+                    bgrt.icon_opened();
+                }
             }
+            Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
                     tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");
@@ -1693,6 +1795,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
                     native.push_window_key(&id, true);
+                    if id == MENUBAR_WINDOW {
+                        native.menubar_focused();
+                    }
                     if !native.is_aux(&id) {
                         // The OS may nudge a window while it activates: that is not a drag towards another window.
                         magnet_state.note_focused(&id, Instant::now());
@@ -1724,7 +1829,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    if !native.is_aux(&id) {
+                    if id == MENUBAR_WINDOW {
+                        native.menubar_moved();
+                    } else if !native.is_aux(&id) {
                         if id == MAIN_WINDOW {
                             dirty = true;
                         } else if !native.is_inspector(&id) {
@@ -1800,6 +1907,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             native.tick_occlusion();
         }
         let next_clipboard = native.tick_clipboard(now);
+        // The menu bar icon's next picture, while it moves, and the menu bar window coming out of it.
+        let next_icon = bgrt.tick_icon(now);
+        let next_menubar = native.tick_menubar(now);
         // The person let go of a window near another one: its shell starts the attach countdown.
         if magnet_state.waiting_for_release() {
             push_magnet(&native, magnet_state.tick(Current::mouse_released(), now));
@@ -1846,6 +1956,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 magnet_state.waiting_for_release().then(|| now + magnet::POLL),
                 pending_sends.next_deadline(),
                 next_clipboard,
+                next_icon,
+                next_menubar,
                 reveal.as_ref().map(|(_, r)| r.deadline()),
                 opening_deadline,
             ];

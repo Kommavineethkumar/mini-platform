@@ -5,7 +5,7 @@
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, IconButton, Segmented } from "@mini/kit";
+import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
@@ -17,6 +17,7 @@ import {
   forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
 import { copyText } from "../clipboard";
+import { focusFell } from "./focusFell";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
@@ -188,7 +189,7 @@ const flashFor = 1400;
 export function jumpTo(root: HTMLElement | null, id: string): boolean {
   const marks = [...(root?.querySelectorAll<HTMLElement>(`mark[data-hl="${CSS.escape(id)}"]`) ?? [])];
   if (!marks.length) return false;
-  marks[0]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  marks[0]?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   for (const m of marks) m.classList.add("hl-flash");
   setTimeout(() => { for (const m of marks) m.classList.remove("hl-flash"); }, flashFor);
   return true;
@@ -366,8 +367,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const clear = (review: readonly string[]) => {
     if (activeClear.current !== review || workspace !== mini.context?.workspace) return;
     setConfirmClear();
+    removedAt.current = 0;
     void forgetPageHighlights(page, review).then((removed) => {
-      if (!removed) quietToast("Highlights changed. Review them again before removing all.");
+      if (removed) return;
+      removedAt.current = undefined;
+      quietToast("Highlights changed. Review them again before removing all.");
     }, fail);
   };
   const [onSite, setSite] = useState<string>();
@@ -399,6 +403,24 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         document.activeElement !== document.body) return;
     restore.row.querySelector<HTMLButtonElement>(".hl-thought-action > button")?.focus();
   }, [editing, railScope]);
+  // A removed highlight takes its buttons with it, and "Remove all" its own: focus goes to the highlight now in its place, to the
+  // question's safe answer, or to the rail once it is empty.
+  const rail = useRef<HTMLElement>(null);
+  const removedAt = useRef<number>();
+  useLayoutEffect(() => {
+    const at = removedAt.current;
+    if (at === undefined || !focusFell()) return;
+    removedAt.current = undefined;
+    const left = rail.current?.querySelectorAll<HTMLElement>('.hl-acts button[aria-label="Remove"]') ?? [];
+    (left[Math.min(at, left.length - 1)] ?? rail.current)?.focus({ preventScroll: true });
+  }, [items]);
+  const clearing = !!confirmClear;
+  const wasClearing = useRef(clearing);
+  useLayoutEffect(() => {
+    if (wasClearing.current === clearing) return;
+    wasClearing.current = clearing;
+    if (focusFell()) (rail.current?.querySelector<HTMLElement>(clearing ? ".hl-clear button" : ".hl-clear-btn") ?? rail.current)?.focus({ preventScroll: true });
+  }, [clearing]);
   const currentRail = () => activeRailScope.current === railScope && workspace === mini.context?.workspace;
   const copy = async (text: string, what: string) => {
     const ok = await copyText(text, currentRail);
@@ -484,7 +506,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
   return (
-    <aside class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
+    <aside ref={rail} tabIndex={-1} class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
         <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${onSite || q.trim() ? shownCount : total}`}</span>
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
@@ -520,7 +542,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {kinTab && kinRows.length > 0 && <KinLines tabId={kinTab} rows={kinRows} />}
         {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
         <ol class="hl-list">
-          {items.map((h) => (
+          {items.map((h, index) => (
             <li key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
               <button type="button" class="hl-quote" disabled={!h.found} title={h.found ? "Jump to it in the article" : undefined}
                 aria-label={h.found ? `Jump to “${short(quoteOf(h))}”` : undefined}
@@ -549,7 +571,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
                 <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
-                <IconButton icon="trash" size={13} label="Remove" onClick={() => void forgetHighlight(page, h.id).catch(fail)} />
+                <IconButton icon="trash" size={13} label="Remove" onClick={() => { removedAt.current = index; void forgetHighlight(page, h.id).catch(fail); }} />
               </div>}
             </li>
           ))}
@@ -577,7 +599,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         </section>}
       </>}
       {view === "all" && <>
-        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search passages, thoughts, sites, #tags"
+        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search highlights"
           count={found.length ? countWords(onSite ? pages.reduce((n, p) => n + p.items.length, 0) : foundCount) : undefined} />
         {sites.length > 0 && <div class="lff-chips"><ChipGroup label="Sites">
           <Chip size="sm" pressed={!onSite} count={foundCount} onClick={clearSite}>All sites</Chip>

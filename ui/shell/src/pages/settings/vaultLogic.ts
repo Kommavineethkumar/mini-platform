@@ -36,9 +36,11 @@ export function itemBody(f: ItemForm, editing: boolean): Record<string, unknown>
 }
 
 const META_KEYS = new Set(["id", "kind", "title", "site", "username", "provider", "createdAt", "updatedAt"]);
-/** Secret fields from a reveal response (anything that is not metadata), shown only after an explicit reveal. */
+/** Secret fields from a reveal response (anything that is not metadata), shown only after an explicit reveal. The host also
+ *  answers the item's name, and one value under both its own name and "secret": each is shown once. */
 export function revealedFields(r: Record<string, unknown>): [string, string][] {
-  return Object.entries(r).filter(([k, v]) => !META_KEYS.has(k) && typeof v === "string" && v).map(([k, v]) => [k === "secret" ? "Secret" : k.replace(/^./, (c) => c.toUpperCase()), v as string]);
+  const twice = Object.entries(r).some(([k, v]) => k !== "secret" && !META_KEYS.has(k) && k !== "name" && v === r.secret);
+  return Object.entries(r).filter(([k, v]) => !META_KEYS.has(k) && typeof v === "string" && v && !(k === "name" && v === r.title) && !(k === "secret" && twice)).map(([k, v]) => [k === "secret" ? "Secret" : k.replace(/^./, (c) => c.toUpperCase()), v as string]);
 }
 
 export const mask = (n = 12) => "•".repeat(n);

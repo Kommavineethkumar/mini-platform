@@ -1,6 +1,6 @@
 # Ideas from your app (Builder, Labs)
 
-**Switch:** Settings › Labs › "Ideas from your app" (Builder setting `labsIdeas`, off by default).
+**Switch:** Settings › Labs › "Ideas from your app" (Builder setting `labsIdeas`). On while the no-code view (`labsNoCode`) is on, until the person moves this switch.
 
 ## What it does
 
@@ -15,7 +15,8 @@ every time ("Make it look friendlier", "Add a search box", ...). With it on, the
 
 Each idea carries one short sentence about this app ("1 button shows only an icon, so a screen reader can only say
 “button”."). It shows as the chip's tooltip and, once the idea is pressed, as a line above the chat box until the words
-are changed. A press only fills the box; nothing is sent until the person sends it. At most three are shown. An idea the
+are changed. A press only fills the box; nothing is sent until the person sends it. Ideas step aside while a
+part of the app is selected, which has quick changes of its own. At most three are shown. An idea the
 person already asked for in this app is not offered again, and when fewer than three are found the plain follow-ups fill
 the rest (leaving out "Add a search box" when the app can already search).
 

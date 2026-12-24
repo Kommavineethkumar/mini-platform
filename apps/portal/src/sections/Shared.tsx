@@ -7,6 +7,7 @@ import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, Sea
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
+import { PAGE_NO_EXPIRY } from "../orgPages";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
@@ -16,6 +17,7 @@ import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { Fold } from "../fold";
+import { answered, Panel, Rows } from "../moves";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -33,10 +35,12 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared" sub="Snapshots, partner reviews and team skills." />
+      <PageHead title="Shared" sub="Pages, snapshots, partner reviews and team skills." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
       <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
+      <Panel shows={tab}>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+      </Panel>
     </Page>
   );
 }
@@ -158,13 +162,14 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     deletion.current = review;
     const current = () => !review.signal.aborted && api.getAccount() === s.account;
     try {
-      if (!(await confirmDialog({ signal: review.signal, title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" })) || !current()) return false;
+      if (!(await confirmDialog({ signal: review.signal, title: m.kind === "page" ? `Take down “${m.title}”?` : `Delete “${m.title}”?`, body: m.kind === "page" ? "Nobody will be able to open this page. The note it came from is not changed. This cannot be undone." : "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: m.kind === "page" ? "Take down" : "Delete snapshot" })) || !current()) return false;
       await api.deleteSnapshot(org, m.id, s.account);
       if (!current()) return true;
+      answered();
       setOlder(x => x.filter(i => i.id !== m.id));
       setOpenId(id => id === m.id ? null : id);
       await res.reload();
-      if (current()) toast(`Deleted “${m.title}”`, "ok");
+      if (current()) toast(m.kind === "page" ? `Took down “${m.title}”` : `Deleted “${m.title}”`, "ok");
       return true;
     } catch (e) {
       if (current()) toast((e as Error).message, "error");
@@ -180,21 +185,21 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
         empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
         {() => (
           <>
-            <ul class="portal-list" aria-label="Shared snapshots">
+            <Rows keys={items.map((m) => m.id)} class="portal-list" aria-label="Shared snapshots">
               {items.map((m) => (
                 <li key={m.id} class="portal-row">
                   <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
-                      <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
+                      <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.updatedAt ?? m.createdAt)}</span>
                     </span>
                     {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: textPx(11.5) }}>{fmtBytes(m.size)}</span> : null}
                   </button>
                   {canDeleteSnapshot(m, s.me.user.id, s.org) && <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />}
                 </li>
               ))}
-            </ul>
+            </Rows>
             <div class="muted" role="status">
               {olderReceipt === "added" ? "Older snapshots added to this list." : olderReceipt === "none" ? "No additional snapshots to show from this check." : null}
             </div>
@@ -251,7 +256,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
-        {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>Delete</Button>}
+        {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
         {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
@@ -266,10 +271,11 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
               ["Kind", snapshotLabel(snap.kind)],
               ["Shared with", snapshotWhere(snap, s.org)],
               ["Shared by", snap.authorName ?? s.nameOf(snap.authorId)],
-              ...(snap.expiresAt ? [["Expires", fmtTime(snap.expiresAt)] as [string, string]] : []),
+              ...(snap.updatedAt ? [["Updated", `${fmtTime(snap.updatedAt)}${snap.updatedBy ? ` by ${s.nameOf(snap.updatedBy)}` : ""}`] as [string, string]] : []),
+              ...(snap.expiresAt && !(snap.kind === "page" && snap.expiresAt >= PAGE_NO_EXPIRY) ? [["Expires", fmtTime(snap.expiresAt)] as [string, string]] : []),
               ...(snap.size ? [["Size", <span class="num">{fmtBytes(snap.size)}</span>] as [string, any]] : []),
             ]} />
-            <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
+            <Note icon="eye">{snap.kind === "page" ? "Everyone it is shared with can read this page. Only the person who published it or an administrator can change it or take it down." : "A read-only copy of what was shared. Changes to the original do not show here."}</Note>
             {packet && snap.projectId && snap.orgId && bare(snap.orgId) === bare(s.org.id) && !res.loading
               ? <PacketReviewBody key={JSON.stringify([snap.id, snap.projectId, snap.packetLineage?.revision ?? packet.revision])}
                   account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
@@ -434,7 +440,7 @@ function Skills() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
         <Segmented<ScopeKind> label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
-        {kind !== "org" && targets.length > 0 && <Select label="" width={220} value={scopeId} options={targets} onChange={setScopeId} />}
+        {kind !== "org" && targets.length > 0 && <Select ariaLabel={kind === "workspace" ? "Workspace" : "Project"} width={220} value={scopeId} options={targets} onChange={setScopeId} />}
         {(list.length > 6 || q !== "") && <SearchBox value={q} onInput={setQ} placeholder="Search skills" />}
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>{list.length ? <span class="num">{list.length} of {SKILL_MAX_PER_ORG} skills</span> : null}</span>
         {publisher && !missing && <Button kind="primary" icon="plus" disabled={list.length >= SKILL_MAX_PER_ORG} onClick={() => setEditing({})}>New skill</Button>}
@@ -447,7 +453,7 @@ function Skills() {
           <Async res={res} rows={4} isEmpty={(d) => !d || d.length === 0}
             empty={<EmptyState icon="book" title={kind === "org" ? "No team skills yet" : `No skills for ${where.replace(/^(Workspace|Project) · /, "")} yet`} sub="A skill is a set of Markdown instructions every member's agent can use, such as how your team writes release notes." action={publisher ? <Button kind="primary" onClick={() => setEditing({})}>Write the first skill</Button> : undefined} />}>
             {() => shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No skills match “{q}”.</div> : (
-              <ul class="portal-list" aria-label={`Team skills, ${where}`}>
+              <Rows keys={shown.map((k) => k.name)} view={scopeKey} class="portal-list" aria-label={`Team skills, ${where}`}>
                 {shown.map((k) => (
                   <li key={k.name} class="portal-row">
                     <button type="button" class="portal-rowbtn" onClick={() => setOpenName(k.name)}>
@@ -464,7 +470,7 @@ function Skills() {
                     </button>
                   </li>
                 ))}
-              </ul>
+              </Rows>
             )}
           </Async>
         </>}

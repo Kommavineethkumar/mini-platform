@@ -120,6 +120,50 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   return ghost;
 }
 
+/**
+ * Leave a fading copy of a row that has just gone from a list, where it stood (`at`, in window coordinates). The row is
+ * no longer in the document, so its place was measured before; the copy is out of flow, so the rows close the gap under it.
+ * A table row leaves none: out of flow, its cells would lose their widths.
+ */
+export function leaveRow(row: HTMLElement, parent: HTMLElement, at: { x: number; y: number; w: number; h: number }): HTMLElement | null {
+  const level = motionLevel();
+  if (level === "off" || document.visibilityState === "hidden" || typeof row.animate !== "function" || row.tagName === "TR") return null;
+  const copy = row.cloneNode(true) as HTMLElement;
+  neuter(copy);
+  copy.removeAttribute("data-flip-key");
+  copy.setAttribute("data-exit", "");
+  copy.setAttribute("aria-hidden", "true");
+  copy.setAttribute("inert", "");
+  copy.style.setProperty("pointer-events", "none", "important");
+  copy.style.setProperty("animation", "none", "important");
+  copy.style.setProperty("transition", "none", "important");
+  Object.assign(copy.style, { position: "absolute", left: "0", top: "0", right: "auto", bottom: "auto", margin: "0", boxSizing: "border-box", width: `${at.w}px`, height: `${at.h}px` });
+  parent.appendChild(copy);
+  // Whatever it is positioned against, measuring where it landed says how far it still has to go.
+  const r = copy.getBoundingClientRect();
+  copy.style.left = `${at.x - r.left}px`;
+  copy.style.top = `${at.y - r.top}px`;
+  const cs = getComputedStyle(copy);
+  const token = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
+  const duration = toMs(token("--dur-exit", ""), FALLBACK_MS);
+  // Most of the fade comes first: the next row is already on its way into this place.
+  let timer = 0;
+  let anim: Animation | null = null;
+  const done = () => {
+    if (!ghosts.delete(copy)) return;
+    clearTimeout(timer);
+    if (anim) { anim.onfinish = null; anim.oncancel = null; }
+    copy.remove();
+  };
+  ghosts.set(copy, done);
+  try { anim = copy.animate([{ opacity: "1", transform: "none" }, { opacity: "0", transform: level === "full" ? `scale(${token("--motion-pop", ".97")})` : "none" }], { duration, easing: token("--ease", "cubic-bezier(.2,.8,.2,1)"), fill: "forwards" }); } catch { anim = null; }
+  if (!anim) { done(); return null; }
+  anim.onfinish = done;
+  anim.oncancel = done;
+  timer = setTimeout(done, duration + TIDY_MS) as unknown as number;
+  return copy;
+}
+
 /** Remove every copy now (the window was hidden; a test is tidying up). */
 export function clearGhosts(): void {
   for (const done of [...ghosts.values()]) done();

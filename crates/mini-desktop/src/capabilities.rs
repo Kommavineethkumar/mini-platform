@@ -19,7 +19,7 @@ fn browser_for_engine(engine: Engine, separate: bool) -> Browser {
         jpeg_capture: !mac,
         site_blocking: engine == Engine::WebKitGtk,
         project_stores: !mac || separate,
-        clear_project_store: mac && separate,
+        clear_project_store: (mac && separate) || engine == Engine::WebKitGtk,
     }
 }
 
@@ -31,6 +31,8 @@ pub struct Capabilities {
     facts: SharedFacts,
     delivery: Delivery,
     browser: Browser,
+    /// The menu bar window's box can take a picture of the whole screen (crate::screen_picture).
+    screen_picture: bool,
 }
 
 impl Capabilities {
@@ -41,6 +43,7 @@ impl Capabilities {
             facts,
             delivery,
             browser: current_browser(),
+            screen_picture: services && crate::screen_picture::offered().contains(&crate::screen_picture::Want::Screen),
         }
     }
 
@@ -62,7 +65,7 @@ impl Capabilities {
             global_shortcuts: *self.shortcuts.lock().unwrap_or_else(|e| e.into_inner()),
             notifications,
             tray,
-            screen_capture: false,
+            screen_capture: self.screen_picture,
             browser: self.browser,
         }
     }
@@ -114,10 +117,11 @@ mod tests {
     }
 
     #[test]
-    fn webkitgtk_and_webview2_differ_on_site_filters() {
+    fn webkitgtk_and_webview2_differ_on_site_filters_and_clearing() {
         for engine in [Engine::WebKitGtk, Engine::WebView2] {
             let browser = browser_for_engine(engine, false);
-            assert!(browser.project_stores && !browser.clear_project_store);
+            assert!(browser.project_stores);
+            assert_eq!(browser.clear_project_store, engine == Engine::WebKitGtk);
             assert!(browser.full_page_capture && browser.jpeg_capture);
             assert_eq!(browser.site_blocking, engine == Engine::WebKitGtk);
         }
@@ -146,6 +150,7 @@ mod tests {
             })),
             delivery: host.delivery(),
             browser: current_browser(),
+            screen_picture: false,
         };
         let reader = registry.clone();
         let initial = reader.snapshot();
@@ -188,7 +193,7 @@ mod tests {
                 "display":"x11", "globalShortcuts":null, "notifications":"denied",
                 "tray":false, "screenCapture":false,
                 "browser":{"engine":"webKitGtk","fullPageCapture":true,"jpegCapture":true,
-                "siteBlocking":true,"projectStores":true,"clearProjectStore":false}
+                "siteBlocking":true,"projectStores":true,"clearProjectStore":true}
             })
         );
     }

@@ -91,6 +91,16 @@ describe("HistoryList (VOI-06)", () => {
     expect(must(r.querySelector(".hist-status")).textContent).toBe("Replaying the answer.");
     expect(document.querySelector('[role="menu"]')).toBeNull(); // the menu closed on the pick
   });
+  it("opens a cut answer from its More menu, and folds it again", async () => {
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    Object.defineProperty(must(r.querySelector(".a")), "scrollHeight", { configurable: true, get: () => 90 }); // cut at two lines
+    await openMore(r, "what's on today?");
+    await act(() => { must(menuItem("Show more of the answer")).click(); });
+    expect(must(r.querySelector(".a")).classList.contains("whole")).toBe(true);
+    await openMore(r, "what's on today?");
+    await act(() => { must(menuItem("Show less")).click(); });
+    expect(must(r.querySelector(".a")).classList.contains("whole")).toBe(false);
+  });
   it("Keep in Notes hands what was heard, and only that, to Notes' sheet as a transcript", async () => {
     const onKeep = vi.fn();
     const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onKeep={onKeep} />);

@@ -25,12 +25,12 @@ describe("the words", () => {
   it("summarises the host and the shell", () => {
     const s = diagnosticsSummary(input);
     expect(s.host).toEqual([
-      { label: "Version", value: "Mini 1.4.2" }, { label: "Role", value: "desktop" }, { label: "Running for", value: "2 h 5 min" },
+      { label: "Version", value: "Mini 1.4.2" }, { label: "Runs as", value: "Desktop app" }, { label: "Running for", value: "2 h 5 min" },
       { label: "Relay", value: "A paired session is open" }, { label: "Portals", value: "1 portal (connected)" },
     ]);
     expect(s.shell).toEqual([
       { label: "This window", value: "2 panes · 3 app frames" }, { label: "Apps", value: "2 on of 3 installed · 1 linked for development" },
-      { label: "Shell memory", value: "52 MB (script heap)" }, { label: "Engine", value: "WebKit on macos" },
+      { label: "Shell memory", value: "52 MB (script heap)" }, { label: "Engine", value: "WebKit on macOS" },
     ]);
     expect(diagnosticsSummary({ ...input, status: null }).host).toEqual([{ label: "Host", value: "Not answering" }]);
   });

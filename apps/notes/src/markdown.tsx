@@ -1,6 +1,6 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
-import { Component, type ComponentChildren } from "preact";
+import { Component, isValidElement, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
@@ -27,6 +27,8 @@ export interface MarkdownProps {
    * where it came from; the text itself is never changed. Without it nothing is marked.
    */
   stain?: readonly StainMark[];
+  /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
+  note?: boolean;
 }
 
 type Line = { text: string; n: number };
@@ -40,15 +42,20 @@ const QUOTE = /^\s{0,3}>\s?(.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
+/** A first line longer than this reads as a paragraph, not as a title. */
+const TITLE_MAX = 80;
+
 const INLINE = [
   "(`+)([\\s\\S]*?)\\1", // 1 2: code span
   WIKI_LINK, // 3 4: [[title|shown]]
-  "\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url)
+  "!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture, shown as its link
   "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
   "~~([^~\\n]+)~~", // 8: struck
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
+  "(?<![\\w_])__([^_\\n](?:[^\\n]*?[^_\\n])?)__(?!\\.?\\w)", // 13: bold, written with underscores (never part of a name: a_file_name and __init__.py stay)
+  "(?<![\\w_])_([^_\\s](?:[^_\\n]*[^_\\s])?)_(?!\\.?\\w)", // 14: emphasis, the same way
 ].join("|");
 const INLINE_RE = new RegExp(INLINE, "g");
 const TAG_TRAIL = /[/-]+$/;
@@ -91,6 +98,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     if (m[1] !== undefined) { const code = m[2] ?? ""; out.push(<code>{marked(code.trim() || code, c)}</code>); }
     else if (m[3] !== undefined) {
       const title = m[3].trim();
+      // Nowhere to go from here (Trash, an earlier version, the words of another link): its words alone, nothing to press.
+      if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
       out.push(
         <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
@@ -114,11 +123,33 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");
       if (m[11]) out.push(m[11]);
-      out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
+      if (!c.onTag) out.push(<span class="md-tag">#{tag}</span>);
+      else out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
-    }
+    } else if (m[13] !== undefined) out.push(<strong>{inline(m[13], c)}</strong>);
+    else if (m[14] !== undefined) out.push(<em>{inline(m[14], c)}</em>);
   }
   if (at < text.length) out.push(marked(text.slice(at), c));
+  return out;
+}
+
+/** A ticked task's words, for the line through them: it ends with the words and never runs on over the space beside a tag's pill. */
+function doneWords(kids: ComponentChildren[]): ComponentChildren[] {
+  const out: ComponentChildren[] = [];
+  let run: ComponentChildren[] = [];
+  const end = () => {
+    let before = "", after = "";
+    while (typeof run[0] === "string") { const words = run[0].trimStart(); before += run[0].slice(0, run[0].length - words.length); if (words) { run[0] = words; break; } run.shift(); }
+    for (let last = run.at(-1); typeof last === "string"; last = run.at(-1)) { const words = last.trimEnd(); after = last.slice(words.length) + after; if (words) { run[run.length - 1] = words; break; } run.pop(); }
+    if (before) out.push(before);
+    if (run.length) out.push(<span class="md-done-words">{run}</span>);
+    if (after) out.push(after);
+    run = [];
+  };
+  for (const kid of kids) {
+    if (isValidElement(kid) && (kid.props as { class?: string }).class === "md-tag") { end(); out.push(kid); } else run.push(kid);
+  }
+  end();
   return out;
 }
 
@@ -133,6 +164,11 @@ const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; re
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   let i = 0;
+  if (c.note) {
+    i = Math.max(0, lines.findIndex((l) => l.text.trim()));
+    const first = lines[i];
+    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !startsBlock(lines, i)) { out.push(<h1 data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
+  }
   while (i < lines.length) {
     const { text } = lines[i]!;
     if (!text.trim()) { i++; continue; }
@@ -169,7 +205,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const at = lines[i]?.n;
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
-      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true })}</blockquote>);
+      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false })}</blockquote>);
       continue;
     }
 
@@ -193,23 +229,26 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     if (ITEM.test(text)) {
       const items: ComponentChildren[] = [];
+      // Numbers share one column as wide as the longest of the list, so the text after "9." and "10." starts at one edge.
+      let digits = 1;
+      for (let k = i; ; k++) { const mark = lines[k]?.text.match(ITEM)?.[2]; if (!mark) break; digits = Math.max(digits, mark.length - 1); }
       while (i < lines.length && ITEM.test(lines[i]!.text)) {
         const line = lines[i]!;
         const m = line.text.match(ITEM)!;
         const depth = Math.min(6, Math.floor(m[1]!.replace(/\t/g, "  ").length / 2));
         const task = line.text.match(TASK_LINE);
-        const style = depth ? { marginLeft: depth * 18 } : undefined;
+        const style = depth ? { marginLeft: `${depth * 1.4}em` } : undefined;
         if (task) {
           const done = task[2] !== " ";
           const body = task[3]!.slice(1).trim();
           items.push(
             <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
-              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? inline(body, c) : <span class="md-faint">Empty task</span>}</span>} />
+              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(inline(body, c)) : inline(body, c)) : <span class="md-faint">Empty task</span>}</span>} />
             </li>,
           );
         } else {
           const ordered = DIGIT_RE.test(m[2]!);
-          items.push(<li style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true">{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
+          items.push(<li style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true" style={ordered && digits > 1 ? { minWidth: `calc(${digits}ch + .35em)` } : undefined}>{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
         }
         i++;
       }
@@ -241,7 +280,8 @@ export class Markdown extends Component<MarkdownProps> {
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
       next.onLink !== p.onLink ||
-      next.stain !== p.stain
+      next.stain !== p.stain ||
+      next.note !== p.note
     );
   }
   render({ text, ...c }: MarkdownProps) {

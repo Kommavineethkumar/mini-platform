@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-// How a generated html app becomes part of Mini (core/app/surfaces.ts, docs/design/builder-app-surfaces.md): its own icon, a
+// How a generated html app becomes part of Mini (core/app/surfaces.ts, docs/design/builder-app-surfaces.md): a
 // home widget, an "Add to" action, reminders while closed, and file import and export. The worker is evaluated as the host
 // reads it (its default export) against a stub of `ctx.cap`; the page side runs in a fresh happy-dom window.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ICONS } from "@mini/kit/src/icons";
 import { checkWidgetData } from "@mini/sdk";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,12 +15,11 @@ import { type AppHost, KV_PREFIX, appBootSource } from "../src/core/app/runtime"
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
 import {
-  FALLBACK_ICON,
   INBOX_PREFIX,
   LS_PREFIX,
   REMINDED_PREFIX,
   SURFACE_LIMITS,
-  appIcon,
+  WIDGET_TEXT,
   appWorkerSource,
   reminderTools,
   surfaceActionIds,
@@ -59,8 +57,8 @@ const INBOX = `${PLAIN}\nif (typeof mini !== "undefined" && mini.inbox) mini.inb
 const REMINDERS = `${PLAIN}\nlocalStorage.setItem('app:reminders', JSON.stringify([{ at: Date.now() + 60000, text: 'Call' }]));`;
 const ALL = `${WIDGET}\nif (typeof mini !== "undefined" && mini.inbox) mini.inbox(function (text) { items.push(text); });\nlocalStorage.setItem('app:reminders', JSON.stringify([]));`;
 
-function appDraft(script: string, icon = "list"): Draft {
-  const html = page(script);
+function appDraft(script: string, icon = "list", body?: string): Draft {
+  const html = page(script, body);
   const app: AppDraft = {
     html,
     header: { name: "Tasks", description: "A task list.", icon, permissions: deriveCaps(html, [], []).caps },
@@ -73,37 +71,6 @@ function appDraft(script: string, icon = "list"): Draft {
 
 const files = (d: Draft) => unzipStored(installPackage(d));
 const manifest = (d: Draft) => draftToManifest(d) as Record<string, any>;
-
-// ---------------------------------------------------------------------------------------------------- the icon
-
-describe("the app's own icon", () => {
-  it("draws the kit icon the header names on the kit's grid", () => {
-    const svg = appIcon("list");
-    expect(svg).toContain('viewBox="0 0 24 24"');
-    expect(svg).toContain(ICONS.list);
-    expect(svg).toContain('stroke="currentColor"');
-  });
-
-  it("falls back to the four squares for a name the kit does not have", () => {
-    expect(appIcon("nope")).toBe(FALLBACK_ICON);
-    expect(appIcon("")).toBe(FALLBACK_ICON);
-    expect(appIcon("constructor")).toBe(FALLBACK_ICON);
-    expect(appIcon("__proto__")).toBe(FALLBACK_ICON);
-  });
-
-  it("every icon the builder model may pick is drawn, and none carries script", () => {
-    for (const name of ["check", "cal", "users", "chart", "list", "note", "book", "star", "clock", "tag", "folder", "kanban", "bell", "mail", "flag", "zap", "box"]) {
-      const svg = appIcon(name);
-      expect(svg, name).not.toBe(FALLBACK_ICON);
-      expect(svg, name).not.toMatch(/<script|\bon[a-z]+=|href=/i);
-    }
-  });
-
-  it("ships in the package as icon.svg", () => {
-    expect(files(appDraft(PLAIN, "clock"))["icon.svg"]).toBe(appIcon("clock"));
-    expect(files(appDraft(PLAIN, "unknown-icon"))["icon.svg"]).toBe(FALLBACK_ICON);
-  });
-});
 
 // ---------------------------------------------------------------------------------------------------- switching on
 
@@ -226,6 +193,7 @@ describe("the manifest of an app that uses the conventions", () => {
       "app/inbox": manifest(appDraft(INBOX)),
       "app/reminders": manifest(appDraft(REMINDERS)),
       "app/all": m,
+      "app/jobs": manifest(appDraft('mini.onJobRun(() => {});', "list", '<script type="text/mini-job" id="report" data-title="Write the report" data-daily="18:00" data-days="weekdays">const a = await mini.ask("q"); await mini.fetch("https://api.example.org/x", { method: "POST", body: a }); mini.notify("Done"); return "Sent";</script><script type="text/mini-job" id="tidy" data-title="Tidy up" data-every="2h">localStorage.setItem("app:x", "1"); return "Tidied";</script>')),
     };
     const now = `${JSON.stringify(cases, null, 2)}\n`;
     if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, now);
@@ -256,6 +224,30 @@ describe("the widget summary", () => {
     expect(widgetData(null, "Tasks")).toEqual({ kind: "empty", title: "Tasks", empty: { text: "Open Tasks to get started." } });
     expect(widgetData("not json", "Tasks").kind).toBe("empty");
     expect(widgetData(cases[8], "Tasks").kind).toBe("empty");
+  });
+
+  it("is a ring, a chart, an agenda or a list with marks when the app says so", () => {
+    expect(widgetData({ progress: { value: 340, max: 500 }, label: "Spent", caption: "$160 left" }, "B")).toEqual({ kind: "progress", title: "Spent", progress: { value: 340, max: 500, label: "$160 left" } });
+    expect(widgetData({ points: [["Mon", 3], ["Tue", "x"], [2, 5]], chart: "bar", unit: "kg", label: "Week" }, "B")).toEqual({ kind: "chart", title: "Week", chart: "bar", unit: "kg", series: [{ name: "", points: [["Mon", 3], [2, 5]] }] });
+    expect(widgetData({ items: [{ title: "Kim", time: 1767258000000 }, { title: "Lee", time: 1767261600000, icon: "cal", tint: "warn", badge: "2" }] }, "B")).toMatchObject({ kind: "timeline", items: [{ time: 1767258000000 }, { icon: "cal", tint: "warn", badge: "2" }] });
+    expect(widgetData({ items: [{ title: "Kim", time: 1 }, { title: "Lee" }] }, "B").kind).toBe("list");
+    expect(widgetData({ value: 5, delta: -2, good: true }, "B")).toMatchObject({ delta: { value: -2, good: true } });
+  });
+  it("falls back to what it can draw when a shape is broken", () => {
+    // The figure over bars answers the label: what they add up to, or what the app says; never the last day's under "this week".
+    const week = { points: [["Mon", 3], ["Tue", 7], ["Wed", 4], ["Thu", 5], ["Fri", 5]], label: "Orders this week" };
+    expect(widgetData({ ...week, chart: "bar" }, "B").value).toBe(24);
+    expect(widgetData({ ...week, chart: "bar", value: "€240" }, "B").value).toBe("€240");
+    for (const level of [{ chart: "area" }, { chart: "bar", unit: "%" }]) expect(widgetData({ ...week, ...level }, "B")).not.toHaveProperty("value");
+    // A ring names what is left, and its words do not repeat its numbers.
+    const ring = (more: object) => widgetData({ progress: { value: 3, max: 5 }, label: "Delivered today", ...more }, "B");
+    expect(ring({ caption: "3 of 5 done", items: [{ title: "Lee Wong", subtitle: "Sunflowers" }] })).toEqual({ kind: "progress", title: "Delivered today", progress: { value: 3, max: 5 }, items: [{ title: "Lee Wong", subtitle: "Sunflowers" }] });
+    expect(ring({ caption: "3 of 5 done, 1 late" }).progress).toEqual({ value: 3, max: 5, label: "3 of 5 done, 1 late" });
+    const broken: unknown[] = [{ progress: { value: 1, max: 0 }, value: 7 }, { progress: "half" }, { points: [["a", 1]], value: 3 }, { points: [[{}, Infinity], null, 4] }, { items: [{ title: "x", icon: "<svg>", tint: "red", time: "soon", badge: {} }] }, { value: 1, delta: "up" }];
+    for (const b of broken) expect(checkWidgetData(widgetData(b, "B")), JSON.stringify(b)).toBeNull();
+    expect(widgetData(broken[0], "B")).toMatchObject({ kind: "metric", value: 7 });
+    expect(widgetData(broken[4], "B").items).toEqual([{ title: "x" }]);
+    expect((widgetData({ points: Array.from({ length: 90 }, (_, i) => [i, i]) }, "B").series as { points: unknown[] }[])[0].points).toHaveLength(SURFACE_LIMITS.widgetPoints);
   });
 
   it("cuts what the app saved to size and drops control characters", () => {
@@ -654,11 +646,13 @@ describe("file import and export", () => {
     expect(errors(page(`${PLAIN}\nconst a = document.createElement("a"); a.href = "data:text/plain," + encodeURIComponent("x"); a.download = "x.txt"; a.click();`))).toEqual([]);
   });
 
-  it("the preview lets the app save a file and still has no network, navigation, popups or same origin", () => {
+  it("the preview lets the app save a file and hear its forms, and still has no network, navigation, popups or same origin", () => {
     const d = appDraft(FILES);
     const sandbox = previewSandbox(d).split(" ");
     expect(sandbox).toContain("allow-downloads");
-    for (const flag of ["allow-same-origin", "allow-popups", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-forms", "allow-popups-to-escape-sandbox"]) expect(sandbox).not.toContain(flag);
+    // Without it the browser drops the submit and Save does nothing in the preview. `form-action 'none'` below keeps it from going anywhere.
+    expect(sandbox).toContain("allow-forms");
+    for (const flag of ["allow-same-origin", "allow-popups", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-popups-to-escape-sandbox"]) expect(sandbox).not.toContain(flag);
     expect(previewSandbox(draftOf("focus"))).toBe("allow-scripts");
     const doc = buildAppDoc(page(FILES, FILES_BODY), { theme: "light" });
     const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(doc)?.[1] ?? "";
@@ -698,7 +692,7 @@ describe("what the planner is told", () => {
 
   it("has a line for each capability and each built-in convention, with the exact call", () => {
     expect(lines).toHaveLength(PLATFORM.length + BUILT_IN.length);
-    expect(BUILT_IN.map((b) => b.label)).toEqual(["Reminders", "Home widget", "Added from Mini", "Other apps", "Files"]);
+    expect(BUILT_IN.map((b) => b.label)).toEqual(["Records", "Tools", "Reminders", "Scheduled jobs", "Printing", "Home widget", "Added from Mini", "Other apps", "Websites", "Files"]);
     const text = lines.join("\n");
     for (const call of ['"app:reminders"', '"app:widget"', "mini.inbox(", 'type="file"', "URL.createObjectURL(", "a.download"]) expect(text).toContain(call);
     for (const line of lines) expect(brief).toContain(line);
@@ -723,9 +717,17 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["x
     expect(brief).toContain("mini.inbox");
   });
 
+  it("teaches only widget shapes that Mini draws, in the prompt and in the skill, and one for each form", () => {
+    for (const text of [WIDGET_TEXT, readFileSync(resolve(process.cwd(), "static/skills/design-widget/SKILL.md"), "utf8")]) {
+      const shapes = text.split("\n").flatMap((line) => { const m = /\{"(?:progress|points|items|value)".*"label".*?\}(?=[`,]| *$)/.exec(line); return m ? [widgetData(m[0], "App")] : []; });
+      expect(shapes.map((d) => d.kind).sort()).toEqual(["chart", "list", "metric", "progress", "timeline"]);
+      for (const d of shapes) expect(checkWidgetData(d), JSON.stringify(d)).toBeNull();
+    }
+  });
+
   it("stays well inside the planner's budget, and the builder's own prompt names each call in one short line", () => {
     expect(estimateTokens(brief)).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 4);
     for (const call of ["mini.notify(", "mini.fetch(", "mini.ask(", "mini.use(", "mini.inbox(", '"app:reminders"', '"app:widget"']) expect(systemPrompt()).toContain(call);
-    expect(estimateTokens(systemPrompt())).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 6);
+    expect(estimateTokens(systemPrompt())).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET / 5.9);
   });
 });

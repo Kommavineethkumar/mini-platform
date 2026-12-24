@@ -60,7 +60,7 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
   return (
     <div class="recorder">
       <div class="rec-row">
-        <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>
+        {rec ? <span class="rec-wait">Press keys…</span> : <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>}
         {draft ? (
           <>
             <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()}>Save</Button>
@@ -69,11 +69,11 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
         ) : (
           <>
             <Button size="sm" onClick={() => { setNote(null); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
-            {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(null); void onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
+            {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={(e) => { const b = e.currentTarget as HTMLElement; if (document.activeElement === b) (b.previousElementSibling as HTMLElement | null)?.focus(); setNote(null); void onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
           </>
         )}
       </div>
-      {rec && <div class="rec-hint" role="status" aria-live="polite">Press the keys you want to use, then the key itself. Esc cancels.</div>}
+      {rec && <div class="rec-hint" role="status" aria-live="polite">Hold {platform === "mac" ? "⌘, ⌥, ⌃ or ⇧" : "Ctrl, Alt or Shift"} and press one more key. Esc cancels.</div>}
       {reads && (
         <fieldset class="rec-platforms" aria-label="How each platform says it">
           <div class="rec-hint">How each platform says it. Save keeps these keys; your old shortcut stays until then.</div>

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A shell command row in the palette shows the key that runs it, from the person's own bindings (Idea I29): rebinding in
 // Settings changes the row at once, an unbound command shows nothing, and the selected row keeps its ↵ hint.
+import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -104,6 +105,18 @@ describe("palette rows", () => {
     await type("close window");
     const sel = root.querySelector<HTMLElement>('.pal-item[aria-selected="true"]');
     expect(sel?.textContent).toContain("Close window");
-    expect(hintText(sel)).toEqual(["↵"]);
+    expect(hintText(sel)).toEqual([formatShortcut("Enter")]);
+  });
+
+  it.each([
+    ["Linux x86_64", ["Ctrl+1–9", "esc", "Enter", "Ctrl+K"]],
+    ["MacIntel", ["⌘1–9", "esc", "↵", "⌘K"]],
+  ])("writes the foot's keys as %s does", async (platform, keys) => {
+    Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+    try {
+      labBar.value = true;
+      act(() => render(h(Palette, {}), root)); await flush();
+      expect(hintText(root.querySelector(".pal-foot"))).toEqual(keys);
+    } finally { delete (navigator as unknown as Record<string, unknown>).platform; }
   });
 });

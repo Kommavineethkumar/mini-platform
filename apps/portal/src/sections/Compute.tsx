@@ -52,15 +52,15 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
   const empty = (p: ComputePools) => p.owned.length === 0 && p.granted.length === 0 && !owner;
   return (
     <Page>
-      <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input." />
+      <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input."
+        right={<>{jobs.loading && <span role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
+          <Button size="sm" icon="refresh" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button></>} />
       <Note icon="lock">
         Shared compute takes number summaries and test prompts only. It never takes remote shells, private repositories, private memories, credentials or personal hosts, and a job that cannot run here waits. It is never moved to another host.
       </Note>
-      <div style={{ display:"flex", alignItems:"center", gap:"var(--sp-2)" }}>
-        <Button size="sm" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button>
-        {jobs.loading && <span role="status">{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
-        {jobs.error && <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>}
-      </div>
+      {jobs.error && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+        <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>
+      </div>}
       <Async res={pools} isEmpty={empty} empty={<EmptyState icon="cpu" title="No shared compute yet" sub="When another organisation gives yours a share of a pool, it appears here." />}>
         {(p) => (
           <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: "var(--sp-35)" }}>
@@ -302,12 +302,12 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
 function JobTable({ jobs, stale, onCancel }: { jobs: ComputeJob[]; stale: boolean; onCancel: (j: ComputeJob) => void }) {
   if (jobs.length === 0) return <div class="muted" style={{ fontSize: textPx(12.5) }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
   return (
-    <Table rows={jobs} columns={[
+    <Table label="Jobs" rows={jobs} columns={[
       { key: "k", title: "Kind", width: 130, render: (j) => <span class="mono">{j.kind}</span> },
       { key: "s", title: "State", render: (j) => <span>{stale && "Last confirmed: "}{jobStateLine(j)}</span> },
       { key: "r", title: "Result", render: (j) => j.result === null || j.result === undefined ? <span class="muted">-</span> : <span class="mono">{JSON.stringify(j.result)}</span> },
       { key: "t", title: "Submitted", width: 100, render: (j) => <span class="muted">{ago(j.createdAt)}</span> },
-      { key: "a", title: "", width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" disabled={stale} onClick={() => onCancel(j)}>Cancel</Button> : null },
+      { key: "a", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" disabled={stale} onClick={() => onCancel(j)}>Cancel</Button> : null },
     ]} />
   );
 }
@@ -345,12 +345,12 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
           {draining && <> · <Pill kind="warn" dot>Finishing up: no new jobs, waiting jobs still run</Pill></>}
         </div>
         <Note icon="eye">You see counts for each team, never a team's inputs or results.</Note>
-        <Table rows={pool.teams} columns={[
+        <Table label="Teams" rows={pool.teams} columns={[
           { key: "n", title: "Team", render: (t) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{t.name}</b> },
           { key: "c", title: "Running", width: 110, render: (t) => `${t.counts.running} of ${t.maxConcurrent}` },
           { key: "q", title: "Waiting", width: 110, render: (t) => `${t.counts.queued} of ${t.maxQueued}` },
           { key: "d", title: "Done / failed", width: 120, render: (t) => `${t.counts.done} / ${t.counts.failed}` },
-          { key: "a", title: "", width: 90, align: "right" as const, render: (t) => <Button size="sm" onClick={() => take(t.id, t.name)}>Remove</Button> },
+          { key: "a", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (t) => <Button size="sm" onClick={() => take(t.id, t.name)}>Remove</Button> },
         ]} />
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <b style={{ fontSize: "var(--fs-body)" }}>Give a team a share</b>
@@ -362,13 +362,13 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
           {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
           <div><Button kind="primary" disabled={busy} onClick={grant}>Save share</Button></div>
         </Card>
-        <Table rows={pool.runners} columns={[
+        <Table label="Runners" rows={pool.runners} columns={[
           { key: "n", title: "Runner", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
           { key: "s", title: "State", width: 130, render: (r) => { const st = runnerState(r); return <Pill kind={st.tone} dot>{st.label}</Pill>; } },
           { key: "k", title: "Accepts", render: (r) => r.accepts.map((a) => a.kind).join(", ") || "nothing" },
           { key: "x", title: "Never accepts", render: (r) => <span class="muted">{r.refuses.join(", ")}</span> },
           { key: "l", title: "Seen", width: 90, render: (r) => <span class="muted">{r.lastSeen ? ago(r.lastSeen) : "never"}</span> },
-          { key: "a", title: "", width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Drain</Button> : null },
+          { key: "a", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Drain</Button> : null },
         ]} />
         {pool.runners.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No runners yet. Jobs wait until one is added.</div>}
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -408,7 +408,7 @@ function NewPool({ account, org, onChange }: { account: string; org: string; onC
     <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <b style={{ fontSize: "var(--fs-body)" }}>Start a pool</b>
       <Field label="Pool name" value={name} disabled={busy} onInput={next => { if (!creating.current) editName(next); }} />
-      <div><Button disabled={busy || !name.trim()} onClick={create}>Create pool</Button></div>
+      <div><Button disabled={busy || !name.trim()} title={name.trim() ? undefined : "Name the pool first"} onClick={create}>Create pool</Button></div>
     </Card>
   );
 }

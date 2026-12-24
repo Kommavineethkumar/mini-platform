@@ -30,7 +30,7 @@ Each trigger has an `id` (unique in the package), an `on`, and the `action` to r
 | `on` | Runs | Extra fields |
 | --- | --- | --- |
 | `startup` | Once each time Mini starts, as soon as the service is on. Turning it off and on again does not repeat it. | none |
-| `schedule` | At the times the schedule names, with the same grammar as the `schedule` capability: `every` (`"15m"`, `"2h"`, `"1d"`), `daily` (`"08:30"`, optionally `weekdays`) or `cron`. | `schedule` |
+| `schedule` | At the times the schedule names, with the same grammar as the `schedule` capability: `every` (`"15m"`, `"2h"`, `"1d"`), `daily` (`"08:30"`, optionally `weekdays` or `days`) or `cron`. Times are the computer's own, daylight saving included, unless you add `tzOffsetMinutes`. | `schedule` |
 | `interval` | Again and again, `everySec` seconds after it became runnable (60 to 86400). | `everySec` |
 | `event:<type>` | When the event happens. Only the events in the table below. | `minIntervalSec` (1 to 86400, default 10): events closer together than this are dropped |
 
@@ -69,6 +69,8 @@ Every run is held to a budget, the same way a widget refresh is. The defaults ar
 - Five failed runs in a row pause it too.
 
 A run takes its permissions from `background.capabilities`; leave it out to allow the capabilities in your manifest. Rules and approvals apply as for any action by an app: a run that needs the person's decision ends as pending and never waits.
+
+To read from another app, list `actions.invoke` (in the manifest with the exact `actions`, and in `background.capabilities` when you use it). An action declared `sideEffect: "none"` then answers with the other app's own permissions. One that changes something is held to your run's list, so in practice a background run reads other apps and does not change them.
 
 ## Lifetime
 

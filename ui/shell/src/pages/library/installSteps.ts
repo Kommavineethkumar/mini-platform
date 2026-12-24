@@ -18,14 +18,18 @@ export function needsConsent(asks: readonly Pick<CapabilityRequest, "id">[] | un
   return asks.some((c) => !AUTO_GRANTED.has(c.id));
 }
 
+/** Who an install is for, inside a sentence: "Just me" loses its capital, a workspace's or organisation's name keeps its own. */
+export const forWhom = (where: string): string => (where === "Just me" ? "just me" : where);
+
 /** The Confirm step's words (LIB-03): the app, its version and who it is for, and what the press does next. */
 export interface ConfirmCopy { line: string; next: string; button: string }
 export function confirmCopy(o: { name: string; version: string; where: string; asks?: readonly Pick<CapabilityRequest, "id">[] }): ConfirmCopy {
   const consent = needsConsent(o.asks);
-  const line = `Install ${o.name} ${o.version} for ${o.where}.`;
+  const where = forWhom(o.where);
+  const line = `Install ${o.name} ${o.version} for ${where}.`;
   if (consent) return { line, next: "Next you see what it can reach and choose what to allow. Nothing installs until you accept.", button: "Continue" };
-  if (consent === false) return { line, next: "It asks for nothing you need to allow, so it installs when you press Install.", button: `Install for ${o.where}` };
-  return { line, next: "If it asks for any permission, you choose what to allow before anything installs.", button: `Install for ${o.where}` };
+  if (consent === false) return { line, next: "It asks for nothing you need to allow, so it installs when you press Install.", button: `Install for ${where}` };
+  return { line, next: "If it asks for any permission, you choose what to allow before anything installs.", button: `Install for ${where}` };
 }
 
 /** What an install added to Mini, from the installed manifest: screens, actions, a background worker, settings, widgets. */
@@ -62,12 +66,18 @@ export function updateAllPlan<E extends Pick<RichEntry, "permissionsAdded">>(ent
 
 const names = (xs: readonly string[]) => (xs.length <= 2 ? xs.join(" and ") : `${xs.slice(0, 2).join(", ")} and ${xs.length - 2} more`);
 
+/** What Update all leaves for a review, in one sentence, or undefined when nothing waits. */
+export function waitingLine(review: readonly { name: string }[]): string | undefined {
+  if (!review.length) return undefined;
+  return review.length === 1 ? `${names(review.map((e) => e.name))} asks for more access, so it waits for your review.` : `${names(review.map((e) => e.name))} ask for more access, so they wait for your review.`;
+}
+
 /** The line under Update all before it is pressed: what it will do and what it leaves for a review. */
 export function updateAllNote(plan: { now: readonly { name: string }[]; review: readonly { name: string }[] }): string | undefined {
   if (!plan.review.length) return undefined;
   const waiting = names(plan.review.map((e) => e.name));
   const verb = plan.review.length === 1 ? "asks" : "ask";
-  return plan.now.length ? `${waiting} ${verb} for more access, so ${plan.review.length === 1 ? "it waits" : "they wait"} for your review. Update all updates the rest.`
+  return plan.now.length ? `${waitingLine(plan.review)} Update all updates the rest.`
     : `${waiting} ${verb} for more access. Press Review on ${plan.review.length === 1 ? "its row" : "each row"} to see what it adds.`;
 }
 

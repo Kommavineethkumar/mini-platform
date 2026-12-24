@@ -7,7 +7,6 @@ import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { voteId } from "../src/model";
 import { ON_SCREEN_SAID, Session, STAGE_EXIT_MS, STAGE_SWAP_MS } from "../src/Session";
 
 const fx = vi.hoisted(() => ({
@@ -49,8 +48,6 @@ vi.mock("@mini/sdk", async original => {
 });
 
 const by = { id: "me", name: "Rico" };
-const amy = { id: "amy", name: "Amy" };
-const nova = { id: "nova", name: "Nova" };
 const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
 const idle = (): Record<string, unknown> => ({
   state: null, phase: "idle", people: [me], hands: [], bursts: [],
@@ -65,7 +62,6 @@ const hosting = (spotlight: string | null): Record<string, unknown> => ({
 
 type Row = { id: string; value: unknown; pending?: boolean };
 const cardRow = (id: string, text: string, lane = "ideas", at = 1): Row => ({ id, value: { t: "card", text, lane, by, at } });
-const voteRow = (card: string, who = amy, at = 10): Row => ({ id: voteId(card, who.id), value: { t: "vote", card, by: who, at } });
 
 function fakeRoom(entries: Row[]) {
   type Listener = (e: { status: CollabStatus }) => void;
@@ -112,11 +108,6 @@ async function open(entries: Row[]) {
 
 const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
 const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text);
-const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
-const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
-  .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
-const item = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(i => i.textContent?.trim() === name);
-const click = (el: Element | null | undefined) => act(() => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
 
 const guest = (spotlight: string | null): Record<string, unknown> => ({
   ...hosting(spotlight), canControl: false,

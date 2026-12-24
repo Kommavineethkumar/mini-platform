@@ -56,7 +56,7 @@ describe("the switcher menu", () => {
 });
 
 describe("the lists of keys", () => {
-  const cells = () => [...root.querySelectorAll(".sc-grid > span")].map((c) => c.textContent);
+  const cells = () => [...root.querySelectorAll(".sc-grid dt, .sc-grid dd")].map((c) => c.textContent);
 
   it("the ⌘/ sheet lists a row only for the workspaces that exist", () => {
     act(() => render(h(ShortcutsSheet, {}), root));
@@ -71,7 +71,7 @@ describe("the lists of keys", () => {
 
   it("Settings lists all nine, and Make a stack, whatever the workspaces", () => {
     const list = bindings({}, { os: shortcutOs, hyper: false });
-    const catalog = buildCatalog([{ name: "makeStack", title: "Make a stack from the picked tabs…" }], () => true, []);
+    const catalog = buildCatalog([{ name: "makeStack", title: "Make a group from the picked tabs…" }], () => true, []);
     for (let n = 1; n <= 9; n++) {
       expect(catalog.some((c) => c.cmd === `workspaceGo.${n}`)).toBe(true);
       expect(list.some((b) => b.cmd === `workspaceGo.${n}` && b.chord)).toBe(true);

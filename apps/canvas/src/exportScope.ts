@@ -125,7 +125,7 @@ export function pngSize(bounds: Pick<Rect, "w" | "h">, density = PNG_DENSITY): {
 }
 
 /** The file name an export is offered under: "canvas-" and what was exported ("board", "selection", a frame's name). */
-export function exportName(what: string, ext: "png" | "svg"): string {
+export function exportName(what: string, ext: "png" | "svg" | "pptx"): string {
   const slug = what.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60).replace(/^-+|-+$/g, "");
   return `canvas-${slug || "export"}.${ext}`;
 }

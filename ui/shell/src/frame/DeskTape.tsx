@@ -11,8 +11,10 @@ import "./deskTape.css";
 import { NOW_STEP, TAPE_DAYS, addressLabel, momentWhen, momentWords, paneName, restorable, rewindStart, rewindSteps, type TapeDock, type TapeMoment, type TapePane } from "../state/deskTape";
 import { deskNow, deskTape, forgetTapeSpan, openTape, restoreMoment, rewindOpen, rewindPick, tapeMoment, tapePreview, tapeRecord } from "../state/deskTapeStore";
 import { labFork, labTape } from "../state/labs";
-import { forkFromMoment } from "../state/forkMomentStore";
+import { forkFromMoment, forkOfMoment } from "../state/forkMomentStore";
 import { recallAppName } from "../state/layoutRecallStore";
+import { useBackdrop } from "./useBackdrop";
+import { enterRoom } from "../state/roomsStore";
 
 /** The legend every Tape surface carries: what is on the film and what is not. */
 export const TAPE_ON = "On the tape: which panes stood where, how they were split, and each page's address.";
@@ -82,21 +84,6 @@ export function TapePreviewMount() {
 
 // ---------------------------------------------------------------- Rewind the desk
 
-/** A press on the dim backdrop (not the dialog) closes it. */
-function useBackdrop(close: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(close);
-  latest.current = close;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const down = (e: PointerEvent) => { if (e.target === el) latest.current(); };
-    el.addEventListener("pointerdown", down);
-    return () => el.removeEventListener("pointerdown", down);
-  }, []);
-  return ref;
-}
-
 /** Mounted with the other overlays (frame/FrameOverlays.tsx). */
 export function RewindDeskMount() {
   if (!labTape.value || !rewindOpen.value) return null;
@@ -122,6 +109,8 @@ function RewindDesk() {
   useEffect(() => { rewindPick.value = pick === NOW_STEP || !m ? null : pick; }, [pick, m]);
   useEffect(() => () => { rewindPick.value = null; }, []);
   const empty = steps.length < 2;
+  // This moment was forked before: say so, and offer that fork beside making another.
+  const forked = labFork.value && pick !== NOW_STEP && m ? forkOfMoment(m.at) : null;
   const put = (id: string) => { if (restoreMoment(id)) close(); };
   return (
     <div ref={backdrop} class="sl-modal" data-mle-ui="">
@@ -144,7 +133,8 @@ function RewindDesk() {
               onClick={() => { if (pick !== NOW_STEP && forkFromMoment(pick)) close(); }}>
               <Icon name="branch" size={13} />Fork from here
             </button>
-            <span id="dt-fork-sub" class="dt-fork-sub">{pick === NOW_STEP ? "Pick an earlier moment to fork from it." : m && !restorable(m) ? "Every pane in this moment was private, so there is nothing to fork." : "Opens a new room laid out like this, beside the desk you are on, which stays as it is. Pages reopen at their address, everything else as it is now."}</span>
+            {forked && <button type="button" class="sl-btn" onClick={() => { if (enterRoom(forked.id)) close(); }}>Open that fork</button>}
+            <span id="dt-fork-sub" class="dt-fork-sub">{pick === NOW_STEP ? "Pick an earlier moment to fork from it." : m && !restorable(m) ? "Every pane in this moment was private, so there is nothing to fork." : forked ? `You forked this moment before, as “${forked.name}”. Fork from here makes another one.` : "Opens a new room laid out like this, beside the desk you are on, which stays as it is. Pages reopen at their address, everything else as it is now."}</span>
           </div>
         )}
         <div class="sl-ft dt-ft">

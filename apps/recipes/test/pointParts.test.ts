@@ -12,16 +12,16 @@ import { RECIPES_POINT_PARTS, watchPointParts } from "../src/pointParts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(resolve(here, p), "utf8");
-const app = read("../src/ui/App.tsx");
+const app = read("../src/ui/App.tsx") + read("../src/ui/Week.tsx") + read("../src/ui/Ideas.tsx");
 const main = read("../src/main.tsx");
 const manifest = JSON.parse(read("../manifest.json")) as { settings?: { key: string; type: string }[] };
 
 afterEach(() => { document.body.innerHTML = ""; });
 
 describe("Recipes' part map", () => {
-  it("names the region the Routines list marks, tied to Recipes' own setting, and reaches every setting", () => {
+  it("names the regions Recipes marks, tied to its own settings, and reaches every setting", () => {
     const keys = new Set((manifest.settings ?? []).map((s) => s.key));
-    expect(Object.keys(RECIPES_POINT_PARTS)).toEqual(["routine-list"]);
+    expect(Object.keys(RECIPES_POINT_PARTS)).toEqual(["routine-list", "routine-week", "recipe-grid", "recipe-ideas"]);
     for (const [id, def] of Object.entries(RECIPES_POINT_PARTS)) {
       expect(isPointPartId(id)).toBe(true);
       expect(app).toContain(`data-mini-region="${id}" data-mini-region-label="${def.label}"`);
@@ -50,21 +50,23 @@ describe("Recipes' part map", () => {
     expect(main.indexOf("watchPointParts();")).toBeGreaterThan(full);
   });
 
-  it("finds the Routines list from inside a row, leaves the header and the recipe grid to the pane", () => {
+  it("finds the Routines list from inside a row, its week and the recipe grid each by themselves, and leaves the header to the pane", () => {
     document.body.innerHTML = `
       <div class="rc">
         <div class="rc-head" data-mini-region="header" data-mini-region-label="Header"><button id="tab">Routines</button></div>
         <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes"><div id="card">Weekly digest</div></div>
         <div class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines"><div class="rc-row"><span id="label">Morning brief</span><button id="run">Run now</button></div></div>
+        <div class="wk" data-mini-region="routine-week" data-mini-region-label="Week of routines"><button id="day">09:00</button></div>
       </div>`;
     const map = cleanPartMap(RECIPES_POINT_PARTS);
     expect(partAt(map, document.getElementById("label"))).toMatchObject({ id: "routine-list", label: "Routines", section: "settings", row: "notify" });
     expect(partAt(map, document.getElementById("run"))?.id).toBe("routine-list");
     expect(partAt(map, document.getElementById("tab"))).toBeNull();
-    expect(partAt(map, document.getElementById("card"))).toBeNull();
+    expect(partAt(map, document.getElementById("card"))).toMatchObject({ id: "recipe-grid", row: "labsPractice" });
+    expect(partAt(map, document.getElementById("day"))).toMatchObject({ id: "routine-week", row: "labsRoutineWeek" });
     for (const el of Array.from(document.querySelectorAll("[data-mini-region]"))) {
       el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 40, right: 300, bottom: 40, x: 0, y: 0, toJSON() {} }) as DOMRect;
     }
-    expect(partsIn(map, document).map((p) => p.id)).toEqual(["routine-list"]);
+    expect(partsIn(map, document).map((p) => p.id)).toEqual(["recipe-grid", "routine-list", "routine-week"]);
   });
 });

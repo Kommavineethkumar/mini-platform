@@ -21,6 +21,8 @@ import { labTide, labTideLine } from "../state/labSignals";
 import { TIDE_MAX, TIDE_SEEN_MS, clearTide, dismissedRequests, endTideActions, keepTideItems, pendingRequests, runTideAction, tide, tideActionLeft, toast, toastTimedOut, toasts } from "../state/store";
 import { occlusionReasons } from "../state/occlusion";
 import { Toasts } from "./Overlays";
+import { must } from "../testSupport";
+import { tideRoom } from "../state/tideRoom";
 import { TideLine, agoText, clearSpot, leftText, tideAction, tideGroups, tideLevel, tidePane, tideTone, tideUrgency } from "./TideLine";
 import { focusedId, layout } from "../state/store";
 import { registerFrame } from "./bridge";
@@ -388,6 +390,87 @@ describe("native pages and the line", () => {
     expect(root.querySelector(".tide-tray")!.hasAttribute("data-waiting")).toBe(false);
     press(count());
     expect(occlusionReasons.value).not.toContain("tide");
+  });
+
+  describe("over the sidebar", () => {
+    let side: HTMLElement;
+    let roomBox = { left: 40, top: 734, width: 160, height: 24 };
+    const at = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON() {} }) as DOMRect;
+    /** A docked sidebar 274 px wide, its footer's space between Settings and the account button. */
+    const sidebar = (rail = false) => {
+      side = document.createElement("aside");
+      side.className = `sidebar${rail ? " rail" : ""}`;
+      side.innerHTML = rail ? '<div class="sb-foot"></div>' : '<div class="sb-foot"><span class="grow sb-foot-room"></span></div>';
+      document.body.appendChild(side);
+      const base = must(vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation());
+      vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+        if (this === side) return at(0, 0, 274, 768);
+        if (this.classList.contains("sb-foot-room")) return at(roomBox.left, roomBox.top, roomBox.width, roomBox.height);
+        if (this.classList.contains("tide-count")) return at(472, 738, 80, 30);
+        return base.call(this);
+      });
+    };
+    const line = () => must(root.querySelector<HTMLElement>(".tide"));
+    beforeEach(() => { pageBox = { left: 274, top: 0, width: 750, height: 768 }; roomBox = { left: 40, top: 734, width: 160, height: 24 }; });
+    afterEach(() => { side.remove(); });
+
+    it("never lands on the sidebar's buttons: the footer makes room and the count sits in it", () => {
+      sidebar();
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(tideRoom.value).toBe(88); // the count's width and a little on each side
+      expect(line().hasAttribute("data-foot")).toBe(true);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("120px");
+      expect(line().style.getPropertyValue("--tide-foot")).toBe(`${window.innerHeight - 746}px`);
+      // Nothing is covered there, so no page has to make way at rest.
+      expect(occlusionReasons.value).not.toContain("tide");
+      act(() => { clearTide(); });
+      expect(tideRoom.value).toBe(0);
+    });
+
+    it("leaves the footer alone while another spot is free", () => {
+      pageBox = { left: 600, top: 0, width: 424, height: 768 };
+      sidebar();
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(tideRoom.value).toBe(0);
+      expect(line().style.getPropertyValue("--tide-x")).toBe(""); // the middle of the window is free
+    });
+
+    it("moves off the sidebar when the window's middle lies on it and no page is native", () => {
+      page.remove();
+      sidebar();
+      const base = must(vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation());
+      vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) { return this === side ? at(0, 0, 600, 768) : base.call(this); });
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().style.getPropertyValue("--tide-x")).toBe("648px");
+    });
+
+    it("stays centred beside the icon rail, whose footer has no room for it", () => {
+      sidebar(true);
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(tideRoom.value).toBe(0);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("");
+    });
+
+    it("does not count a closed sheet that stays mounted", () => {
+      pageBox = { left: 274, top: 0, width: 750, height: 768 };
+      sidebar();
+      side.setAttribute("inert", "");
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("226px");
+    });
   });
 
   it("a count with nowhere clear to go stays centred and never holds at rest off macOS", () => {

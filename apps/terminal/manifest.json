@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.4.1",
+  "version": "1.7.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat.",
   "icon": "icon.svg",
@@ -43,6 +43,28 @@
       "description": "The shell sessions that are running now, as a widget.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "terminal.launcher.sessions.v1",
+      "title": "Switch sessions in the launcher",
+      "description": "The terminal sessions as a screen of Mini's launcher. To read them, use terminal.sessions.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -123,6 +145,41 @@
       "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session and waits for it to finish" }
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "sessions",
+        "title": "Switch to a terminal session",
+        "subtitle": "Find a running shell and go to it",
+        "icon": "term",
+        "keywords": [
+          "shell",
+          "search sessions",
+          "console"
+        ],
+        "mode": "screen",
+        "action": "terminal.launcher.sessions.v1"
+      },
+      {
+        "id": "new",
+        "title": "Open a new terminal",
+        "icon": "plus",
+        "keywords": [
+          "shell",
+          "new session",
+          "console"
+        ],
+        "mode": "run",
+        "action": "terminal.start.v1",
+        "arguments": [
+          {
+            "name": "cwd",
+            "title": "Folder"
+          }
+        ]
+      }
+    ]
+  },
   "topbar": {
     "actions": [
       { "id": "clear", "title": "Clear", "icon": "x", "action": "terminal.clear.v1" }
@@ -185,7 +242,7 @@
     { "id": "host.pty", "reason": "Run shell sessions" },
     { "id": "storage.kv", "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history" },
     { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
-    { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
+    { "id": "shell.sidebar", "create": "New session", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
   ],
   "requires": ["host.pty"],
   "settings": [
@@ -201,11 +258,19 @@
     {"key": "scrollback", "type": "number", "title": "Lines kept for scrolling back", "description": "Scrollback: lines kept for scrolling and Find, per session (500 to 100000). More lines use more memory.", "default": 5000},
     {"key": "smoothScroll", "type": "boolean", "title": "Smooth scrolling", "description": "Animate scrolling with the wheel or trackpad.", "default": false},
     {"key": "minContrast", "type": "number", "title": "Minimum text contrast", "description": "Lightens or darkens text colours that are hard to read on the background. 4.5 is the accessibility minimum; 1 turns it off.", "default": 4.5},
+    {"key": "screenReader", "type": "boolean", "title": "Screen reader support", "description": "Lets a screen reader read the screen line by line and hear new output as it is printed. Leave it off when you do not use one: it takes a little more work for every line.", "default": false},
     {"key": "renderer", "type": "enum", "title": "Graphics", "description": "Renderer: auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.", "options": ["auto", "webgl", "dom"], "default": "auto"},
     {"key": "fileLinks", "type": "boolean", "title": "Clickable file links", "description": "Cmd-click (Ctrl-click on Windows and Linux) a path like src/app.ts:12:4 in the output to open the file.", "default": true},
     {"key": "commandMarks", "type": "boolean", "title": "Marks beside commands", "description": "Command marks: with shell integration on, mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.", "default": true},
     {"key": "labsCopilot", "type": "boolean", "title": "Labs: Co-pilot terminal", "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsTermDrop", "type": "boolean", "title": "Labs: Drop files to paste paths", "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsCommandList", "type": "boolean", "title": "Labs: Commands in this session", "description": "A list of the commands you ran in a terminal session, newest first, with how each one ended and how long it took. Press one to go to it in the output. You can copy it, copy what it printed, put it back at the prompt, or select several to save as a snippet or copy as steps. The list is kept in memory only, and lines that look like secrets are left out. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsStickyCommand", "type": "boolean", "title": "Labs: Keep the command in sight", "description": "When you scroll back through long output, one line at the top of the pane shows the command that printed it and how it ended. Press it to go to the start of that command. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsOpenErrors", "type": "boolean", "title": "Labs: Errors you can open", "description": "When a command fails, Terminal reads what it printed for errors that name a file and a line, and lists them so you can open each one in place. It reads them on this computer and sends nothing anywhere. Works with common compilers, linters and test runners. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsLocalSite", "type": "boolean", "title": "Labs: Open what just started", "description": "When a command that is still running prints a web address on this computer, such as http://localhost:5173, a button beside the status opens it in Mini's Browser. Nothing opens until you press it, and the button goes away when the command ends. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsOutputFilter", "type": "boolean", "title": "Labs: Only the lines that match", "description": "Read a long output without running the command again: open More, then Filter the last output, and type to see only the lines that match, with their numbers. You can hide the matching lines instead, add the lines around each one, copy what is left, and press a line to go to it. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsCoverSecrets", "type": "boolean", "title": "Labs: Cover secrets on screen", "description": "For when you share your screen: values in the terminal that look like keys, tokens or passwords are covered by a solid block. Press a block to show that value for 10 seconds, or use Secrets covered in More to stop in one session. This is a help, not a guarantee: it can miss a secret, and it does not cover Chat view, tab names, command history or anything outside Terminal. Copying still copies the real text. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsSetups", "type": "boolean", "title": "Labs: Project set-ups", "description": "Save the tabs, splits, folders and names you have open as a set-up, and open them again together from More. New tabs are added beside the ones you have, and nothing is closed. You can keep a command with a tab: it is put at the prompt and never runs until you press Enter. Set-ups stay on this computer, and commands that look like they hold a secret are never kept. Off by default; also in Settings › Labs.", "default": false},
     {"key": "shellIntegration", "type": "boolean", "title": "Shell integration", "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.", "default": true},
     {"key": "agentDetect", "type": "boolean", "title": "Recognise coding agents", "description": "Shows when a coding agent such as Claude Code, Codex or Gemini CLI is running in a session and what it is doing, on the tab and in the sidebar. Off: sessions look the way they always have, and nothing is notified.", "default": true},
     {"key": "agentNotifyWaiting", "type": "boolean", "title": "Notify when an agent needs me", "description": "Shows an alert when a coding agent is waiting for your permission or your answer and you are looking elsewhere.", "default": true},

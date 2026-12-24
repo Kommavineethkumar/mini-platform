@@ -584,7 +584,7 @@ pub fn manifest_json(m: &mini_contract::Manifest, view: ManifestView) -> Value {
 /// The shell reads the rest lazily: `GET /apps/{id}` (settings, the full manifest) and `GET /actions` (input schemas).
 mod slim {
     use mini_contract::{
-        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
+        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, LauncherBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
     };
     use serde::Serialize;
     use serde_json::{Map, Value};
@@ -625,7 +625,11 @@ mod slim {
         #[serde(skip_serializing_if = "Option::is_none")]
         topbar: Option<&'a TopbarBlock>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        launcher: Option<&'a LauncherBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         intro: Option<&'a IntroBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extension_points: Option<&'a Value>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         needs_computer: bool,
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
@@ -700,7 +704,9 @@ mod slim {
                 pack: m.pack.as_ref(),
                 surfaces: &m.surfaces,
                 topbar: m.topbar.as_ref(),
+                launcher: m.launcher.as_ref(),
                 intro: m.intro.as_ref(),
+                extension_points: m.extension_points.as_ref(),
                 needs_computer: m.needs_computer,
                 requires: &m.requires,
             }
@@ -789,6 +795,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
         "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
+        "shell.launcher" => "Arrange your launcher and add commands to it. You are asked before one first runs".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),
@@ -856,6 +863,10 @@ pub fn review_json(r: &PendingReview) -> Value {
         "capabilities": caps,
         "expiresAt": r.created_at + REVIEW_TTL_MS,
     });
+    // The icon the package brings, so the person sees the app they are adding: it is not installed, so nothing serves it yet.
+    if let Some(icon) = package_icon(r) {
+        out["icon"] = json!(icon);
+    }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
         let fp = crate::bgwork::first_party_source(m, &r.source);
@@ -875,6 +886,17 @@ pub fn review_json(r: &PendingReview) -> Value {
         ));
     }
     out
+}
+
+/// The icon file inside a package under review, as the app's icon address will serve it once it is installed. The page draws it as an
+/// image, never as markup. `None` when it is missing, over the size of a layer or not an SVG.
+fn package_icon(r: &PendingReview) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(&r.bytes)).ok()?;
+    let file = zip.by_name(r.manifest.icon.as_deref().unwrap_or("icon.svg")).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ICON_LAYER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    let svg = icon_layer_text(bytes)?;
+    Some(if is_first_party_source(&r.source) { svg } else { crate::icon_tile::tiled(&r.manifest.id, &svg).unwrap_or(svg) })
 }
 
 /// Where a package came from, for takeover checks. Sources are identities, not display names: the bundled catalogue and any
@@ -2068,20 +2090,10 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             .iter()
             .find(|d| &d.key == k)
             .ok_or_else(|| bad(format!("Unknown setting {k}.")))?;
-        let ok = v.is_null()
-            || match def.kind.as_str() {
-                "string" | "secret" => v.is_string(),
-                "number" => v.is_number(),
-                "boolean" => v.is_boolean(),
-                "enum" => v.as_str().map(|s| def.options.iter().any(|o| o == s)).unwrap_or(false),
-                _ => true,
-            };
-        if !ok {
-            return Err(bad(format!("{} has the wrong type (expected {}).", def.title, def.kind)));
-        }
         if v.is_null() {
             stored.as_object_mut().map(|m| m.remove(k));
         } else {
+            def.check_value(v)?;
             stored[k] = v.clone();
         }
     }

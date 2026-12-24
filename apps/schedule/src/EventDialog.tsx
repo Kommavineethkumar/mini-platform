@@ -4,10 +4,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
-import { countProblem, endsNextDay, eventOf, everyProblem, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
+import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
+import type { EndEarly } from "./endEarly";
+import { useEndEarly } from "./EndEarlyNote";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
@@ -52,6 +54,14 @@ export interface EventDialogProps {
   onClose: () => void;
   /** Opens addresses in Browser as one named tab group. Without it the dialog has no links button. */
   openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
+  /** "Find a time" (Labs): what to show for the people on the event. `pick` fills in the date, the start and the end. */
+  finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
+  /** "Second clock" (Labs): the chosen time, in words, in another zone. */
+  elsewhere?: ((span: Span) => string) | undefined;
+  /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
+  early?: EndEarly | undefined;
+  /** "Type an event" (Labs): the draft before what was typed was put into it, so closing asks about that as about anything typed here. */
+  blank?: Draft | undefined;
 }
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -78,10 +88,10 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early, blank }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
-  const openingDraft = useRef(initial);
+  const openingDraft = useRef(blank ?? initial);
   const [tried, setTried] = useState(false);
   // "More options": open from the start when what it holds has a value, and it never closes by itself.
   const [moreOpen, setMoreOpen] = useState(() => hasExtras(initial));
@@ -142,6 +152,11 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     currentDraft.current = next;
     setDraft(next); setFailure(null);
   };
+  const ending = useEndEarly(early, draft, (end) => patch({ end }), (end) => {
+    // The form would have opened this way with the lab off, so this is not a change of the person's to ask about later.
+    if (openingDraft.current.end === currentDraft.current.end) openingDraft.current = { ...openingDraft.current, end };
+    patch({ end });
+  });
   const closeEditor = () => {
     if (!active.current) return;
     active.current = false;
@@ -237,13 +252,28 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const wasPrivate = audienceOf(initial.visibility).startsWith("Only");
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
+  // Once a save was refused for the day or the times, those fields point at the message under the form.
+  const minutes = value ? (value.end - value.start) / MINUTE : null;
+  const showProblem = tried && !!problem && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError;
+  const timesRefused = showProblem && (minutes === null || !!clockError || minutes < LIMITS.minMinutes || minutes > LIMITS.maxDays * DAY_MINUTES);
   // A message about a field under "More options" opens it, so the field is seen; a refused save does the same in save().
   const needsMore = !!(repeatProblem || everyError || countError || linkProblem || leavesSkippedDates);
   useEffect(() => { if (needsMore) setMoreOpen(true); }, [needsMore]);
 
+  // The form is off while it is written, which takes focus from whatever was pressed. When the write is refused the dialog
+  // stays, so focus goes back there: Enter tries again, Tab goes on from the same place.
+  const pressed = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const el = pressed.current;
+    if (busy || !el) return;
+    pressed.current = null;
+    const now = document.activeElement;
+    if (el instanceof HTMLElement && el.isConnected && !el.matches(":disabled") && (!now || now === document.body) && document.hasFocus()) el.focus({ preventScroll: true });
+  }, [busy]);
   const submit = async (kind: "save" | "delete", write: () => Promise<QueuedEditCheck | undefined> | Promise<void>) => {
     if (readOnly || writing.current || currentDiscard.current || !active.current) return;
     writing.current = true;
+    pressed.current = document.activeElement;
     setBusy(kind);
     setFailure(null);
     try {
@@ -294,7 +324,11 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
 
-  const notesId = useId();
+  // Once someone is on the event: under People while its fields are open, else by the times, so typing a name never moves its own field.
+  const finding = finder && !readOnly && value && value.attendees.length > 0
+    ? finder(value, (span) => patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) }), series && draft.repeat !== "none") : null;
+
+  const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
   const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -311,16 +345,16 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       onClose={passiveDismiss}
       footer={
         discard ? <>
-          <span class="confirm" role="status">Discard unsaved changes to this event?</span>
-          <button ref={keep} type="button" class="btn" onClick={() => settleDiscard(discard, false)}>Keep editing</button>
+          <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
+          <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={() => settleDiscard(discard, false)}>Keep editing</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
         </> : readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
           <>
-            <span class="confirm">
+            <span class="confirm" id={askId}>
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
                 : wasPrivate ? "Delete this event from this device?" : "Delete this event for everyone who can see it?"}
             </span>
-            <button ref={keep} type="button" class="btn" onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
+            <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
             {series && <Button kind="danger" onClick={() => void remove("one")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : "This one"}</Button>}
             <Button kind="danger" onClick={() => void remove("all")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : series ? "All of them" : "Delete"}</Button>
           </>
@@ -373,11 +407,14 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <>This date: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}
           </section>}
           <div class="when-row">
-            <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
-            <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
+            <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Starts" type="time" value={draft.start} onInput={(start) => { ending.settle(); patch({ start }); }} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
+          {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
+          {ending.note}
+          {!moreOpen && finding}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>
               <p>The shared time changed. Your draft hasn’t been changed.</p>
@@ -417,6 +454,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               Previously skipped dates stay on their original dates. They won’t move to the new weekday.
             </p>}
             <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+            {moreOpen && finding}
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">
               <Checkbox
@@ -450,7 +488,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           {linksNote && <p class="when-said" role="status">{linksNote}</p>}
         </fieldset>
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
-        {tried && problem && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError && <ErrorNote error={problem} />}
+        {showProblem && <ErrorNote id={timesId} error={problem} />}
         {failure && <ErrorNote error={failure} />}
         {queuedEdit && !readOnly && !confirming && !discard && <section aria-label="Queued event edit">
           <p role="status">{!comparison
