@@ -325,6 +325,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
+  commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };

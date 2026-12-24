@@ -638,8 +638,8 @@
       "roots": [
         "${workspace}"
       ],
-      "mode": "r",
-      "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git"
+      "mode": "rw",
+      "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
     },
     {
       "id": "actions.invoke",
@@ -647,7 +647,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
+      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, and a commit message you have not used yet"
     },
     {
       "id": "shell.sidebar",
@@ -738,6 +738,13 @@
       "type": "boolean",
       "title": "Labs: See how code is nested",
       "description": "Faint lines show each step of indentation, a little stronger for the block you are in. Scroll inside a long function and its name, and the class it is in, stay at the top: press one to go there. Spaces left at the end of a line and tabs mixed with spaces are marked, only on lines you are on or have changed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCommit",
+      "type": "boolean",
+      "title": "Labs: Review and commit",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
