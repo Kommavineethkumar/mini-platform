@@ -92,7 +92,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bi-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bi-field > legend.lbl { padding: 0 0 var(--sp-15); margin: 0; }
-.bi-field > .mini-seg { align-self: flex-start; }
+:is(.bi-field, .bi-form) > .mini-seg { align-self: flex-start; }
 .bi-price > .hint { margin: 0; }
 .bi-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
 .bi-every { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

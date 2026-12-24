@@ -1,4 +1,5 @@
-// The morning reminder: one short notice a day, only on the day before a trip and on its days with something on the plan. The person's
+// The morning reminder: one short notice a day, only on the day before a trip, on its days with something on the plan, and when something the
+// person has to do before one is due: the day before, on the day, and once more the day after. The person's
 // two settings are what it goes by; the one entry in Mini's schedule follows them. The view keeps that entry, and so does the
 // reminder itself each time it runs, so a change made in Settings or a clock change while the view was closed is put right too.
 import type { WorkerCtx } from "@mini/sdk/worker";
