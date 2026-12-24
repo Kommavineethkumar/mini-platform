@@ -23,6 +23,8 @@ const draw = (what: any, props: any = {}) => act(async () => { render(h(what, pr
 const strip = () => draw(JobStrip, { onOpen: vi.fn(), onShowTab: vi.fn(), onAll: vi.fn() });
 const button = (label: string) => need([...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent?.trim()) === label), label);
 const labels = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+/** A row of the menu that is open. */
+const choose = (label: string) => act(async () => { need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.trim() === label), label).click(); await wait(); });
 const press = (label: string) => act(async () => { button(label).click(); await wait(); });
 const type = (name: string, v: string) => act(async () => { const i = need(document.querySelector<HTMLInputElement>(`input[name="${name}"]`)); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
 const calls = (id: string) => call.mock.calls.filter((c: unknown[]) => c[0] === id).map((c: unknown[]) => c[1]);
@@ -120,7 +122,9 @@ describe("the card", () => {
     expect(calls("browser.page.answer.v1").map((c: any) => c.allowModel)).toEqual([false, true]);
     // The yes is there, and still nothing to read with: then the way is Settings, not another yes.
     answers["browser.page.answer.v1"] = () => ({ needs: "model" });
-    await press("Look now");
+    expect(labels()).not.toContain("Look now"); // it has just looked: the list has it
+    await act(async () => { render(null, root); }); await draw(AnswersPage, { onOpen: vi.fn(), onShowTab: vi.fn() });
+    await press("More for colour of the slide"); await choose("Look now");
     expect(root.textContent).toContain(NO_MODEL);
     expect(labels()).not.toContain("Use my AI service");
     // What it said last is still there.
@@ -162,16 +166,19 @@ describe("the Answers page", () => {
     answers["browser.watch.remove.v1"] = () => ({ removed: true });
     await seed(row("a", { repeat: { watch: "w1", when: "every day", speak: "each" } }), row("b", { ask: "hours", repeat: { watch: "w2", when: "every day", speak: "each" } }));
     await page();
-    await press("Stop bringing this");
+    await press("More for price of a day pass"); await choose("Stop bringing this");
     expect((await stored())[0]).not.toHaveProperty("repeat");
-    await press("Remove the answer to hours");
+    await press("More for hours"); await choose("Remove");
     expect(calls("browser.watch.remove.v1")).toEqual([{ id: "w1" }, { id: "w2" }]);
     expect((await stored()).map((j) => j.id)).toEqual(["a"]);
   });
   it("offers a one-off again on a schedule", async () => {
     await seed(row("a"));
     await page();
-    await press("Get it again…");
+    // The row shows the one thing most people would do; the rest is in its menu.
+    expect(labels()).toEqual(expect.arrayContaining(["Copy", "More for price of a day pass"]));
+    expect(labels()).not.toContain("Look now");
+    await press("More for price of a day pass"); await choose("Get it again…");
     expect(answerPanel.value).toEqual({ url: URL_, title: "Baths", ask: "price of a day pass", every: "day" });
   });
 });
