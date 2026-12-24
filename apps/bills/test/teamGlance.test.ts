@@ -96,7 +96,9 @@ it("can be linked to items of other apps by the key a teammate's link has, besid
   const mine = { key: `mine:${bill.id}`, title: "Figma", kind: "Bill", detail: "Next payment in 4 days, 28 Dec" }, theirs = { key: `s:${bill.id}`, title: "Figma", kind: "Subscription", detail: "Shared in Studio" };
   expect(await linked({ keys: [mine.key, theirs.key] })).toEqual([mine, theirs]);
   expect(await linked({ query: "figma" }, HERE, { kind: "agent" })).toEqual([mine, { ...theirs, key: "s:1" }, theirs]);
-  expect(await linked({ keys: ["s:w", "s:gone", "mine:1", "mine:s:1", "1", "u:1~u2"] })).toEqual([{ key: "s:w", title: "Miro", kind: "Subscription", detail: "Asked for in Studio" }]);
+  expect(await linked({ keys: ["s:w", "s:gone", "mine:1", "mine:s:1", "u:1~u2"] })).toEqual([{ key: "s:w", title: "Miro", kind: "Subscription", detail: "Asked for in Studio" }]);
+  // Also by the id alone.
+  expect(await linked({ keys: ["1"] })).toEqual([{ ...theirs, key: "s:1" }]);
   await expect(linked({ query: "figma" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });
 });
 it("are named for a link only where they are shared, and no more once I am off the team or was not there for long", async () => {
