@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.41.0",
+  "version": "1.42.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4637,7 +4637,7 @@
       "key": "modelPrices",
       "type": "string",
       "title": "Model prices (JSON)",
-      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Without an entry Mini uses the price the provider lists for the model, or a middle price for one it does not know, and marks it as estimated.",
       "default": ""
     },
     {

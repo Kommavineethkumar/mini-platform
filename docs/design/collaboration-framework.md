@@ -161,6 +161,15 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### Replying to one message
+
+Added 2026-12-24. "Reply" beside a message in Portal's Messages answers that one message (`apps/portal/src/sections/AnswerTo.tsx`; the rules are in `apps/portal/src/answering.ts`).
+
+- A line over the box names who is answered and their first words, until the message is sent, Escape is pressed or the line is closed. What was typed stays.
+- The answer carries `replyTo`. Its row shows the same line, and pressing it goes to the message that was answered. The words are read from the conversation as it is loaded, never copied into the answer: where the message is further back than what is loaded, the line says "An earlier message" and a press fetches it.
+- The portal tells the author of the answered message, in a channel too, as it already did for `replyTo`.
+- A notice, a message still being sent and a conversation someone may only read have no "Reply".
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
@@ -174,7 +183,11 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task
 
 Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
 
+A task in "Waiting on you" says its date first in its last line, and what is due today or late is at the top, the longest past first. The rest stays newest first.
+
 **What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
+
+**What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done.
 
 **What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
 
@@ -252,6 +265,20 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
 
+### Suggesting a command
+
+Added 2026-12-24 with Terminal 1.23 (`apps/terminal/src/suggest.ts`, `Suggestions.tsx`): under a command that somebody shared, teammates say what to run instead, and the sharer marks the one that worked. The rules hold for any suggestion made for a teammate's item.
+
+- **Each suggestion is an entry of its own** in the room of the item, `g~<id>~<person>`: `{ v: 1, kind: "suggestion", by, at, share, command, note }`, where `share` is the key of the shared command. It counts only when the Portal's `by` is the person its id ends with. One line, a short note, and at most 3 from one person for one command, for whoever writes and whoever reads.
+- **The mark is the sharer's own entry**, `w~<share>~<sharer>`: `{ v: 1, kind: "worked", by, at, pick, command }`. It counts only from whoever shared the command, and there is one at most. It holds the command they tried, so it stops counting when the suggestion says something else.
+- **It is text.** "Put at the prompt" types it into the reader's own terminal and never presses Enter. Nobody types into anyone else's.
+- **What goes is what stands in the fields** at the press, after the same question about secrets as when a command is shared. Words that were not sent stay on this device while Terminal is open, also when the command is closed or taken back.
+- **What helped is in the list.** The row of the shared command reads "Worked:" and the command, so whoever has the same error finds it without opening anything. A suggestion on one's own command counts as new.
+- **When the command is taken back**, its suggestions show nowhere. The sharer's own and the mark go with it, and Undo brings them back. A teammate's are cleared by their own app, with their next suggestion or share.
+- **Older versions** do not know the two kinds and leave them out, as they do any entry they cannot read.
+- **Viewers** read suggestions and can put one at their own prompt.
+- **What changed** says "suggested a command" and "marked what worked", never which command.
+
 ### Saying who runs a shared recipe
 
 Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone whose routine runs a shared recipe can say so, so that three people do not send the team the same weekly summary. The rules hold for any line in which a person says what they keep doing for the team.
@@ -310,7 +337,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes and Creative call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas and Terminal's suggested commands call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 

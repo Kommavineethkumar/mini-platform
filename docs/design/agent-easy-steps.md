@@ -17,7 +17,7 @@ steps** names a model; empty lets Mini pick.
 
 From the models the host lists, `easyModelFor` (`core/easy-steps.ts`) keeps those of the **same AI service** as the chat, with
 a known price of **at most half** the chat model's for reading and for writing, and room for 100,000 tokens. It takes the
-dearest of them: one step down, not the smallest there is. A small version of the same model comes first. With none left, the
+newest of each line (Haiku 5.5, not 4.5) and then the dearest: one step down, not the smallest there is. A small version of the same model comes first. With none left, the
 step stays where it was. Prices come from `core/pricing.ts` and "Model prices"; there is no second table.
 
 ## When it goes wrong

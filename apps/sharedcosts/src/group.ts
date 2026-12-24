@@ -32,6 +32,8 @@ export interface Cost {
   /** For a cost in another currency than the group's: which, and the rate the person typed. */
   other?: { currency: string; rate: string; flipped?: true };
   note?: string;
+  /** It comes every month, on this day of it (monthly.ts). */
+  monthly?: number;
   /** Who wrote it down, in a group a team shares. */
   by?: Teammate;
   /** In a group a team shares: a teammate asked to check it, by their id there, with what they said. A change to the cost answers it and
@@ -175,7 +177,7 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   return {
     ...base, what: text(v.what), paid, split, of,
     ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
-    ...(question ? { question } : {}), ...(spent ? { spent } : {}),
+    ...(count(v.monthly) >= 1 && count(v.monthly) <= 31 ? { monthly: count(v.monthly) } : {}), ...(question ? { question } : {}), ...(spent ? { spent } : {}),
   };
 }
 

@@ -186,7 +186,7 @@ fn wait_requests(p: &TestPortal, c: &Crew, n: i64) -> Value {
 }
 
 fn claude_request(stream: bool) -> Value {
-    json!({"model": "claude-sonnet-5-5", "max_tokens": 64, "stream": stream, "messages": [{"role": "user", "content": "hi"}]})
+    json!({"model": "claude-sonnet-4-6", "max_tokens": 64, "stream": stream, "messages": [{"role": "user", "content": "hi"}]})
 }
 
 // ---------------------------------------------------------------- tests
@@ -196,7 +196,7 @@ fn anthropic_messages_are_forwarded_with_the_stored_key_and_metered() {
     let p = start();
     let c = crew(&p);
     let up = upstream(|_| json_reply(anthropic_ok()));
-    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"allowedModels": ["claude-sonnet-5-5"], "monthlyBudgetMicros": 50_000_000}));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"allowedModels": ["claude-sonnet-4-6"], "monthlyBudgetMicros": 50_000_000}));
 
     let r = messages(&p, &c, &c.rahul, Some(&c.w.eng), &claude_request(false));
     assert_eq!(r.status, 200, "{}", r.text);
@@ -212,7 +212,7 @@ fn anthropic_messages_are_forwarded_with_the_stored_key_and_metered() {
     assert!(seen[0].headers.contains("anthropic-version: 2023-06-01"));
     assert!(!seen[0].headers.contains(&c.rahul.to_ascii_lowercase()), "the member's portal token is not forwarded: {}", seen[0].headers);
     assert!(!seen[0].headers.contains("x-mini-workspace"));
-    assert_eq!(seen[0].body["model"], "claude-sonnet-5-5");
+    assert_eq!(seen[0].body["model"], "claude-sonnet-4-6");
     assert_eq!(seen[0].body["messages"][0]["content"], "hi");
 
     // 1000 in at $3/M + 500 out at $15/M = 3,000 + 7,500 micro-USD, booked to the org, the workspace and Rahul
@@ -447,9 +447,9 @@ fn a_capped_proxy_refuses_missing_pricing_without_forwarding_or_booking() {
     assert!(decisions.iter().all(|r| r["state"] == "declined" && r["heldMicros"] == 0 && r["costMicros"] == 0));
     // A priced model can still use the chosen provider under the workspace cap.
     let mut known = missing.clone();
-    known["model"] = json!(format!("{provider}/claude-sonnet-5-5"));
+    known["model"] = json!(format!("{provider}/claude-sonnet-4-6"));
     assert_eq!(messages(&p, &c, &c.priya, Some(&c.w.eng), &known).status, 200);
-    assert_eq!(up.seen()[0].body["model"], "claude-sonnet-5-5");
+    assert_eq!(up.seen()[0].body["model"], "claude-sonnet-4-6");
     // Outside either monthly cap, preserve the earlier compatibility behavior, without changing providers.
     assert_eq!(messages(&p, &c, &c.priya, None, &missing).status, 200);
     assert_eq!(up.seen()[1].body["model"], "fixture-unpriced-model");
@@ -573,7 +573,7 @@ fn every_call_is_logged_as_allowed_or_declined_with_a_next_step() {
     let p = start();
     let c = crew(&p);
     let up = upstream(|_| json_reply(anthropic_ok()));
-    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"allowedModels": ["claude-sonnet-5-5"], "perMemberDailyMicros": 10_000}));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"allowedModels": ["claude-sonnet-4-6"], "perMemberDailyMicros": 10_000}));
 
     let ok = run_call(&p, &c, &c.rahul, "run_a:1", &claude_request(false));
     assert_eq!(ok.status, 200, "{}", ok.text);
@@ -984,7 +984,7 @@ fn calls_in_flight_count_against_the_budget_so_concurrent_calls_cannot_overshoot
     let statuses: Vec<u16> = std::thread::scope(|s| {
         let calls: Vec<_> = (0..4).map(|i| {
             let (p, c) = (&p, &c);
-            s.spawn(move || run_call(p, c, &c.rahul, &format!("run_p:{i}"), &json!({"model": "claude-sonnet-5-5", "max_tokens": 700, "messages": [{"role": "user", "content": "hi"}]})).status)
+            s.spawn(move || run_call(p, c, &c.rahul, &format!("run_p:{i}"), &json!({"model": "claude-sonnet-4-6", "max_tokens": 700, "messages": [{"role": "user", "content": "hi"}]})).status)
         }).collect();
         calls.into_iter().map(|h| h.join().unwrap()).collect()
     });
@@ -1009,7 +1009,7 @@ fn a_waiting_call_shows_the_estimate_it_holds_apart_from_cost_and_releases_it_on
     });
     setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"monthlyBudgetMicros": 100_000}));
     std::thread::scope(|s| {
-        let h = s.spawn(|| run_call(&p, &c, &c.rahul, "run_h:1", &json!({"model": "claude-sonnet-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": "hi"}]})));
+        let h = s.spawn(|| run_call(&p, &c, &c.rahul, "run_h:1", &json!({"model": "claude-sonnet-4-6", "max_tokens": 1000, "messages": [{"role": "user", "content": "hi"}]})));
         let end = Instant::now() + Duration::from_secs(5);
         loop {
             let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");

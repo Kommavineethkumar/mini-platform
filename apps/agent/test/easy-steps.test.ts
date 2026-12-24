@@ -45,6 +45,14 @@ describe("which model does the easy steps", () => {
     expect(easyModelFor({ models: [m("gpt-5"), m("o4-mini"), m("gpt-5-mini"), m("gpt-5-nano")], provider: "anthropic", model: "gpt-5", modelPrices: {
       "gpt-5": { input: 10, output: 40 }, "o4-mini": { input: 5, output: 20 }, "gpt-5-mini": { input: 1, output: 4 }, "gpt-5-nano": { input: 0.1, output: 1 } } })?.model).toBe("gpt-5-mini");
   });
+  it("takes the newest of a line with Mini's own prices, not the older one that costs more", () => {
+    const models = ["claude-opus-5-6", "claude-opus-4-8", "claude-sonnet-5-6", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-haiku-5-5"].map((id) => m(id));
+    const of = (model: string) => easyModelFor({ models, provider: "anthropic", model })?.model;
+    expect(of("claude-opus-5-6")).toBe("claude-sonnet-5-6");
+    expect(of("claude-opus-4-8")).toBe("claude-sonnet-5-6");
+    expect(of("claude-sonnet-5-6")).toBe("claude-haiku-5-5");
+    expect(of("claude-haiku-5-5")).toBeUndefined();
+  });
   it("uses the one the person named, at any price, and none at all when that one is not there", () => {
     expect(pick({ choice: "near" })).toBe("near");
     expect(pick({ choice: "anthropic::small" })).toBe("small");

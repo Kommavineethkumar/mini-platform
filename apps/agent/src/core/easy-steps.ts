@@ -35,11 +35,13 @@ const SPECIAL = /audio|realtime|tts|transcri|image|embed|moderation|search|guard
 const tableOf = (raw: unknown): PriceTable => {
   try { return prices(raw); } catch { return {}; }
 };
-/** The version in a model id as numbers ("claude-haiku-4-5-20251001" is 4.5), to take the newer of two at one price. */
+/** The version in a model id as numbers ("claude-haiku-4-5-20251001" is 4.5), to take the newest of a line. */
 function versionOf(id: string): number {
   const [major = 0, minor = 0] = (id.match(/\d+/g) ?? []).map(Number).filter((n) => n < 1000);
   return major * 1000 + minor;
 }
+/** A model id without its version ("claude-haiku"): the models that replace one another. */
+const lineOf = (id: string) => id.toLowerCase().split(/[-_.:/]/).filter((x) => x && !/^\d+$/.test(x) && x !== "latest").join("-");
 const viewOf = (m: ModelInfo): EasyModel => ({
   ...(m.provider ? { provider: m.provider } : {}),
   model: m.id,
@@ -85,7 +87,13 @@ export function easyModelFor(i: EasyInput): EasyModel | undefined {
   // A small version of the chat's own model ("gpt-5" and "gpt-5-mini") comes before another family.
   const stem = chat.id.toLowerCase().replace(/-\d{4}-?\d{2}-?\d{2}$/, "");
   const kin = fits.filter((f) => f.m.id.toLowerCase().startsWith(`${stem}-`));
-  const best = (kin.length ? kin : fits).sort((a, b) => b.usd - a.usd || versionOf(b.m.id) - versionOf(a.m.id) || (a.m.id < b.m.id ? -1 : 1))[0];
+  // An older model of a line often costs more than the one that replaced it, so only the newest of each counts.
+  const newest = new Map<string, (typeof fits)[number]>();
+  for (const f of kin.length ? kin : fits) {
+    const line = lineOf(f.m.id), had = newest.get(line);
+    if (!had || versionOf(f.m.id) > versionOf(had.m.id)) newest.set(line, f);
+  }
+  const best = [...newest.values()].sort((a, b) => b.usd - a.usd || versionOf(b.m.id) - versionOf(a.m.id) || (a.m.id < b.m.id ? -1 : 1))[0];
   return best && viewOf(best.m);
 }
 
