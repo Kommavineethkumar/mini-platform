@@ -26,7 +26,7 @@ const TABS = SETTINGS_NAV.flatMap((i) => i.tabs.filter((t) => t.label !== i.labe
 const starts = (text: string, name: string) => text.startsWith(name) && !/^[A-Za-z]/.test(text.slice(name.length));
 
 /** What is wrong with a line that names a place in Settings, or undefined. The line is code: a comment line says nothing to a person. */
-export function strayPath(line: string): string | undefined {
+function strayPath(line: string): string | undefined {
   if (/^\s*(\/\/|\*|\/\*|\{\/\*|import )/.test(line)) return undefined;
   const said = line.replace(/(^|\s)\/\/ .*$/, "");
   for (const m of said.matchAll(/(?<!System |Windows |[A-Za-z])Settings(?:\u00a0| )?(?:›|>|→|, (?:then |under |in )?)(?:\u00a0| )?(?=[A-Z])/g)) {
