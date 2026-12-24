@@ -66,8 +66,8 @@ export function Diagnostics(props: PageProps) {
         )}
       </SettingGroup>}
       <SettingGroup id="services-link" title="Services and background tasks">
-        <Setting id="open-running" title="Running" sub="What runs in the background and what it costs." help="When it last ran and runs next. Pause or turn off any of it there."
-          control={<Button icon="refresh" onClick={() => props.navigate("settings", { section: "running" })}>Open Running</Button>} />
+        <Setting id="open-running" title="Background tasks" sub="What runs in the background and what it costs." help="When it last ran and runs next. Pause or turn off any of it there."
+          control={<Button icon="refresh" onClick={() => props.navigate("settings", { section: "running" })}>Open Background tasks</Button>} />
       </SettingGroup>
       <WidgetCosts />
       <SettingGroup id="logs" title="Logs" sub="For when something goes wrong and you want to send support what Mini wrote down.">

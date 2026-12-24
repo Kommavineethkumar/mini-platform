@@ -13,6 +13,7 @@ import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { SkillDraft } from "../core/skillDraft";
+import type { SkillInput } from "../core/skillSteps";
 import type { BotRoutine, BotStatus } from "./bot";
 import { OWNER_TIMEOUT_MS } from "../core/resume";
 
@@ -61,6 +62,17 @@ export interface BackgroundViewState {
   options: BackgroundModelView[];
   preview?: BackgroundPreview;
   failed?: "save";
+}
+
+/**
+ * The card above the composer that asks for a skill's values before it starts. The message itself stays in the box, unsent:
+ * `how` is the choice it was sent with (steer or queue), kept for when the values are in.
+ */
+export interface SkillAsk {
+  convId?: string;
+  name: string;
+  inputs: SkillInput[];
+  how?: "queue" | "steer";
 }
 
 /**
@@ -464,6 +476,8 @@ export interface UiState {
   budgetAsk?: BudgetQuestion;
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
+  /** A skill run by name that asks for values before it starts (`{{client}}` in its text, core/skillSteps.ts). */
+  skillAsk?: SkillAsk;
   memory: MemorySheetState;
   /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
   skillsSheet: SkillsSheetState;
