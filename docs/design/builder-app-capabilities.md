@@ -135,7 +135,10 @@ come from something the agent read. A page laid out with blocks, and a copy of B
 `await mini.print(element, title)` prints one part of the page, or saves it as a PDF from the computer's print window
 (`core/app/print.ts`). Everything around the element is hidden for the print, the paper is white in dark mode too, and buttons and
 anything marked `data-no-print` stay out. It needs no permission: the print window is the person's own. In the test run a press on
-Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file.
+Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file. That file carries the app's own styles
+without the theme bridge, and light values of its own, so it looks the same on any computer. The answer comes once the print window
+is closed (`afterprint`): an app that draws its page again on the answer would otherwise print that page. Where a browser never says
+so, the next press or key in the page counts as closed, or five minutes.
 
 ## Opening a website
 

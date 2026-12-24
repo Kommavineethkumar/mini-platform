@@ -122,7 +122,8 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         await deliver(part.slice(half));
         return;
       }
-      for (const [k, entry] of part) {
+      for (const [k, sent] of part) {
+        const entry = going.get(k) ?? sent;
         going.delete(k);
         refused.set(k, { entry, error });
       }
@@ -130,9 +131,10 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
   };
   /**
    * Two open copies of an app that change different fields of one record at the same moment both keep theirs. Not when the page is
-   * going away (`leave`), where there is no time to look first.
+   * going away (`leave`), where there is no time to look first. What is kept here stays as the page has it: the next try looks again.
    */
-  const merge = async () => {
+  const merged = async (): Promise<Map<string, Entry>> => {
+    const out = new Map(going);
     const keys = Array.from(going).filter(([, e]) => e.from).map(([k]) => k);
     for (let i = 0; i < keys.length; i += limits.entries) {
       const part = keys.slice(i, i + limits.entries);
@@ -150,9 +152,10 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         for (const f of new Set([...Object.keys(mine), ...Object.keys(from)])) if (JSON.stringify(mine[f]) !== JSON.stringify(from[f])) next[f] = mine[f];
         // Like neither of the two, so that the next change here, made to what this page still shows, is looked at as well.
         next.updatedAt = Math.max(Number(mine.updatedAt) || 0, Number(now.updatedAt) || 0) + 1;
-        going.set(k, { value: next, gone: false, from: now });
+        out.set(k, { value: next, gone: false });
       }
     }
+    return out;
   };
   const round = async () => {
     for (const [k, e] of waiting) going.set(k, e);
@@ -162,8 +165,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       tell();
     }, limits.slowMs);
     try {
-      await merge();
-      const [sets, drops] = split(going);
+      const [sets, drops] = split(await merged());
       for (const part of [...parts(sets, limits.size), ...parts(drops, limits.size)]) await deliver(part);
       tries = 0;
       failure = null;

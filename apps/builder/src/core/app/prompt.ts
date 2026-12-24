@@ -133,7 +133,7 @@ ${PRINT_BUILD_TEXT}
 ${RECORDS_BUILD_TEXT}
 
 THE PAGE
-- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high.
+- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high (a checkbox already is).
 - With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). Links between views ("3 open deals") are buttons that open the other view on that record.
 - A record is added and edited in the same form: a <dialog class="dialog"> with a .form-grid, a <form> whose submit handler calls preventDefault(), Save and Cancel, and a .form-error. After removing, a .toast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.

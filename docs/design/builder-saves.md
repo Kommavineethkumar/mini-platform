@@ -72,5 +72,5 @@ itself; it is missing the rest of this page, such as staying open when it is clo
   allows that.
 - Two panes on one app: an app that keeps records or has scheduled jobs is told when a `localStorage` value changed in the other pane; any other
   app's panes each hold their own, and the later one to save wins. Of a record, only the fields changed here go over what is stored
-  by then (`saving.ts` `merge`).
+  by then (`saving.ts` `merged`).
 - A crash in the app's own code that is not about saving is told by Mini's window (`app.error`), not here.
