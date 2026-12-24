@@ -39,6 +39,8 @@ export const lab = {
   settings: {} as Record<string, unknown>,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   onVisibility: undefined as ((v: boolean) => void) | undefined,
+  /** What the view is opened with. */
+  onParams: undefined as ((p: unknown) => void) | undefined,
   /** What other apps answer, and which apps are here. */
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string }[],
@@ -83,7 +85,8 @@ export const sdkMock = (real: object) => ({
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
     },
-    onViewParams: () => () => {},
+    // Every reader hears the params, as in the host.
+    onViewParams: (cb: (p: unknown) => void) => { const was = lab.onParams; lab.onParams = (p) => { was?.(p); cb(p); }; return () => {}; },
     collab: {
       room: async (name: string) => {
         if (name === "schedule") return lab.shared;
@@ -129,6 +132,7 @@ export function setUp(now: number, width = 1200) {
   vi.setSystemTime(now);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   lab.settings = {};
+  lab.onParams = undefined;
   lab.kind = "workspace";
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
