@@ -205,14 +205,14 @@ it("Escape leaves delete review instead of dropping the draft, and returns focus
 it("keeps what was typed in an Only me event when Escape is pressed, and closes one that was not touched at once", async () => {
   const onClose = vi.fn();
   const initial = { ...newDraft(new Date(2026, 11, 8, 10).getTime(), undefined, "me"), title: "Dentist" };
-  const escape = () => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const pressEscape = () => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await show({ onClose, initial });
   title().focus();
-  await escape();
+  await pressEscape();
   expect(onClose).toHaveBeenCalledTimes(1);
   await show({ onClose, initial }, "typed");
   await act(() => { title().focus(); title().value = "Dentist, bring the form"; title().dispatchEvent(new Event("input", { bubbles: true })); });
-  await escape();
+  await pressEscape();
   expect(onClose).toHaveBeenCalledTimes(1);
   await act(() => { button("Keep editing").click(); });
   expect(title().value).toBe("Dentist, bring the form");

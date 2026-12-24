@@ -35,7 +35,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .list-head .ib { width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 /* The button that clears the search sits in the box, so it is smaller than the ones beside it. */
-.notes .list-head .inp + span > .ib { width: var(--hit-sm); height: var(--hit-sm); }
+.notes .list-head :where(.inp + span) > .ib { width: var(--hit-sm); height: var(--hit-sm); }
 .notes .list-head .inp:not(:placeholder-shown) { padding-right: calc(var(--sp-6) + var(--sp-1)); }
 /* What a search that found nothing offers: a spelling that finds something, then a note of that name. */
 .notes .no-match { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); max-width: 100%; }
