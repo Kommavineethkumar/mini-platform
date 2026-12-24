@@ -7,6 +7,7 @@ import { onStartWith } from "@mini/sdk/startWith";
 import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
+import { putInSchedule, useCalendar } from "./calendar";
 import { type DayView, type HabitView, pressed, tally } from "./core";
 import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
@@ -50,6 +51,8 @@ export function App() {
   const [ending, setEnding] = useState<string | null>(null), end = ending ? together?.groups.find((g) => g.id === ending) : undefined;
   /** The habit kept together whose day is being written about. */
   const [saying, setSaying] = useState<string | null>(null), about = saying ? together?.groups.find((g) => g.id === saying) : undefined;
+  /** The times that were put in the person's Schedule from here. */
+  const [planned, setPlanned] = useState<ReadonlySet<string>>(new Set()), calendar = useCalendar();
   /** The habit kept together that a time is being suggested for. */
   const [meeting, setMeeting] = useState<string | null>(null), meet = meeting ? together?.groups.find((g) => g.id === meeting) : undefined;
   const now = useNow(together?.groups.flatMap((g) => g.meets.map((m) => m.at)) ?? []);
@@ -262,8 +265,15 @@ export function App() {
     return true;
   }
   async function join(group: Group, m: Meet, on: boolean) {
-    if (await together?.join(group, m, on)) setSaid(on ? `You are in, ${whenWords(m.at, Date.now())}.` : "The others see that you cannot come.");
+    if (await together?.join(group, m, on)) setSaid(on ? `You are in, ${whenWords(m.at, Date.now())}.` : `The others see that you cannot come.${inSchedule(group, m) ? " It is still in your Schedule." : ""}`);
     else toast("It was not saved. Try again.");
+  }
+  const inSchedule = (group: Group, m: Meet) => planned.has(`${group.id}:${m.at}`);
+  async function schedule(group: Group, m: Meet): Promise<boolean> {
+    try { await putInSchedule(group.habit.name, m); } catch (e) { toast(explain(e)); return false; }
+    setPlanned((was) => new Set(was).add(`${group.id}:${m.at}`));
+    setSaid("It is in your Schedule.");
+    return true;
   }
   /** What somebody changed about it: the person's own follows, or stays as it is. */
   async function settleChange(link: Link, group: Group, change: Change, take: boolean) {
@@ -363,7 +373,7 @@ export function App() {
         <div ref={root} class="column">
           <ErrorNote error={error} />
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} ownStart={open.status === "later" ? parseDate(open.from) ?? undefined : undefined} onStart={(day) => void startThen(open, day)} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} ownStart={open.status === "later" ? parseDate(open.from) ?? undefined : undefined} onStart={(day) => void startThen(open, day)} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} inSchedule={inSchedule} {...(calendar ? { onSchedule: schedule } : {})} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>

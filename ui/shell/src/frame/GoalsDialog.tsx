@@ -9,6 +9,7 @@ import { openItemOf } from "../state/itemDiscussions";
 import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { toast } from "../state/store";
+import { openWeek } from "../state/weekRecapStore";
 import { loadShelf, rowsOf, type ShelfRow } from "../state/teamShelf";
 import { dayFromKey } from "../state/starterSets";
 import { dayWords } from "../state/storySoFar";
@@ -78,6 +79,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   );
   return (
     <Dialog class="goals" title={`Goals in ${place}`} sub={`What this ${word} is working toward, by the work that is finished.`} width={620} onClose={busy ? undefined : closeGoals} footer={<>
+      <Button class="goals-aside" kind="ghost" disabled={busy} onClick={() => { closeGoals(); openWeek(scope); }}>How the week went…</Button>
       <Button onClick={closeGoals} disabled={busy}>Close</Button>
       {may && read && !failed && <Button kind="primary" icon="plus" disabled={busy || full} title={full ? `${GOALS_MAX} goals are the most at one time` : undefined} onClick={() => edit(null)}>Add a goal</Button>}
     </>}>

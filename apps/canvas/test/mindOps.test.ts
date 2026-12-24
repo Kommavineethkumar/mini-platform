@@ -167,6 +167,22 @@ describe("removing, reordering, folding, retyping", () => {
     expect(b.doc).toEqual(before);
   });
 
+  it("keeps the locked nodes under it where they are, with the lines between them, and says which", () => {
+    const { b, r, a, a1, a2 } = family("right");
+    const deep = b.run((c) => addChildOps(c, a1)), lock = (id: ShapeId) => b.apply([{ op: "update", id, patch: { locked: true } as Partial<Shape> }]);
+    lock(a1); lock(deep);
+    const was = { ...b.box(a1) }, e = must(removeNodeOps(b.ctx, [a]));
+    expect(new Set(e.kept)).toEqual(new Set([a1, deep]));
+    b.apply(e.ops);
+    expect([a, a2, a1, deep].map((id) => b.doc.has(id))).toEqual([false, false, true, true]);
+    expect(b.box(a1)).toEqual(was);
+    expect(must(mindForest(b.doc).nodes.get(a1))).toMatchObject({ parent: null, children: [deep] });
+    expect(must(mindForest(b.doc).nodes.get(r)).children).not.toContain(a1);
+    // A locked node that is itself selected stays, and so does its branch.
+    b.apply([{ op: "update", id: deep, patch: { locked: undefined } as Partial<Shape> }]);
+    expect(removeNodeOps(b.ctx, [a1])).toEqual({ ops: [], kept: [a1] });
+  });
+
   it("selects the parent when the last child goes, and removes a whole map by its root", () => {
     const { b, r, a, a1, a2 } = family("right");
     b.run((x) => removeNodeOps(x, [a1]));

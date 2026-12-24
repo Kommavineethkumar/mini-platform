@@ -117,14 +117,14 @@ it("does not pause the previous order from a confirmation after selecting anothe
   await act(() => button("Pause new work").click());
   const confirm = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
     .find(control => control.textContent?.trim() === label);
-  await vi.waitFor(() => expect(confirm("Pause dispatch")).toBeTruthy());
-  const previous = need(confirm("Pause dispatch"), "previous pause confirmation");
+  await vi.waitFor(() => expect(confirm("Pause new work")).toBeTruthy());
+  const previous = need(confirm("Pause new work"), "previous pause confirmation");
   await act(async () => { button("Other release").click(); previous.click(); });
   expect(posts()).toHaveLength(0);
 
   await act(() => button("Pause new work").click());
-  await vi.waitFor(() => expect(confirm("Pause dispatch")).toBeTruthy());
-  await act(async () => need(confirm("Pause dispatch"), "new pause confirmation").click());
+  await vi.waitFor(() => expect(confirm("Pause new work")).toBeTruthy());
+  await act(async () => need(confirm("Pause new work"), "new pause confirmation").click());
   expect(posts().map(([, , path]) => path)).toEqual(["/tasks/order-b/control/pause"]);
 });
 
@@ -260,12 +260,12 @@ it("keeps intervention hidden if the permission check after a refusal cannot ref
   await refresh();
   usable = false;
   await act(async () => { need(refuse, "refuse")({ code: "forbidden", status: 403, message: "Only managers may resume dispatch." }); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Recheck intervention permissions"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Check what you may do"));
   expect([...root.querySelectorAll("button")].some(b => b.textContent === "Resume work")).toBe(false);
   expect(posts()).toHaveLength(1);
 
   usable = true;
-  await act(async () => { button("Recheck intervention permissions").click(); });
+  await act(async () => { button("Check what you may do").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Resume work"));
   expect(button("Resume work").disabled).toBe(true);
   expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);

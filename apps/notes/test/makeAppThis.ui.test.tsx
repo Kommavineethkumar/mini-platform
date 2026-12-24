@@ -47,6 +47,8 @@ describe(MAKE, () => {
   it("is not there while the switch is off", async () => {
     makeAppSwitch.set(false);
     await show("n_1");
+    // Also not behind "More…".
+    await press(row("More…"));
     expect(names()).toContain("Copy as Markdown");
     expect(names()).not.toContain(MAKE);
   });
