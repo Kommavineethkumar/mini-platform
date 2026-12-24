@@ -45,6 +45,9 @@ export function loadAsked(scope: CollabScope): Promise<void> {
 }
 /** Something changed that a read under way may have missed: read once more after it. */
 export const readAskedAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadAsked(scope)) ?? loadAsked(scope);
+/** What a person pressed (`from` became `to`) on what stands there now: another window of theirs may have pressed something else. */
+export const pressedOn = <T>(from: readonly T[], to: readonly T[], now: readonly T[]): T[] =>
+  [...now.filter((x) => to.includes(x) || !from.includes(x)), ...to.filter((x) => !from.includes(x) && !now.includes(x))];
 
 /** What a place holds now. The one in front is read into the window; another one, for an Undo pressed after a switch, only for whoever asks. Null when out of reach. */
 export async function entriesNow(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry> | null> {

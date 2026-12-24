@@ -177,7 +177,7 @@ it("hands an article's highlights to Notes on a press, with its title and addres
   await press("More for The limpet that goes home");
   expect(host.now.shared).toEqual([]);
   await press(menuItem("Save to Notes"));
-  expect(host.now.shared).toEqual([{ intent: "share.text", data: { title: "The limpet that goes home", sourceTitle: "The limpet that goes home", url: "https://tidepoolnotes.example/limpet", app: "Articles", kind: "clip", text: expect.stringMatching(/^That night the tide .*\n\nIt does not go back .*\n\nA tight fit .*\n\nMy note: Tell Mira about this one/) } }]);
+  expect(host.now.shared).toEqual([{ intent: "share.text", to: "dev.mini.notes", data: { title: "The limpet that goes home", sourceTitle: "The limpet that goes home", url: "https://tidepoolnotes.example/limpet", app: "Articles", kind: "clip", text: expect.stringMatching(/^That night the tide .*\n\nIt does not go back .*\n\nA tight fit .*\n\nMy note: Tell Mira about this one/) } }]);
 });
 it("says when Notes is not there, and when a highlight could not be kept", async () => {
   await start({ change: withHighlights, params: { highlights: true }, host: (f) => { (f.mini.intents as { send: unknown }).send = async () => ({ ok: false, handler: null, status: "none" }); f.fail.set("articles.highlight.remove.v1", new Error("The disk is full.")); } });

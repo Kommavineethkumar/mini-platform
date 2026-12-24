@@ -148,6 +148,15 @@ textarea.inp::-webkit-resizer {
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
 }
+/* WebKit (the Mac, iPhone and Linux apps) fills an empty field with today's date and the time now, in grey, so it read as already
+   answered. It says "Day" or "Time" until the keyboard is in it, or a part is typed (then it is :invalid). Chromium shows mm/dd/yyyy.
+   The parts keep their box: a part with no box cannot take the keyboard. */
+@supports (-webkit-nbsp-mode: space) {
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit { position: absolute; opacity: 0; }
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day"; color: var(--muted); }
+  .mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Time"; }
+  .mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day and time"; }
+}
 /* Right to left turned the parts themselves round: 09:30 was shown as 30:09. */
 [dir="rtl"] .inp::-webkit-datetime-edit { direction: ltr; }
 /* The picker button sits in a strip of its own on the right (the input's padding-right is --picker-room), out of the flow; the edit area

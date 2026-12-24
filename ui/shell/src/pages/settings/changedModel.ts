@@ -197,4 +197,4 @@ export async function putSetting(id: string, v: Value, facts: AppFacts): Promise
   return !!known && (await known.set(v)) !== false;
 }
 
-export const NOT_LISTED = "Not in this list: theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";
+export const NOT_LISTED = "Not in this list: where you are, theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";

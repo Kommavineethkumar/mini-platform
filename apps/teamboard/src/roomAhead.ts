@@ -28,8 +28,9 @@ export const daysAsked = (today: string): { from: string; to: string; limit: num
 /** Days away, both included. `cover`: who they said takes over, in Schedule's words for them. */
 export interface AwaySpan { from: string; to: string; cover: string }
 export interface PersonAhead { away: AwaySpan[]; busy: ReadonlyMap<string, readonly Span[]> }
-/** By user id. `until`: the first day whose meetings are not all known, when there were more than Schedule gives at once. */
-export interface Ahead { by: ReadonlyMap<string, PersonAhead>; until: string | null }
+/** By user id. `until`: the first day whose meetings are not all known, when there were more than Schedule gives at once.
+ *  `asOf`: the day this is from, when Schedule has not been open on this computer for a day or more. */
+export interface Ahead { by: ReadonlyMap<string, PersonAhead>; until: string | null; asOf?: string }
 
 const rec = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null && !Array.isArray(x) ? x as Record<string, unknown> : {});
 const rows = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.map(rec) : []);
@@ -99,7 +100,8 @@ export function readAhead(answer: unknown, people: readonly Pick<Person, "id" | 
     const named = (byName.get(id) ?? []).sort((x, y) => x.from.localeCompare(y.from)), two = named.some((s, i) => i > 0 && s.from <= (named[i - 1]?.to ?? ""));
     by.set(id, { away: two ? [] : off, busy: new Map([...(busy.get(id) ?? [])].map(([day, spans]) => [day, joined(spans)] as const)) });
   }
-  return { by, until: cut ?? null };
+  const from = typeof a.asOf === "string" ? a.asOf.slice(0, 10) : "";
+  return { by, until: cut ?? null, ...(isDay(from) && from < today ? { asOf: from } : {}) };
 }
 
 // ---------------------------------------------------------------- the days shown
@@ -159,6 +161,8 @@ export function awayThen(id: string, due: string | null, ahead: Ahead | null, to
 
 const tasksDue = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"} due`;
 export const busyTimes = (spans: readonly Span[], locale?: string): string => spans.map((s) => `${clockWords(s.from, locale)} to ${s.to >= DAY ? "midnight" : clockWords(s.to, locale)}`).join(", ");
+/** The day an old answer is from: "Fri, Dec 18". */
+export const asOfDay = (day: string): string => dayLabel(day, { weekday: "short", month: "short", day: "numeric" });
 export const dayName = (day: string, today: string): string => `${dayLabel(day, { weekday: "long", month: "long", day: "numeric" })}${day === today ? ", today" : ""}`;
 /** A cell in words, for a screen reader: "Thursday, December 24, today: busy 3 hr, 2 tasks due". */
 export function cellWords(c: RoomCell, schedule: boolean): string {

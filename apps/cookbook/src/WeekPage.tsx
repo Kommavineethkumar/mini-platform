@@ -100,8 +100,11 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           <IconButton icon="right" label="Seven days later" onClick={() => onWeek(away + 1)} />
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
-        {planned && mayWrite && <Button kind={allOn ? "" : "primary"} label={allOn ? "Show shopping list" : "Add this week to shopping"} onClick={() => (allOn ? showList.run() : setShopping(true))}>{allOn ? <span>Show <span class="wide">shopping </span>list</span> : <span>Add <span class="wide">this week </span>to shopping</span>}</Button>}
-        {extras.length > 0 && <More label="More" items={extras} />}
+        {/* Together, so a narrow page takes both to the next line. */}
+        <div class="top-acts">
+          {planned && mayWrite && <Button kind={allOn ? "" : "primary"} label={allOn ? "Show shopping list" : "Add this week to shopping"} onClick={() => (allOn ? showList.run() : setShopping(true))}>{allOn ? <span>Show <span class="wide">shopping </span>list</span> : <span>Add <span class="wide">this week </span>to shopping</span>}</Button>}
+          {extras.length > 0 && <More label="More" items={extras} />}
+        </div>
       </header>
       {hint}
       {thanks && away === 0 && <ThanksLine thanks={thanks} mayWrite={mayWrite} desk={desk} />}

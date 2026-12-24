@@ -9,6 +9,7 @@ import { type Recipe, type RecipeInput, type Routine, type RunRecord, allowed, i
 import { type AfterRef, waitsFor } from "./chainWords";
 import { FINISHED, type KnownEvent, RECORD, isOutside, knownEvent } from "./events";
 import { readRecordStart, recordEvent } from "./recordStart";
+import { aimsProblem } from "./pageWords";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -133,18 +134,18 @@ export function givesOf(r: Pick<Recipe, "inputs" | "steps">): string[] {
 
 const COMMAND = /^(platform\.(command\.\w+|project\.run)|moldable\.eval|terminal\.(run|start|input|task\.run))\b/;
 /** The first of these inputs that goes into a command, straight or by way of a step before it: somebody else's words would be run there. */
-export function runAsCommand(r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined {
-  for (const i of r.inputs) {
-    if (!names.includes(i.name)) continue;
-    const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
-    for (const [n, s] of r.steps.entries()) {
-      const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
-      if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return i;
-      from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
-    }
+export const runAsCommand = (r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined =>
+  r.inputs.find((i) => names.includes(i.name) && getsToCommand(r.steps, new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)));
+/** Does what this names get into a command, straight or by way of what a step before it gave? */
+function getsToCommand(steps: Recipe["steps"], what: RegExp): boolean {
+  const from = [what];
+  for (const [n, s] of steps.entries()) {
+    const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
+    if (!from.some((x) => x.test(uses))) continue;
+    if (COMMAND.test(s.action)) return true;
+    from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
   }
-  return undefined;
+  return false;
 }
 /**
  * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name.
@@ -160,8 +161,7 @@ export function commandProblem(event: string | undefined, r: Pick<Recipe, "input
   if (event === FINISHED) return intoCommand(r, fill);
   if (!isOutside(event)) return null;
   const [what, who] = event === RECORD ? ["what a record says", "a record of an app you made"] : ["what a web page says", "a web page"];
-  const straight = r.steps.some((s) => COMMAND.test(s.action) && /\{\{\s*event\b/.test(JSON.stringify([s.input ?? {}, s.each ?? ""])));
-  return straight ? `This recipe puts ${what} into a command, so ${event === RECORD ? who : "a page"} can’t start it. Take that out of the command, or pick something else to wait for.` : intoCommand(r, fill, who);
+  return getsToCommand(r.steps, /\{\{\s*event\b/) ? `This recipe puts ${what} into a command, so ${event === RECORD ? who : "a page"} can’t start it. Take that out of the command, or pick something else to wait for.` : intoCommand(r, fill, who) ?? aimsProblem(event, r, fill);
 }
 
 export const RESULT_MAX = 4000;

@@ -123,6 +123,7 @@ import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
+import { saidOf, shownAlready } from "../state/actionSaid";
 
 /** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
 function focusPaneBeside(delta: 1 | -1): void {
@@ -813,14 +814,11 @@ export async function runDispatchedAction(actionId: string, input: Record<string
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
   const made = r.status === "ok" && opts.made ? madeNotice(opts.made, r.output) : null;
   const info = owner?.manifest.actions?.find((a) => a.id === actionId);
-  const read = r.status === "ok" && !made && owner && info ? readSaid({ ...info, title, appId: owner.id, appName: owner.manifest.name } as ActionInfo, input, r.output) : null;
+  const read = r.status === "ok" && !made && !shownAlready(r.output) && owner && info ? readSaid({ ...info, title, appId: owner.id, appName: owner.manifest.name } as ActionInfo, input, r.output) : null;
   if (made) toast(made.text, made.more);
   else if (read) toast(read.text, read.more);
   else if (r.status === "ok") {
-    const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
-      ? (r.output as { message: string }).message
-      : `${title}: done.`;
-    toast(msg, { icon: "check" });
+    if (!shownAlready(r.output)) toast(saidOf(r.output) ?? `${title}: done.`, { icon: "check" });
   } else if (r.status === "pending") {
     void refreshRequests().catch(() => {});
     const request = r.request;

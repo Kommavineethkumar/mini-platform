@@ -466,7 +466,7 @@ const LISTBOX_MIN_WIDTH = 220;
  * typing a name move between rows, Enter or Space chooses, Escape leaves the value as it was.
  * Use `Select` when the rows are plain text: a native select is better on a phone.
  */
-export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
+export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; /** The least width of the open list, when its second lines say more than the field is wide. */ menuWidth?: number; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
   const id = useFieldId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -474,7 +474,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   const shown = chosen?.label ?? props.placeholder ?? "";
   const open = () => {
     const r = ref.current?.getBoundingClientRect();
-    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, LISTBOX_MIN_WIDTH) });
+    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, props.menuWidth ?? 0, LISTBOX_MIN_WIDTH) });
   };
   const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
   return (
