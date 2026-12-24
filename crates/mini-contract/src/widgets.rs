@@ -411,6 +411,13 @@ fn good_action(o: &serde_json::Map<String, Value>) -> bool {
         && o.get("undo").is_none_or(|u| u.is_null() || u.as_object().is_some_and(|u| filled(u, "id")))
 }
 
+/// The last moment a JavaScript `Date` can hold (ms either side of 1970): past it a time would be drawn as "Invalid Date".
+const TIME_MAX: f64 = 8.64e15;
+
+fn good_time(v: &Value) -> bool {
+    v.as_f64().is_some_and(|n| n.abs() <= TIME_MAX)
+}
+
 /// The latest `WidgetData.endsAt` (year 2100), as for an activity's times (CONTRACT § 3.11).
 pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
 
@@ -476,7 +483,8 @@ fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
 }
 
 /// Check a `WidgetData` value (CONTRACT § 3.7): the kind is known and the fields that kind draws are there and well-typed.
-/// Extra fields are allowed (ignored by the shell).
+/// Extra fields are allowed (ignored by the shell). The twin is `checkWidgetData` in `sdk/js/src/widgets.ts`; both run
+/// `sdk/js/contract/widget-data.cases.json`.
 pub fn validate_data(v: &Value) -> MiniResult<()> {
     let o = v.as_object().ok_or_else(|| inv("WidgetData must be an object"))?;
     let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
@@ -487,7 +495,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         opt_string(o, k, 300)?;
     }
     if let Some(t) = o.get("updatedAt").filter(|t| !t.is_null()) {
-        if !t.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0) {
+        if !(good_time(t) && t.as_f64().is_some_and(|n| n >= 0.0)) {
             return Err(inv("updatedAt must be a time in milliseconds"));
         }
     }
@@ -517,7 +525,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
                 }
             }
             if let Some(t) = io.get("time").filter(|t| !t.is_null()) {
-                if !t.is_number() {
+                if !good_time(t) {
                     return Err(inv(format!("{at}.time must be a time in milliseconds")));
                 }
             }
@@ -581,6 +589,9 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             let e = o.get("empty").and_then(Value::as_object).ok_or_else(|| inv("an empty widget needs empty.text"))?;
             if !e.get("text").is_some_and(Value::is_string) {
                 return Err(inv("an empty widget needs empty.text"));
+            }
+            if !text_or_none(e, "icon") {
+                return Err(inv("empty.icon must be the name of an icon"));
             }
             check_action(e.get("action"), "empty")?;
         }
@@ -767,6 +778,23 @@ mod tests {
         let s = normalize_widget_style(&json!({"preset": "glass", "mode": "dark", "tint": "warn", "split": false}));
         assert_eq!(serde_json::to_value(&s).unwrap(), json!({"preset": "glass", "mode": "dark", "tint": "warn", "split": false}));
         assert_eq!(serde_json::to_value(WidgetStyle::default()).unwrap(), json!({"preset": "glass", "mode": "auto", "split": true}));
+    }
+
+    /// The fixture shared with `sdk/js/test/widgetData.test.ts`: what one side takes the other takes, and what is refused is refused
+    /// for the same field.
+    #[test]
+    fn widget_data_follows_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/widget-data.cases.json");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = doc["cases"].as_array().unwrap();
+        assert!(cases.len() >= 60, "the fixture has {} cases", cases.len());
+        for c in cases {
+            let (name, got) = (&c["name"], validate_data(&c["data"]).map_err(|e| e.message));
+            match c["refused"].as_str() {
+                None => assert_eq!(got, Ok(()), "{name}"),
+                Some(about) => assert!(got.as_ref().is_err_and(|m| m.contains(about)), "{name}: got {got:?}, wanted a refusal about {about}"),
+            }
+        }
     }
 
     #[test]
