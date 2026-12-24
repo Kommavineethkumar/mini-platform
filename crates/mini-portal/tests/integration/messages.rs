@@ -572,6 +572,12 @@ fn whoever_may_change_who_is_in_a_channel_renames_it_for_everyone() {
     assert!(![&c.priya, &c.lena, &c.outsider].iter().any(|t| rename(t, "Mine").1.to_string().contains("Posters")));
     p.ok(rename(&c.w.op, old.as_str().unwrap()));
     assert_eq!(title(&c.priya), old);
+    // Taken out of it, not even the person who started it.
+    let rahul = p.ok(p.get("/me", &c.rahul))["user"]["id"].as_str().unwrap().to_string();
+    let members = |v: Value| p.ok(p.post(&format!("{at}/members"), &c.w.op, v));
+    members(json!({"remove": [format!("user:{rahul}")]}));
+    assert_eq!(code(&rename(&c.rahul, "Mine")), (403, Some("not_a_member")));
+    members(json!({"add": [format!("user:{rahul}")]}));
 
     // A name is a name.
     assert_eq!((rename(&c.rahul, "  ").0, rename(&c.rahul, &"n".repeat(201)).0), (400, 400));

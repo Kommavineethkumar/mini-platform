@@ -28,6 +28,20 @@ describe("what is let into the room", () => {
   });
 });
 
+describe("when it was last planned", () => {
+  const dish = entry(teamDishKey("a1"), shared()), lately = (...days: Dinner[]): string => row([dish], days).lately;
+  it("is the last day that is over, also under the same name from someone's own cookbook", () => {
+    expect(lately()).toBe("");
+    expect(lately(planned("2026-12-19"), planned("2026-12-23"), planned("2026-12-12"))).toBe("Last planned yesterday");
+    expect(lately({ ...planned("2026-12-19"), from: "d_9", name: "dal " })).toBe("Last planned Saturday 19 December");
+    expect(lately({ ...planned("2026-12-19", "a2"), name: "Soup" })).toBe("");
+  });
+  it("is not said of a dish that is coming", () => {
+    expect(lately(planned("2026-12-19"), planned(TODAY))).toBe("");
+    expect(lately(planned("2026-12-19"), { ...planned("2026-12-26"), from: undefined })).toBe("");
+  });
+});
+
 describe("who would like it", () => {
   const dish = entry(teamDishKey("a1"), shared());
   it("counts only a person's own word", () => {
