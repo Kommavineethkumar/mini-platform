@@ -128,6 +128,23 @@ describe("two people and one app", () => {
     expect(kim.bar()).not.toContain("new change");
   }, 15_000);
 
+  it("a task a teammate puts one's name on stands first, and says so before the list is opened", async () => {
+    const tables = TABLES.replace('"stage":', '"owner":"text","stage":');
+    const o = office(draft(html(tables, `${SCRIPT}\nwindow.give = (name, owner) => deals.add({ name, owner });`))), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(sam, "Kim has it open too.");
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.values()])).toContain('"visit"'), { timeout: 6000 });
+    const { give } = sam.win as unknown as { give(name: string, owner: string): void };
+    const names = (kim.win as unknown as { people(): { name: string; me: boolean }[] }).people();
+    give("Call Acme", names.find((p) => p.me)?.name ?? ""); await says(kim, "1 new change, with your name");
+    give("Print it", "Sam"); await says(kim, "2 new changes, 1 with your name");
+    kim.press("2 new changes, 1 with your name");
+    await says(kim, "Sam added Call AcmeOwner: you");
+    expect(kim.bar().indexOf("Call Acme")).toBeLessThan(kim.bar().indexOf("Print it"));
+  }, 15_000);
+
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {
     const o = office(draft()), sam = o.person("Sam");
     await says(sam, "Only you");

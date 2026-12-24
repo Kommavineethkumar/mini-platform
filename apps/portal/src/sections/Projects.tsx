@@ -252,7 +252,7 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
-          <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
+          <span class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
           <span class="muted portal-parts">
             {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && `Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}`, row.leadName && `Lead ${row.leadName}`]

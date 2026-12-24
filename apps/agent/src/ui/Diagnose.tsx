@@ -1,7 +1,7 @@
 // "What went wrong?" (controllerDiagnose.ts): one sheet with one thing to press at a time. First what is sent and what it costs
 // (and the switch, while it is off), then the answer in three plain lines. What to do next is the person's: a message for the
 // message box, or a change that opens in the bot's settings unsaved.
-import { Button, LinkButton, Select, Sheet, Spinner, textPx } from "@mini/kit";
+import { Button, LinkButton, Select, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { costPhrase, dropText, noModelWords } from "./backgroundWords";
@@ -19,13 +19,13 @@ const box = { margin: 0, padding: "var(--sp-2)", borderRadius: "var(--r-md)", ba
 function Block({ label, text, small }: { label: string; text: string; small?: boolean }) {
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
-    <section aria-label={label} tabIndex={0} style={{ ...box, maxHeight: "16em", overflow: "auto", fontSize: small ? textPx(11.5) : undefined, fontFamily: small ? "var(--mono)" : undefined }}>{text}</section>
+    <section aria-label={label} tabIndex={0} style={{ ...box, maxHeight: "16em", overflow: "auto", fontSize: small ? "var(--fs-meta)" : undefined, fontFamily: small ? "var(--mono)" : undefined }}>{text}</section>
   );
 }
 
 const Part = ({ title, children }: { title: string; children: ComponentChildren }) => (
   <section style={stack("var(--sp-1)")}>
-    <h3 style={{ margin: 0, fontSize: "inherit", fontWeight: 600 }}>{title}</h3>
+    <h3 style={{ margin: 0, fontSize: "inherit", fontWeight: "var(--fw-semibold)" }}>{title}</h3>
     {children}
   </section>
 );
@@ -115,7 +115,7 @@ function Answer({ c, s, d, composer }: { c: Controller; s: UiState; d: DiagnoseS
         </Part>
       )}
       {d.unfit && <div class="muted">{UNFIT_WORDS[d.unfit](!!d.bot)}</div>}
-      <div class="muted" style={{ fontSize: textPx(11.5) }}>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>
         Answered by {d.answeredBy}{d.answeredUsd === undefined ? "" : ` for ${costPhrase(d.answeredUsd)}`}, from the summary alone. It can be wrong.{" "}
         <LinkButton tone="muted" onClick={() => c.diagnoseAct((x) => x.again())}>Ask again</LinkButton>
       </div>
