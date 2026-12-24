@@ -41,7 +41,7 @@ vi.mock("./host", async (orig) => {
     mail: { inbox: async () => [] }, at: () => messages,
   };
   return { ...(await orig<typeof import("./host")>()), appsAt: async () => [],
-    mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: (type: string, f: (e: unknown) => void) => { (world.on[type] ??= []).push(f); return () => { world.on[type] = (world.on[type] ?? []).filter((x) => x !== f); }; }, shared: { openItem: () => true }, ui: { openView() {} } } };
+    mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: (type: string, f: (e: unknown) => void) => { world.on[type] = [...(world.on[type] ?? []), f]; return () => { world.on[type] = (world.on[type] ?? []).filter((x) => x !== f); }; }, shared: { openItem: () => true }, ui: { openView() {} } } };
 });
 
 const root = document.createElement("div");
