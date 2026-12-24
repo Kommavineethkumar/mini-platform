@@ -1537,8 +1537,9 @@ export function MenuItem<N extends string>({ icon, children, shortcut, onClick, 
   // then (cutTip.ts): the system draws it over the row below, and on Linux that row took no press while it was there.
   const tip = longTip(plainLabel(children)) ? "" : undefined;
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
-  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
-  const stack = typeof sub === "string" && sub.length > 24;
+  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it. So does
+  // a few words that would not fit beside a long title: they broke in the middle.
+  const stack = typeof sub === "string" && (sub.length > 24 || (sub.length > 12 && (plainLabel(children) ?? "").length + sub.length > 36));
   return (
     <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
