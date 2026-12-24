@@ -780,6 +780,13 @@
       "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
     },
     {
+      "id": "host.process",
+      "commands": ["prettier", "biome", "dprint", "deno", "rustfmt", "gofmt", "goimports", "ruff", "black", "clang-format", "shfmt", "stylua", "terraform", "tofu", "tsc", "vue-tsc", "eslint", "mypy", "pyright", "cargo", "go", "shellcheck"],
+      "roots": ["${workspace}"],
+      "projectPrograms": true,
+      "reason": "Lay out the file you are in with the formatter your project uses, and check it with the project's own type checker and linters, after you have said yes to them in that project"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Find in files, rename and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
@@ -939,6 +946,20 @@
       "type": "boolean",
       "title": "Labs: Run and fix",
       "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. It runs in Terminal, in a tab named after it. When it fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFormat",
+      "type": "boolean",
+      "title": "Labs: Tidy a file the way your project does",
+      "description": "Shift+Alt+F lays the file out with the formatter your project names in its own files, such as Prettier, rustfmt or Black, as one Undo step with your caret where it was. The status bar says which one, and there you can tick Format when I save. The first time in a project you are asked, with the exact command, and you can take your answer back. Nothing is installed for you. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCheck",
+      "type": "boolean",
+      "title": "Labs: Check as I write",
+      "description": "The project's own checkers look at your code while you write: TypeScript, ESLint, Biome, Ruff, mypy, Pyright, Rust, Go vet and ShellCheck, each where the project's files name it. What they find is marked in the text and counted once in the status bar, F8 goes from one to the next, and what a checker can repair has a button. The first time in a project you are asked, with the exact commands. Nothing is installed for you. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -160,7 +160,14 @@ try {
     await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
     await frame.waitForSelector('.mini-banner-text[aria-live="assertive"]:has-text("changed on disk")');
     assert.match(await text(frame), /mine/);
-    await frame.click('button:has-text("Keep mine")');
+    // Three ways on, and Ctrl+S is none of them: the version on the disk stays until the person chooses.
+    for (const name of ["Compare versions", "Save a copy"]) assert.equal(await frame.getByRole("button", { name, exact: true }).count(), 1, name);
+    await frame.click(".cm-content");
+    await page.keyboard.press("Control+s");
+    await page.waitForTimeout(300);
+    assert.equal(readFileSync(join(ws, "src/main.rs"), "utf8"), "fn main() {}\n");
+    await frame.click('button:has-text("Discard draft and load disk version")');
+    await frame.waitForFunction(() => document.querySelector(".cm-content")?.textContent === "fn main() {}");
   });
 
   await check("headless actions: read, write, and open-in-view", async () => {

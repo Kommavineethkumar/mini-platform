@@ -9,8 +9,9 @@ export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./chang
 export { colored, nameSpan, namesCardUp, namesIn, showNamesCard, treeOf } from "./names/namesField";
 export { goToProblem, openProblem, problemsNow, showProblems } from "./problems/problemsField";
 export { openRunError, putCardsAway, runNow, showRun } from "./run/runField";
-export { goToRunError, runPlace, runShown, showRunErrors } from "./runerrors/runErrorsField";
+export { goToRunError, runErrorsNow, runPlace, runShown, showRunErrors } from "./runerrors/runErrorsField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
+export { layOut } from "./projectformat/apply";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
 export { toggleLink, toggleMark } from "./textMarks";
 export { defaultIndent, detectIndent } from "./indent/detect";

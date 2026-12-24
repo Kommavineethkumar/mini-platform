@@ -18,6 +18,8 @@ pub struct FakeEnv {
     pub kv: Mutex<HashMap<String, BTreeMap<String, Value>>>,
     pub secrets: Mutex<HashMap<(String, String), String>>,
     pub cap_calls: Mutex<Vec<CapRecord>>,
+    /// The folders programs are looked for in, when a test names them.
+    pub path: Mutex<Option<std::ffi::OsString>>,
     /// Own-network addresses the person says yes to, and every one they were asked about.
     pub local_yes: Mutex<Vec<(String, u16)>>,
     pub local_asked: Mutex<Vec<LocalReach>>,
@@ -38,6 +40,7 @@ impl FakeEnv {
             kv: Mutex::default(),
             secrets: Mutex::default(),
             cap_calls: Mutex::default(),
+            path: Mutex::default(),
             local_yes: Mutex::default(),
             local_asked: Mutex::default(),
             lends: Mutex::default(),
@@ -58,6 +61,7 @@ impl FakeEnv {
             kv: Mutex::default(),
             secrets: Mutex::default(),
             cap_calls: Mutex::default(),
+            path: Mutex::default(),
             local_yes: Mutex::default(),
             local_asked: Mutex::default(),
             lends: Mutex::default(),
@@ -106,6 +110,9 @@ impl HostEnv for FakeEnv {
     }
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         *self.personal_unbound.lock().unwrap()
+    }
+    fn program_path(&self) -> Option<std::ffi::OsString> {
+        self.path.lock().unwrap().clone()
     }
     fn downloads_dir(&self) -> Option<PathBuf> {
         self.downloads.lock().unwrap().clone()

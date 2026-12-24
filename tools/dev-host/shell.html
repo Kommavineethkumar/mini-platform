@@ -29,10 +29,11 @@ document.body.classList.toggle("dark", theme === "dark");
   const apps = await (await fetch("/api/v1/apps", { headers: { Authorization: "Bearer " + shellToken } })).json();
   const app = apps.find((a) => a.id === appId);
   if (!app) { log("unknown app", appId, apps.map((a) => a.id)); return; }
+  const instance = q.get("instance") || "i1";
   const { token } = await (await fetch(`/api/v1/apps/${appId}/token`, { method: "POST", headers: { Authorization: "Bearer " + shellToken } })).json();
   // The page at / shows an app as a person would find it: its settings start at their defaults.
   const saved = bare ? { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...(await (await fetch(`/api/v1/apps/${appId}/settings`, { headers: { Authorization: `Bearer ${shellToken}` } })).json()) } : {};
-  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance: "i1", slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, sidebarVisible: false, theme, settings: saved });
+  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance, slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, sidebarVisible: false, theme, settings: saved });
   window.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow || !e.data || e.data.mini !== 1) return;
     const m = e.data; window.__shell.messages.push(m);
@@ -49,6 +50,6 @@ document.body.classList.toggle("dark", theme === "dark");
   window.__shell.send = (m) => frame.contentWindow.postMessage({ mini: 1, ...m }, "*");
   const ws = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/events?token=" + shellToken);
   ws.onmessage = (e) => { const ev = JSON.parse(e.data); if ((ev.type === "__command" || ev.type === "action.ui_invoke") && ev.appId === appId) frame.contentWindow.postMessage({ mini: 1, type: "command", name: ev.name ?? ev.action, args: ev.args ?? ev.input, actor: ev.actor, context: ev.context, id: "c" + Math.random().toString(36).slice(2), invocation: ev.invocation }, "*"); /* __command: the dev host; action.ui_invoke: the Rust host */ else if (ev.type === "view.open") { window.__shell.opened = ev; log("view.open", ev); } };
-  frame.src = `/apps/${app.id}/${app.version}/ui/index.html?view=${view}&instance=i1`;
+  frame.src = `/apps/${app.id}/${app.version}/ui/index.html?view=${view}&instance=${instance}`;
 })();
 </script></body></html>

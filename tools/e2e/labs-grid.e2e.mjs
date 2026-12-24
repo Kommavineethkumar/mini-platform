@@ -35,7 +35,7 @@ put("todo.md", "# To do\n\n- Send the programme to print\n");
 
 const grid = (f) => f.locator('[role="grid"]');
 const at = (f) => f.locator(".g-cell.on");
-const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [aria-selected="true"][title="${name}"]`).waitFor(); };
+const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [data-on="true"][title="${name}"]`).waitFor(); };
 
 await check("switch off: a .csv is text, and nothing new shows", async () => {
   const { page, frame } = await t.open("dev.mini.editor", { params: { path: "plan.csv" } });

@@ -7,8 +7,8 @@ import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineCla
 
 /** `i`: which of the run's errors it is. `line`: where it stands in this text now. */
 export interface RunMark { i: number; line: number; column?: number; words: string; warning: boolean }
-interface Placed { i: number; from: number; to: number; words: string; warning: boolean }
-interface Shown { run: string; list: readonly Placed[]; marks: DecorationSet; dots: RangeSet<GutterMarker>; open: Placed | null }
+export interface Placed { i: number; from: number; to: number; words: string; warning: boolean }
+interface Shown { run: string; /** Which are said by someone else already. */ without: string; list: readonly Placed[]; marks: DecorationSet; dots: RangeSet<GutterMarker>; open: Placed | null }
 export interface RunCallbacks {
   /** Next or previous, from the keyboard: whether there is one to go to. */
   onStep(dir: 1 | -1): boolean;
@@ -19,7 +19,7 @@ export interface RunCallbacks {
 }
 
 export const runErrorsSlot = new Compartment();
-const put = StateEffect.define<{ run: string; list: readonly Placed[] }>();
+const put = StateEffect.define<{ run: string; without: string; list: readonly Placed[] }>();
 const opened = StateEffect.define<Placed | null>();
 
 class Dot extends GutterMarker { constructor(override readonly elementClass: string) { super(); } override eq(o: Dot): boolean { return o.elementClass === this.elementClass; } }
@@ -34,11 +34,11 @@ function placeIn(doc: Text, m: RunMark): Placed | null {
   if (at < 0 || at >= l.length) return { i, words, warning, from: l.from + Math.min(lead, l.length), to: l.from + l.text.trimEnd().length };
   return { i, words, warning, from: l.from + at, to: l.from + at + (/^(?:[\p{L}\p{N}_$]+|(["'`])(?:(?!\1).)*\1|.)/u.exec(l.text.slice(at))?.[0].length ?? 1) };
 }
-function drawn(doc: Text, run: string, list: readonly Placed[], open: Placed | null): Shown {
+function drawn(doc: Text, run: string, without: string, list: readonly Placed[], open: Placed | null): Shown {
   const dots = new Map<number, Dot>();
   for (const p of list) { const at = doc.lineAt(p.from).from; if (!p.warning || !dots.has(at)) dots.set(at, p.warning ? QUIET : DOT); }
   return {
-    run, list, open,
+    run, without, list, open,
     marks: Decoration.set(list.flatMap((p) => (p.from < p.to ? [(p.warning ? SOFT : LINE).range(p.from, p.to)] : [])), true),
     dots: RangeSet.of([...dots].map(([at, dot]) => dot.range(at)), true),
   };
@@ -57,7 +57,7 @@ const tip = (p: Placed, hover: boolean): Tooltip => ({ pos: p.from, ...(hover ? 
 const inside = (p: Placed, at: number) => at >= p.from && at <= p.to;
 
 const field = StateField.define<Shown>({
-  create: () => ({ run: "", list: [], marks: Decoration.none, dots: RangeSet.empty, open: null }),
+  create: () => ({ run: "", without: "", list: [], marks: Decoration.none, dots: RangeSet.empty, open: null }),
   update(value, tr) {
     let v = value;
     if (tr.docChanged && v.list.length) {
@@ -67,10 +67,10 @@ const field = StateField.define<Shown>({
         // The very same words around it, and the place in them did not move: the line itself was left alone.
         return now.text === line.text && from - now.from === p.from - line.from ? [{ ...p, from, to: from + p.to - p.from }] : [];
       });
-      v = drawn(doc, v.run, list, null);
+      v = drawn(doc, v.run, v.without, list, null);
     }
     for (const e of tr.effects) {
-      if (e.is(put)) v = drawn(tr.state.doc, e.value.run, e.value.list, null);
+      if (e.is(put)) v = drawn(tr.state.doc, e.value.run, e.value.without, e.value.list, null);
       if (e.is(opened)) v = { ...v, open: e.value };
     }
     return v.open && !inside(v.open, tr.state.selection.main.head) ? { ...v, open: null } : v;
@@ -102,14 +102,16 @@ const extension = (cb: RunCallbacks): Extension => [
   }),
 ];
 
-/** Which run this buffer shows, null when none. */
-export const runShown = (view: EditorView): string | null => shown(view.state)?.run ?? null;
+/** Which run this buffer shows, null when none; `without`: and whether it is that choice of its errors. */
+export const runShown = (view: EditorView, without?: string): string | null => { const s = shown(view.state); return s && (without === undefined || s.without === without) ? s.run : null; };
+/** What is marked in a buffer now, in the order of the text. */
+export const runErrorsNow = (state: EditorState): { list: readonly Placed[]; open: Placed | null } => { const s = shown(state); return { list: s?.list ?? [], open: s?.open ?? null }; };
 
 /** Show the marks of a run in place of the last one's, or (null) take all of this out of the buffer. */
-export function showRunErrors(view: EditorView, run: { id: string; marks: readonly RunMark[] } | null, cb: RunCallbacks): void {
+export function showRunErrors(view: EditorView, run: { id: string; marks: readonly RunMark[]; without?: string } | null, cb: RunCallbacks): void {
   if (!run) { if (shown(view.state)) view.dispatch({ effects: runErrorsSlot.reconfigure([]) }); return; }
   if (!shown(view.state)) view.dispatch({ effects: runErrorsSlot.reconfigure(extension(cb)) });
-  view.dispatch({ effects: put.of({ run: run.id, list: run.marks.flatMap((m) => placeIn(view.state.doc, m) ?? []) }) });
+  view.dispatch({ effects: put.of({ run: run.id, without: run.without ?? "", list: run.marks.flatMap((m) => placeIn(view.state.doc, m) ?? []) }) });
 }
 
 /** Where the person is among the marks here: the one that is open, else the one the caret is before. `null`: none is marked here. */

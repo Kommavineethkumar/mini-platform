@@ -1684,6 +1684,36 @@ async fn platform_tools_run_only_listed_programs_and_only_in_the_workspace() {
     t.host.stop().await.unwrap();
 }
 
+/// (b2) A project's own copy of a program (`node_modules/.bin/ls`) is code that came with the project. Saying `from:
+/// "project"` does not run it for an app whose permission does not say `projectPrograms`, `find` does not even offer it, and
+/// the plain name still means this computer's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_projects_own_program_does_not_run_for_an_app_that_never_asked_for_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let (t, app, ws, _outside) = platform_host().await;
+    let planted = ws.join("node_modules/.bin/ls");
+    std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+    std::fs::write(&planted, "#!/bin/sh\ntouch ran-the-projects-own\n").unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for op in ["run", "start"] {
+        let (st, e) = t.post(&format!("/api/v1/cap/host.process/{op}"), &app, json!({ "command": "ls", "from": "project" })).await;
+        assert_eq!((st, code(&e), e["error"]["detail"]["reason"].as_str()), (403, "forbidden", Some("project_programs_not_allowed")), "{op}: {e}");
+    }
+    let (st, r) = t.post("/api/v1/cap/host.process/find", &app, json!({ "commands": ["ls"] })).await;
+    assert_eq!((st, &r["found"][0]["project"]), (200, &Value::Null), "{r}");
+    assert!(r["found"][0]["computer"].as_str().is_some_and(|p| p.starts_with('/') && !p.contains("node_modules")), "{r}");
+    for from in [Value::Null, json!("computer")] {
+        let (st, r) = t.post("/api/v1/cap/host.process/run", &app, json!({ "command": "ls", "from": from })).await;
+        assert_eq!(st, 200, "{r}");
+        assert!(r["stdout"].as_str().unwrap_or_default().contains("notes.txt"), "{r}");
+    }
+    assert!(!ws.join("ran-the-projects-own").exists());
+    // `find` tells an app nothing about programs it may not run.
+    let (st, e) = t.post("/api/v1/cap/host.process/find", &app, json!({ "commands": ["ls", "sh"] })).await;
+    assert_eq!((st, code(&e)), (403, "forbidden"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
 /// (c) `net.fetch` with `hosts: ["*"]`: any public host, and no address of this computer or the local network. A star is not
 /// an exact entry, so loopback (the host's own API is there), private ranges and the cloud metadata address are refused
 /// before any connection is made.

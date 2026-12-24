@@ -105,7 +105,7 @@ it("reads a picture once, drops a late answer, and does not read one that is too
   expect(made).toHaveLength(1);
 
   await press(row("big.jpg"));
-  await vi.waitFor(() => expect(root.textContent).toContain("It is 11.0 MB, and Files can show pictures up to 10 MB."));
+  await vi.waitFor(() => expect(root.textContent).toContain("It is 11.0 MB, and Mini can show pictures up to 10 MB."));
   expect(h.read).toHaveBeenCalledTimes(2);
   h.read.mockImplementationOnce(async () => { h.workspace = "two"; return btoa("other"); });
   await press(row("a.png"));

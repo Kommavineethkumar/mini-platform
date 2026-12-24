@@ -26,7 +26,7 @@ export function usePicture(path: string | null, size?: number, { small = false, 
         url = URL.createObjectURL(blob);
         setState({ kind: "ready", url, measured: read.measured });
       } catch (e) {
-        if (live) setState({ kind: "failed", message: e instanceof PictureProblem ? e.message : "Files could not show it.", retry: e instanceof PictureProblem && e.retry });
+        if (live) setState({ kind: "failed", message: e instanceof PictureProblem ? e.message : "It could not be shown.", retry: e instanceof PictureProblem && e.retry });
       }
     };
     const takeBack = small ? pictureQueue.add(run) : undefined;

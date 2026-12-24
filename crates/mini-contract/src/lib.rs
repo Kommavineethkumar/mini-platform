@@ -1878,6 +1878,11 @@ pub trait HostEnv: Send + Sync {
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         false
     }
+    /// The folders programs are looked for in, as a `PATH`: the host's own and what the person's login shell adds, which a
+    /// window started from the desktop never sees. `None` when the host knows no better than its own environment.
+    fn program_path(&self) -> Option<std::ffi::OsString> {
+        None
+    }
     /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
     fn downloads_dir(&self) -> Option<PathBuf> {
         None

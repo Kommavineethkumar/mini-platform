@@ -4,7 +4,7 @@ import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { fileRequest } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
@@ -28,7 +28,7 @@ import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { isFullPath } from "@mini/kit/src/workspacePath";
 import { fileToOpen, openPath } from "./openPath";
-import { type Lang, MAX_OPEN_BYTES, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relPath, toHostPath, wrapsLines, langNamed } from "./paths";
+import { type Lang, MAX_OPEN_BYTES, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, pictureKind, relPath, toHostPath, wrapsLines, langNamed } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
@@ -95,6 +95,9 @@ import { useBeside } from "./beside/useBeside";
 import { FileMenu, useFileMenu } from "./twofiles/FileMenu";
 import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
+import { useAllProblems } from "./problems/useAll";
+import { ProblemsItem } from "./checks/ProblemsItem";
+import { useChecks } from "./checks/useChecks";
 import { useProblems } from "./problems/useProblems";
 import { useScripts } from "./scripts/useScripts";
 import { LastRunStatus } from "./runerrors/LastRunStatus";
@@ -115,6 +118,10 @@ import { useIndent } from "./indent/useIndent";
 import { BranchCount } from "./commit/BranchCount";
 import { type CommitView, useCommit } from "./commit/useCommit";
 import { RunStatus } from "./run/RunStatus";
+import { type Ending, endingOf } from "./show/endings";
+import { MAX_READ_BYTES, tooLargeNote } from "./show/large";
+import { FormatItem } from "./projectformat/FormatItem";
+import { useFormat, type Format } from "./projectformat/useFormat";
 import { type Run, useRun } from "./run/useRun";
 import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
 import { useNames } from "./names/useNames";
@@ -123,6 +130,10 @@ import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
+/** A picture, an SVG under Preview, and a text too large to edit (./show): each loads with the first one opened. */
+const LazyPicture = lazyModule(() => import("./show/Picture").then((m) => m.Picture));
+const LazySvgPreview = lazyModule(() => import("./show/Picture").then((m) => m.SvgPreview));
+const LazyLargeFile = lazyModule(() => import("./show/LargeFile").then((m) => m.LargeFile));
 const LazyPlacesPanel = lazyModule(() => import("./pasted/PlacesPanel").then((m) => m.PlacesPanel));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 /** Changes since your last commit (Labs, ./gitchanges): the panel, and the file against that commit under Diff. */
@@ -222,7 +233,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** In bytes, for a file that is shown and not edited. */ size?: number; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -363,8 +374,11 @@ export function App() {
   const states = useRef(new Map<string, EditorState>());
   const saved = useRef(new Map<string, Text>());
   /** Files whose lines end the Windows way (CRLF): a save keeps that, and the status bar's language says it on Windows. */
-  const crlf = useRef(new Set<string>());
-  const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
+  /** How each open file ends its lines on the disk; the document holds only "\n" (./show/endings). */
+  const endings = useRef(new Map<string, Ending>());
+  const noteEnding = (path: string, disk: string) => { endings.current.set(path, endingOf(disk)); };
+  /** The ending to write one file with, chosen in the menu behind its language. */
+  const endWith = useRef<{ path: string; eol: "\n" | "\r\n" } | null>(null);
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   /** The file or folder being renamed (RenameDialog.tsx), whether Files is still at it, and the last rename, for Undo. */
   const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean } | null>(null);
@@ -383,7 +397,9 @@ export function App() {
   useEffect(() => { const t = tabsRef.current.find((x) => x.path === active); if (logs.lab && t) logs.look(t, () => (t.kind === "text" ? saved.current.get(t.path)?.sliceString(0, 40_001) ?? "" : null)); }, [logs.lab, active, tabs.length]);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
   const conflictsRef = useRef<{ edited(): void }>();
-  const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
+  /** Check as I write (Labs, ./checks): the project's own type checker and linters, asked about once. */
+  const checks = useChecks({ view, front: activeRef, tabs: tabsRef, states, saved, crlf: (p) => { const e = endings.current.get(p); return !!e && e.crlf > 0 && !e.lf; }, taken: () => folderTaken() }, tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable)?.path ?? null, rev);
+  const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name, checks);
   /** See how code is nested (Labs, ./guides): lines down each step, the names around, stray white space. */
   useGuides(view, activeRef, active);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
@@ -520,6 +536,7 @@ export function App() {
       beside.edited();
       two.edited();
       problems.edited();
+      checks.edited();
       conflictsRef.current?.edited();
     },
     onSelection: (v: EditorView) => {
@@ -778,13 +795,14 @@ export function App() {
     checkContext();
     if (st.exists === false) return unavailable(null, new Error(`${path} does not exist.`));
     if (st.kind === "dir") return unavailable(null, new Error(`${path} is a folder.`));
-    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+    if (pictureKind(name)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", size: st.size });
+    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", size: st.size, ...(st.size > MAX_READ_BYTES ? { note: tooLargeNote(st.size) } : {}) });
     // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
     let text: string | null;
     try { text = await fsx.read(path); } catch (e) { if (!isNotText(e)) return unavailable(null, e); text = null; }
     checkContext();
     if (tabsRef.current.some((t) => t.path === path)) return null; // opened twice at once
-    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", size: st.size, note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
@@ -821,6 +839,9 @@ export function App() {
       setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
     }
   }, [loadDir]);
+
+  // The tree keeps step with the file in front, however it came there: a tab, Quick open, a sidebar row. A folder the person closes stays closed until then.
+  useEffect(() => { if (active && !active.startsWith("draft:")) revealInTree(active); }, [active, revealInTree]);
 
   // The welcome screen offers the last files opened here, read again whenever it comes back (no tab open, folder listed).
   const storageTaken = taken.includes(STORAGE_CAP), rootEntries = dirs[""]?.entries;
@@ -968,18 +989,23 @@ export function App() {
   /**
    * Format document (More, Alt+Shift+F): lay the file in front out again (format.ts; JSON only), as one undo step. Text
    * that does not parse is not touched: the notice says why, with the line. Nothing is written to disk; the person saves.
+   * With "Tidy a file the way your project does" on (Labs, ./projectformat), the project's own formatter comes first.
    */
-  const formatDocument = () => {
+  const projectFormat = useRef<Format>();
+  const formatDocument = () => { if (!projectFormat.current?.on) formatOwn(); else if (modeRef.current === "edit") projectFormat.current.now(); };
+  /** Mini's own layout; false when this is a kind of file it has none for (`quiet`: without saying so). */
+  const formatOwn = (quiet = false): boolean => {
     const p = activeRef.current, v = view.current, core = loadedEditorCore();
     const t = tabsRef.current.find((x) => x.path === p);
-    if (!p || !v || !core || !t || t.kind !== "text" || modeRef.current !== "edit") return;
-    if (!canFormat(t.lang)) { mini.ui.toast(FORMAT_JSON_ONLY); return; }
+    if (!p || !v || !core || !t || t.kind !== "text" || modeRef.current !== "edit") return false;
+    if (!canFormat(t.lang)) { if (!quiet) mini.ui.toast(FORMAT_JSON_ONLY); return false; }
     const r = formatText(v.state.doc.toString(), t.lang);
-    if (!r.ok) { setError(`Could not format ${t.name}. ${r.reason} Nothing was changed.`); return; }
+    if (!r.ok) { setError(`Could not format ${t.name}. ${r.reason} Nothing was changed.`); return true; }
     setError(null);
-    if (!r.changed) { mini.ui.toast(`${t.name} is already formatted`); return; }
+    if (!r.changed) { mini.ui.toast(`${t.name} is already formatted`); return true; }
     core.replaceDocOnce(v, r.text);
     mini.ui.toast(`Formatted ${t.name}`);
+    return true;
   };
 
   const openMore = (at: { x: number; y: number }) => {
@@ -1029,11 +1055,14 @@ export function App() {
     const auto = autoPath !== undefined;
     if (!auto) gridLink.commit();
     const p = auto ? autoPath : activeRef.current, v = view.current;
+    // "Format when I save" (Labs, ./projectformat): waits a moment at most, and then the file is saved as it was written.
+    const seqBefore = contextSeq.current, tidied = !auto && p ? projectFormat.current?.beforeSave(p) ?? null : null, asWritten = tidied && await tidied;
+    if (tidied && !live(seqBefore)) return false;
     // An edited file is first made what its project asks for (./indent): spaces at line ends, a last line that ends.
     if (p && isEdited(p) && !folderTaken() && !tabsRef.current.find((x) => x.path === p)?.external) indents.now()?.tidy(p, auto);
     const t = tabsRef.current.find((x) => x.path === p);
     // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
-    const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
+    const doc = auto || tidied ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
     if (!p || !t || t.kind !== "text" || !doc) return false;
     // A write under the old name while Files renames the file would make a second one.
     if (renameBusy.current) { if (!auto) mini.ui.toast("Wait for the rename to finish, then save"); return false; }
@@ -1074,7 +1103,8 @@ export function App() {
         if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
         wrote = true;
         // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.
-        const out = labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : endingsForSave(disk, doc.toString(), indents.now()?.eol(p));
+        const all = endWith.current?.path === p ? endWith.current.eol : null;
+        const out = all ? doc.toString().replaceAll("\n", all) : labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : endingsForSave(disk, doc.toString(), indents.now()?.eol(p));
         await fsx.write(p, out);
         noteEnding(p, out);
         if (t.name === ".editorconfig") indents.now()?.check();
@@ -1089,7 +1119,7 @@ export function App() {
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
         setRev((r) => r + 1);
         autoFailed.current.delete(p);
-        if (!auto) mini.ui.toast(`Saved ${t.name}`);
+        if (!auto) mini.ui.toast(asWritten ? `Saved ${t.name} as written. ${asWritten}` : `Saved ${t.name}`);
         if (!asked) runSaved.current();
         if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
@@ -1119,6 +1149,13 @@ export function App() {
     }
   }, [patchTab, saver]);
 
+  /** Write the file in front with one kind of line ending: it is a Save, since the text here does not hold them. */
+  const saveEndings = async (path: string, eol: "\n" | "\r\n") => {
+    if (activeRef.current !== path) return;
+    endWith.current = { path, eol };
+    try { await save(); } finally { if (endWith.current?.path === path) endWith.current = null; }
+  };
+
   const doClose = useCallback((path: string): ClosedFile | undefined => {
     const list = tabsRef.current; const i = list.findIndex((t) => t.path === path), t = list[i];
     if (!t) return undefined;
@@ -1133,7 +1170,7 @@ export function App() {
     const next = list.filter((t) => t.path !== path);
     states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
-    autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path); outline.forget(path); logs.forget(path);
+    autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path); outline.forget(path); logs.forget(path); checks.forget(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
@@ -1250,13 +1287,15 @@ export function App() {
     two.check();
     indents.now()?.check();
     return flights.run("external", async () => {
-      const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
+      // A picture is drawn again when it changed; a large text is read again only when asked, since a log may grow all the time.
+      const targets = tabsRef.current.filter((t) => (t.kind === "text" && !t.draft) || (t.kind === "binary" && pictureKind(t.name)));
       await Promise.all(targets.map(async (t) => {
         try {
           const st = await fsx.stat(t.path);
           if (seq !== contextSeq.current) return;
           const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
           if (!now || st.exists === false || st.mtime === now.mtime) return; // deleted: the tab stays as it is
+          if (now.kind !== "text") { patchTab(now.path, { mtime: st.mtime, size: st.size }); return; }
           if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
@@ -1357,7 +1396,8 @@ export function App() {
       saver.discard(ws, t.path); store.created(ws, now.path);
       changes.renamed(t.path, now.path); grid.renamed(t.path, now.path); two.renamed(t.path, now.path);
       seamFollow.current.rename(t.path, now.path); fileRefs.current.rename(t.path, now.path);
-      if (crlf.current.delete(t.path)) crlf.current.add(now.path);
+      const ends = endings.current.get(t.path);
+      if (ends) { endings.current.delete(t.path); endings.current.set(now.path, ends); }
       if (autoFailed.current.delete(t.path)) autoFailed.current.add(now.path);
     });
     moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
@@ -2074,13 +2114,19 @@ export function App() {
   const run = useRun({
     view, front: activeRef, tabs: tabsRef, states, saved, shows: textShows, save: (path) => save(false, path, true), open: openFile, ask: (s) => { void askAbout("fix", s); },
     refusal: () => (noWorkspace ? "There is no workspace folder yet, so there is nothing to run." : folderTaken() ? "The Editor can't save or read this folder until access comes back, so nothing was run." : null),
+    others: checks,
   }, active, quick || find !== null || parts !== null);
   /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. With Run and fix on too, the run that finished last is the one shown. */
-  const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at) });
+  const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at), others: checks });
+  /** One list of problems, whoever found them (./problems/useAll.ts), while the checkers are in use. */
+  const everyProblem = useAllProblems({ view, front: activeRef, shows: textShows, open: openFile, first: () => conflicts.told.left > 0 }, checks, problems, run, runErrors);
   runSaved.current = run.saved;
+  /** Tidy a file the way your project does (Labs, ./projectformat): the formatter the project names, asked about once. */
+  const format = useFormat({ view, front: activeRef, tabs: tabsRef, states, taken: folderTaken, own: () => formatOwn(true), tell: setError }, frontFile, rev);
+  projectFormat.current = format;
   runCommand.current = run.pick;
   /** The places a pasted error or a selection in Terminal names (./pasted). */
-  const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
+  const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (everyProblem.on ? everyProblem.count() > 0 : problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
 
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, selectedRequest });
@@ -2512,12 +2558,16 @@ export function App() {
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
   const isMd = isText && isMarkdownPath(tab.name);
-  const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
+  const inFiles = tab && tab.kind !== "text" && <Button size="sm" kind="ghost" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>;
+  const isSvg = isText && /\.svg$/i.test(tab.name), picture = tab?.kind === "binary" && pictureKind(tab.name);
+  const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd && !isSvg ? "edit" : mode;
   /** A teammate's text (Labs, ./together) stays text: a table's cells do not know when typing is paused. */
   const gridTab = tab?.live ? undefined : tab;
   const shown: Shown = plain === "edit" && grid.shows(gridTab) ? "table" : plain === "edit" && outline.shows(tab) ? "outline" : plain === "edit" && logs.shows(tab) ? "log" : plain;
   if (shown === "table" || shown === "outline" || shown === "log") modeRef.current = shown;
   const showEditor = isText && shown === "edit";
+  /** The last run's errors are in the one list; how it goes on, and that it passed, is still its own to say. */
+  const runInList = everyProblem.on && runErrors.errors.length > 0 && !runErrors.run?.running;
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const pageCommands = usePageCommands(tab, isMd, neighbours);
   const { desk: comments, open: commentsOpen, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
@@ -2707,7 +2757,7 @@ export function App() {
   // on disk brought in, with a card or routing number masked (`diskShown`); the draft and the other lines are as written.
   const diskShownText = useMemo(() => (diskReview ? diskShown(diskReview.disk, diskReview.own) : ""), [diskReview]);
   const stats = diffStats(diffRows);
-  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
+  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd || isSvg ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
   const pickMode = (next: Shown | "both") => {
     gridLink.commit();
@@ -2879,8 +2929,10 @@ export function App() {
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onFile={followLink} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} block={pageCommands} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
-          {tab && tab.kind !== "text" && shown !== "log" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
-            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>} /></div>}
+          {tab && picture && <LazyPicture key={tab.path} path={tab.path} size={tab.size ?? 0} stamp={tab.mtime} action={inFiles} />}
+          {tab && tab.kind === "large" && !tab.note && shown !== "log" && <LazyLargeFile key={tab.path} path={tab.path} name={tab.name} size={tab.size ?? 0} action={inFiles} />}
+          {tab && tab.kind !== "text" && tab.note && !picture && shown !== "log" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "The Editor can't draw this kind of picture." : tab.note}
+            action={inFiles} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
@@ -2908,7 +2960,8 @@ export function App() {
           )}
 
           {tab && leftOff.about && !branchFiles.offer && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
-          {tab && shown === "preview" && (
+          {tab && shown === "preview" && isSvg && <LazySvgPreview key={tab.path} name={tab.name} text={bufferText} />}
+          {tab && shown === "preview" && !isSvg && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
                 {bufferText.trim() ? <div class="md" data-preview=""><LazyMarkdown text={bufferText} page={{ file: followLink, tick: tickTask, block: pageCommands }} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
@@ -2982,13 +3035,14 @@ export function App() {
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
           <BranchMenu work={branchFiles} beside={commits.on} />
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
-          <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} ending={endings.current.get(tab.path)} onEnding={(eol) => { void saveEndings(tab.path, eol); }} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<FormatItem format={format} checks={checks} onLine={(line) => activate(tab.path, { line })} /><ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} />{!everyProblem.on && <ProblemCount problems={problems} onGo={() => problems.step(1)} />}<ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} />{!everyProblem.on && <ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} />}</> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          <ProblemsItem all={everyProblem} checks={checks} problems={problems} runs={runErrors} format={format} shows={showEditor} />
+          {!runInList && <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />}
           <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
-          <RunStatus run={run} held={runErrors.shown} />
+          <RunStatus run={run} held={runErrors.shown && !runInList} counted={everyProblem.on} />
           {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
@@ -3020,7 +3074,7 @@ export function App() {
           <Rare n={13}>{commandHere && !commandHere.sure && tab && <MenuItem icon="term" sub={`${commandHere.command.length > 60 ? `${commandHere.command.slice(0, 59)}…` : commandHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); putSelected(tab, commandHere); }}>Put the selection in Terminal</MenuItem>}</Rare>
           <Rare n={9}>{partsLab && isText && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}</Rare>
           <Rare n={10}>{showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}</Rare>
-          <Rare n={11}>{showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}</Rare>
+          <Rare n={11}>{showEditor && (everyProblem.on ? everyProblem.count() > 0 : problems.on && problems.told.now().count > 0) && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); (everyProblem.on ? everyProblem : problems).step(1); }}>Next problem</MenuItem>}</Rare>
           <Rare n={8}>{names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}</Rare>
           <Rare n={5}>{lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}</Rare>
           {run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}

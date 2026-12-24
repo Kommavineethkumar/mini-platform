@@ -48,7 +48,7 @@ beforeEach(async () => {
     expect(root.querySelector('.tab[title="b.txt"]')).toBeTruthy();
     expect(root.querySelector('.trow[title="d1/x.txt"]')).toBeTruthy();
     expect(root.querySelector('.trow[title="d2/y.txt"]')).toBeTruthy();
-  });
+  }, { timeout: 5000 }); // the first one waits for the text editor itself to be read
   vi.clearAllMocks(); setupDisk();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });

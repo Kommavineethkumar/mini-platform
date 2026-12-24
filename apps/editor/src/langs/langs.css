@@ -9,4 +9,8 @@
 .lang-pick .lang-row .s { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .lang-pick .lang-row svg { flex: none; color: var(--muted); }
 .lang-pick .lang-none { margin: 0; padding: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+/* The file's lines, only when there is something to say of them. */
+.lang-pick .lang-file { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-1) var(--sp-05); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.lang-pick .lang-file p { margin: 0; line-height: 1.45; }
+.lang-pick .lang-file span { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 @media (forced-colors: active) { .lang-pick .lang-row[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }

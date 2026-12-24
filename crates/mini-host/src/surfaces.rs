@@ -401,6 +401,9 @@ impl HostEnv for NarrowedEnv {
     fn personal_workspace_unbound(&self, context: &Context) -> bool {
         self.inner.personal_workspace_unbound(context)
     }
+    fn program_path(&self) -> Option<std::ffi::OsString> {
+        self.inner.program_path()
+    }
     fn downloads_dir(&self) -> Option<std::path::PathBuf> {
         self.inner.downloads_dir()
     }

@@ -34,6 +34,8 @@ export interface RunParts {
   ask(about: CodeSelection): void;
   /** Why nothing runs here now (the folder was taken back, or there is none), or null. */
   refusal(): string | null;
+  /** The project's checkers (../checks), when they are in use: what they say too is marked once, and F8 walks through everything there (../problems/useAll.ts). */
+  others?: { on: boolean; covers(e: { command: string | null; since: number; path: string; line: number; words: string }): boolean; subscribe(fn: () => void): () => void };
 }
 /** Why a command cannot be run through Terminal, and whether Library is the place to put that right. */
 export interface NoTerminal { line: string; library: boolean }
@@ -122,8 +124,10 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
     const mark = () => {
       const p = now.current, core = loadedEditorCore(), v = p.view.current, path = p.front.current;
       if (!core || !v || !path) return;
-      const result = live.current ? deskRef.current?.state().result ?? null : null, errors = result?.found.files.find((f) => f.inside && f.path === path)?.errors;
-      core.showRun(v, result && errors ? { run: result.id, errors, ...(result.disk.get(path) ? { disk: result.disk.get(path) } : {}) } : null, { onShow: setSaid, onAsk: (e) => { void api.askFix(e); } });
+      const s = live.current ? deskRef.current?.state() : undefined, result = s?.result ?? null, all = result?.found.files.find((f) => f.inside && f.path === path)?.errors;
+      const twice = p.others?.on ? all?.filter((e) => p.others?.covers({ command: s?.what?.command ?? null, since: s?.startedAt ?? 0, path, line: e.line, words: e.message })) ?? [] : [];
+      const errors = twice.length ? all?.filter((e) => !twice.includes(e)) : all;
+      core.showRun(v, result && errors ? { run: result.id, errors, without: twice.map((e) => e.id).join(","), ...(result.disk.get(path) ? { disk: result.disk.get(path) } : {}) } : null, { onShow: setSaid, onAsk: (e) => { void api.askFix(e); } });
     };
 
     const load = (): Promise<Desk | null> => (loading.current ??= import("./desk").then(({ makeDesk }) => {
@@ -203,6 +207,8 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
   useEffect(() => { if (busy) setPicker(false); }, [busy]);
   // The file in front changed, or its text came to show: its marks come with it.
   useEffect(() => { make.mark(); }, [front, on, desk]);
+  const others = on && parts.others?.on ? parts.others : undefined;
+  useEffect(() => { if (!others) return; make.mark(); const off = others.subscribe(make.mark); return () => { off(); make.mark(); }; }, [others]);
 
   useEffect(() => {
     if (!on) return;
@@ -210,7 +216,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
     const key = (e: KeyboardEvent) => {
       if ((e.key !== "F8" && e.key !== "F9") || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
-      if (e.key === "F8" && !make.hasStops()) return; // the problems lab has the key to itself
+      if (e.key === "F8" && (now.current.others?.on || !make.hasStops())) return; // the problems lab has the key to itself
       e.preventDefault(); e.stopPropagation();
       if (e.key === "F8") make.step(e.shiftKey ? -1 : 1);
       else if (!e.repeat) { if (e.shiftKey) make.openPicker(); else make.again(); }

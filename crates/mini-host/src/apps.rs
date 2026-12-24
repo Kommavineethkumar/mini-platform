@@ -762,6 +762,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             }
         }
         "host.pty" => "Open terminals on this computer".into(),
+        "host.process" if c.constraints.get("projectPrograms").and_then(|v| v.as_bool()) == Some(true) => "Run programs on this computer, also the copies a project brings with it".into(),
         "host.process" => "Run programs on this computer".into(),
         "host.service" => {
             let cmds = c.constraints.get("commands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());

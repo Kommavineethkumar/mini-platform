@@ -12,6 +12,8 @@ export interface RunMarks {
   /** The run they come from: the same one is not laid out twice, so marks that moved with the text stay where they are. */
   run: number;
   errors: readonly RunError[];
+  /** Which of them are said by someone else already, by id: another choice of them is laid out anew. */
+  without?: string;
   /** The text the line numbers count in, when it is known; else they count in the text as it is now. */
   disk?: DiskText;
 }
@@ -22,10 +24,10 @@ export interface RunCallbacks {
 }
 /** An error and the words it is about, as they stand in the text now. */
 export interface Placed { error: RunError; from: number; to: number }
-interface Shown { run: number; list: readonly Placed[]; marks: DecorationSet; lines: RangeSet<GutterMarker>; /** The one whose words are open, by its id. */ open: number | null }
+interface Shown { run: number; without: string; list: readonly Placed[]; marks: DecorationSet; lines: RangeSet<GutterMarker>; /** The one whose words are open, by its id. */ open: number | null }
 
 export const runSlot = new Compartment();
-const laid = StateEffect.define<{ run: number; list: readonly Placed[] }>();
+const laid = StateEffect.define<{ run: number; without: string; list: readonly Placed[] }>();
 const opened = StateEffect.define<number | null>();
 
 class LineMark extends GutterMarker {
@@ -37,11 +39,11 @@ const WORDS = { error: Decoration.mark({ class: "cm-run-said cm-run-error" }), w
 
 /** In the order of the text. */
 const sorted = (list: Placed[]): Placed[] => list.sort((a, b) => a.from - b.from || a.to - b.to || a.error.id - b.error.id);
-function drawn(run: number, list: readonly Placed[], doc: Text, open: number | null): Shown {
+function drawn(run: number, without: string, list: readonly Placed[], doc: Text, open: number | null): Shown {
   const lines = new Map<number, RunError["kind"]>();
   for (const p of list) { const at = doc.lineAt(p.from).from; if (lines.get(at) !== "error") lines.set(at, p.error.kind); }
   return {
-    run, list, open: list.some((p) => p.error.id === open) ? open : null,
+    run, without, list, open: list.some((p) => p.error.id === open) ? open : null,
     marks: Decoration.set(list.flatMap((p) => (p.to > p.from ? [WORDS[p.error.kind].range(p.from, p.to)] : [])), true),
     lines: RangeSet.of([...lines].map(([at, kind]) => LINES[kind].range(at)), true),
   };
@@ -109,12 +111,12 @@ const tip = (at: { pos: number; end?: number }, list: readonly Placed[], cb: Run
 let calls: RunCallbacks = { onShow: () => {}, onAsk: () => {} };
 
 const field = StateField.define<Shown>({
-  create: () => ({ run: -1, list: [], marks: Decoration.none, lines: RangeSet.empty, open: null }),
+  create: () => ({ run: -1, without: "", list: [], marks: Decoration.none, lines: RangeSet.empty, open: null }),
   update(value, tr) {
     let next = value;
-    if (tr.docChanged && value.list.length) next = drawn(value.run, follow(value.list, tr.changes, tr.startState.doc, tr.state.doc), tr.state.doc, null);
+    if (tr.docChanged && value.list.length) next = drawn(value.run, value.without, follow(value.list, tr.changes, tr.startState.doc, tr.state.doc), tr.state.doc, null);
     for (const e of tr.effects) {
-      if (e.is(laid)) next = drawn(e.value.run, e.value.list, tr.state.doc, null);
+      if (e.is(laid)) next = drawn(e.value.run, e.value.without, e.value.list, tr.state.doc, null);
       if (e.is(opened)) next = { ...next, open: e.value };
     }
     const open = next.open === null ? undefined : next.list.find((p) => p.error.id === next.open), head = tr.state.selection.main.head;
@@ -161,9 +163,9 @@ export function showRun(view: EditorView, marks: RunMarks | null, cb: RunCallbac
   calls = cb;
   const now = shown(view.state);
   if (!marks) { if (now) view.dispatch({ effects: runSlot.reconfigure([]) }); return; }
-  if (now?.run === marks.run) return;
+  if (now?.run === marks.run && now.without === (marks.without ?? "")) return;
   if (!now) view.dispatch({ effects: runSlot.reconfigure(extension) });
-  view.dispatch({ effects: laid.of({ run: marks.run, list: place(marks.errors, view.state.doc, marks.disk) }) });
+  view.dispatch({ effects: laid.of({ run: marks.run, without: marks.without ?? "", list: place(marks.errors, view.state.doc, marks.disk) }) });
 }
 
 /** What is marked in a buffer now, in the order of the text. */

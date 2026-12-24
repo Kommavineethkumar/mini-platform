@@ -58,6 +58,8 @@ export const wrapsLines = (path: string): boolean => /\.(md|markdown|mdx|txt|tex
 export { kindLabel, LANG_EXT, LANG_LABEL, type Lang, langNamed, langOf } from "./langs/names";
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
+/** Pictures the browser draws and that are not text (an SVG is). */
+export const pictureKind = (name: string): boolean => /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(name);
 export const looksBinary = (text: string): boolean => text.includes("\0") || text.startsWith("%PDF-");
 
 // ---------------------------------------------------------------- open.url (CONTRACT § 3.8)

@@ -14,13 +14,13 @@ const decode = (base64: string): Uint8Array<ArrayBuffer> => {
   return out;
 };
 
-export const tooBig = (size: number): string => `It is ${formatBytes(size)}, and Files can show pictures up to 10 MB.`;
+export const tooBig = (size: number): string => `It is ${formatBytes(size)}, and Mini can show pictures up to 10 MB.`;
 
 /** Read a picture of this workspace. `size` is what the listing said, so one over the limit is not read at all. */
 export async function readPicture(path: string, size: number | undefined, workspace: string | undefined): Promise<{ blob: Blob; measured: boolean }> {
   const type = pictureMime(path), safety = pathSafety(path);
   if (safety.blocked) throw new PictureProblem(safety.reason ?? "This path is blocked.");
-  if (!type) throw new PictureProblem("Files can't show this kind of picture.");
+  if (!type) throw new PictureProblem("Mini can't show this kind of picture.");
   if (size !== undefined && size > MAX_PICTURE_BYTES) throw new PictureProblem(tooBig(size));
   const moved = () => workspace !== mini.context?.workspace;
   if (moved()) throw new PictureProblem("The workspace changed. Pick the picture again.");
@@ -28,7 +28,7 @@ export async function readPicture(path: string, size: number | undefined, worksp
   try { content = await mini.fs.read(`${WORKSPACE}/${path}`, { encoding: "base64" }); }
   catch (e) {
     const { code, message } = (e ?? {}) as { code?: string; message?: string };
-    if (/larger than 10 MB/i.test(message ?? "")) throw new PictureProblem("Files can show pictures up to 10 MB.");
+    if (/larger than 10 MB/i.test(message ?? "")) throw new PictureProblem("Mini can show pictures up to 10 MB.");
     throw new PictureProblem(code === "not_found" ? "It is no longer in this folder." : message ? `Mini could not read it: ${message}` : "Mini could not read it.", code !== "not_found");
   }
   if (moved()) throw new PictureProblem("The workspace changed. Pick the picture again.");

@@ -30,7 +30,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
       return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees, fetch and push)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this computer", sensitive: true };
-    case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
+    case "host.process": return { id, title: "Run programs", sentence: `Run programs on this computer${cmds.length ? `: ${join(cmds)}` : ""}${k.projectPrograms === true ? ", also the copies a project brings with it" : ""}`, sensitive: true };
     case "net.fetch": {
       const wide = hosts.some((h) => h === "*" || h === "*.*");
       return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide || !hosts.length };

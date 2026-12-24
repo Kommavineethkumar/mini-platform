@@ -30,6 +30,8 @@ export interface RunErrorsDeps {
   docOf(path: string): Text | undefined;
   /** Open a file at a place, or go there in the one that is open. */
   open(path: string, at: { line: number; column?: number }): Promise<unknown>;
+  /** The project's checkers (../checks), when they are in use: what they say too is marked once. */
+  others?: { on: boolean; covers(e: { command: string | null; since: number; path: string; line: number; words: string }): boolean; subscribe(fn: () => void): () => void };
 }
 
 interface Known { run: LastRun; errors: RunError[] }
@@ -125,10 +127,12 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
   const place = useCallback(() => {
     const { d, known, on } = now.current, v = d.view.current, core = loadedEditorCore(), path = d.active.current;
     if (!v || !core || !path) return;
-    const file = d.files.find((f) => f.path === path), mine = (known?.errors ?? []).flatMap((e, i) => (e.file === path ? [{ e, i }] : []));
+    const file = d.files.find((f) => f.path === path), all = (known?.errors ?? []).flatMap((e, i) => (e.file === path ? [{ e, i }] : []));
+    const twice = known && d.others?.on ? all.filter(({ e }) => d.others?.covers({ command: known.run.command, since: known.run.endedAt - known.run.took, path, line: e.line, words: e.words })) : [];
+    const mine = twice.length ? all.filter((x) => !twice.includes(x)) : all, without = twice.map((x) => x.i).join(",");
     if (!on || !known || !file || file.kind !== "text" || file.draft || !mine.length) { core.showRunErrors(v, null, calls); return; }
     const { run } = known;
-    if (core.runShown(v) === run.id) return;
+    if (core.runShown(v, without) === run.id) return;
     const disk = d.saved(path), doc = v.state.doc, marks: RunMark[] = [], changed: number[] = [];
     // Written since the run began: the run read another text, and which of its lines are still there is not known.
     const sure = !!disk && !file.external && !file.unavailable && ms(file.mtime) <= run.endedAt - run.took;
@@ -138,7 +142,7 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
       if (!sure || !disk || e.line > disk.lines || line > doc.lines || disk.line(e.line).text !== doc.line(line).text) { changed.push(i); continue; }
       marks.push({ i, line, ...(e.column ? { column: e.column } : {}), words: e.words, warning: e.warning });
     }
-    core.showRunErrors(v, { id: run.id, marks }, calls);
+    core.showRunErrors(v, { id: run.id, marks, without }, calls);
     drop(run.id, changed);
   }, [calls, drop]);
   const stamp = d.files.map((f) => `${f.path}\0${f.mtime}`).join("\n");
@@ -150,6 +154,8 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     core.goToRunError(v, i);
   }, [place]);
   useEffect(arrive, [arrive, on, known, d.front, stamp]);
+  const others = on && d.others?.on ? d.others : undefined;
+  useEffect(() => { if (!others) return; place(); const off = others.subscribe(place); return () => { off(); place(); }; }, [others, place]);
 
   // ---- going there
   const goTo = useCallback((i: number) => {

@@ -92,6 +92,8 @@ async "captour.process.v1"(input, ctx) {
 
 Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this computer".
 
+A program often comes with the project it is for (`node_modules/.bin/prettier`, `.venv/bin/black`). To run that copy, say `"projectPrograms": true` beside `commands` and `roots`, and pass `from: "project"`; `from: "computer"` means this computer's copy. `find {commands, cwd}` says which there are and runs nothing. A project's own program is somebody else's code: ask the person before the first run in a project, show the command, and let them take the answer back.
+
 ## host.git
 
 Look at and change git repositories inside folders you name, without a shell. It takes the same `roots` and `mode` as `host.fs`; the repository's top level must be inside the roots too, so granting one sub-folder of a big repository does not open the rest of it.

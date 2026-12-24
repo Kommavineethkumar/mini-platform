@@ -29,12 +29,12 @@ function useStay(phase: Phase, to: () => HTMLElement | null | undefined): () => 
 }
 
 /** "Running “test”, 12 s" with Stop, then how it ended. A press opens the results. */
-export function RunLine({ run, desk }: { run: Run; desk: Desk }) {
+export function RunLine({ run, desk, counted = false }: { run: Run; desk: Desk; /** Its errors are counted beside it. */ counted?: boolean }) {
   const s = useDesk(desk);
   useSeconds(s.phase === "running");
   const line = useRef<HTMLButtonElement>(null), stay = useStay(s.phase, () => line.current);
   return <>
-    <button ref={line} type="button" class="sb ed-run" data-phase={s.phase} aria-expanded={run.panel} title={s.what ? `${s.what.command}${run.panel ? "" : "\nPress to see the results"}` : undefined} onClick={() => run.setPanel(!run.panel)}><Mark phase={s.phase} />{statusLine(desk.told())}</button>
+    <button ref={line} type="button" class="sb ed-run" data-phase={s.phase} aria-expanded={run.panel} title={s.what ? `${s.what.command}${run.panel ? "" : "\nPress to see the results"}` : undefined} onClick={() => run.setPanel(!run.panel)}><Mark phase={s.phase} />{statusLine(counted ? { ...desk.told(), found: null } : desk.told())}</button>
     {s.phase === "running" && <button type="button" class="sb ed-run ed-run-stop" onClick={() => { stay(); void desk.stop(); }}>Stop</button>}
     {/* The words change by one unseen space when the same thing is said twice, or a reader would keep quiet the second time. */}
     <span class="ed-problem-said" role="status">{s.said.words}{s.said.n % 2 ? "\u00a0" : ""}</span>

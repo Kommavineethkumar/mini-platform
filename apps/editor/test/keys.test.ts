@@ -12,7 +12,7 @@ import { loadColours } from "../src/langs/load";
 import type { Lang } from "../src/paths";
 
 const views: EditorView[] = [];
-const calls = { onChange: vi.fn(), onSelection: vi.fn(), onSave: vi.fn(), onQuickOpen: vi.fn(), onNoComment: vi.fn(), onTabOut: vi.fn(), onFilled: vi.fn(), onTurned: vi.fn() };
+const calls = { onChange: vi.fn(), onSelection: vi.fn(), onSave: vi.fn(), onQuickOpen: vi.fn(), onNoComment: vi.fn(), onFormat: vi.fn(), onTabOut: vi.fn(), onFilled: vi.fn(), onTurned: vi.fn() };
 afterEach(() => { for (const v of views.splice(0)) v.destroy(); document.body.innerHTML = ""; for (const f of Object.values(calls)) f.mockClear(); });
 
 const make = async (doc: string, lang: Lang = "javascript", at = 0, tabs = false, size = 2): Promise<EditorView> => {

@@ -1,7 +1,7 @@
 // What the picture preview and the Pictures grid need to know about a file, and a small queue. Pure: no imports.
 
 const MIME: Record<string, string> = {
-  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp", svg: "image/svg+xml",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp", svg: "image/svg+xml", ico: "image/x-icon",
 };
 /** The host reads at most this much of one file. */
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
