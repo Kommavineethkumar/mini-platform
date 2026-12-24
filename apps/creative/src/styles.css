@@ -125,6 +125,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .filter-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .creative-app .filter-chip .n { font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
 .creative-app .session-search:focus-within .search-key, .creative-app .new:focus-within .new-key { opacity: 0; }
+/* Find a card, over the lanes of a big session: the search, a chip for each label in use and how many match, in one row. */
+.creative-app .card-find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; }
+.creative-app .card-find-field { flex: 0 1 32ch; min-width: 0; }
+.creative-app .card-find-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.creative-app .card-find-count { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.creative-app .card-find .card-text-toggle { align-self: center; }
+.creative-app .card-find:focus-within .search-key { opacity: 0; }
+/* Both searches are pills, as the chips beside them are. */
+.creative-app :is(.session-search, .card-find) .inp { border-radius: var(--r-pill); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
@@ -557,7 +566,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    the card, vote, tab or first-card button sinks a little while held (kit buttons already do). */
 @media (pointer: coarse) {
   .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 44px; }
-  .creative-app .card-text-toggle { min-height: 44px; }
+  .creative-app .card-text-toggle, .creative-app .filter-chip { min-height: 44px; }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
   .creative-app .card .ib, .creative-app .lane-add .ib, .creative-app .card-edit .btn { min-width: 44px; min-height: 44px; }

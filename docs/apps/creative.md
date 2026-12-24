@@ -49,6 +49,7 @@ Each kind has three lanes, and a card always starts in the first:
 - **Labels.** A card can carry one label: `Idea`, `Question`, `Risk` or `Action`. It shows at the top of the card as a small chip with its icon and word (colour is never the only signal). `Label` in the card menu opens the four labels and `No label` in place, with `Back`; L on a card steps to the next label and, after `Action`, back to none. The summary and the recap name each card's label. Cards written before labels existed have none.
 - **Keys.** With the keyboard on a card, 1, 2 or 3 moves it to that lane, and Delete deletes it (see [Keyboard](#keyboard)).
 - **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard. A deleted card, whoever deleted it, folds away where it stood (it fades and shrinks a little) while the cards under it close the gap; a card moved to another lane does not. A picture of the card does this, so nothing in it can be pressed or is read out, and when more than 3 cards go at once they simply go.
+- **Finding a card.** Once the board holds more than 12 cards, a `Find a card` search shows over the lanes (S goes to it), with a chip for each label in use and its count. It matches every word in a card's text or its writer's name, in any order, ignoring case and accents. The lanes then show only the cards that match, on your screen alone (`2 of 9` beside the lane, `3 of 24 cards match` under the search; `No matches in this lane` where there are none), and stacks lie flat. Enter goes to the first card found; Escape clears the words, then the label. A card you add meanwhile always shows. The recap and the summary stay whole.
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop does what `Move to` does, and the status line says `Moved to <lane>.`
 
 ### Voting
@@ -69,7 +70,7 @@ With `Within thumb reach` (Labs) on, a small dock at the foot of the screen hold
 ### Touch
 
 - When a finger is the only pointer (no mouse, trackpad or pen), cards are not draggable; the card menu's `Move to` moves them. With `Move cards by holding them` (Labs) on, holding a card carries it.
-- On a touch screen, every Creative control, the live bar's controls and the rows of the card, session and reactions menus are at least 44 by 44 px. The card menu button is always visible. In a narrow lane the vote and the menu move to their own line.
+- On a touch screen, every Creative control, the live bar's controls, the filter chips and the rows of the card, session and reactions menus are at least 44 by 44 px. The card menu button is always visible. In a narrow lane the vote and the menu move to their own line.
 - When the on-screen keyboard opens, the add field or the card being edited is scrolled back into sight.
 
 ### The live session
@@ -286,6 +287,9 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Key | Where | What it does |
 | --- | --- | --- |
 | `/` | Anywhere outside a field | Go to the add field of the first lane shown |
+| S | Anywhere outside a field | Go to `Find a card` (only when it shows) |
+| Enter | `Find a card` | Go to the first card found |
+| Escape | `Find a card` | Clear the words, then the label |
 | `?` | Anywhere outside a field | Show the keyboard shortcuts (also in `More`) |
 | Enter | Add field or card edit | Add the card, or save the edit |
 | Shift+Enter | Add field or card edit | New line |
@@ -331,6 +335,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Opening a session, handover from other apps | `apps/creative/src/App.tsx`, `model.ts` (`parseParams`) |
 | The list of sessions, search, start cards | `apps/creative/src/Home.tsx`, `model.ts` |
 | Board, cards, drag, stage, Full view, recap | `apps/creative/src/Session.tsx`, `model.ts` |
+| Find a card | `apps/creative/src/FindCards.tsx`, `model.ts` (`findCards`), `Session.tsx` (`lanesFound`) |
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
 | Save as file | `apps/creative/src/saveFile.ts` |

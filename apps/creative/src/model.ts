@@ -564,6 +564,37 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   return result;
 }
 
+/** A session offers to find a card only when its board holds more cards than this. */
+export const FIND_FROM = 12;
+/** What someone is looking for on a board: words, and one label or any. */
+export interface CardFind { words: string; label: Label | null }
+export const NO_FIND: CardFind = { words: "", label: null };
+export const finding = (f: CardFind): boolean => f.label !== null || f.words.trim() !== "";
+
+/** Whether a card has the label asked for and every word, in any order, in its text or its writer's name. */
+export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind): boolean {
+  if (f.label !== null && card.label !== f.label) return false;
+  const words = fold(f.words).split(" ").filter(Boolean);
+  if (words.length === 0) return true;
+  const text = fold(`${card.text} ${writerOf(card)}`);
+  return words.every((w) => text.includes(w));
+}
+
+/** The ids of the cards that match, or null while nothing is being looked for. */
+export function findCards(board: Board, f: CardFind): ReadonlySet<string> | null {
+  if (!finding(f)) return null;
+  const out = new Set<string>();
+  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f)) out.add(c.id);
+  return out;
+}
+
+/** How many cards on the board carry each label. */
+export function labelCounts(board: Board): Record<Label, number> {
+  const out: Record<Label, number> = { idea: 0, question: 0, risk: 0, action: 0 };
+  for (const l of board.lanes) for (const c of l.cards) if (isLabel(c.card.label)) out[c.card.label]++;
+  return out;
+}
+
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>

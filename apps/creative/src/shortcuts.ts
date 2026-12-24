@@ -10,6 +10,8 @@ export const KEYS = {
   help: "?",
   /** Anywhere outside a field, while a card is on screen: Full view. */
   full: "f",
+  /** In a session, outside a field: the search for a card, when it shows. */
+  search: "s",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
   /** On a card. */
@@ -45,6 +47,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     title: "Anywhere",
     rows: [
       { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
+      { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
     ],
