@@ -18,15 +18,19 @@ export function SurfaceStrip({ surface: { surf, surfaceApi, openLink }, sel, dra
   // by that app's Undo shows nothing linked here
   if (openLink && (openLink.elsewhere.length > 0 || openLink.pending)) {
     const long = tooLongForSticky(draft);
+    const pending = openLink.pending;
     return (
       <fieldset class="surface-strip" aria-label="Where else this note lives" data-mini-region="editor/surface" data-mini-region-label="Also on">
         <Icon name="link" size={11} />
-        {openLink.elsewhere.length > 0 ? (
+        {openLink.elsewhere.length > 0 && (
           <>
             <span class="surface-also">{alsoOnLine(openLink)}</span>
             {openLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(openLink.id, e.app)}>Open on {e.where}</Button>)}
           </>
-        ) : openLink.pending ? <span class="surface-also">On its way to {openLink.pending.appName}…</span> : null}
+        )}
+        {pending && !openLink.elsewhere.some((e) => e.app === pending.app) && (
+          <span class="surface-also surface-pending">On its way to {pending.appName}…</span>
+        )}
         {long && <span class="surface-warn">{TOO_LONG}</span>}
       </fieldset>
     );

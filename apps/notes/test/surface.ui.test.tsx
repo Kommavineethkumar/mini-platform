@@ -359,6 +359,44 @@ describe("One surface in Notes", () => {
     expect(host.querySelector(".surface-delete")?.textContent).toBe("It stays on Launch canvas and Personal board, which no longer follow this note.");
   });
 
+  it("keeps a pending board separate from an already confirmed canvas", async () => {
+    const canvas = linked(PLAN.text);
+    const object = need(canvas.objects[0], "linked note");
+    const waiting: SurfaceState = { on: true, objects: [{ ...object, pending: { app: "dev.mini.teamboard", appName: "Team board" } }] };
+    const landed: SurfaceState = { on: true, objects: [{ ...object, elsewhere: [...object.elsewhere, { app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" }] }] };
+    const strip = () => need(host.querySelector(".surface-strip"), "where the note lives");
+    const opens = () => [...strip().querySelectorAll("button")].map((b) => b.textContent);
+    const pending = () => strip().querySelector(".surface-pending")?.textContent;
+    const before = [...posted];
+
+    await state(canvas);
+    const openCanvas = strip().querySelector("button");
+    expect(opens()).toEqual(["Open on Launch canvas"]);
+    expect(pending()).toBeUndefined();
+    // A transient repeat of the confirmed Canvas does not duplicate its destination or claim another wait.
+    await state({ on: true, objects: [{ ...object, pending: { app: "dev.mini.canvas", appName: "Canvas" } }] });
+    expect(strip().querySelector("button")).toBe(openCanvas);
+    expect(pending()).toBeUndefined();
+    expect(opens()).toEqual(["Open on Launch canvas"]);
+    await state(waiting);
+    expect(strip().querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");
+    expect(strip().querySelector("button")).toBe(openCanvas);
+    expect(pending()).toBe("On its way to Team board…");
+    expect(opens()).toEqual(["Open on Launch canvas"]);
+
+    await state(canvas); // canceled instead of created
+    expect(pending()).toBeUndefined();
+    expect(opens()).toEqual(["Open on Launch canvas"]);
+    await state(waiting);
+    await state(landed); // only the confirmed board appears as a destination
+    expect(pending()).toBeUndefined();
+    expect(strip().querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas, Personal board");
+    expect(opens()).toEqual(["Open on Launch canvas", "Open on Personal board"]);
+    expect(textarea().value).toBe(PLAN.text);
+    expect(posted).toEqual(before);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
   it("while it is on its way somewhere, no second 'Put on' is offered", async () => {
     await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Team board" } }] });
     expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Team board…");

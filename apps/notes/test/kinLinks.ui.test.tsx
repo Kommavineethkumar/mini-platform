@@ -137,6 +137,26 @@ describe("a link in the write view, on Cmd- or Ctrl-click", () => {
     expect(body().value).toBe(before);
   });
 
+  it("uses the same bare address in Preview and Write when prose puts it in square brackets", async () => {
+    const url = "https://notes.invalid/draft";
+    const text = `${QUEUE.title}\nSee ([${url}]).`;
+    apiMocks.list.mockResolvedValue([{ ...QUEUE, text }]);
+    kinLab.set(true);
+    await mount("n_1");
+    const rendered = link(url);
+    expect(rendered.parentElement?.textContent).toContain(`See ([${url}]).`);
+    expect(sdk.send).not.toHaveBeenCalled();
+    await act(() => { render(null, host); });
+    await write("n_1");
+    expect(await clickAt("notes.invalid", { ctrlKey: true })).toBe(true);
+    expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.url", data: { url, kinFrom: "n_1" } });
+    expect(await clickAt("]).", { metaKey: true }, 1)).toBe(false);
+    expect(sdk.send).toHaveBeenCalledTimes(1);
+    expect(body().value).toBe(text);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    expect(apiMocks.create).not.toHaveBeenCalled();
+  });
+
   it("a plain click only places the caret", async () => {
     kinLab.set(true);
     await write("n_1");

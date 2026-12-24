@@ -73,18 +73,21 @@ const MD_LINK = /\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 const BARE_LINK = /https?:\/\/[^\s<>]+/gi;
 const TAIL = /[.,;:!?'"]$/;
 
-/** A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened. */
+/** A bare address without sentence punctuation or closing brackets it never opened. */
 export function trimBareLinkTail(url: string): string {
-  let unpaired = 0;
+  let round = 0, square = 0;
   for (const c of url) {
-    if (c === ")") unpaired++;
-    if (c === "(") unpaired--;
+    if (c === ")") round++;
+    if (c === "(") round--;
+    if (c === "]") square++;
+    if (c === "[") square--;
   }
   let end = url.length;
   while (end > 0) {
     const c = url.charAt(end - 1);
     if (TAIL.test(c)) end--;
-    else if (c === ")" && unpaired > 0) { end--; unpaired--; }
+    else if (c === ")" && round > 0) { end--; round--; }
+    else if (c === "]" && square > 0) { end--; square--; }
     else break;
   }
   return url.slice(0, end);

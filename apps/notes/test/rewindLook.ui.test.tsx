@@ -110,6 +110,45 @@ describe("Notes draws Replay's take-back over the note", () => {
     expect(apiMocks.update).not.toHaveBeenCalled();
   });
 
+  it.each(["comparison", "outside", "parked"] as const)("keeps the keyboard in the same Replay preview only when its retiring drawing owned focus: %s", async (owner) => {
+    const loadVersions = vi.fn(async (_id: string) => REVS);
+    const onHide = vi.fn();
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.textContent = "Other control";
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const oldFrameHidden = document.documentElement.getAttribute("data-frame-hidden");
+    const look = { ...LOOK, kind: "text" as const, noteId: NOTE.id };
+    const draw = (updatedAt: number) => act(async () => {
+      render(<RewindLookPanel look={look} note={{ text: NOTE.text, updatedAt, saved: true }} loadVersions={loadVersions} onHide={onHide} />, host);
+    });
+    try {
+      await draw(NOTE.updatedAt);
+      await vi.waitFor(() => expect(panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent).toBe("old line"));
+      const rows = panel()?.querySelector<HTMLElement>(".rewind-look-rows");
+      const hide = button("Hide");
+      if (!rows || !hide) throw new Error("Replay comparison or Hide missing");
+      expect(rows.tabIndex).toBe(0);
+      const start = owner === "outside" ? outside : rows;
+      start.focus();
+      expect(document.activeElement).toBe(start);
+      if (owner === "parked") document.documentElement.setAttribute("data-frame-hidden", "");
+      await draw(9000);
+      expect(panel()?.textContent).toContain("This note changed since that step");
+      expect(rows.isConnected).toBe(false);
+      expect(button("Hide")).toBe(hide);
+      if (owner === "comparison") expect(document.activeElement).toBe(hide);
+      else if (owner === "outside") expect(document.activeElement).toBe(outside);
+      else expect(document.activeElement).not.toBe(hide);
+      expect(loadVersions).toHaveBeenCalledExactlyOnceWith(NOTE.id);
+      expect(onHide).not.toHaveBeenCalled();
+    } finally {
+      if (oldFrameHidden === null) document.documentElement.removeAttribute("data-frame-hidden");
+      else document.documentElement.setAttribute("data-frame-hidden", oldFrameHidden);
+      focused.mockRestore();
+      outside.remove();
+    }
+  });
+
   it("says why nothing is drawn when the note changed since that step", async () => {
     apiMocks.list.mockResolvedValue([{ ...NOTE, updatedAt: 9_000 }]);
     apiMocks.revisions.mockResolvedValue(REVS);

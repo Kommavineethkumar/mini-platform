@@ -103,6 +103,15 @@ describe("the link under the caret in the write view", () => {
     expect(webLinkAt("https://a.example/x?", 3)).toBe("https://a.example/x");
   });
 
+  it("leaves square-bracket prose outside the address but keeps balanced brackets in it", () => {
+    const url = "https://notes.invalid/draft";
+    const bracketed = `See ([${url}]).`;
+    expect(webLinkAt(bracketed, at(bracketed, "draft", 1))).toBe(url);
+    expect(webLinkAt(bracketed, at(bracketed, "]") + 1)).toBeUndefined();
+    const balanced = "https://notes.invalid/draft?tag[note]";
+    expect(webLinkAt(`See [${balanced}].`, 10)).toBe(balanced);
+  });
+
   it("a [label](url) answers its url, on the label or the address", () => {
     const t = "See [ring buffers](https://docs.example/ring) and more";
     expect(webLinkAt(t, at(t, "ring buffers", 3))).toBe("https://docs.example/ring");
