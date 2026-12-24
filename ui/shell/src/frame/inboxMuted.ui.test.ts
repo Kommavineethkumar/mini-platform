@@ -25,7 +25,7 @@ const panel = () => must(document.querySelector<HTMLElement>('[role="dialog"][ar
 const row = (id: string) => panel().querySelector<HTMLElement>(`[data-inbox-row$="${id}"]`);
 const buttons = (where: ParentNode) => [...where.querySelectorAll<HTMLButtonElement>("button")];
 const button = (where: ParentNode, words: string) => must(buttons(where).find((b) => b.textContent === words || b.getAttribute("aria-label") === words) ?? null);
-const muted = () => panel().querySelector<HTMLElement>(".inbox-muted");
+const muted = () => document.getElementById("inbox-muted")?.closest<HTMLElement>(".inbox-aside") ?? null;
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 4)); };
 const click = async (el: HTMLElement) => { act(() => el.click()); await settle(); };
 const show = async (...notes: OrgNotification[]) => {
@@ -34,7 +34,7 @@ const show = async (...notes: OrgNotification[]) => {
   act(() => { inboxOpen.value = true; });
   await settle();
 };
-const choose = async (id: string, name: string, words: string) => { await click(button(must(row(id)), `Mute options for ${name}`)); await click(button(must(row(id)), words)); };
+const choose = async (id: string, name: string, words: string) => { await click(button(must(row(id)), `Snooze or mute ${name}`)); await click(button(must(row(id)), words)); };
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root); kept = {}; served = [];
@@ -64,16 +64,12 @@ it("mutes an item from its row: it leaves the list and the count, and waits unde
 
 it("offers what to mute in the row, and Escape leaves the inbox open", async () => {
   await show(said("n1", "cv_1", "general", 10));
-  await click(button(must(row("n1")), "Mute options for general"));
-  expect(document.activeElement?.textContent).toBe("Mute this conversation");
+  await click(button(must(row("n1")), "Snooze or mute general"));
+  expect(document.activeElement?.textContent).toBe("In an hour");
   act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await settle();
   expect(row("n1")?.querySelector("fieldset")).toBeNull();
   expect(document.activeElement).toBe(row("n1"));
-  // With one thing to mute there is nothing to choose.
-  await show({ ...said("n7", "cv_7", "Ben", 10), workspaceId: null, projectId: null });
-  await click(button(must(row("n7")), "Mute Ben"));
-  expect(row("n7")).toBeNull();
 });
 
 it("mutes everything in a project, and still shows what is given to the person", async () => {

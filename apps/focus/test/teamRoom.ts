@@ -45,6 +45,16 @@ export function createTeam() {
           if (state.gate) await state.gate;
           for (const op of ops) { state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me); }
         },
+        // One write on top of exactly the entry it names. Somebody else's that came first is there by the time it is refused.
+        writeNow: async (op: Op & { ifSeq: number }) => {
+          if (closed) throw new Error("closed");
+          if (state.refuse) throw state.refuse;
+          if (state.gate) await state.gate;
+          if (at(key).get(op.id)?.seq !== op.ifSeq) throw new Error("conflict");
+          const { ifSeq: _seen, ...plain } = op;
+          state.writes.push(plain); apply(key, plain, scope.self?.id ?? "me", me);
+          return seq;
+        },
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(me); me.emit("status", { status: "closed" }); },
       };
