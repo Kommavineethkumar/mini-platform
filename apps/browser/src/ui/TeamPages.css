@@ -67,4 +67,4 @@
 .tq-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .tq-say { color: var(--muted); overflow-wrap: anywhere; }
 .tq-say b { font-weight: var(--fw-semibold); }
-.tg-new { flex: none; color: var(--accent-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+.tg-new { flex: none; color: var(--accent-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
