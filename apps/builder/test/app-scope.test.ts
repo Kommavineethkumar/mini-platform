@@ -8,6 +8,7 @@ const calls = (script: string, name = "month") => namesIn(script).calls(name);
 
 describe("codeOnly", () => {
   it("blanks strings, comments, template text and regular expressions, and keeps length, lines and code", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a script's own template text, read as text
     const script = 'const a = "month(1)"; // month(2)\n/* month(\n3) */ const b = `month(${month(4)} month(`; const c = /[/"]month\\(/g; const d = 8 / 2 / month(5);';
     const code = codeOnly(script);
     expect(code).toHaveLength(script.length);
@@ -23,6 +24,7 @@ describe("namesIn", () => {
     expect(calls("month(el, {});")).toBe(true);
     expect(calls("const all = [...month(x)];")).toBe(true);
     expect(calls('p.textContent = "per month (30 days)"; // month(el)')).toBe(false);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a script's own template text, read as text
     expect(calls("label = `each month (${n})`;")).toBe(false);
   });
 
