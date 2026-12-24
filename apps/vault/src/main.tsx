@@ -9,6 +9,7 @@ import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard } from "./Transfer";
 import { focusFell } from "./focus";
+import { heldDelete } from "./heldDelete";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
@@ -279,7 +280,10 @@ export function isTyping(target: EventTarget | null): boolean {
 
 export function App() {
   const embedded = inShell();
-  const [vault, setVault] = useState<VaultState>({ status: "connecting", items: [] });
+  const [stored, setVault] = useState<VaultState>({ status: "connecting", items: [] });
+  // Deleted here, and still in the vault: waiting for its few seconds of Undo, or for Mini to say it is gone.
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const vault = useMemo<VaultState>(() => stored.status === "unlocked" && leaving.size ? { ...stored, items: stored.items.filter(item => !leaving.has(item.id)) } : stored, [stored, leaving]);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -322,7 +326,6 @@ export function App() {
   const setGenOpenAndStore = (open: boolean) => { setGenOpen(open); storeGenOpen(open); };
   const [deleteReview, paintDeleteReview] = useState<{ id: string }>();
   const reviewedDelete = useRef<typeof deleteReview>();
-  const pendingDeletes = useRef(new Set<string>());
   const setDeleteId = (id: string) => {
     const review = id ? { id } : undefined;
     reviewedDelete.current = review;
@@ -378,7 +381,7 @@ export function App() {
     let wasVisible = bridgeVisible && docVisible;
     // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
     // unlock made in Mini Settings in the meantime shows at once.
-    const leave = () => { clearCopied(); request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
+    const leave = () => { held.now(); clearCopied(); request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
     const back = () => void refresh();
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
@@ -397,8 +400,19 @@ export function App() {
     const onVisibility = () => { docVisible = document.visibilityState !== "hidden"; syncVisibility(); };
     document.addEventListener("visibilitychange", onVisibility);
     // A parked frame's timers may be throttled, so a pending clear is done before the page goes away.
-    window.addEventListener("pagehide", clearCopied);
-    return () => { active = false; request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", clearCopied); };
+    const pageGoes = () => { held.now(); clearCopied(); };
+    window.addEventListener("pagehide", pageGoes);
+    return () => { active = false; held.now(); request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", pageGoes); };
+  }, []);
+
+  // ⌘Z or Ctrl+Z keeps an item whose delete still waits, unless text is being typed.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "z" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented || isTyping(e.target)) return;
+      if (undoLatest.current()) e.preventDefault();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   // "/" anywhere outside a text box jumps to the search, as on most sites; the pill shows the key while it is empty.
@@ -452,22 +466,48 @@ export function App() {
     } finally { savePending.current = false; setSaving(false); }
   }
 
-  async function removeItem(review: { id: string }) {
+  function removeItem(review: { id: string }) {
     const { id } = review;
     const reviewed = selectedDetail.current;
-    if (reviewedDelete.current !== review || reviewed?.id !== id || pendingDeletes.current.has(id)) return;
-    pendingDeletes.current.add(id);
-    setDeleteId("");
+    if (reviewedDelete.current !== review || reviewed?.id !== id || leaving.has(id)) return;
+    setDetail(null);
+    setMessage("");
+    setLeaving(ids => new Set(ids).add(id));
+    held.hold(reviewed);
+    setSaid(`${reviewed.name} is about to be deleted. Choose Undo to keep it.`);
+  }
+
+  async function deleteNow(item: Item) {
+    const { id, name } = item;
     try {
       await waitingOn(mini.vault.delete(id));
       reuse.current?.forget(id);
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
-      if (selectedDetail.current?.id === id) { setDetail(null); setMessage(""); }
-      setSaid(`${reviewed.name} deleted.`);
+      setSaid(`${name} deleted.`);
     } catch (error) {
-      if (selectedDetail.current === reviewed) setMessage(refusalMessage(error, "Could not delete this item. Check that the vault is unlocked and try again."));
-    } finally { pendingDeletes.current.delete(id); }
+      setMessage(`${name} is still in your vault. ${refusalMessage(error, "Could not delete it. Check that the vault is unlocked and try again.")}`);
+      stays(id);
+    }
   }
+  // An id that is gone stays marked: a reading of the vault that began before the delete cannot bring it back on screen.
+  function stays(id: string) { setLeaving(ids => { const rest = new Set(ids); rest.delete(id); return rest; }); }
+
+  const deleteLatest = useRef(deleteNow);
+  deleteLatest.current = deleteNow;
+  const [waitingItem, setWaitingItem] = useState<Item>();
+  const held = useRef(heldDelete<Item>(item => void deleteLatest.current(item), setWaitingItem)).current;
+  function undoDelete() {
+    const item = held.undo();
+    if (!item) return false;
+    stays(item.id);
+    setDetail(item);
+    setSaid(`${item.name} was kept.`);
+    // The line goes away with its button: on to the item that is back.
+    setTimeout(() => { if (focusFell()) focusOn('.item[aria-current="true"]', ".detail button"); }, 0);
+    return true;
+  }
+  const undoLatest = useRef(undoDelete);
+  undoLatest.current = undoDelete;
 
   function startCreate() { setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setPanel(null); setFormOpen(true); }
   function openPanel(next: "import" | "export") { closeForm(); setDetail(null); setPanel(next); }
@@ -619,6 +659,13 @@ export function App() {
 
         {banner}
 
+        {waitingItem && vault.status === "unlocked" && <fieldset class="held-delete" aria-label={`Deleting ${waitingItem.name}`}
+          onMouseEnter={() => held.pause(true)} onMouseLeave={() => held.pause(false)} onFocusIn={() => held.pause(true)} onFocusOut={() => held.pause(false)}>
+          <span class="held-text"><strong>{waitingItem.name}</strong> is about to be deleted</span>
+          <Button size="sm" onClick={undoDelete}>Undo</Button>
+          <Button size="sm" kind="ghost" onClick={() => { held.now(); setTimeout(() => { if (focusFell()) focusOn('[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]'); }, 0); }}>Delete now</Button>
+        </fieldset>}
+
         {hasItems && <div class="find">
           <label class="search">
             <Icon name="search" size={14} />
@@ -727,7 +774,7 @@ export function App() {
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">
               {deleteReview?.id === detail.id
-                ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => void removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
+                ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
                 : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => { setDeleteId(detail.id); setSaid(`Delete ${detail.name} permanently? Choose Confirm delete or Cancel.`); }}>Delete</Button>}
             </div>
           </section>}
