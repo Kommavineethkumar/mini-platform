@@ -103,6 +103,7 @@ describe("what is still open", () => {
     await asha.press("Close review");
     await asha.key(document.body, ".");
     await asha.says("1 of 2: Ben, page 1");
+    expect(document.querySelectorAll(".note[data-at]")).toHaveLength(1);
     await until(() => expect(focusIn()).toBe("figures"));
     await asha.key(document.activeElement, ".");
     await until(() => expect(focusIn()).toBe("title"));
