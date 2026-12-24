@@ -250,7 +250,7 @@ describe("what a page may not smuggle into a check", () => {
   });
   it("the report lists the calls that failed during the run, when they are known", () => {
     const last: LastRun = { ok: false, at: 1, ms: 1, said: "Failed", steps: [], errors: [], errorsKnown: true, hasPicture: false };
-    expect(reportText("x", last, "today", ["POST /orders, 500"])).toContain("Calls to a server that failed during the run\n- POST /orders, 500");
+    expect(reportText("x", last, "today", { calls: ["POST /orders, 500"] })).toContain("Calls to a server that failed during the run\n- POST /orders, 500");
     expect(reportText("x", last, "today")).not.toContain("Calls");
   });
 });
