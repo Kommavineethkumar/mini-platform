@@ -1,13 +1,13 @@
 // The line over a page a teammate has something to say about: who put it on the team reading list and why, and the passages they point
 // out on it, one at a time with the way to each. It stands until the person says they have read it or puts it away. That they see it,
 // or have the page open, is told to nobody (../teamPages.ts, ../teamPassages.ts).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Avatar, Button, IconButton } from "@mini/kit";
 import { isNew, type TeamRow } from "../core/teamPages";
 import { shortQuote } from "../core/teamPassages";
 import { mini } from "../mini";
 import { discussTeamPage, teamPlace } from "../teamPages";
-import { goToPassage, hideTeamLine, newPassages, readTeamPage, theirPassages } from "../teamPassages";
+import { goToPassage, hideTeamLine, lineAt, newPassages, readTeamPage, setLineAt, theirPassages } from "../teamPassages";
 import "./TeamPages.css";
 
 export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: string; /** The line has gone with the button that was pressed: focus belongs on the page. */ onDone(): void }) {
@@ -15,10 +15,10 @@ export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: stri
   const page = useRef(isNew(row)).current;
   const passages = theirPassages(row.id), steps = [...(page ? [undefined] : []), ...passages], n = steps.length;
   // By id and not by place: a passage that comes or goes while the line stands does not change which one is read.
-  const [at, setAt] = useState(() => (page ? "" : newPassages(row.id)[0]?.id ?? ""));
+  const first = useRef(page ? "" : newPassages(row.id)[0]?.id ?? "").current, at = lineAt.value[row.id] ?? first;
   const found = steps.findIndex((s) => (s?.id ?? "") === at), i = Math.max(0, found), now = steps[i];
   const go = (quote: string) => void goToPassage(tabId, quote);
-  const next = () => { const to = steps[(i + 1) % n]; setAt(to?.id ?? ""); if (to) go(to.quote); };
+  const next = () => { const to = steps[(i + 1) % n]; setLineAt(row.id, to?.id ?? ""); if (to) go(to.quote); };
   // The last passage was taken off while its page was read already: nothing is left to say.
   useEffect(() => { if (!n) onDone(); }, [n]);
   if (!n) return null;
@@ -32,7 +32,7 @@ export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: stri
         : row.why ? <>{": "}{row.why}</> : " put this page on the team reading list."}</span>
       <span class="tp-acts">
         {now && <Button size="sm" kind="ghost" icon="eye" label="Show the passage on the page" onClick={() => go(now.quote)}>Show</Button>}
-        {n > 1 && <Button size="sm" kind="ghost" icon="right" label={`Next, ${i + 1} of ${n}`} title={steps[(i + 1) % n] ? "Go to the next passage" : "Back to the start"} onClick={next}>{`${i + 1} of ${n}`}</Button>}
+        {n > 1 && <><span class="tp-at muted">{`${i + 1} of ${n}`}</span><Button size="sm" kind="ghost" title={steps[(i + 1) % n] ? "Go to the next passage" : "Back to why the page is here"} onClick={next}>Next</Button></>}
         <Button size="sm" kind="ghost" icon="chat" onClick={() => void discussTeamPage(row)}>Discuss</Button>
         {!teamPlace.value.readOnly && <Button size="sm" kind="ghost" icon="check" onClick={() => void read()}>Mark as read</Button>}
         <IconButton icon="x" label="Hide this note" onClick={() => { hideTeamLine(row); onDone(); }} />

@@ -76,6 +76,11 @@ export const teamNews = computed(() => {
 });
 export const teamNewsCount = computed(() => teamNews.value.pages.length + new Set(teamNews.value.passages.map((p) => p.page.id)).size);
 
+/** Which passage the line over each page is at, by page: a passage opened from the list is the one the line then speaks of. */
+export const lineAt = signal<Readonly<Record<string, string>>>({});
+export const setLineAt = (page: string, passage: string): void => { lineAt.value = { ...lineAt.peek(), [page]: passage }; };
+const startOver = (page: string): void => { const { [page]: _was, ...rest } = lineAt.peek(); lineAt.value = rest; };
+
 const see = (page: string) => { const fresh = newPassages(page).map((p) => p.id); if (fresh.length) keep([...(seen.peek() ?? []), ...fresh].slice(-SEEN_MAX)); return fresh; };
 
 /** The person has read the page and what was pointed out on it. Answers why that was not saved, or the way back. */
@@ -83,6 +88,7 @@ export async function readTeamPage(row: TeamRow): Promise<string | (() => Promis
   const was = isNew(row), sorry = was ? await markTeamPage(row.id, true) : null;
   if (sorry) return sorry;
   const fresh = new Set(see(row.id));
+  startOver(row.id);
   return async () => { keep([...(seen.peek() ?? [])].filter((id) => !fresh.has(id))); return was ? markTeamPage(row.id, false) : null; };
 }
 
@@ -94,7 +100,7 @@ export const teamLineFor = (t: Tab | null | undefined): TeamRow | undefined => {
   return row && (teamNoteFor(t) ?? (newPassages(row.id).length ? row : undefined));
 };
 /** Put the line away. It comes back with something new, and with the next start while the page itself is unread. */
-export const hideTeamLine = (row: TeamRow): void => { hideNote(row.id); see(row.id); };
+export const hideTeamLine = (row: TeamRow): void => { hideNote(row.id); see(row.id); startOver(row.id); };
 
 /** Bring the page in a tab to the words. It says so itself when they are not there any more. */
 export async function goToPassage(tabId: string, quote: string): Promise<void> {
@@ -102,6 +108,7 @@ export async function goToPassage(tabId: string, quote: string): Promise<void> {
 }
 /** Open the page of a passage, in the tab that has it when there is one, at the words. */
 export async function openTeamPassage(row: TeamRow, passage: TeamPassageRow): Promise<void> {
+  setLineAt(row.id, passage.id);
   const tab = await frontTeamPage(row);
   if (tab) await goToPassage(tab.id, passage.quote);
 }

@@ -378,14 +378,17 @@ describe("a passage on a page", () => {
     write("u_ben", "q:tide:one1", bensWords({ at: 10 })); write("u_ben", "q:tide:two2", bensWords({ quote: "Low water at six", say: undefined, at: 20 }));
     await open("u", { url: "https://tides.example/tables" });
     expect(note()?.textContent).toContain("Ben: For the Friday sailing");
-    await press("Next, 1 of 3");
+    expect(note()?.textContent).toContain("1 of 3");
+    await press("Next", need(note()));
     expect(note()?.textContent).toContain(`Ben: Leave by ten ${words}`);
     expect(went).toHaveBeenLastCalledWith("u", words);
-    await press("Next, 2 of 3");
+    expect(note()?.textContent).toContain("2 of 3");
+    await press("Next", need(note()));
     expect(note()?.textContent).toContain("Ben points out Low water at six");
     await press("Show the passage on the page");
     expect(went).toHaveBeenLastCalledWith("u", "Low water at six");
-    await press("Next, 3 of 3");
+    expect(note()?.textContent).toContain("3 of 3");
+    await press("Next", need(note()));
     expect(note()?.textContent).toContain("For the Friday sailing");
     // Reading is said of the page; that a passage was looked at stays here.
     await press("Mark as read", need(note()));
@@ -431,6 +434,7 @@ describe("a passage on a page", () => {
     await press("Words two2Ben: Leave by ten");
     expect(activeTab.value?.url).toBe("https://tides.example/tables");
     expect(went).toHaveBeenLastCalledWith(activeTab.value?.id, "Words two2");
+    expect(note()?.textContent).toContain("Ben: Leave by ten Words two2");
     // Going to it does not name the page to the team.
     expect(names).toEqual([]);
   });
