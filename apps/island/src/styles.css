@@ -227,6 +227,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
 .ih .keys { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--muted); }
 .ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-meta)/var(--lh) var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
+.ih .none { display: none; }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
 
 @media (forced-colors: active) {

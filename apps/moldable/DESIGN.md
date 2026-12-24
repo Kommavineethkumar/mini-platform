@@ -5,11 +5,11 @@
 - Every object has **views** (tabs); Raw and Meta always exist.
 - No view answers your question? **Write a small view**. It is saved as a tool and appears wherever it matches.
 
-First run: Play, pre-filled script (orders array), dismissible non-modal coach strip; steps tick themselves:
-1. "Run it" — result opens in Inspector, Table tab for a list of records, else Raw.
-2. "Add a view" — button inserts a ready `defineView` (bars by status).
-3. "Run again" — new tab appears selected; "That tab is your tool. Find it in Tools."
-- Strip footer: `Load sample notebook` (one click: 3 linked pages, 2 examples), `Skip`.
+First run: Play, pre-filled script (orders array), dismissible non-modal card above it, one thing at a time:
+1. "Open an example view" (the page's one primary button): a ready `defineView` takes the script's place and runs, so a chart is open after one press. A script of the person's own stays under More, Earlier scripts.
+2. "Now make it yours": change one word in the script, Run and inspect, and the chart follows.
+3. "That view is yours. It is kept in Tools."
+- Beside it: `Load sample notebook` (one click: 3 linked pages, 2 examples), `Skip`.
 
 ## 2. Information architecture
 - Nav (kit `Tabs`, in order): Play `zap`, Notebook `book`, Examples `check`, Code `folder`, Tools `puzzle`; trailing `IconButton` `search` opens Spotter.
