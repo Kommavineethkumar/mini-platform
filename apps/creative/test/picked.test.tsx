@@ -103,7 +103,13 @@ describe("a bar too narrow for its steps", () => {
       await vi.waitFor(() => expect(inIt()).toEqual(["Move to", "Label", "More for the selected cards", "Clear the selection"]));
       await inBar("More for the selected cards");
       const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((i) => i.textContent?.trim());
-      expect(rows()).toEqual(["Make tasks", "Vote", "Copy", "Delete"]);
+      expect(rows()).toEqual(["Make tasks", "Vote", "Send to", "Copy", "Delete"]);
+      // Send to shows its places in the same menu, with a way back to the row that opened it.
+      await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Send to"));
+      expect(rows()[0]).toBe("Back");
+      expect(rows().some((t) => t?.startsWith("A board"))).toBe(true);
+      await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][0]);
+      expect(rows()).toEqual(["Make tasks", "Vote", "Send to", "Copy", "Delete"]);
       await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === "Delete"));
       expect(r.get("a")).toBeUndefined();
       expect(undoText()).toContain("2 cards deleted");

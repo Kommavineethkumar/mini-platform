@@ -20653,14 +20653,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
     "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30280,14 +30280,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.29.0",
+    "version": "0.30.0",
     "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
     "size": 809352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.29.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
