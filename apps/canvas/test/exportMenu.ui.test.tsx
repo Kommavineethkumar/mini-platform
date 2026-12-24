@@ -719,7 +719,7 @@ describe("the menu with the ways to keep a board", () => {
     calm([id(1)]);
     await click(button());
     // Loose shapes are no frame, so their words go to Notes as before; and a rect is no slide.
-    expect(labels()).toEqual(["Selection", "Whole board", "Save to Notes", "Save to Files…", "Download PNG", "More…"]);
+    expect(labels()).toEqual(["Selection", "Whole board", "Write up as a note…", "Save to Files…", "Download PNG", "More…"]);
   });
 
   it("shows the rest in place of More…, with the keyboard on the first of them, and every one still works", async () => {

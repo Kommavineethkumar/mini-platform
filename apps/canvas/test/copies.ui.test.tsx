@@ -130,7 +130,7 @@ describe("Keep as a note", () => {
     await open();
     expect(can("copies.note.keep", ["f:1"])).toBe(false);
     await press(el.querySelector('button[aria-label="Export"]') as HTMLElement);
-    expect(menuRows("Export").map(rowLabel)).toContain("Save to Notes");
+    expect(menuRows("Export").map(rowLabel)).toContain("Write up as a note…");
     expect(menuRows("Export").map(rowLabel)).not.toContain("Keep as a note");
     expect(get.mock.calls.some(([k]) => k === COPIES_KEY)).toBe(false);
     expect(mocks.call.mock.calls.filter(([a]) => String(a).startsWith("notes."))).toEqual([]);
@@ -142,7 +142,7 @@ describe("Keep as a note", () => {
     const row = async () => { await press(el.querySelector('button[aria-label="Export"]') as HTMLElement); return menuRows("Export"); };
     const first = await row();
     expect(first.map(rowLabel)).toContain("Keep as a note");
-    expect(first.map(rowLabel)).not.toContain("Save to Notes");
+    expect(first.map(rowLabel)).not.toContain("Write up as a note…");
     await press(first.find((b) => rowLabel(b) === "Keep as a note") as HTMLElement);
     await eventually(() => expect(notes.size).toBe(1));
     expect(note().text).toMatch(/\n\n- On its own\n\n## Launch plan\n\n- Book the venue\n/);
