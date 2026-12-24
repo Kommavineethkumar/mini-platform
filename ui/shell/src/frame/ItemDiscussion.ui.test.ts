@@ -447,6 +447,17 @@ describe("resolving and handing over", () => {
     await click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === "Omar"));
     await click(button("Hand over", sheet()));
     expect(toasts.value[0].text).toBe("Omar cannot open this workspace, so they were not told.");
+    expect(entry()).toMatchObject({ title: "Launch plan", count: 1 });
+    expect(entry()?.with).toBeUndefined();
+  });
+
+  it("says who a mention did not reach", async () => {
+    await show(); await open();
+    await type(box(), "Hi @Om"); await flush(200);
+    await press(box(), "Enter");
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe("Hi @{user:u_out}");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Omar cannot open this workspace, so they were not told."]);
   });
 
   it("keeps the choice and the note when it fails, and a retry tells them once", async () => {
@@ -553,6 +564,26 @@ describe("ways in", () => {
     expect(must(sheet().querySelector("h2")).textContent).toBe("Launch plan");
     expect(said()).toEqual(["Hi"]);
     expect(button("Open in Canvas", sheet())).toBeTruthy();
+  });
+
+  it("keeps the name of an item that is only known from its channel when the index lags behind", async () => {
+    const c = talk("elsewhere", ["One"], "Budget");
+    say(c, "user:u_priya", "Two");
+    await show();
+    await act(async () => { openDiscussion({ appId: CANVAS, key: "elsewhere", title: "", scope: view().scope }); }); await flush(); await flush();
+    expect(entry("elsewhere")).toMatchObject({ title: "Budget", lastSeq: 2 });
+  });
+
+  it("closes for a workspace that is only kept running out of sight, and says an item there is not on show", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    expect(button("Open in Canvas", sheet())).toBeUndefined();
+    await act(async () => {
+      layout.value = { mode: 1, items: [] } as never;
+      contexts.value = { ...contexts.value, active: { workspace: "home" }, local: [{ id: "home", name: "Home" }] } as never;
+    });
+    expect(sharedViews.value.has("p")).toBe(true);
+    expect(discussionSheet.value).toBeNull();
   });
 
   it("opens the item and its discussion from the inbox", async () => {
