@@ -215,6 +215,10 @@
           "person": {
             "type": "string",
             "description": "Optional. A person's user id: only the events they host or are asked to, and your own Only me events."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
           }
         }
       },
@@ -320,6 +324,10 @@
               "1 week"
             ],
             "description": "Optional. Also answer the moment this long before it starts, as remindAt"
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
           }
         },
         "required": [
@@ -826,7 +834,12 @@
       "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -1211,8 +1224,15 @@
     {
       "key": "chatReadsPrivate",
       "type": "boolean",
-      "title": "Let Chat and routines read my Only me events",
-      "description": "Chat then sees the title, people, notes and link of events only you can see. The chat stays private: it is kept out of shared lists and Rooms. A routine that starts when an event is about to start gets its title. Off by default; Chat then sees only that you are busy, and a routine gets “A private event”.",
+      "title": "Let Chat read my Only me events",
+      "description": "Chat then sees the title, people, notes and link of events only you can see. The chat stays private: it is kept out of shared lists and Rooms. Off by default; Chat then sees only that you are busy. Recipes and routines have their own setting.",
+      "default": false
+    },
+    {
+      "key": "recipesReadPrivate",
+      "type": "boolean",
+      "title": "Let recipes and routines read my Only me events",
+      "description": "A recipe or routine that reads your schedule then sees the title, people, notes and link of events only you can see, and one that starts when an event is about to start gets its title. A routine runs by itself, with nobody watching, and may write what it reads in a note, a file or on the Board, or give it to the Agent. Off by default, also if Chat may read them; recipes and routines then get only “A private event” and its time.",
       "default": false
     },
     {

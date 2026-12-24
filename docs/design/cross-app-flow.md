@@ -48,7 +48,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 |---|---|---|
 | `browser.bookmarked` | a page is newly bookmarked, from its sheet or `browser.bookmark.add.v1` (not an edit, an import or "Bookmark all") | `{ url, title }`. Nothing for a private tab (`apps/browser/src/tellRoutines.ts`, `tellRoutines.test.ts`) |
 | `focus.session.ended` | a focus block is ended or runs out (not a cancelled one) | `{ title, minutes }`, `minutes` the ones really spent |
-| `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title, startsAt }`, where `title` is "A private event", as its card says, unless the person turned on Schedule's “Let Chat and routines read my Only me events” |
+| `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title, startsAt }`, where `title` is "A private event", as its card says, unless the person turned on Schedule's “Let recipes and routines read my Only me events” (`recipesReadPrivate`, off by default; a yes to Chat, `chatReadsPrivate`, gives a routine nothing) |
 | `teamboard.task.assigned` | a task is given to a bot | `{ taskId, title, assignee }` |
 | `teamboard.task.moved` | a task changes column, on the board or through `teamboard.task.update.v1` | `{ taskId, title, column }`, `column` the column's name |
 | `teamboard.task.done` | it lands in the board's done column | `{ taskId, title }` |

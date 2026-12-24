@@ -13,6 +13,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-head-sub { flex: 1; min-width: 0; font-size: calc(12.5px * var(--text-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-head-count { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
 .tb-head-done { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
+/* "2 of 9 done" says how many there are too; "9 tasks" stands in for it in a narrow pane. */
+@media (min-width: 481px) { .tb-head-count:has(~ .tb-head-done) { display: none; } }
 .tb-bar { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; flex-wrap: wrap; }
 .tb-pad { padding: var(--sp-4) var(--sp-5); max-width: 520px; }
 /* The Filters row sits under the toolbar, hidden until "Filters" is pressed or a filter is on. */
@@ -79,7 +81,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
    not even the first name fits, the face alone says who. */
 .t-meta .who.words { display: inline-flex; flex-wrap: wrap; column-gap: var(--sp-1); line-height: 1.4; max-height: 1.4em; }
 .who.words::before { content: ""; height: 1.4em; margin-right: calc(-1 * var(--sp-1)); }
-.t-meta .due, .t-meta .cc { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
+.t-meta .due, .t-meta .cc { flex: none; font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
 .t-meta .due { margin-left: auto; padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); }
 .t-meta .cc { display: inline-flex; align-items: center; gap: 3px; }
 /* The date and the comment count stay together at the end of the line, whatever comes before them. */
@@ -122,6 +124,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .note-link:hover { background: var(--hover); color: var(--ink); }
 .note-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .note-link > svg { flex: none; }
+.note-link.in-words { min-height: 0; vertical-align: bottom; max-width: 100%; }
 .note-link b { color: var(--ink); font-weight: var(--fw-medium); }
 /* A sheet's "nothing here" lines start where their section's caption starts. */
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
@@ -176,6 +179,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .handed > summary { padding: 0 var(--sp-15); gap: var(--sp-15); }
 .mine:hover { background: var(--c-row-hov-c, var(--hover)); }
 .mine > svg { color: var(--faint); flex: none; }
+/* My tasks on a personal board: a box to finish the task, then the task. */
+.mine-row { display: flex; align-items: center; gap: var(--sp-05); padding-inline-start: var(--sp-2); }
+.mine-row > .mini-check { flex: none; padding: var(--sp-1); }
+.mine-row > .mine { flex: 1; width: auto; min-width: 0; padding-inline-start: var(--sp-1); }
+.panel-undo { flex: none; display: flex; align-items: center; gap: var(--sp-1); margin: 0; padding: var(--sp-05) var(--sp-3) var(--sp-1); font-size: var(--fs-sm); }
+.panel-undo > .btn { flex: none; }
 .mine-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mine-title { font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The place gives way first: when it is due is always said whole. */
@@ -397,8 +406,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv-c-due { white-space: nowrap; }
 /* A tinted date reads as a chip; its words still start where the column's heading does. */
 .tv-c-due .due:is(.overdue, .today) { display: inline-block; margin-left: calc(-1 * var(--sp-15)); padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
-.tv-sub .due:is(.overdue, .today) { display: inline-block; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, 5px); }
-.tv-sub > .due:first-child:is(.overdue, .today) { margin-left: calc(-1 * var(--sp-1)); }
+/* In the line of words under a title the date is a word among them, so it keeps only its colour. */
+.tv-sub .due:is(.overdue, .today) { background: none; }
 @media (max-width: 640px) {
   .tv-wrap { padding: var(--sp-1) var(--sp-3) var(--sp-4); }
   .tv-c-assignee, .tv-c-field, .tv-c-ms { display: none; }

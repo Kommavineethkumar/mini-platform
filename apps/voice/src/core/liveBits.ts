@@ -69,6 +69,8 @@ export const FIX_LABEL = "Fix and send again";
 
 export const MORE_LABEL = "Ask more";
 export const CHAT_LABEL = "Open this chat";
+export const OFTEN_LABEL = "Keep under Ask often";
+export const OFTEN_KEPT = "Kept under Ask often. Press it there to ask it again.";
 export const COPY_LABEL = "Copy words";
 export const COPIED = "Copied what you said.";
 export const COPIED_START = "Copied the start of what you said. Voice keeps only its first 200 characters.";
