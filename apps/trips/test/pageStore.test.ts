@@ -120,9 +120,13 @@ describe("a booking linked to its page", () => {
 
 describe("what stays with the person", () => {
   const SECRET = "https://airline.example.com/manage?ref=HX7K2P&name=ROSSI";
+  it("answers Trips' own screen, which the host names as the app", async () => {
+    expect((await run("trips.pages.list.v1", { trip }, { actor: { kind: "app", appId: "dev.mini.trips" } })).can).toBe(true);
+  });
+
   it("answers nobody else", async () => {
     await link(SECRET);
-    for (const caller of [{ actor: { kind: "app" as const, appId: "dev.mini.agent" } }, { task: "t1" }] satisfies TestCaller[]) {
+    for (const caller of [{ actor: { kind: "app" as const, appId: "dev.mini.agent" } }, { task: "t1" }, { actor: { kind: "app" as const, appId: "dev.mini.trips" }, task: "t1" }] satisfies TestCaller[]) {
       await expect(run("trips.pages.list.v1", { trip }, caller)).rejects.toThrow("Only you");
       await expect(run("trips.page.set.v1", { trip, item, url: "" }, caller)).rejects.toThrow("Only you");
       await expect(run("trips.page.seen.v1", { trip, item }, caller)).rejects.toThrow("Only you");
