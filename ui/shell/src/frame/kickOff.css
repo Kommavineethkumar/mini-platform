@@ -2,7 +2,7 @@
    (firstDay.css). It is said by a teammate, so the suggestions wait while it is up, and it waits behind a welcome. */
 .kicked-off { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; box-sizing: border-box; padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink); text-align: start; }
 .kicked-top { display: flex; align-items: center; gap: var(--sp-3); }
-.kicked-mark { flex: none; display: grid; place-items: center; inline-size: var(--sp-8); block-size: var(--sp-8); border-radius: var(--r-round); background: var(--accent-wash); color: var(--accent-ink); }
+.kicked-mark { flex: none; display: grid; place-items: center; inline-size: var(--sp-8); block-size: var(--sp-8); border-radius: var(--r-round); background: var(--progress-wash); color: var(--progress-ink); }
 .kicked-head { min-width: 0; overflow-wrap: anywhere; }
 .kicked-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; }
 .kicked-head p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

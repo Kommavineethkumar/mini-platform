@@ -23,7 +23,7 @@ export function parseKeepClear(rects: unknown): ClearRect[] | null {
   return out;
 }
 
-interface Held { rects: ClearRect[]; frame: HTMLElement; box: () => FrameBox | null; shown: () => boolean }
+interface Held { rects: ClearRect[]; frame: HTMLElement; box: () => FrameBox | null; shown: () => boolean; /** `frame` is a bar of the shell's own, not a view: it is kept clear although it is all of its frame. */ part?: boolean }
 const held = new Map<string, Held>();
 /** Moves on whenever a frame's boxes change, or a frame that has some is shown, hidden or closed. */
 export const keepClearRev = signal(0);
@@ -45,7 +45,7 @@ const placed = (h: Held): { boxes: ClearRect[]; whole: boolean } => {
   const box = h.shown() ? h.box() : null;
   if (!box) return { boxes: [], whole: false };
   const boxes = placeAppRects(h.rects.map((r) => ({ ...r, r: 0 })), box);
-  return { boxes, whole: boxes.some((b) => b.w >= box.width * WHOLE && b.h >= box.height * WHOLE) };
+  return { boxes, whole: !h.part && boxes.some((b) => b.w >= box.width * WHOLE && b.h >= box.height * WHOLE) };
 };
 
 /** Every box to keep clear now, in the shell's viewport. A view that asks for all of itself has no corner to leave to a notice: it is not here. */

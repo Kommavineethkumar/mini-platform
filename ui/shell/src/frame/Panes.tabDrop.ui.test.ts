@@ -15,7 +15,7 @@ const tab = { appId, tabId: "tab", title: "Example", url: "https://example.test"
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  apps.value = [{ id: appId, enabled: true, manifest: { name: "Browser", views: [{ id: "main", slots: ["pane"] }], entry: {}, actions: [] } } as never];
+  apps.value = [{ id: appId, enabled: true, manifest: { name: "Browser", views: [{ id: "main", title: "Browser", slots: ["pane"] }], entry: {}, actions: [] } } as never];
   winW.value = 1600; focusedId.value = "a";
   layout.value = { mode: 1, items: [{ id: "a", appId, viewId: "main", slot: "pane" }] };
 });
