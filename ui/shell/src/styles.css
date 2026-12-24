@@ -288,38 +288,38 @@ button { -webkit-tap-highlight-color: transparent; }
    (--frame-traffic-top, frames.css; Classic has none of its own, so the buttons' height): at narrow widths the palette
    spans the window and its search icon would otherwise sit under the buttons. */
 .shell.traffic { --pal-traffic-top: var(--frame-traffic-top, var(--traffic-h)); }
-.palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px), calc(var(--pal-traffic-top, 0px) + 8px)); position: fixed; left: 50%; top: var(--pal-top); width: min(740px, calc(100vw - 32px));
-  max-height: min(520px, calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
+.palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px), calc(var(--pal-traffic-top, 0px) + 8px)); position: fixed; left: 50%; top: var(--pal-top); width: min(780px, calc(100vw - 32px));
+  max-height: min(560px, calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
-.pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(17px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
+.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(18px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
 .pal-list { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-15); contain: layout style; }
-.pal-detail { width: 320px; flex: none; border-left: 1px solid var(--hair); padding: var(--sp-35) var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
+.pal-detail { width: 300px; flex: none; border-left: 1px solid var(--hair); padding: var(--sp-35) var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
 .pal-sec { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-25) var(--sp-25) var(--sp-1); letter-spacing: .01em; }
-.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); min-height: max(40px, var(--hit)); box-sizing: border-box; content-visibility: auto; contain-intrinsic-size: auto 40px; }
+.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); min-height: max(38px, var(--hit)); box-sizing: border-box; content-visibility: auto; contain-intrinsic-size: auto 38px; }
 .pal-item:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .pal-item[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.pal-item .tl { flex: 1; min-width: 0; }
-.pal-item .tl .a { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-item .tl .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-item .tl .b.code { font-family: var(--mono); }
-.pal-foot { display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
-.pal-foot span { display: inline-flex; align-items: center; gap: 5px; }
-/* The palette could not reach the host for everything: a quiet line lies over the foot's key hints (which stay in the layout,
-   hidden, so nothing moves) and leaves "esc close" where it is. */
-.pal-foot { position: relative; }
-.pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
-.pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* One line: the name takes the width its words need, the detail after it what is left, so the name is the last to be cut. */
+.pal-item .tl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
+.pal-item .tl .a { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .b { flex: 1 1 0; min-width: 0; font-size: var(--fs-sm); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .b.code { font-family: var(--mono); font-size: var(--fs-meta); }
+.pal-kind { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+/* The foot: where the row is from at the start (or a note, in its place), then the hints, what Return does and Actions. It
+   wraps rather than cutting a button when the text is large. */
+.pal-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); min-height: max(40px, var(--hit)); box-sizing: border-box; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.pal-foot > :is(.pal-tip, .pal-tip-esc) { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.pal-foot-note { flex: 1 1 8em; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* At phone widths (labs.phoneshell): which apps' commands were left out because they need a computer (SYN-17). */
 .pal-left-out { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .pal-left-out > :first-child { flex: none; margin-top: var(--sp-05); }
 .pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .pal-retry:hover { background: var(--sel); }
-.pal-empty { padding: 28px var(--sp-3); text-align: center; color: var(--muted); }
+.pal-empty { padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--muted); }
 @media (max-width: 760px) { .pal-detail { display: none; } }
 
 /* ---------------------------------------------------------------- toasts, onboarding gate, misc */
@@ -397,7 +397,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .onb-app { display: flex; gap: var(--sp-25); align-items: center; text-align: left; padding: var(--sp-25) var(--sp-3); min-height: 56px; border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .onb-app:hover { box-shadow: var(--hover-shadow); }
 .onb-app.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 5%, var(--raised)); }
-.onb-app[aria-disabled="true"] { opacity: var(--op-disabled); }
+.onb-app[aria-disabled="true"]:not(.on) { opacity: var(--op-disabled); }
 .onb-app .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .onb-app .nm { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .onb-app .ds { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

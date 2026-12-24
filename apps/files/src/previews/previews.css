@@ -37,6 +37,7 @@
 /* The page. */
 .pv-split { overflow: hidden; }
 .pv-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.pv-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pv-scroll > pre.markdown { min-height: 100%; }
 .pv-outline { gap: 1px; padding: var(--sp-3) var(--sp-15); }
 .pv-outline > button { flex: none; display: block; width: 100%; padding-block: var(--sp-1); padding-inline-end: var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }

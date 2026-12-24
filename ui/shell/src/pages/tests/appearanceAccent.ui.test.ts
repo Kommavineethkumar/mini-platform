@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings › Appearance › Accent color, Density, Reduce transparency and Increase contrast (state/appearance.ts): rows with ids Settings search
+// Settings › Appearance › Accent colour, Density, Reduce transparency and Increase contrast (state/appearance.ts): rows with ids Settings search
 // jumps to, sharing the Look panel's signals both ways.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";

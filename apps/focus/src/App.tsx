@@ -434,6 +434,30 @@ export function App() {
   const intend = (patch: Partial<SetupDraft> & { title: string }) => { nextStep.edited(); updateDraft(patch); };
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
+  // Starting or ending a block swaps the whole card, and a button is off while its request runs: both take focus away. It
+  // goes to the card that came (the running timer, where Space pauses; else Start), or back to the button that was off.
+  const card = useRef<HTMLElement>(null);
+  const had = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const letGo = () => { had.current = null; };
+    // Focus in another part of the page (parked thoughts, recent blocks) is that part's own to look after.
+    const elsewhere = (e: FocusEvent) => { if (e.target instanceof Node && !card.current?.contains(e.target)) letGo(); };
+    // Left on purpose: the control is still there and still on, so there is nothing to give back.
+    const left = (e: FocusEvent) => { const el = e.target as Element; queueMicrotask(() => { if (el === had.current && el.isConnected && !el.matches(":disabled")) letGo(); }); };
+    document.addEventListener("pointerdown", letGo, true);
+    document.addEventListener("focusin", elsewhere);
+    document.addEventListener("focusout", left);
+    return () => { document.removeEventListener("pointerdown", letGo, true); document.removeEventListener("focusin", elsewhere); document.removeEventListener("focusout", left); };
+  }, []);
+  useLayoutEffect(() => {
+    const was = had.current, now = document.activeElement;
+    // The timer card itself is a stop only while a block runs.
+    const ended = was === card.current && !active;
+    // `hasFocus`: the person may have gone on to the shell round this frame, which also leaves the page without focus here.
+    if (!was || !card.current || !document.hasFocus() || (now && now !== document.body && !ended)) return;
+    const to = was.isConnected && !ended ? was : active ? card.current : card.current.querySelector<HTMLElement>(".cta");
+    if (to && !to.matches(":disabled")) to.focus();
+  });
   // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
   useEffect(() => { if (!active && breakUntil === undefined) setTitle(heading); }, [heading, active, breakUntil]);
   const startBreak = () => { setBreakUntil(Date.now() + BREAK_MIN * 60_000); setAnnouncement(`Break started: ${BREAK_MIN} minutes.`); };
@@ -594,7 +618,7 @@ export function App() {
       <button type="button" class="sec-btn" disabled={checkingStatus} onClick={retryAll}>Try again</button>
     </div>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
-    {active ? <section ref={stage} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-describedby="focus-left" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
+    {active ? <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-describedby="focus-left" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
       <TimerDial
         paused={paused}
@@ -615,7 +639,7 @@ export function App() {
       {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
       {plan.ready && plan.rest.length > 0 && (paused || deadline !== undefined) && <BlockPlanAhead rest={plan.rest} endsAt={paused ? undefined : deadline} leftMs={(state?.remainingSeconds ?? 0) * 1000} breakMin={BREAK_MIN} timeOf={timeOfDay} />}
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
-    </section> : <section ref={stage} class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
+    </section> : <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />

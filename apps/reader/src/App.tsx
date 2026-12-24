@@ -9,6 +9,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
+import { useKeepFocus } from "./keepFocus";
 import { isPdfPath, openTarget, requirePdfPath } from "./policy";
 import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
@@ -40,6 +41,7 @@ import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { stepPage, type PageBox } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
@@ -811,7 +813,7 @@ export function App() {
     const { account, org, workspace, project } = mini.context ?? {};
     const opened = activeReview, hash = opened?.verifiedHash;
     const bareId = (id: string | undefined): id is string => !!id && /^[A-Za-z0-9_-]{1,80}$/.test(id);
-    if (!opened || !hash || !bareId(account) || account === "acct_personal" || !bareId(org) || !bareId(project) ||
+    if (!opened || !hash || !bareId(account) || !isTeamWorkspace(mini.context) || !bareId(org) || !bareId(project) ||
         typeof mini.request !== "function" || opened.account !== account || opened.workspace !== workspace) return undefined;
     // Active Host context uses the account-qualified workspace; Portal persists its bare workspace ID.
     const prefix = `${account}/`;
@@ -1433,6 +1435,14 @@ export function App() {
         setNoticeEntry({ text: "Couldn’t open presentation. Your PDF is still open.", presentationGeneration: presented.generation });
       }}>{scrollerEl}</Presentation>;
   };
+
+  // The control with the keyboard went away with what it was in: a closed sidebar gives it to its bar button, and the start
+  // screen (a PDF was chosen) or a notice to the document, where the arrows, Space and Page Down scroll.
+  useKeepFocus(rootRef, (region) => {
+    if (region.startsWith("review")) return; // the review panel places its own
+    const button = region.startsWith("sidebar") ? rootRef.current?.querySelector<HTMLElement>('[role="toolbar"] button[aria-label="Contents and search results"]') : null;
+    (button ?? scroller.current)?.focus({ preventScroll: true });
+  });
 
   return (
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}

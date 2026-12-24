@@ -1,3 +1,4 @@
+import "./shiftTab"; // first: before any other key listener of this window
 import "./tokens.css";
 import "./motion.css";
 import "./tactile.css";
@@ -6,6 +7,7 @@ import "./flow.css";
 import "./controls.css";
 import "./tooltip.css";
 import "./hovercard.css";
+import "./linux.css";
 export * from "./icons";
 export * from "./contrast";
 export * from "./components";
@@ -31,6 +33,7 @@ export * from "./trafficZone";
 export * from "./tactile";
 export * from "./keys";
 export * from "./grid";
+export { useKeepFocus } from "./focusPlace";
 export * from "./textScale";
 export * from "./textFont";
 export * from "./flip";

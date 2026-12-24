@@ -5,10 +5,14 @@
 .notes .todo-way .rail-row[aria-pressed="true"] .rail-count { color: var(--ink2); }
 
 .notes .todo-page:focus { outline: none; }
-.notes .todo-page .bar { flex-wrap: nowrap; min-height: 46px; }
+/* As tall as a note's own bar, and its title starts where the text of a note's strips does. */
+.notes:not(.compact) .todo-page .bar { padding-left: var(--sp-35); }
+/* The title and its count are never cut short: the filter is beside them while it fits, and under them, across the page, when it does not. */
+.notes .todo-page .bar .grow { flex: 999 0 auto; }
 .notes .todo-page .bar h2 { margin: 0; }
 .notes .todo-total { margin-left: var(--sp-2); font-weight: var(--fw-regular); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
-.notes .todo-filter { flex: 0 1 220px; min-width: 120px; }
+.notes .todo-filter { flex: 1 0 200px; min-width: 0; margin-block: var(--sp-1); }
+.notes.compact .todo-filter { margin-inline: var(--sp-1); }
 .notes .todo-filter .inp { height: 30px; font-size: var(--fs-sm); }
 .notes .todo-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) max(var(--sp-5), calc((100% - 720px) / 2)) var(--sp-10); } /* style-ok: centres a 720px reading column, as the note text does */
 .notes.compact .todo-scroll { padding: var(--sp-2) var(--sp-2) var(--sp-6); }
@@ -17,9 +21,12 @@
 .notes .todo-from { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .todo-part ul { list-style: none; margin: 0; padding: 0; }
 .notes .todo-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); transition: opacity var(--dur-slow) var(--ease-exit); }
+/* Loading: a box and a line of words where each to-do will be. */
+.notes .todo-skel { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-2); }
 .notes .todo-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .notes .todo-row.leaving { opacity: 0; }
-.notes .todo-row > .mini-check { flex: none; padding: var(--sp-15) 0; }
+/* The box is centred on the first line of words at any text size: half that line and its 5px, less half the box and its 1px. */
+.notes .todo-row > .mini-check { --fs-body: calc(13.5px * var(--text-scale)); flex: none; line-height: 1.45; padding: round(calc(.5lh - var(--sp-1)), 1px) 0; } /* style-ok: the size of the words beside it (.todo-open) */
 .notes .todo-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 5px var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; font: inherit; font-size: calc(13.5px * var(--text-scale)); line-height: 1.45; text-align: start; color: var(--ink); cursor: pointer; } /* style-ok: the preview's reading size between body and title; 5px centres one line on the box */
 .notes .todo-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .notes .todo-words { overflow-wrap: anywhere; }
@@ -29,6 +36,8 @@
 .notes .todo-where > span:not(.todo-note) { flex: none; }
 .notes .todo-where > span:not(.todo-note)::before { content: "·"; margin-right: var(--sp-2); color: var(--muted); }
 .notes .todo-late { color: var(--danger-ink); }
+/* Done is no longer late. */
+.notes .todo-row.done .todo-late { color: inherit; }
 .notes .todo-undo { flex: none; margin-top: var(--sp-05); }
 .notes .todo-foot { margin: 0; padding: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 @media (forced-colors: active) { .notes .todo-way .rail-row[aria-pressed="true"] { outline: 1px solid Highlight; } }

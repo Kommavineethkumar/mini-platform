@@ -104,6 +104,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  // A dialog or sheet body that is a Tab stop so it can be scrolled draws its ring inside its edges (keyboard.css).
+  ".mini-dialog > .db:focus-visible, .mini-sheet > .db:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: -2px;}",
   // The middle line width (selected cards and choices) is a whole pixel below a 2x screen.
   "@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}",
   // So are the rings of an empty checkbox, radio and setup step.
@@ -153,7 +155,7 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){.mini-trail-story-rail{width: 15px;}}",
   "@media (max-resolution: 1.99dppx){.mini-trail-story-line{left: 7px;width: 1px;}}",
   "@media (max-resolution: 1.99dppx){.wg, .wg-themed{--wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0));--wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0));}}",
-  ".wg-chip > .wg-chip-t:first-child{padding-left: 7px;}",
+  ".wg-chip > .wg-chip-t:first-child{padding-left: var(--sp-2);}",
   // Choosing between kept versions of the same text (versions.tsx).
   ".versions-line{color: var(--ink2);}",
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",

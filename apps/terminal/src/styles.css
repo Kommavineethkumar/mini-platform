@@ -18,7 +18,7 @@ body { overflow: hidden; }
   display: flex;
   align-items: center;
   /* 34 px and the line: an even height, so a 24 px tab and a 26 px button start on a whole pixel, and the Sessions head's line meets this one. */
-  height: 35px;
+  height: max(35px, calc(var(--icon-hit) + 9px));
   background: var(--side);
   border-bottom: 1px solid var(--hair);
 }
@@ -47,8 +47,11 @@ body { overflow: hidden; }
 .term :is(.session, .tab, .srow).ended .dot { background: var(--faint); }
 
 .term .acts { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
+.term .acts .ib { width: var(--icon-hit); height: var(--icon-hit); min-width: var(--icon-hit); min-height: var(--icon-hit); border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+
+/* Its list is open: the button stays held. */
+.term .acts .btn[aria-expanded="true"] { background: var(--sel); }
 
 .term .tabs { gap: var(--sp-05); padding: 0 var(--sp-15); box-sizing: border-box; min-width: 0; }
 /* The tabs scroll on their own; New tab and the bar's actions stay put. Where more tabs are hidden, that edge fades. */
@@ -62,7 +65,7 @@ body { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
-  height: 24px;
+  height: var(--hit-sm);
   padding: 0 9px;
   border: 0;
   border-radius: var(--c-row-r, var(--r-sm));
@@ -266,8 +269,8 @@ body { overflow: hidden; }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
 .term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
-.term .tabs .tab:hover .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
-.term .tabs .tab .tclose:focus-visible { opacity: 1; outline-offset: -2px; }
+.term .tabs .tab:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
+.term .tabs .tab .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
 .term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); box-sizing: border-box; width: clamp(88px, 34vw, 170px); height: var(--hit-sm); padding: 0 var(--sp-1); outline: 0; border: 1px solid var(--focus-ring); /* one frame, inside the tab strip: it cuts off what stands out above and below */ border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn); }
@@ -276,9 +279,9 @@ body { overflow: hidden; }
 .term :is(.tab, .srow).failed .dot { background: var(--danger); border-radius: 0; }
 .term :is(.tab, .srow).busy .dot { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: the running halo, as on the waiting mark */ animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
 .term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
-.term :is(.tab, .srow).ended .dot { background: transparent; border-radius: var(--r-round); transform: none; box-shadow: inset 0 0 0 1.5px var(--faint); animation: none; /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term :is(.tab, .srow).ended .dot { box-sizing: border-box; background: transparent; border: var(--bw-md) solid var(--muted); /* a border falls on whole pixels, so the ring is round and open on an ordinary screen; as a shadow its hole was a smudge */ border-radius: var(--r-round); transform: none; box-shadow: none; animation: none; }
 /* It ended with an error: the same ring, in red. */
-.term .srow.ended.err .dot { box-shadow: inset 0 0 0 1.5px var(--danger); /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term .srow.ended.err .dot { border-color: var(--danger); }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
@@ -317,6 +320,8 @@ body { overflow: hidden; }
 .term .divider.col::after { inset: calc(-1 * var(--sp-05)) 0; }
 .term .divider:is(:hover, :active)::before { inset: 0 1px; background: var(--focus-ring); }
 .term .divider.col:is(:hover, :active)::before { inset: 1px 0; }
+/* With the keyboard on it the divider is a line in the ring's colour. */
+.term .divider:focus-visible { background: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* In the pane's left padding, clear of the first letter of the prompt it marks. */
 .term .xterm .cmd-fail { background: var(--danger); width: 3px !important; margin-left: calc(-1 * var(--sp-2)); border-radius: var(--r-2xs); }
 
@@ -467,6 +472,7 @@ body { overflow: hidden; }
 .term .viewswitch button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .term .chatview { position: absolute; z-index: 3; /* style-ok: over the terminal screen it covers, level with the split divider and the find bar (3), under the history list (4) */ display: flex; flex-direction: column; min-height: 0; background: var(--term-bg); color: var(--ink); font: var(--fs-title)/1.6 var(--sans, system-ui, sans-serif); }
 .term .chatview .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-4) var(--sp-3); }
+.term .chatview .chat-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .chatview .chat-col { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-3); }
 .term .chatview .chat-msg.user { display: flex; justify-content: flex-end; }
 .term .chatview .chat-bubble { max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--fill2, rgba(127, 127, 127, .14)); white-space: pre-wrap; overflow-wrap: anywhere; }

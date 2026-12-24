@@ -61,6 +61,12 @@ exe_version=$("$exe" --version) || die "cannot run $exe --version; check the tar
 [ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
 check_pty_host "$exe"
 
+# Tab completion for the three shells, as this binary prints it (ignored by git, like the changelog below).
+mkdir -p "$pkgdir/completions"
+"$exe" completions bash > "$pkgdir/completions/mini.bash"
+"$exe" completions zsh > "$pkgdir/completions/_mini"
+"$exe" completions fish > "$pkgdir/completions/mini.fish"
+
 # One tree of files that the tarball and the AppImage share: <root>/{bin,share}.
 install_tree() {
   local d=$1
@@ -73,6 +79,11 @@ install_tree() {
   cp "$pkgdir/mini.desktop" "$d/share/applications/mini.desktop"
   cp "$pkgdir/dev.mini.Mini.metainfo.xml" "$d/share/metainfo/dev.mini.Mini.metainfo.xml"
   cp -R "$icons" "$d/share/icons/hicolor"
+  mkdir -p "$d/share/man/man1" "$d/share/bash-completion/completions" "$d/share/zsh/site-functions" "$d/share/fish/vendor_completions.d"
+  cp "$pkgdir/mini.1" "$d/share/man/man1/mini.1"
+  cp "$pkgdir/completions/mini.bash" "$d/share/bash-completion/completions/mini"
+  cp "$pkgdir/completions/_mini" "$d/share/zsh/site-functions/_mini"
+  cp "$pkgdir/completions/mini.fish" "$d/share/fish/vendor_completions.d/mini.fish"
 }
 
 # The .deb gets the notices from [package.metadata.deb] assets in crates/mini/Cargo.toml when that lists the file
@@ -163,7 +174,25 @@ if [ -z "$no_ai" ]; then
 # Thin AppImage: Mini plus its icons. The window uses the WebKitGTK 4.1 and GTK 3 of this computer.
 HERE=$(dirname "$(readlink -f "$0")")
 # Let the dynamic loader resolve dependencies. Desktop PATH may omit ldconfig,
-# and its cache does not cover all valid library search paths.
+# and its cache does not cover all valid library search paths. With LD_TRACE_LOADED_OBJECTS it only lists what it
+# finds, so a missing library is a sentence (in a window too: a double click has no terminal), not a loader error.
+if LD_TRACE_LOADED_OBJECTS=1 "$HERE/usr/bin/mini" 2>/dev/null | grep -E 'lib(webkit2gtk|javascriptcoregtk|gtk-3)[^ ]* => not found' >/dev/null; then
+  text='Mini needs WebKitGTK 4.1 and GTK 3, and this computer does not have them.
+
+Ubuntu, Debian: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
+Fedora: sudo dnf install webkit2gtk4.1 gtk3
+Arch: sudo pacman -S webkit2gtk-4.1 gtk3
+openSUSE: sudo zypper install libwebkit2gtk-4_1-0 libgtk-3-0
+
+Then open Mini again.'
+  printf '%s\n' "$text" >&2
+  if [ -t 2 ]; then exit 127; fi
+  if command -v zenity >/dev/null 2>&1; then zenity --error --title=Mini --no-markup --width=480 --text="$text"
+  elif command -v kdialog >/dev/null 2>&1; then kdialog --title Mini --error "$text"
+  elif command -v notify-send >/dev/null 2>&1; then notify-send Mini "$text"
+  fi
+  exit 127
+fi
 exec "$HERE/usr/bin/mini" "$@"
 APPRUN
   chmod 755 "$appdir/AppRun"

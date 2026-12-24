@@ -279,6 +279,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
 
 .csv-wrap { width: 100%; overflow: auto; padding: var(--sp-25); }
+/* Focusable so the keyboard can scroll them; the ring sits inside, where their own clipping cannot cut it. */
+.text-preview:focus-visible, .csv-wrap:focus-visible, .diff-panel pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .csv-wrap table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
 .csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }

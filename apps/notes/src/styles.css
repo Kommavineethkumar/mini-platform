@@ -9,7 +9,7 @@ body { overflow: hidden; background: var(--ground); }
 }
 .notes .notes-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .notes .notes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
-.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); font-size: var(--fs-sm); }
+.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: max(26px, var(--hit-sm)); padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); font-size: var(--fs-sm); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
@@ -22,14 +22,14 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
-.notes .list-head .inp { height: 30px; border-radius: var(--r-pill); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); padding-right: var(--sp-25); font-size: calc(12.5px * var(--text-scale)); }
+.notes .list-head .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); padding-right: var(--sp-25); font-size: calc(12.5px * var(--text-scale)); }
 .notes .list-head .search-key { display: flex; pointer-events: none; padding-right: var(--sp-1); }
 .notes .list-head span:has(> .search-key) { pointer-events: none; }
 .notes .list-head .inp:focus + span > .search-key { display: none; }
 /* The "/" keycap shows only over an empty box: there the hint keeps clear of it, and shortens instead of running under it when text is large. */
 .notes .list-head .inp:placeholder-shown { padding-right: calc(var(--sp-6) + var(--sp-05)); text-overflow: ellipsis; }
 .notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
-.notes .list-head .ib { width: 28px; height: 28px; border-radius: var(--c-btn-r, 7px); }
+.notes .list-head .ib { width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) 0 var(--sp-25); }
 /* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
@@ -79,6 +79,10 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .err { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
 .notes .foot .err .btn { flex: none; }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
+.notes .foot { container-type: inline-size; }
+@container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
@@ -118,6 +122,12 @@ body { overflow: hidden; background: var(--ground); }
 .notes .mini-dialog .db > :is(p, dl) { margin: 0; }
 /* The comparison of a shared note opens from a muted strip; its words are there to be read. */
 .notes .collaboration .mini-dialog { color: var(--ink); }
+.notes .publish-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+/* No room for the three buttons on one line: they stack at one width, not each at an edge of its own. */
+@media (max-width: 440px) {
+  .notes .mini-dialog:has(.publish-says) .df > .btn { flex: 1 1 auto; }
+  .notes .mini-dialog:has(.publish-says) .df > span { display: none; }
+}
 .notes .shared-note-changes { display: flex; flex-direction: column; gap: var(--sp-2); }
 .notes .shared-note-changes > * { margin: 0; }
 .notes .shared-note-changes h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -169,6 +179,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .panes.mode-split textarea.body { border-right: 0; border-bottom: 1px solid var(--hair); }
 .notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); color: var(--ink); overflow-wrap: anywhere; font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; } /* style-ok: the write box's own column, line for line (textarea.body above) */
 .notes.compact .preview { padding: var(--sp-4) var(--sp-4) 22px; font-size: var(--fs-title); } /* style-ok: the write box's own column, line for line (textarea.body above) */
+/* The reading measure is of each half: taken from the whole width, a wide window left a strip a word wide in both. */
+.notes:not(.compact) .panes.mode-split :is(textarea.body, .preview) { padding-inline: max(28px, calc((50% - 720px) / 2)); } /* style-ok: the same measure and edge as textarea.body above */
 .notes .preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .notes .md > :first-child { margin-top: 0; }
@@ -192,8 +204,8 @@ body { overflow: hidden; background: var(--ground); }
 /* A task is a line of the note like any other: the kit's checkbox sets its label a size smaller and its box for that size,
    so here the label takes the note's text and the box sits in the middle of its first line. */
 .notes .md .md-task { --fs-body: 1em; align-items: flex-start; }
-.notes .md .md-task > .mini-check > .box { position: relative; top: calc(.5lh - var(--sp-2) - var(--bw)); }
-.notes .md .md-task.done .md-task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair3); }
+.notes .md .md-task.done .md-task-text { color: var(--muted); }
+.notes .md .md-done-words { text-decoration: line-through; text-decoration-color: var(--hair3); }
 /* Read only (Trash, a view-only space, a quote): the box is dimmed, since it cannot be ticked; the words are there to be read. */
 .notes .md .md-task > .mini-check.disabled { opacity: 1; }
 .notes .md .md-task > .mini-check.disabled > .box { opacity: var(--op-dim); }

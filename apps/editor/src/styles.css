@@ -328,12 +328,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 /* The card (in a portal, so not under .ed). */
+/* Solid: the code behind it showed through the code on it. */
+.mini-menu:has(> * > .ed-was) { background: var(--c-pop-c, linear-gradient(var(--pop), var(--pop)), var(--ground-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed-was { padding: var(--sp-15) var(--sp-2) var(--sp-2); }
 .ed-was-head { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--icon-hit); }
 .ed-was-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); outline: none; }
 .ed-was-of { margin-right: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-was-lead { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .ed-was pre { margin: 0; padding: var(--sp-15) var(--sp-2); max-height: 220px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+/* Where a long line goes on under itself it steps in, so the next line of the file reads as one. */
+.ed-was-line { display: block; padding-left: 3ch; /* style-ok: a step of three letters, whatever their size */ text-indent: -3ch; }
 .ed-was pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed-was-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); margin-top: var(--sp-2); }
 @media (forced-colors: active) {
@@ -368,7 +372,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
 .ed .qo .res :is(.n, .d) b { font-weight: var(--fw-semibold); color: var(--ink); background: color-mix(in srgb, var(--warn) 24%, transparent); border-radius: var(--r-2xs); }
-.ed .qo .res .d { flex: 0 1000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
+/* 100000: with 1000 the name still lost part of a pixel, and with it three letters. */
+.ed .qo .res .d { flex: 0 100000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
 .ed .qo .res .d bdi { direction: ltr; unicode-bidi: isolate; }
 .ed .qo .res svg { color: var(--muted); }
 .ed .qo-foot { border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-3); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); display: flex; gap: var(--sp-15); align-items: center; flex-wrap: wrap; }
@@ -644,4 +649,4 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
-.ed .welcome-rd { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }

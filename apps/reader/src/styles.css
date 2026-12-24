@@ -46,6 +46,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pages[data-tool="hand"] a { cursor: pointer; }
 .stage.panning, .stage.panning :is(*, a) { cursor: grabbing; }
 .page { position: absolute; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
+/* WebKitGTK drops two sides of a half-pixel ring at 1x (ui/kit linux.css): a whole pixel, lighter. */
+@media (max-resolution: 1.99dppx) { :root[data-platform="linux"] .page { box-shadow: 0 0 0 1px color-mix(in srgb, var(--rule) 66%, transparent), 0 6px 20px -10px rgba(0,0,0,.3); } } /* style-ok: the shared rule's own shadow, set for 1x */
 .page-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); padding: var(--sp-3); text-align: center; color: var(--ink-soft); font-size: var(--fs-body); }
 .page-error p { margin: 0; }
 /* Keep text-layer status in the 12 px page gutter, outside the document image and links. */
@@ -314,7 +316,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  height: 32px;
+  height: max(32px, var(--hit-sm));
   padding: 0 var(--sp-25);
   border-radius: var(--c-field-r, var(--r-md));
   color: var(--faint);
@@ -398,7 +400,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .empty-state .more-opts > summary:hover { color: var(--ink); }
 .more-opts-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); margin-top: var(--sp-2); }
 /* The start screen's one quiet way to the shortcuts sheet: a text button with its key beside it. */
-.shortcuts-open { display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-25) 0 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.shortcuts-open { display: inline-flex; align-items: center; min-height: var(--hit-sm); gap: var(--sp-15); margin: var(--sp-25) 0 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .shortcuts-open:hover { color: var(--ink); background: var(--fill); }
 .shortcuts-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .more-opts-body .shortcuts-open { align-self: center; margin: 0; }

@@ -1,9 +1,10 @@
 // The time grid: one column per day, events at their real times, side by side where they overlap. One pointer
 // gesture at a time (move, resize or draw a new event); while it lasts the grid shows the result, and only letting
-// go writes it. Everything a drag does is also on the keyboard: Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
+// go writes it. Everything a drag does is also on the keyboard: the arrows go from event to
+// event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
 import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, RollingNumber, useListMotion, useSettle } from "@mini/kit";
+import { Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -234,6 +235,37 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
   useSettle(head, daysShown, REPLACED);
   const flipKey = countedKeys();
 
+  // The grid is one Tab stop: the event last focused, else what is on now or next today, else the first shown.
+  const [stop, setStop] = useState<string | null>(null);
+  const cellKey = (v: Cell, day: number) => `${v.item?.id ?? v.occ?.id}@${day}`;
+  const cells = layouts.flatMap((blocks, col) => [...blocks].sort((a, b) => a.from - b.from || a.column - b.column)
+    .map((b) => ({ key: cellKey(b.value, days[col] ?? 0), col, from: b.from, to: b.to })));
+  const todays = cells.filter((c) => days[c.col] === today);
+  const tabStop = cells.some((c) => c.key === stop) ? stop : (todays.find((c) => c.to > minuteOfDay(now)) ?? todays[0] ?? cells[0])?.key;
+  const stepTo = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const at = cells.find((c) => c.key === (e.target as HTMLElement).dataset?.cell);
+    if (!at) return;
+    const day = cells.filter((c) => c.col === at.col);
+    let to: typeof at | undefined;
+    const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    if (side) {
+      for (let col = at.col + side; !to && col >= 0 && col < days.length; col += side) {
+        to = cells.filter((c) => c.col === col).sort((a, b) => Math.abs(a.from - at.from) - Math.abs(b.from - at.from))[0];
+      }
+    } else {
+      const next = listStep(e.key, day.indexOf(at), day.length);
+      if (next === null) return;
+      to = day[next];
+    }
+    e.preventDefault(); // at an edge too: the arrow must not scroll the hours away from the event
+    if (to) columns.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(to.key)}"]`)?.focus();
+  };
+  const stopProps = (v: Cell, day: number) => {
+    const key = cellKey(v, day);
+    return { "data-cell": key, tabIndex: key === tabStop ? 0 : -1, onFocus: () => setStop(key) };
+  };
+
   const nudge = (e: KeyboardEvent, entry: Occurrence, locked: boolean) => {
     if (locked || !e.altKey || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
@@ -292,6 +324,8 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         <button
           type="button"
           class="ev-body"
+          data-event={occ.eventId}
+          {...stopProps(b.value, day)}
           aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={locked ? undefined : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
           onPointerDown={(e) => {
@@ -349,7 +383,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
-        <button type="button" class="ov-body" aria-label={itemLabel(it, time)} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
+        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
           <span class="ev-title"><Icon name={OVERLAY_ICON[it.source]} size={12} /><span class="t">{it.title}</span></span>
           <span class="ev-time">{time}</span>
           {size === "md" && <span class="ev-meta">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>}
@@ -368,7 +402,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
   };
 
   return (
-    <div class={`grid${plan ? " two-clocks" : ""}`} role="group" aria-label={days.length === 1 ? "Day" : "Week"} ref={rootRef}>
+    <div class={`grid${plan ? " two-clocks" : ""}`} role="group" aria-label={days.length === 1 ? "Day" : "Week"} ref={rootRef} onKeyDown={stepTo}>
       <div class={`grid-head${loads ? " with-loads" : ""}`} ref={head}>
         <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
         {/* Hidden from screen readers: each column below says its own date, today and its count. The second clock's button stays. */}
@@ -421,6 +455,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
                 role="group"
                 aria-current={d === today ? "date" : undefined}
                 aria-label={columnLabel(d, i)}
+                data-day={dayKey(d)}
                 onPointerDown={(e) => {
                   if (readOnly || e.button !== 0 || e.target !== e.currentTarget) return;
                   const box = columns.current?.getBoundingClientRect() ?? null;

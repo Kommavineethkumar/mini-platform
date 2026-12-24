@@ -1,4 +1,4 @@
-// Flow ACC-08 (start.html#flow=ACC-08): removing a local workspace asks what happens to its data. Pure model, unit tested;
+// Flow ACC-08 (start.html#flow=ACC-08): removing a personal workspace asks what happens to its data. Pure model, unit tested;
 // state/keptWorkspacesStore.ts does the host calls and keeps the list on this device.
 //
 // What "its data" can mean here is set by what the host already does. Removing a workspace (DELETE /local/workspaces/{id})
@@ -8,6 +8,7 @@
 //   back later (or at once, with Undo). Added back, it is a new workspace with the same name, folder and layout.
 // - delete: the host removes it as it always has, and Mini keeps no copy. A second confirm (typing the name) goes first.
 import type { Layout } from "@mini/types";
+import { WORKSPACE_NAME_MAX as NAME_MAX } from "@mini/types/workspace";
 
 export type RemoveChoice = "keep" | "delete";
 
@@ -26,8 +27,6 @@ export interface KeptWorkspace {
 
 /** How many removed workspaces Mini keeps; the oldest goes first. */
 export const KEPT_MAX = 20;
-/** The host's limit on a workspace name. */
-export const NAME_MAX = 80;
 
 /** What each choice does, in the words the dialog shows. */
 export const CHOICE_TEXT: Record<RemoveChoice, { label: string; sub: string }> = {

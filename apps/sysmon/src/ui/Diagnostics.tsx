@@ -1,13 +1,13 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table and health numbers folded under Technical details, and "Copy diagnostics" with
 // the rest under More. At most one banner shows at a time. Everything here is about Mini only.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
@@ -152,6 +152,13 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     if (first) setFocusGroup(first);
   }, [focus, snap, shown]);
   const [confirm, setConfirm] = useState(false);
+  // The question takes focus (on the answer that changes nothing) and Escape answers it so. Then focus goes back to Clear
+  // cache…, or, once caches were cleared and there may be nothing left to clear, to the Disk card that says what happened.
+  const diskCard = useRef<HTMLElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const reportText = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { if (confirm) diskCard.current?.querySelector<HTMLElement>(".confirm button")?.focus(); }, [confirm]);
+  const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button")?.focus(); };
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
@@ -162,10 +169,15 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     return () => clearTimeout(t);
   }, [said]);
   const [manual, setManual] = useState<string | null>(null);
+  // Copying was refused: the text to copy by hand is focused, which selects it.
+  useLayoutEffect(() => { if (manual !== null) reportText.current?.focus(); }, [manual]);
   // The Processes filter. "/" anywhere on Numbers opens Technical details and jumps to it.
   const [procQ, setProcQ] = useState("");
   // The Processes order: none (as Mini reports it) until a chip is pressed; pressing it again goes back.
   const [procSort, setProcSort] = useState<ProcSort>(null);
+  // Another order settles as a whole. New readings move rows by themselves, so rows are never followed one by one here.
+  const procRows = useRef<HTMLTableSectionElement>(null);
+  useSettle(procRows, procSort, SETTLE_SM);
   const filterBox = useRef<HTMLDivElement>(null);
   const [wantFilter, setWantFilter] = useState(false);
   useEffect(() => {
@@ -232,6 +244,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const run = async (f: () => Promise<string>) => {
     setBusy(true); setDiskSaid(null);
     try { setDiskSaid({ text: await f(), ok: true }); } catch (e) { if (!live.refused(e)) setDiskSaid({ text: (e as Error).message || "That did not work. Try again.", ok: false }); }
+    const at = document.activeElement;
+    if (confirm && document.hasFocus() && (!at || at === document.body || diskCard.current?.contains(at))) diskCard.current?.focus();
     setBusy(false); setConfirm(false);
     if (!live.taken) void live.tick();
   };
@@ -264,7 +278,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div class="row-gap">
           {!taken && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
-          <button type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
+          <button ref={copyButton} type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
           <PageMore rows={moreRows} />
         </div>
       </header>
@@ -280,9 +294,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <section class="card" aria-label="Diagnostics text">
           <div class="card-h">
             <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
-            <button type="button" class="btn sm ghost" onClick={() => setManual(null)}>Done</button>
+            <button type="button" class="btn sm ghost" onClick={() => { setManual(null); copyButton.current?.focus(); }}>Done</button>
           </div>
-          <textarea class="report" readOnly rows={12} value={manual} aria-label="Diagnostics report" onFocus={(e) => (e.currentTarget as HTMLTextAreaElement).select()} />
+          <textarea ref={reportText} class="report" readOnly rows={12} value={manual} aria-label="Diagnostics report" onFocus={(e) => (e.currentTarget as HTMLTextAreaElement).select()} />
         </section>
       )}
 
@@ -305,17 +319,17 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <Bars rows={memRows} label="Memory by part of Mini" />
       </section>
 
-      <section class="card" aria-label="Disk">
+      <section ref={diskCard} tabIndex={-1} class="card" aria-label="Disk">
         <header class="card-h">
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
         </header>
         {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && !taken && (
-          <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d">
+          <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d" onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); keepCaches(); } }}>
             <b id="clr-t">Clear {bytes(caches.clearableBytes)} of caches?</b>
             <p id="clr-d" class="muted">These are copies Mini keeps to load pages faster. Mini builds them again as you browse. Your sign-ins, history, settings and files stay. A browser that is still running keeps its cache.</p>
             <div class="row-gap">
-              <button type="button" class="btn" onClick={() => setConfirm(false)} disabled={busy}>Keep caches</button>
+              <button type="button" class="btn" onClick={keepCaches} disabled={busy}>Keep caches</button>
               <button type="button" class="btn danger" disabled={busy} onClick={() => void run(async () => {
                 const r = await actions.clearCaches();
                 return r.folders > 0 ? `Cleared ${bytes(r.freedBytes)} of caches.` : r.skippedRunning.length ? "A browser Mini uses is still running, so its cache was kept. Close it and try again." : "There were no caches to clear.";
@@ -352,7 +366,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         ) : <div class="tbl-wrap">
           <table class="tbl" aria-label="Processes">
             <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
-            <tbody>
+            <tbody ref={procRows}>
               {procGroups.flatMap((g) => [
                 <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),

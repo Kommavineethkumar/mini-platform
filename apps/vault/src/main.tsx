@@ -1,13 +1,14 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, useListMotion } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useListMotion } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard } from "./Transfer";
+import { focusFell } from "./focus";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
@@ -114,9 +115,19 @@ function TotpCard({ itemId, waitingOn, onCopy, onMessage }: {
     setCodeSaid(was => shownCode ? `2FA code ${[...shownCode].join(" ")}. ${liveCode?.secondsRemaining ?? 0} seconds left.` : was ? "2FA code hidden." : "");
   }, [shownCode]);
 
+  // The button pressed goes away when the code shows, and "Copy code" goes when it hides: focus moves to the one that came.
+  const card = useRef<HTMLDivElement>(null);
+  const shown = !!liveCode?.code;
+  const wasShown = useRef(shown);
+  useLayoutEffect(() => {
+    if (wasShown.current === shown) return;
+    wasShown.current = shown;
+    if (focusFell()) card.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [shown]);
+
   const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
 
-  return <div class="totp-card">
+  return <div ref={card} class="totp-card">
     <p class="sr-only" role="status">{codeSaid}</p>
     {liveCode?.code ? <>
       <div class="totp-heading">
@@ -279,6 +290,8 @@ export function App() {
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  // Escape in a form that holds typed values asks once more before it drops them.
+  const [escapeAgain, setEscapeAgain] = useState(false);
   // The import and export cards. One thing is open at a time: a card, or the new item form.
   const [panel, setPanel] = useState<"import" | "export" | null>(null);
   // Fingerprints of the passwords saved while Vault is open (reuse.ts). Made on first use, kept in memory only.
@@ -447,7 +460,62 @@ export function App() {
     const groups = reuse.current?.groups(saved.map(s => s.id));
     return groups ? saved.filter(s => groups.has(s.id)).length : 0;
   }
-  function closeForm() { setFormOpen(false); setForm(blankForm()); }
+  function closeForm() { setFormOpen(false); setForm(blankForm()); setEscapeAgain(false); }
+  function onFormEscape(e: KeyboardEvent) {
+    // Escape that ends an input method's composition is not a wish to close the form.
+    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+    if (!escapeAgain && Object.values(currentForm.current).some(value => value !== "")) setEscapeAgain(true);
+    else closeForm();
+  }
+
+  // Keyboard focus. A card that opens takes it; when a card, the details or a question goes away with focus inside, it goes
+  // to what the person came from (never to the page, where the next Tab would start from the top).
+  const library = useRef<HTMLElement>(null);
+  const [stop, setStop] = useState(0); // the row the list's one Tab stop is on
+  const tabRow = Math.min(stop, items.length - 1);
+  const focusOn = (...choices: string[]) => {
+    for (const choice of choices) {
+      const el = library.current?.querySelector<HTMLElement>(choice);
+      if (el) { el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: "nearest" }); return; }
+    }
+  };
+  const card = formOpen ? "form" : panel;
+  const wasCard = useRef(card);
+  useEffect(() => {
+    const before = wasCard.current;
+    wasCard.current = card;
+    if (before === card) return;
+    // After the More menu has closed and handed focus back.
+    const timer = setTimeout(() => {
+      if (card) focusOn(".create-card form input, .create-card input", ".create-card");
+      else if (focusFell()) focusOn(before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [card]);
+  const detailId = detail?.id;
+  const wasDetail = useRef(detailId);
+  useLayoutEffect(() => {
+    const before = wasDetail.current;
+    wasDetail.current = detailId;
+    if (before && !detailId && vault.status === "unlocked" && focusFell()) focusOn('[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]');
+  }, [detailId, vault.status]);
+  const asking = !!deleteReview && deleteReview.id === detailId;
+  const wasAsking = useRef(asking);
+  useLayoutEffect(() => {
+    if (wasAsking.current === asking) return;
+    wasAsking.current = asking;
+    // The question opens on its safe answer, never on Confirm delete.
+    if (detailId && focusFell()) focusOn(asking ? ".delete-area .btn:last-child" : ".delete-area .btn");
+  }, [asking, detailId]);
+  function onListKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const row = e.currentTarget as HTMLElement;
+    const rows = [...(row.closest(".item-list")?.querySelectorAll<HTMLElement>("[data-flip-key] .item") ?? [])];
+    const to = listStep(e.key, rows.indexOf(row), rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  }
 
   function openMenu(e: MouseEvent) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -511,7 +579,7 @@ export function App() {
     </div>}
 
     <div class="layout">
-      <section class="library" aria-labelledby="library-title">
+      <section ref={library} class="library" aria-labelledby="library-title">
         <div class="section-heading">
           <h2 id="library-title">Items {hasItems && <span class="count">{vault.items.length}</span>}</h2>
           <div class="heading-actions">
@@ -548,7 +616,7 @@ export function App() {
         {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} onClose={() => setPanel(null)} />}
         {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
 
-        {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={e => { if (e.key === "Escape") closeForm(); }}>
+        {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>
           <div class="card-head">
             <h2 id="create-title">New item</h2>
             <IconButton icon="x" label="Close new item form" onClick={closeForm} />
@@ -580,6 +648,7 @@ export function App() {
             </>}
             {newKind === "note" && <label class="field">Secure note<textarea required value={form.text} onInput={e => setForm(current => ({ ...current, text: e.currentTarget.value }))} rows={4} /></label>}
             {formError && <p class="error" role="alert">{formError}</p>}
+            {escapeAgain && <p class="transfer-note" role="status">Press Esc again to drop what you typed.</p>}
             <div class="form-actions">
               <Button kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</Button>
             </div>
@@ -589,8 +658,8 @@ export function App() {
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
-            {items.map(item => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} onClick={() => { setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
+            {items.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
@@ -607,7 +676,7 @@ export function App() {
             action={vault.items.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "New item", icon: "plus", onClick: startCreate }}
             secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
 
-          {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape") setDetail(null); }}>
+          {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) setDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => setDetail(null)} /></span>
             <div class="detail-head">
               <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>

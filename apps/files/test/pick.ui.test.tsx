@@ -110,14 +110,16 @@ const type = async (label: string, value: string) => {
   await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 
-it("shows nothing new while the switch is off, and a modified click or Space does what it always did", async () => {
+it("shows nothing new while the switch is off, and a modified click or Space opens the row and picks nothing", async () => {
   await mount(FILES, false);
   expect(list().hasAttribute("aria-multiselectable")).toBe(false);
   expect(root.querySelector(".pick-box, .pickable, .pick-bar")).toBeNull();
   await click("notes.md", { metaKey: true });
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("notes.md");
   expect(picked()).toEqual(["notes.md"]);
-  expect((await key(" ")).defaultPrevented).toBe(false);
+  await key(" ");
+  expect(root.querySelector(".preview-title strong")?.textContent).toBe("notes.md");
+  expect(picked()).toEqual(["notes.md"]);
   expect((await key("a", { metaKey: true })).defaultPrevented).toBe(false);
   expect(bar()).toBeNull();
   expect(root.querySelector(".folder-summary")?.textContent).toContain("4 files");

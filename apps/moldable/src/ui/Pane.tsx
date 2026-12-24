@@ -1,6 +1,6 @@
 // One object in the inspector: a tab per view that applies to it, and the selected view's content.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, ErrorNote, Icon, IconButton, MenuItem, Skeleton } from "@mini/kit";
+import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { RAW_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";
@@ -33,6 +33,9 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
   const [chosen, setChosen] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
   const [, rebuilt] = useState(0);
+  // Another view the person picks settles in the panel; the one a pane opens on does not.
+  const panel = useRef<HTMLDivElement>(null);
+  useSettle(panel, chosen, SETTLE_SM);
   const cache = useRef(new Map<string, Built>());
 
   useEffect(() => {
@@ -118,7 +121,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
           </MenuButton>
         )}
       </div>
-      <div class="mo-panel" role="tabpanel" id={`mo-${pane.id}-panel`} aria-labelledby={shown && tabId(shown)} aria-busy={!built}>
+      <div ref={panel} class="mo-panel" role="tabpanel" id={`mo-${pane.id}-panel`} aria-labelledby={shown && tabId(shown)} aria-busy={!built}>
         {notice && <Banner tone="warn" role="alert">This view failed. Showing Raw instead.</Banner>}
         {!built ? <Skeleton height={48} /> : "error" in built ? <ErrorNote error={built.error} />
           : <ViewHost key={shown?.id} spec={built.spec} onInspect={onInspect} raw={shown?.id === RAW_ID} />}

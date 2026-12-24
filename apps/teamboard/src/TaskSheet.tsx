@@ -763,7 +763,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     closeSheetMenu();
     const text = task.title;
     if (!navigator.clipboard?.writeText) { mini.ui.toast("Copying is not available here."); return; }
-    navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toast("Could not copy the task title."));
+    navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toastError("Could not copy the task title."));
   };
   const moreButton = !discard
     ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}

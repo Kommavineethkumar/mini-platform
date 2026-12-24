@@ -14,11 +14,12 @@ import { UPDATED_FOR_MS, parseOffers, type UpdateOffer } from "../../state/updat
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
-  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineOffer, engineStatus, engineUpdateState, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
+  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineOffer, engineStatus, engineUpdateState, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, runningTabsText, shortName,
   sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type EngineUpdateState, type ProgressMap, type StaleHow,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import "./settingsPages.css";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
 
@@ -182,7 +183,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
             )}
 
             <SettingGroup id="engines-list" title="Ways Mini can browse on this computer" sub="The browser engines this computer can run (WebKit, Chromium or CEF). Others are not listed.">
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+              <div class="eng-list">
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);
                   return (
@@ -244,9 +245,9 @@ export function EngineRow(p: {
   const frac = progressFraction(p.progress);
   const stale = stalenessOf(e);
   const pill = stale?.level === "refused" && status === "unavailable" ? undefined : PILL[status];
-  const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "0 MB to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
+  const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "Nothing to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
   return (
-    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+    <div class="eng-row" data-engine={e.id} data-status={status}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><LeadTile><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></LeadTile></span>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -267,7 +268,7 @@ export function EngineRow(p: {
           </span>
         ))}
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{(e.running ?? []).reduce((n, r) => n + r.pages, 0)} running tabs · changing the default applies to new tabs</div>
+      {runningTabsText(e) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runningTabsText(e)}</div>}
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       {googleNotice(e) && <div class="muted" data-testid="engine-google-notice" style={{ fontSize: "var(--fs-sm)" }}>{googleNotice(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>

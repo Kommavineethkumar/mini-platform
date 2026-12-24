@@ -1,8 +1,10 @@
 /* "Go to a part of the file" (Labs; PartsList.tsx): Quick open's list, beside the text it moves through. In a narrow pane it
    sits below that text, which then gets room under its last line so the end of the file can be shown above the list too. */
 .ed .qo.parts { left: auto; right: var(--sp-4); transform: none; width: min(340px, calc(100% - 2 * var(--sp-3))); max-height: min(480px, calc(100% - var(--sp-10))); }
-.ed .qo.parts.low { top: auto; bottom: var(--sp-2); left: var(--sp-2); right: var(--sp-2); width: auto; max-height: 48%; }
+.ed .qo.parts.low { top: auto; bottom: var(--sp-2); left: var(--sp-2); right: var(--sp-2); width: auto; max-height: max(48%, min(calc(232px * var(--text-scale)), calc(100% - 84px))); }
 .ed .body:has(.qo.parts.low) .cm-content { padding-bottom: 55vh; /* style-ok: more than the list's own height, whatever the pane's */ }
+/* Showing the chosen row moved the whole list up inside its own box, and cut its field. */
+.ed .qo.parts { overflow: clip; }
 .ed .qo.parts :is(.qo-in, .qo-foot) { flex: none; }
 .ed .qo.parts .res { cursor: default; }
 .ed .qo.parts .res .d { flex: 1 1 0; }

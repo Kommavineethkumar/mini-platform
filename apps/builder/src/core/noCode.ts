@@ -1,4 +1,4 @@
-// The no-code view (Builder setting `labsNoCode`, off by default; design: docs/design/builder-no-code.md, Part 4). Someone who
+// The no-code view (Builder setting `labsNoCode`, on by default; design: docs/design/builder-no-code.md, Part 4). Someone who
 // turns it on gets the ways to change an app by hand, and the calmer chat around them, without finding each Labs switch. The
 // switches keep working on their own while it is off. Builder reads every Labs setting through `withNoCode`.
 import { ASK_SETTING } from "./askabout";

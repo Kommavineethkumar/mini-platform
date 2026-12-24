@@ -6,7 +6,7 @@ import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox } 
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
-import { canContinue, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import { canContinue, keychainWord, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
 import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */
@@ -67,7 +67,7 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a ${keychainWord()} on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
       <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />
@@ -124,7 +124,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking…" : "Unlock"}</Button>
           : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking…" : "Unlock with recovery key"}</Button>}
         {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with Touch ID</Button>}
-        {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
+        {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>{`Try the ${keychainWord()} again`}</Button>}
         {allowErase && <Button kind="ghost" expanded={erase} onClick={() => setErase(!erase)}>Erase sealed data…</Button>}
       </div>
       {suggest && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Did you mean <b>{suggest}</b>?</div>}

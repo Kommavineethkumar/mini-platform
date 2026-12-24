@@ -14,6 +14,7 @@ import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
+import { FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
 import { ariaKeyShortcuts, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -224,15 +225,20 @@ function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
   return { box, ready };
 }
 
-/** Arrow keys (and Home / End) move the selection of a tab list; returns the item to select, or undefined. */
-export function rovingNext<T>(items: readonly { value: T }[], value: T, key: string): { value: T } | undefined {
+/** Arrow keys (and Home / End) move the selection of a tab list; returns the item to select, or undefined. `rtl` swaps the arrows. */
+export function rovingNext<T>(items: readonly { value: T }[], value: T, key: string, rtl = false): { value: T } | undefined {
   const i = items.findIndex((it) => it.value === value);
   if (!items.length) return undefined;
   if (key === "Home") return items[0];
   if (key === "End") return items[items.length - 1];
   if (key !== "ArrowRight" && key !== "ArrowLeft") return undefined;
-  return items[(Math.max(0, i) + (key === "ArrowRight" ? 1 : items.length - 1)) % items.length];
+  return items[(Math.max(0, i) + (key === (rtl ? "ArrowLeft" : "ArrowRight") ? 1 : items.length - 1)) % items.length];
 }
+
+/** The item a key press in a tab list selects. Right to left, the arrows follow the eye; a chord (Alt+Left goes back) is not the list's. */
+const rovingKey = <T,>(items: readonly { value: T }[], value: T, e: KeyboardEvent): { value: T } | undefined =>
+  e.altKey || e.ctrlKey || e.metaKey || e.isComposing ? undefined
+    : rovingNext(items, value, e.key, getComputedStyle(e.currentTarget as Element).direction === "rtl");
 
 /** What a chosen segment looks like when it is a radio: the kit's rule for it (tokens.css) names `aria-selected`, which a radio has not got. */
 const CHOSEN_RADIO: JSX.CSSProperties = { color: "var(--ink)", transition: "color var(--dur-fast) var(--ease)", backgroundColor: "transparent" };
@@ -248,8 +254,9 @@ export function Segmented<T extends string>({ items, value, onChange, label, kin
   const chosen = choice ? 'button[aria-checked="true"]' : 'button[aria-selected="true"]';
   const { box, ready } = useIndicator(ref, chosen, value);
   const move = (e: KeyboardEvent) => {
-    const key = choice && e.key === "ArrowDown" ? "ArrowRight" : choice && e.key === "ArrowUp" ? "ArrowLeft" : e.key;
-    const n = rovingNext(items, value, key);
+    // A radio group also moves with Up and Down.
+    const upDown = choice && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing ? ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key] : undefined;
+    const n = upDown ? rovingNext(items, value, upDown) : rovingKey(items, value, e);
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(chosen)?.focus()); }
   };
   const anySelected = items.some((it) => it.value === value);
@@ -291,7 +298,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
   const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
   // One tab stop for the list; arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern).
   const move = (e: KeyboardEvent) => {
-    const n = rovingNext(items, value, e.key);
+    const n = rovingKey(items, value, e);
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
   };
   const anySelected = items.some((it) => it.value === value);
@@ -550,7 +557,7 @@ function ClickableCard({ children, style, onClick, selected }: { children?: Comp
   const ref = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(false);
   useLayoutEffect(() => {
-    const hasInner = !!ref.current?.querySelector(FOCUSABLE);
+    const hasInner = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].some(isTabStop);
     if (hasInner !== inner) setInner(hasInner);
   });
   const button = !inner;
@@ -816,7 +823,6 @@ export function ErrorNote({ error, id, quiet }: { error: { message?: string; cod
 
 // ---------------------------------------------------------------- focus handling (a11y for overlays)
 
-const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** What a menu item is called, for typeahead: its aria-label, else its title text (shortcut hints come after it). */
 const menuItemLabel = (item: HTMLElement): string => item.getAttribute("aria-label") || item.querySelector(".t")?.textContent || item.textContent || "";
@@ -840,6 +846,10 @@ function OverlayTitle({ id, children }: { id: string; children: ComponentChildre
   if (holdsControl(children)) return <div class="tt" id={id}>{children}</div>;
   return <h2 class="tt" id={id} style={{ margin: 0, textWrap: "inherit" }}>{children}</h2>;
 }
+
+// ---------------------------------------------------------------- overlays
+
+// ---------------------------------------------------------------- focus handling (a11y for overlays)
 
 /** What names a dialog: the caller's label, else its title: its words when it is plain text, the title's element when it is richer. */
 function overlayName(label: string | undefined, title: ComponentChildren, titleId: string, fallback: string) {
@@ -866,7 +876,14 @@ function topEscapeScope() {
   }
 }
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
-const trapScopes: object[] = [];
+const trapScopes: { el: HTMLElement | null }[] = [];
+
+/** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
+function openedFrom() {
+  const a = document.activeElement;
+  const el = a?.closest(".mini-menu") ? popups()?.triggerOf(a) : null;
+  return focusPlace(el instanceof Element ? el : a);
+}
 
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
@@ -876,13 +893,18 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
-    const prev = document.activeElement as HTMLElement | null;
+    const from = o.restore !== false ? openedFrom() : null;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
-      const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? stop : `[autofocus],input,textarea,select,${FOCUSABLE}`);
-      (first ?? el).focus({ preventScroll: true });
+      // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
+      // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
+      const took = [...wanted, o.menu ? stop : `[autofocus],${FOCUSABLE}`].some((sel) => {
+        const hits = [...el.querySelectorAll<HTMLElement>(sel)];
+        return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
+      });
+      if (!took) el.focus({ preventScroll: true });
     }
-    return () => { if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true }); };
+    return () => giveBack(from, el);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -917,7 +939,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       } else if (o.trap && e.key === "Tab") {
         // Only the trapping layer on top keeps Tab: the one under it would otherwise take the focus back out of it.
         if (trapScopes[trapScopes.length - 1] !== me) return;
-        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
+        // A menu opened from inside the layer is drawn outside it and answers Tab itself (PopoverBody).
+        if (!el.contains(document.activeElement) && document.activeElement?.closest(".mini-menu")) return;
+        const f = tabStops(el);
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0]!, last = f[f.length - 1]!;
         // Focus that is not inside the panel at all (still on the page behind it) comes in at the near end, never on to
@@ -934,9 +958,23 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         }
       }
     };
+    // An embedded page inside the layer hears its own Tab, so Tab past its end lands on the page behind the layer with nothing
+    // asked here. Focus that comes out of one that way goes on inside the layer instead.
+    let inFrame = false;
+    const onBlur = () => { const a = document.activeElement; inFrame = a?.tagName === "IFRAME" && !!el?.contains(a); };
+    const onIn = (e: FocusEvent) => {
+      const was = inFrame, t = e.target;
+      inFrame = false;
+      if (!was || !el || !(t instanceof Element) || el.contains(t) || t.closest(".mini-menu") || trapScopes[trapScopes.length - 1] !== me) return;
+      const f = tabStops(el);
+      (el.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING ? f[0] : f[f.length - 1])?.focus();
+    };
     document.addEventListener("keydown", onKey, true);
+    if (o.trap) { window.addEventListener("blur", onBlur); document.addEventListener("focusin", onIn, true); }
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("focusin", onIn, true);
       const at = escapeScopes.indexOf(me);
       if (at >= 0) escapeScopes.splice(at, 1);
       const trapAt = trapScopes.indexOf(me);
@@ -1002,6 +1040,33 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
  */
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
+/**
+ * A long body with nothing in it to stop on (terms, a log, a list to read) becomes a Tab stop itself while it overflows, so the
+ * arrow keys, Page Down and Space can scroll it. With a control inside, focus there scrolls it already.
+ */
+function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mark = () => {
+      const on = el.scrollHeight > el.clientHeight + 1 && ![...el.querySelectorAll<HTMLElement>(FOCUSABLE)].some(isTabStop);
+      if (on === el.hasAttribute("tabindex")) return;
+      if (on) { el.setAttribute("tabindex", "0"); el.setAttribute("role", "group"); el.setAttribute("aria-label", label); return; }
+      // Never take the stop from under the person: it goes once focus has moved on.
+      if (document.activeElement === el) { el.addEventListener("blur", mark, { once: true }); return; }
+      for (const a of ["tabindex", "role", "aria-label"]) el.removeAttribute(a);
+    };
+    mark();
+    let frame = 0; // at most once a frame, however fast the body fills
+    const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; mark(); }); };
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
+    ro?.observe(el);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(soon);
+    mo?.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => { cancelAnimationFrame(frame); ro?.disconnect(); mo?.disconnect(); };
+  }, [label]);
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
 export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1013,6 +1078,8 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
+  const name = label ?? (typeof title === "string" ? title : "Dialog");
+  useScrollStop(body, name);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
@@ -1078,6 +1145,8 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const titleId = `${subId}-t`;
   const body = useRef<HTMLDivElement>(null);
   useScrollCue(body);
+  const name = label ?? (typeof title === "string" ? title : "Details");
+  useScrollStop(body, name);
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
@@ -1197,7 +1266,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       const form = at?.closest("form, fieldset");
       const scope = form && el.contains(form) ? form : isEditable(at) ? el : null;
       if (scope && at) {
-        const inside = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && !x.closest("[inert], [hidden]") && !(x instanceof HTMLInputElement && x.type === "hidden"));
+        const inside = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabStop);
         const next = inside[inside.indexOf(at) + (back ? -1 : 1)];
         if (inside.includes(at) && next) {
           e.preventDefault();
@@ -1210,7 +1279,9 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       // After the close has put focus back on the opener, step on from it.
       setTimeout(() => {
         const at = document.activeElement as HTMLElement | null;
-        const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
+        // A menu opened from a dialog steps on inside that dialog, never out to the page behind it.
+        const layer = trapScopes[trapScopes.length - 1]?.el;
+        const all = tabStops(layer && at && layer.contains(at) ? layer : document);
         const i = at ? all.indexOf(at) : -1;
         const next = i < 0 ? all[back ? all.length - 1 : 0] : all[(i + (back ? -1 : 1) + all.length) % all.length];
         next?.focus();
@@ -1226,7 +1297,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (!m || !el || !closeRef.current) return;
     // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
     // when an app frame focuses itself (popup.ts, `backdrop`).
-    return m.open({ el, label, backdrop: true, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    return m.open({ el, label, backdrop: true, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.
