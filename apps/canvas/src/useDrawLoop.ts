@@ -37,6 +37,8 @@ import { onPicture } from "./pictures";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { todayKey } from "./timeline";
+import { aimNow, stretchPreview } from "./timelineAim";
 import { applyLinear, invert, turnOf } from "./transform";
 
 /** How long a board that is not on screen waits after the last change before it is drawn. */
@@ -144,9 +146,10 @@ export interface DrawLoopApi {
    * These shapes are about to be moved by Align, Distribute or Tidy: call it before the change, while the store still
    * has them where they were. The doc moves at once; only the picture glides them from there over the next few frames
    * (not with reduced motion, nor for more than a couple of hundred shapes), and the connectors they hold follow. An undo
-   * or a redo glides what it moves too; `over` are the ones that change frame, drawn above the frames they cross.
+   * or a redo glides what it moves too; `over` are the ones that change frame, drawn above the frames they cross. `at` is where a
+   * hand let go of them, for shapes that settle from there rather than from where the store has them.
    */
-  glide(ids: readonly ShapeId[], over?: readonly ShapeId[]): void;
+  glide(ids: readonly ShapeId[], over?: readonly ShapeId[], at?: ReadonlyMap<ShapeId, Pt>): void;
   /** A connector I just drew: its line grows from its start to its end over the next few frames (not with reduced motion). */
   grow(id: ShapeId): void;
   /**
@@ -216,6 +219,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (extra) for (const [id, o] of extra) shift([id], o.dx, o.dy, true);
     // A sticky or text box growing to hold what is being typed into it (textFit.ts).
     if (tall && m.kind === "editingText" && m.id === tall.id) { const s = doc.get(tall.id); if (isBox(s) && s.h !== tall.h) changes.set(tall.id, { ...s, h: tall.h }); }
+    // A timeline pulled wider takes what stands on it along (timelineAim.ts).
+    if (m.kind === "resizing") stretchPreview(layout, changes);
     return changes.size ? layout.preview(changes) : new Map();
   };
   const moved = (): Map<ShapeId, Placed> => placedWith();
@@ -345,12 +350,14 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return out;
   };
-  const glide = (ids: readonly ShapeId[], over: readonly ShapeId[] = []) => {
+  const glide = (ids: readonly ShapeId[], over: readonly ShapeId[] = [], at?: ReadonlyMap<ShapeId, Pt>) => {
     if (!ids.length || ids.length > MAX_GLIDES || reducedMotion() || mode.current.kind !== "idle") return;
     const layout = store.current, { doc, tree } = layout, t = now(), still = gliding(t, true), from = new Map<ShapeId, { x: number; y: number }>();
     for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
       const b = layout.bounds(id), o = still?.get(id);
-      if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
+      const hand = at?.get(id);
+      if (hand) from.set(id, hand);
+      else if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
     }
     glides.current = from.size ? { t0: t, from, over: new Set(over.flatMap((id) => [id, ...descendants(tree, id)])) } : null;
     if (!from.size) return;
@@ -766,6 +773,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const ringed = finding && fd ? findRings(haloed.lit, fd, findAt) : haloed.lit;
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
+    // A thing in hand over a timeline: its columns and its date, which then stands in for its size.
+    const aim = flat ? null : aimNow(layout, m, localRect, todayKey());
+    if (aim) lastReadout.current = null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -806,7 +816,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(ringed?.size ? { lit: ringed } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
-      ...(readout ? { readout } : {}),
+      ...(aim ? { aim } : readout ? { readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
       ...(!flat && m.kind === "idle" && shapeUnder(mode) && !host.plain?.() ? { under: shapeUnder(mode) } : {}),
