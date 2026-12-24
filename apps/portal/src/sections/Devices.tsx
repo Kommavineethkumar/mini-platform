@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, useWidth, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -48,8 +48,11 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
   // PTL-38: a decided device links to its audit entries (device.approve / device.revoke name the device as their target).
   const seesAudit = canOpenSection("audit", s.role, s.isOperator);
-  const auditLink = (d: Device) => seesAudit
-    ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => s.go("audit", { action: "device", target: d.id, range: "all" })}>See audit</Button> : null;
+  const openAudit = (d: Device) => s.go("audit", { action: "device", target: d.id, range: "all" });
+  const auditLink = (d: Device) => seesAudit ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => openAudit(d)}>See audit</Button> : null;
+  // Under 600 px seven columns scroll sideways and hide Revoke: the device, its state and its button stay, the rest goes under its name.
+  const [box, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 600;
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
     if (!canAct() || pendingDevices.current.has(d.id)) return;
@@ -110,14 +113,22 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
             )}
         </section>
       )}
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
+      <div ref={box} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
         {visible.data && findable && <SearchBox value={q} onInput={setQ} placeholder="Find a device" page />}
         {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "approved", label: "Approved" }, { value: "revoked", label: "Revoked" }]} />}
         {/* With every device waiting, the list below would only say that it is empty. */}
         {!(visible.data && decided.length === 0 && waiting.length > 0 && !words) && <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={waitingMatches > 0 ? `${plural(waitingMatches, "device")} waiting above ${waitingMatches === 1 ? "matches" : "match"}.` : words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."}
           action={words || f !== "all" ? <Button onClick={() => { setQ(""); setF("all"); }}>Show all devices</Button> : undefined} />}>
           {() => (
-            <TableRows keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={[
+            <TableRows keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={narrow ? [
+              { key: "n", title: "Device", render: (d: Device) => <div class="portal-cell"><b>{d.name}</b><span class="muted">{owner(d)} · {osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}</span>
+                {manage && d.status === "revoked" && <span class="muted">Ask them to sign in again in Mini.</span>}</div> },
+              { key: "s", title: "Status", width: 100, render: (d: Device) => <StatusPill status={d.status} /> },
+              ...(manage || seesAudit ? [{ key: "a", title: <span class="sr-only">Actions</span>, width: 116, align: "right" as const, render: (d: Device) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-05)" }}>
+                {manage && d.status === "approved" && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button>}
+                {seesAudit && <MoreMenu label={`More for ${d.name}`} items={[{ label: "See audit", icon: "history", onClick: () => openAudit(d) }]} />}
+              </span> }] : []),
+            ] : [
               { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
               { key: "o", title: "Owner", render: owner },
               { key: "os", title: "OS", render: (d) => osName(d.os) },
