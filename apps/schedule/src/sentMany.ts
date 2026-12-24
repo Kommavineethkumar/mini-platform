@@ -1,12 +1,14 @@
 // Words with several dates in them (an itinerary, a course plan, a match list) sent to Schedule: each line that names a day is
 // one event to look at. Pure: SeveralEvents.tsx shows the lines, and only what the person leaves ticked is made. Read with the same
 // reader as a typed event (typeEvent.ts), so English words for days, and it takes a line for no more than it says: a time under a
-// line that is only a day belongs to that day, and a line without a time is a whole day.
+// line that is only a day belongs to that day, and a line without a time is a whole day, or one event over the days it names ("Jan 5 to 9").
 import { dateInput, minuteOfInput, timeInput, type Draft } from "./form";
-import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, startOfDay, type Person, type ScheduleEvent, type Stored, type WeekStart } from "./model";
+import { LIMITS, MINUTE, atMinute, dayFromKey, daysBetween, startOfDay, type Person, type ScheduleEvent, type Stored, type WeekStart } from "./model";
 import { cutTo } from "./origin";
-import { CLOCK_WORDS, DAY_WORDS, bare, spokenTimes, type Sent } from "./sentIn";
+import { CLOCK_WORDS, DAY_WORDS, bare, plainDates, spokenTimes, type Sent } from "./sentIn";
+import { readStretch } from "./stretch";
 import { readLine, type Typed } from "./typeEvent";
+import { wholeSpan } from "./wholeDays";
 
 /** Events offered at once; more than this is a calendar, which has its own import. */
 export const MANY_MAX = 50;
@@ -21,6 +23,8 @@ export interface ManyRow {
   title: string;
   /** `YYYY-MM-DD`. */
   date: string;
+  /** The last of several whole days, `YYYY-MM-DD`; empty for one day. */
+  last: string;
   /** `HH:MM`, or empty for the whole day. */
   start: string;
   /** Minutes, when the line says how long or until when. */
@@ -47,13 +51,19 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
     // A row of a table is its cells side by side; the line under its head is nothing.
     .map((l) => bare((/^\s*\|/.test(l) || l.includes("\t") ? l.split(/[|\t]/).map((c) => c.trim()).filter((c) => c && !/^:?-+:?$/.test(c)).join(", ") : l).slice(0, MAX_LINE)))
     .filter((l) => /[\p{L}\p{N}]/u.test(l));
-  const read = lines.map((line) => ({ line, typed: DAY_WORDS.test(line) || CLOCK_WORDS.test(line) ? readLine(line.replace(AFTER_TIME, "$1 "), { now: o.now, weekStart: o.weekStart, names: [] }) : null }));
+  const reading = { now: o.now, weekStart: o.weekStart, names: [] };
+  const read = lines.map((line) => {
+    if (!DAY_WORDS.test(line) && !CLOCK_WORDS.test(line)) return { line, typed: null, last: null };
+    // "Jan 5 to 9: Lisbon" is one event over those days.
+    const several = readStretch(line, reading);
+    return { line, typed: several?.typed ?? readLine(plainDates(line).replace(AFTER_TIME, "$1 "), reading), last: several?.last ?? null };
+  });
   const today = startOfDay(o.now), taken = new Set(o.stored.map((x) => `${x.value.title.trim().toLowerCase()}@${x.value.start}`));
   const rows: ManyRow[] = [];
   let under: { day: number; name: string; line: string } | null = null, past = 0, rest = 0, used = 0;
-  for (const [i, { line, typed }] of read.entries()) {
+  for (const [i, { line, typed, last }] of read.entries()) {
     if (typed?.repeat !== "none") continue;
-    const named = typed.dayNamed && typed.day !== null && DAY_WORDS.test(line);
+    const named = typed.dayNamed && typed.day !== null && (last !== null || DAY_WORDS.test(line));
     const timed = typed.start !== null && CLOCK_WORDS.test(line);
     if (!named && !(timed && under)) continue;
     const name = nameOf(typed), next = read[i + 1]?.typed;
@@ -70,10 +80,10 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
     if (!title) continue;
     used++;
     const start = timed && typed.start !== null ? atMinute(day, typed.start) : day;
-    if (timed ? start <= o.now : day < today) { past++; continue; }
+    if (timed ? start <= o.now : (last ?? day) < today) { past++; continue; }
     if (rows.length >= MANY_MAX) { rest++; continue; }
     const there = taken.has(`${title.toLowerCase()}@${start}`);
-    rows.push({ key: rows.length + 1, line, under: named ? "" : under?.line ?? "", title: cutTo(title, LIMITS.title), date: dateInput(day), start: timed ? timeInput(start) : "", length: typed.length, include: !there, there });
+    rows.push({ key: rows.length + 1, line, under: named ? "" : under?.line ?? "", title: cutTo(title, LIMITS.title), date: dateInput(day), last: last === null ? "" : dateInput(last), start: timed ? timeInput(start) : "", length: typed.length, include: !there, there });
   }
   return { rows, past, rest, list: rows.length + rest >= 3 && used * 2 >= lines.length };
 }
@@ -84,7 +94,10 @@ export const isMany = (m: Many): boolean => m.rows.length + m.rest > 1;
 /** What stops a row from being an event, or null. */
 export function rowProblem(r: ManyRow): string | null {
   if (!r.title.trim()) return "Give it a title.";
-  if (dayFromKey(r.date) === null) return "Choose a date.";
+  const day = dayFromKey(r.date), last = r.last ? dayFromKey(r.last) : day;
+  if (day === null) return "Choose a date.";
+  if (last === null || last < day) return "The last day is before the first one.";
+  if (daysBetween(day, last) >= LIMITS.maxDays) return `An event lasts at most ${LIMITS.maxDays} days.`;
   return r.start && minuteOfInput(r.start) === null ? "Choose a start time, or leave it empty for the whole day." : null;
 }
 
@@ -95,7 +108,7 @@ export function rowEvent(r: ManyRow, o: { host: Person; from: Draft["from"] }): 
   const start = atMinute(day, at), long = r.length !== null && r.length >= LIMITS.minMinutes ? r.length : 60;
   const title = r.title.trim();
   return {
-    title, kind: "meeting", start, end: r.start ? start + long * MINUTE : addDays(day, 1), host: o.host, attendees: [],
+    title, kind: "meeting", ...(r.start ? { start, end: start + long * MINUTE } : wholeSpan(day, (r.last ? dayFromKey(r.last) : null) ?? day)), host: o.host, attendees: [],
     // A line longer than a name may be is kept whole.
     ...(r.line.length > LIMITS.title ? { notes: r.line } : {}), ...(o.from ? { from: o.from } : {}),
   };

@@ -106,5 +106,5 @@ export function thingWords(n: InboxNote): string {
 
 /** How much a mute kept back: "Nothing new", "1 update", "4 updates". */
 export const heldWords = (n: number): string => (n === 0 ? "Nothing new" : n === 1 ? "1 update" : `${n} updates`);
-/** A mute's name as a list shows it: "a discussion in Canvas" starts a line there. */
-export const listed = (title: string): string => (/^an? /.test(title) ? `A${title.slice(1)}` : title);
+/** A name on a line of its own: "a discussion in Canvas" and "the note “Launch plan”" start a line there. */
+export const listed = (title: string): string => (/^(?:an?|the) /.test(title) ? `${title[0].toUpperCase()}${title.slice(1)}` : title);
