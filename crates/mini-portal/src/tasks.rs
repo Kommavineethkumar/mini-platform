@@ -3587,8 +3587,8 @@ pub fn read_comments(tx: &mut Tx<'_>, user: &User, id: &str, input: ReadIn) -> M
 
 /// How a person's "I have this" on a task starts (`takeBody` in `ui/briefs/src/handover.ts`).
 const TAKEN: &str = "I have this.";
-/// And how "not yet" to work they were asked to look at starts (`sentBackBody`).
-const SENT_BACK: &str = "Sent back.";
+/// And how the two answers to work they were asked to look at start: "not yet" (`sentBackBody`) and "it is fine" (`looksGoodBody`).
+const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
 
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
@@ -3628,7 +3628,7 @@ pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> 
     if c.from.is_none() && c.body.starts_with(TAKEN) {
         tx.notifications_taken(&t.id, &user.id)?;
     }
-    if c.from.is_none() && c.body.starts_with(SENT_BACK) {
+    if c.from.is_none() && LOOKED.iter().any(|w| c.body.starts_with(w)) {
         tx.notifications_reviewed(&t.id, &user.id)?;
     }
     discussion::mentions(tx, user, &t, &c)?;

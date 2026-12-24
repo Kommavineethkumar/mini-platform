@@ -344,7 +344,7 @@ export interface BotScope { id: string; label: string; sub: string; icon: string
 /** The scopes the Studio always offers (the blueprints use them). Each is a family of actions; a bot with none ticked may use any action the Agent may. */
 export const BOT_SCOPES: readonly BotScope[] = [
   { id: "notes.*", label: "Notes", sub: "Read and write notes", icon: "note" },
-  { id: "teamboard.*", label: "Team Board", sub: "Cards, owners and priorities", icon: "kanban" },
+  { id: "teamboard.*", label: "Board", sub: "Cards, owners and priorities", icon: "kanban" },
   { id: "files.*", label: "Files", sub: "Files in your workspace", icon: "folder" },
   { id: "browser.*", label: "Browser", sub: "Pages and tabs", icon: "globe" },
 ];
@@ -420,25 +420,25 @@ export interface BotBlueprint {
 export const BLUEPRINTS: readonly BotBlueprint[] = [
   {
     id: "morning", name: "Morning briefing", title: "Morning briefing", icon: "cal", mode: "read", scopes: ["notes.*", "teamboard.*"],
-    blurb: "Summarizes Tasks, Notes and Team Board updates.",
+    blurb: "Summarizes Tasks, Notes and Board updates.",
     role: "Daily briefing writer",
-    instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Team Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
+    instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
     identity: {
       tagline: "Tells you what is due today and what changed",
-      greeting: "I read your tasks, notes and the Team Board and tell you what is due today, what changed and what needs you. I only read; I never change anything.",
+      greeting: "I read your tasks, notes and the Board and tell you what is due today, what changed and what needs you. I only read; I never change anything.",
       starters: ["Write this morning's briefing", "What is due today?", "What changed since the last briefing?"],
     },
   },
   {
     id: "triage", name: "Board triage", title: "Board triage", icon: "kanban", mode: "ask", scopes: ["teamboard.*"],
-    blurb: "Reviews unassigned Team Board cards and suggests priorities.",
-    role: "Team Board triager",
-    instructions: "Review Team Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
-    checkIn: { when: "Every 2 hours", prompt: "Triage new unassigned Team Board cards." },
+    blurb: "Reviews unassigned Board cards and suggests priorities.",
+    role: "Board triager",
+    instructions: "Review Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
+    checkIn: { when: "Every 2 hours", prompt: "Triage new unassigned Board cards." },
     identity: {
-      tagline: "Suggests who should take each new Team Board card, and how urgent it is",
-      greeting: "I look at Team Board cards that have no owner or no priority and suggest both, with a one-line reason. I ask before I change any card.",
+      tagline: "Suggests who should take each new Board card, and how urgent it is",
+      greeting: "I look at Board cards that have no owner or no priority and suggest both, with a one-line reason. I ask before I change any card.",
       starters: ["Triage the unassigned cards", "Which cards have no priority?", "What is most urgent on the board?"],
     },
   },
