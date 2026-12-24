@@ -23,6 +23,8 @@ const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string }
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
 const sections = () => [...host.querySelectorAll("section")];
+// By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
+const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "Close out");
 
 afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
 
@@ -91,8 +93,8 @@ describe("Capital Today, decluttered", () => {
     expect(button("Plan hour")?.classList.contains("primary")).toBe(false);
     expect(button("Save close-out")?.classList.contains("primary")).toBe(true);
     expect(host.querySelectorAll("button.primary")).toHaveLength(1);
-    const close = sections()[2];
-    expect(close.querySelector("h2")?.textContent).toBe("Close out");
+    const close = closeOut();
+    if (!close) throw new Error("Expected the close-out section");
     const disc = close.querySelector<HTMLDetailsElement>("details.set-disc");
     if (!disc) throw new Error("Expected the close-out More options fold");
     expect(disc.open).toBe(false);
@@ -103,7 +105,7 @@ describe("Capital Today, decluttered", () => {
   it("opens the close-out fold by itself when Energy is not Medium", async () => {
     await act(() => render(view({ energy: "High", hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
     await act(() => { button("Close out")?.click(); });
-    expect(sections()[2].querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
+    expect(closeOut()?.querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
   });
 
   it("names an hour's status in plain words", async () => {

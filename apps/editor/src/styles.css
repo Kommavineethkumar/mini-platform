@@ -329,7 +329,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 /* The card (in a portal, so not under .ed). */
 /* Solid: the code behind it showed through the code on it. */
-.mini-menu:has(> * > .ed-was) { background: var(--c-pop-c, linear-gradient(var(--pop), var(--pop)), var(--ground-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.mini-menu:has(> * > .ed-was) { background: var(--c-pop-c, var(--sheet)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed-was { padding: var(--sp-15) var(--sp-2) var(--sp-2); }
 .ed-was-head { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--icon-hit); }
 .ed-was-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); outline: none; }

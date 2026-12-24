@@ -9,7 +9,7 @@
 .canvas-app .notes-panel-head { display: flex; align-items: center; gap: var(--sp-1); }
 .canvas-app .notes-panel-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-weight: 600; }
 .canvas-app .notes-panel-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-app .notes-panel-field { box-sizing: border-box; width: 100%; min-height: 6em; max-height: 40vh; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md)); background: var(--ground); color: var(--ink); font: inherit; line-height: 1.5; resize: vertical; }
+.canvas-app .notes-panel-field { box-sizing: border-box; width: 100%; min-height: 6em; max-height: 40vh; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */ background: var(--ground); color: var(--ink); font: inherit; line-height: 1.5; resize: vertical; }
 .canvas-app .notes-panel-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .notes-panel-field::placeholder { color: var(--muted); }
 .canvas-app .notes-panel-empty { margin: var(--sp-1) 0; color: var(--muted); }

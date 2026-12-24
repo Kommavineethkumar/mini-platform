@@ -27,7 +27,7 @@ for (const { manifest: m } of catalog) {
   const slug = m.id.replace(/^dev\.mini\./, "").replace(/\./g, "-");
   const card = html.match(new RegExp(`<a class="app-card" href="#app-${slug}">[\\s\\S]*?</a>`));
   if (!card) { problems.push(`no card for ${m.id}`); continue; }
-  if (!card[0].includes(`v${m.version}<`)) problems.push(`${m.id}: card does not show v${m.version}`);
+  if (!card[0].includes(`v${m.version}<`)) problems.push(`${m.id}: card does not show v${m.version} (run node tools/site-web/scripts/sync-versions.mjs)`);
   if (!ids.has(`app-${slug}`)) problems.push(`${m.id}: no #app-${slug} description`);
   const detail = html.match(new RegExp(`id="app-${slug}">[\\s\\S]*?</article>`));
   if (detail && !(detail[0].includes(`<h4>${m.name.replace(/&/g, "&amp;")}</h4>`) && detail[0].includes(`<code>${m.id}</code> · v${m.version}`))) problems.push(`${m.id}: description has a stale name or version`);
