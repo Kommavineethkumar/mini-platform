@@ -108,6 +108,7 @@ import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefu
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
+import { useBoardClipboard } from "./useBoardClipboard";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
@@ -1652,6 +1653,14 @@ export function App() {
       { id: "workshop", label: "Workshop", available: team, open: workshopOpen, show: () => setWorkshopOpen(true) },
       { id: "chat", label: "Chat", available: chat.status !== "off", open: chatOpen, show: () => setChatOpen(true) },
     ],
+  });
+  // Copy, cut and paste (useBoardClipboard.ts): Mod+C, Mod+X and Mod+V on the board, their commands, and the calls the menus make.
+  useBoardClipboard({
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && !past.open && !nav.presenting, readOnly, idle: () => mode.current.kind === "idle",
+    selection: () => selRef.current, layout: () => store.current, stage: () => stageRef.current,
+    owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
+    viewport: () => vpRef.current, nextId, fits, commit: (ops) => commit(ops), setSelection, remove: () => removeSelection(),
+    copyTarget: readableCopyTarget, pasteTarget, tell: sayEdit, say: sayDone,
   });
   // The dot grid leaves with the board's other furniture while a slide shows, and is back as the show ends.
   useEffect(() => invalidate(), [nav.presenting]);

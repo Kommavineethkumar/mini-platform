@@ -31,6 +31,9 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     groups.push({ title: "Edit", rows: [
       { label: "Undo", keys: ["Mod+Z"] },
       { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
+      { label: "Copy", keys: ["Mod+C"] },
+      { label: "Cut", keys: ["Mod+X"] },
+      { label: "Paste", keys: ["Mod+V"] },
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text", keys: ["Enter"] },
@@ -42,7 +45,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     { label: "Select all", keys: ["Mod+A"] },
     { label: "Clear the selection", keys: ["Escape"] },
   ];
-  if (!readOnly) {
+  if (readOnly) selection.push({ label: "Copy", keys: ["Mod+C"] });
+  else {
     selection.push(
       { label: "Move a little", keys: [ARROWS] },
       { label: "Move further", keys: [`Shift+${ARROWS}`] },

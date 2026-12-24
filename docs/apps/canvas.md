@@ -99,6 +99,16 @@ There is no rotate handle. A shape is rotated by typing an angle into the `Rotat
 
 New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the selection to the front or the back among the shapes in the same place: inside a frame, that frame's contents; otherwise the whole board. Selected shapes keep their order relative to each other.
 
+### Copying and pasting shapes
+
+`Mod+C` copies the selection, `Mod+X` cuts it and `Mod+V` pastes, on this board or on any other Canvas board. The same three are in the command menu as `Copy selection`, `Cut selection` and `Paste`. A view-only board can be copied from, but not cut from or pasted on.
+
+- A copied frame brings everything it holds, and the lines between two copied shapes come along even if you did not select them. A line to a shape that stays behind is not copied, so a line copied on its own says `Select the shapes a line joins to copy it with them.`
+- A paste goes under the pointer while it is over the board, and otherwise in the middle of the view. Each shape goes into the frame under its middle, as if you had dropped it there. Pasting again at the same place steps 24 canvas units aside, so no copy hides another. The new shapes are selected, and one `Undo` takes them all off.
+- The words of the shapes go on the clipboard too, top to bottom, so the same copy can be pasted into a note or a message.
+- A cut takes the shapes off the board with the same notice as a delete, so `Undo` is one press away.
+- `Mod+C` with words picked in a panel copies those words, and in a text field all three keys act on the text.
+
 ### Frames and what they hold
 
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
@@ -312,6 +322,9 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
 | `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`) | You can edit and something is selected. |
+| `Copy selection` (`Mod+C`) | Something is selected. |
+| `Cut selection` (`Mod+X`) | You can edit and something is selected. |
+| `Paste` (`Mod+V`) | You can edit the board. |
 | `Select all` (`Mod+A`) | The board has shapes. |
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
@@ -1291,6 +1304,9 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+Z` | Undo. |
 | `Mod+Shift+Z` or `Mod+Y` | Redo. |
 | `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
+| `Mod+C` | Copy the selected shapes, and their words. Works on a view-only canvas. |
+| `Mod+X` | Cut the selected shapes. Does nothing on a view-only canvas. |
+| `Mod+V` | Paste shapes under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
