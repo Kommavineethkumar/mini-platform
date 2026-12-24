@@ -322,7 +322,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
-            <div class="ag-seg-fit"><Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} /></div>
+            <div class="ag-seg-fit"><Segmented kind="choice" label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} /></div>
             <div class="hint">{cfg.persona === "custom" || !cfg.persona ? "Custom: the tone lives in the instructions above." : personaPrompt(cfg.persona)}</div>
             {cfg.persona && <div class="bs-row"><Button size="sm" kind="ghost" icon="plus" disabled={hasSnippet || !snippet} onClick={insert}>{hasSnippet ? "Tone is in the instructions" : "Insert tone snippet"}</Button></div>}
           </div>
@@ -412,7 +412,7 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
   return (
     <section class="bs-card bs-schedule" aria-label="Schedule builder">
       <div class="bs-card-title">Schedule</div>
-      <Segmented label="How often" items={SCHEDULE_KINDS} value={kind} onChange={(v) => { setKind(v); setNote(undefined); }} />
+      <Segmented kind="choice" label="How often" items={SCHEDULE_KINDS} value={kind} onChange={(v) => { setKind(v); setNote(undefined); }} />
       <div class="bs-row">
         {kind === "every" ? (
           <>
@@ -1110,7 +1110,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
       {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
       <section class="bs-card bs-wide" aria-label="Runs">
         <div class="bs-card-title">Runs<span class="muted">{!s.tasks.readError && all.length ? `${runs.length} of ${all.length}` : ""}</span></div>
-        <Segmented label="Filter runs" items={RUN_FILTERS} value={filter} onChange={setFilter} />
+        <Segmented kind="choice" label="Filter runs" items={RUN_FILTERS} value={filter} onChange={setFilter} />
         {s.tasks.readError ? <LoadFailed what="runs" reason="" onRetry={() => void c.refreshTasks()} />
           : !s.tasks.loaded ? <div class="muted" role="status"><Spinner size={10} /> Loading runs…</div> : runs.length ? (
           <div class="bs-table-wrap" tabIndex={0} role="region" aria-label="Past runs">
@@ -1192,13 +1192,22 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
   // Another bot, the fleet or the create flow picked: the right side settles into place.
   const main = useRef<HTMLDivElement>(null);
   useSettle(main, botId ?? (home ? "" : "new"), SETTLE_SM);
+  // The picked bot stands in sight in the list, which scrolls: down beside the panel, sideways above it on a phone.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = list.current, on = ul?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!ul || !on) return;
+    const box = ul.getBoundingClientRect(), at = on.getBoundingClientRect();
+    if (at.left < box.left || at.right > box.right) ul.scrollLeft += at.left - box.left;
+    if (at.top < box.top || at.bottom > box.bottom) ul.scrollTop += at.top - box.top;
+  }, [botId]);
   return (
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
         <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={goHome}><Icon name="grid" size={14} /><span>Fleet home</span></button>
         <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
-          <ul class="bs-bots">
+          <ul ref={list} class="bs-bots">
             {bots.map((b) => {
               const t = botHealthTone(s, b);
               return (
@@ -1269,7 +1278,7 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "A new bot"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "Your bots, and templates to start from"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
     </Sheet>
   );
