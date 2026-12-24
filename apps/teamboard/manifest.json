@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.17.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -91,7 +91,10 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it"
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it",
+            "properties": {
+              "columns": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}}
+            }
           },
           "tasks": {
             "type": "array",
@@ -224,10 +227,10 @@
       "output": {
         "type": "object",
         "properties": {
-          "done": {"type": "array", "items": {"type": "object"}, "description": "{id, title, assignee?, at}, last changed first; at is its last change in ms"},
-          "overdue": {"type": "array", "items": {"type": "object"}, "description": "{id, title, assignee?, due}, the oldest date first"},
-          "soon": {"type": "array", "items": {"type": "object"}, "description": "{id, title, assignee?, due}, the nearest date first"},
-          "stuck": {"type": "array", "items": {"type": "object"}, "description": "{id, title, assignee?, days}, the longest without a change first"},
+          "done": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "assignee": {"type": "string"}, "at": {"type": "number", "description": "last change, ms time"}}}, "description": "{id, title, assignee?, at}, last changed first; at is its last change in ms"},
+          "overdue": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "assignee": {"type": "string"}, "due": {"type": "string", "description": "YYYY-MM-DD"}}}, "description": "{id, title, assignee?, due}, the oldest date first"},
+          "soon": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "assignee": {"type": "string"}, "due": {"type": "string", "description": "YYYY-MM-DD"}}}, "description": "{id, title, assignee?, due}, the nearest date first"},
+          "stuck": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "assignee": {"type": "string"}, "days": {"type": "number", "description": "since the last change"}}}, "description": "{id, title, assignee?, days}, the longest without a change first"},
           "counts": {
             "type": "object",
             "properties": {"done": {"type": "number"}, "overdue": {"type": "number"}, "soon": {"type": "number"}, "stuck": {"type": "number"}, "open": {"type": "number"}}

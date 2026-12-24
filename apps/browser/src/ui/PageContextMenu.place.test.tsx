@@ -40,7 +40,7 @@ afterEach(() => { render(null, root); root.remove(); gravityOn.value = false; })
 
 it("offers Pin this place with the selected words, and a press runs that step for that tab, where the person pointed", async () => {
   await show(menu("Every line must end with a newline"));
-  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place, with the selected words") as HTMLButtonElement;
+  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place with the selection") as HTMLButtonElement;
   expect(pin).toBeTruthy();
   await act(async () => { pin.click(); });
   await vi.waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith("a", "pin", { x: 140, y: 320 }));

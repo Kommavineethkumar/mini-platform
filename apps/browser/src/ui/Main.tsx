@@ -73,6 +73,7 @@ import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
+import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
 import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk } from "../teamPages";
@@ -186,6 +187,7 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
+import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
@@ -976,7 +978,8 @@ export function Main() {
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).
     else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
-    else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
+    // Not with Shift: ⇧⌘D is no bookmark, and the shell may keep it here (Zoom out to the desk, a lab).
+    else if (k === "d" && !e.shiftKey) { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); stepHistory("back"); }
     else if (e.key === "]") { e.preventDefault(); stepHistory("forward"); }
     else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
@@ -1259,7 +1262,7 @@ export function Main() {
     go(url, atChange);
   }
   const sharingPages = useRef(new Set<string>());
-  /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
+  /** "Send to…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8), with the way back to it here. */
   async function sharePage(source?: PageActionSource) {
     const t = activeTab.peek();
     const reviewed = source ?? (t ? capturePageActionSource(t.id) : undefined);
@@ -1273,7 +1276,7 @@ export function Main() {
     if (pending.has(key)) return;
     pending.add(key);
     try {
-      const res = await mini.intents.send({ intent: "share.url", data });
+      const res = await mini.intents.send({ intent: "share.url", choose: true, data: { ...data, ...sendBack({ view: "main", params: { url: data.url } }) } });
       if (res.ok || !current()) return;
       if (res.status === "none") quietToast("No Mini app is available to share this page.");
       else if (res.status === "denied") quietToast(res.error?.message ?? "Browser wasn’t allowed to share this page.");
@@ -1311,7 +1314,6 @@ export function Main() {
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
-  const sec = tab ? securityOf(tab.url) : "none";
   // Opens a panel under its own toolbar control, or under More when that control is folded away at rest.
   function openAtBar(kind: NonNullable<Menu>["kind"], selector: string, width: number) {
     const el = document.querySelector(selector) ?? document.querySelector('.br-bar button[aria-label="More"]');
@@ -1379,7 +1381,7 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
-    pageChecks: !settings.value.labsPageChecks ? undefined : web && !!tab && !tab.private && !tab.agent ? "record" : "list",
+    pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
     comparePages: canComparePages,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
@@ -1427,7 +1429,7 @@ export function Main() {
     dismissPlaceReturn(tab.id);
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, sites: allSitesFor(tab),
+    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites: allSitesFor(tab),
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1454,7 +1456,7 @@ export function Main() {
     commit: async ({ text, row, scope, alt, meta, shift }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
-        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
+        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
         : undefined;
       if (scope !== undefined) {
         const site = siteFor(tab, scope);
@@ -1694,7 +1696,7 @@ export function Main() {
         {saving && <LoginSaveChip offer={saving} active={menu?.kind === "loginSave"} onOpen={(el) => open("loginSave", el, 320)} />}
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 320)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
-        {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
+        {web && zoomed !== 1 && <Chip class="zoom-chip" label={`Zoom ${Math.round(zoomed * 100)}%. Go back to 100%`} title="Go back to 100%" onClick={() => changePageZoom("reset")}>{narrow ? "" : "Zoom "}{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>Reader</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
@@ -1947,7 +1949,7 @@ export function Main() {
             {!standalone && <>
               <MenuSep />
               {canAskTeamPage(tab) && <MenuItem icon="book" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
-              <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>
+              <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>
               <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>
               <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send a pack of pages…</MenuItem>
               <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Check a sent pack…</MenuItem>

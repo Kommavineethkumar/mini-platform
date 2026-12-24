@@ -265,7 +265,7 @@ try {
     const dialog = page.locator("[role=dialog][aria-label='Review install']");
     const review = async () => {
       await openLibrary(page);
-      await page.getByRole("button", { name: "Get Browser", exact: true }).click();
+      await page.getByRole("button", { name: "Install Browser", exact: true }).click();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await page.getByRole("dialog", { name: "Confirm", exact: true }).getByRole("button", { name: /^(Continue|Install for Just me)$/ }).click();
       await dialog.waitFor();
@@ -274,7 +274,7 @@ try {
     const cancel = async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      assert.equal(await page.getByRole("button", { name: "Get Browser", exact: true }).count(), 1, "cancelling installed nothing");
+      assert.equal(await page.getByRole("button", { name: "Install Browser", exact: true }).count(), 1, "cancelling installed nothing");
     };
     await check("touch on: the install review is a map of what the app can reach, the sensitive parts named", async () => {
       await review();

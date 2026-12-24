@@ -1,19 +1,21 @@
 // Sending one request and running a collection from top to bottom. The host call, the clock and the screen are handed in, so
 // the view and the worker run the very same thing.
-import { type CheckResult, evaluate, gotLine, sentence, statusWords, subjectFor } from "./checks";
+import { type CheckResult, evaluate, fillCheck, gotLine, sentence, statusWords, subjectFor } from "./checks";
 import { labelOf } from "./address";
 import { getAt, plainOf, rawAt } from "./json";
 import { type PageAnswer, type PageStep, fillBlanks, whyNotRun } from "./pages";
 import { build } from "./request";
-import { scrubText } from "./secrets";
+import { scrubText, secretName } from "./secrets";
 import type { Answer, Collection, PageRef, Req, ValueSet, Wire, WireAnswer } from "./types";
-import { type Lookup, lookIn } from "./values";
+import { type Lookup, lookIn, namesIn } from "./values";
 
 export interface Deps {
   send: (w: Wire) => Promise<WireAnswer>;
   /** Runs a page check in the Browser. Absent where there is none to ask. */
   page?: (check: string, values: Record<string, string>, stopped?: () => boolean) => Promise<PageAnswer>;
   now: () => number;
+  /** Checks may compare with a value (`{{expected}}`): Labs, "Run once for each row". */
+  fillChecks?: boolean;
 }
 /** passed, failed (a check did not hold), error (no answer came), blocked (not sent: something is missing), notrun (a page check
  *  the Browser could not run: neither a pass nor a failure). */
@@ -89,7 +91,7 @@ export async function runOne(r: Req, look: Lookup, deps: Deps, stopped?: () => b
     const error = troubleOf(e);
     return { ...none, state: "error", error, why: TROUBLE_WHY[error.kind], ms: Math.round(deps.now() - from) };
   }
-  return { ...judge(r, answer), at };
+  return { ...judge(r, answer, deps.fillChecks ? look : undefined), at };
 }
 
 async function runPage(id: string, p: PageRef, look: Lookup, deps: Deps, stopped?: () => boolean): Promise<Outcome> {
@@ -104,8 +106,13 @@ async function runPage(id: string, p: PageRef, look: Lookup, deps: Deps, stopped
 }
 
 /** An answer held to a request's checks. Used again, without sending, each time a check is changed. */
-export function judge(r: Req, answer: Answer): Outcome {
-  const s = subjectFor(answer), checks = r.checks.map((c) => evaluate(c, s)), kept: Outcome["kept"] = [], unkept: string[] = [];
+export function judge(r: Req, answer: Answer, look?: Lookup): Outcome {
+  const s = subjectFor(answer), checks = r.checks.map((c) => {
+    if (!look) return evaluate(c, s);
+    const { check, missing } = fillCheck(c, look), res = evaluate(check, s);
+    // What stands for a password is compared, and never repeated.
+    return missing.length ? { ...res, ok: false, expected: `the value of ${list(missing)}`, got: `none for ${missing.length === 1 ? "it" : "them"}` } : namesIn(c.value).some(secretName) ? { ...res, expected: `the value of ${list(namesIn(c.value))}`, got: res.ok ? res.got : "something else" } : res;
+  }), kept: Outcome["kept"] = [], unkept: string[] = [];
   for (const k of r.keeps) {
     const raw = s.json && getAt(s.json.value, k.path) !== undefined ? rawAt(answer.text ?? "", k.path) : undefined;
     if (raw === undefined || raw === "null") unkept.push(k.name); else kept.push({ name: k.name, value: plainOf(raw) });
@@ -129,13 +136,13 @@ export interface Hooks { start?: (id: string) => void; done?: (o: Outcome) => vo
 export interface RunResult { outcomes: Outcome[]; ms: number; at: number; stopped: boolean; kept: Record<string, string> }
 
 /** Every request and page check in turn. A failure stops nothing unless the collection says so. What is kept starts empty: nothing left from before is used. */
-export async function runAll(c: Collection, set: ValueSet | undefined, deps: Deps, hooks: Hooks = {}): Promise<RunResult> {
+export async function runAll(c: Collection, set: ValueSet | undefined, deps: Deps, hooks: Hooks = {}, lookFor: (kept: Record<string, string>) => Lookup = (kept) => lookIn(set, kept)): Promise<RunResult> {
   const at = deps.now(), outcomes: Outcome[] = [], kept: Record<string, string> = {};
   let stopped = false;
   for (const r of c.requests) {
     if (hooks.stopped?.()) { stopped = true; break; }
     hooks.start?.(r.id);
-    const o = await runOne(r, lookIn(set, kept), deps, hooks.stopped);
+    const o = await runOne(r, lookFor(kept), deps, hooks.stopped);
     if (hooks.stopped?.()) { stopped = true; break; }
     for (const k of o.kept) kept[k.name] = k.value;
     outcomes.push(o);

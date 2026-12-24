@@ -69,7 +69,7 @@ beforeEach(() => {
 afterEach(() => { render(null, host); });
 
 describe("your own templates", () => {
-  it("off: nothing is drawn, read or kept, and the starters are the ones there always were", async () => {
+  it("off: nothing is drawn, read or kept, and the starters are the plain ones", async () => {
     keep("Mine", "# {A}");
     await mount(false); await later(1_000);
     expect(host.querySelector(".tpl-offer, .fill-strip")).toBeNull();
@@ -79,9 +79,9 @@ describe("your own templates", () => {
     expect(host.querySelector(".tpl-line")).toBeNull();
     render(null, host); await mount(false, {});
     await press(named("Start from a template…"));
-    expect(all('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(["Meeting notes", "To-do list", "Daily journal", "New recipe", "New notebook", "Import notes…"]);
+    expect(all('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(["Meeting notes", "Things to do this week", "A page about a project", "To-do list", "Daily journal", "New recipe", "New notebook", "Import notes…"]);
     await press(all('[role="menuitem"]')[0]);
-    expect(box().value).toMatch(/^# Meeting notes\n\nAttendees: /);
+    expect(box().value).toMatch(/^# Meeting · .+\n\nWith: /);
     expect(mini.kv.getPrefix).not.toHaveBeenCalled(); expect(mini.kv.get).not.toHaveBeenCalled();
   });
 
