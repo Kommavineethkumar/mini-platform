@@ -103,6 +103,9 @@ body { overflow: hidden; background: var(--ground); }
 /* In a narrow pane who has read it and the comments fill the line: the count goes before it is cut in half. It is still read out. */
 @container (max-width: 42em) { .notes .foot:has(.reads-count):has(.nc-count) .count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container (max-width: 34em) { .notes .foot:has(.reads-count):has(.nc-count) :is(.reads-count, .nc-count) { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .notes .foot:has(.reads-count) .nc-count { flex-shrink: 1; } }
+/* "Make a task" for the line the caret is on is there only while it is, so the word count gives way to it before it is cut to a letter. */
+@container (max-width: 56em) { .notes .foot:has(.line-task-bar):has(.reads-count):has(.nc-count) :is(.count, .line-task-this) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 46em) { .notes .foot:has(.line-task-bar):has(.reads-count, .nc-count) :is(.count, .line-task-this) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* The Board tasks this note is on (ui/OnTasks.tsx): as quiet as the words beside it, and it is cut before the count is. */
 .notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
