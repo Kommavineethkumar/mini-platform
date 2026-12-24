@@ -1,11 +1,12 @@
 /*
- * Mini text context menu (macOS shell).
+ * Mini text context menu (macOS and Windows shells).
  * =====================================================================================================
  * Injected into the shell's top document by crates/mini-desktop/src/scripts.rs in release builds. The shell
  * suppresses the engine's context menu so the browser's "Reload / Inspect Element" never shows over chrome;
  * this keeps that for everything except places where the system menu is the right one:
  *   - editable text (text-like inputs, textareas, contenteditable): spelling suggestions, Look Up, Cut/Copy/Paste,
- *     Substitutions, Speech and Services come from WKWebView;
+ *     Substitutions, Speech and Services come from WKWebView; on Windows spelling, Undo, Cut/Copy/Paste and Select all
+ *     come from WebView2 (crates/mini-desktop/src/win.rs takes the browser's own entries out of that menu);
  *   - a right-click on selected text: Copy, Look Up, Search, Services.
  * Anything else (buttons, rows, panes, the background) keeps the menu suppressed. The shell's own context menus
  * are drawn by the app and are unaffected: this only decides about the engine's default action.

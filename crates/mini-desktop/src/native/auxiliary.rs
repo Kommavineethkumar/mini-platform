@@ -183,6 +183,7 @@ impl Native {
                 return None;
             }
         };
+        Current::window_built(&window, false);
         #[cfg(target_os = "macos")]
         let mut non_activating = false;
         #[cfg(not(target_os = "macos"))]
@@ -449,7 +450,7 @@ impl Native {
     /// The app window (the main window or a pop-out, never the palette or another aux window) that has the keyboard now,
     /// if any: Mini is frontmost and one of its windows is key.
     pub fn key_app_window(&self) -> Option<String> {
-        self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone())
+        self.windows.iter().find(|(_, w)| Current::window_active(&w.window)).map(|(id, _)| id.clone())
     }
 
     /// Wayland: the Mini window a panel is shown over, which is the only way to say where it goes. Only the one with the
@@ -484,9 +485,10 @@ impl Native {
             {
                 crate::gtk_window::pointer_work_area()
             }
+            // The screen the person is at, not the first one Windows lists.
             #[cfg(windows)]
             {
-                None
+                target.cursor_position().ok().and_then(|p| crate::win::work_area_at(p.x, p.y)).map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h))
             }
         }
         .or_else(|| monitor_rects(target).into_iter().next())
@@ -525,7 +527,7 @@ impl Native {
     /// Open the menu bar window, or close it when it is open: a click on the icon, its system-wide key, or the shell's command.
     pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
         let left = self.menubar_state.left.take().map(|at| at.elapsed());
-        let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, m.window.is_focused()));
+        let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, Current::window_active(&m.window)));
         match menubar_press(shown, self.menubar_state.kept, focused, left) {
             // A kept window closes for now and comes back where it was; its own close button puts it back on the icon.
             MenubarPress::Close => self.close_menubar(),

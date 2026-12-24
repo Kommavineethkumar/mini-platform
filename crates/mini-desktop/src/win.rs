@@ -15,9 +15,9 @@ use crate::ipc::Appearance;
 use std::path::PathBuf;
 use tao::window::{Theme, Window};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2CookieManager, ICoreWebView2_2, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, COREWEBVIEW2_COOKIE_SAME_SITE_KIND,
+    ICoreWebView2, ICoreWebView2CookieManager, ICoreWebView2_11, ICoreWebView2_2, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, COREWEBVIEW2_COOKIE_SAME_SITE_KIND,
 };
-use webview2_com::{take_pwstr, CapturePreviewCompletedHandler, GetCookiesCompletedHandler};
+use webview2_com::{take_pwstr, ContextMenuRequestedEventHandler, CapturePreviewCompletedHandler, GetCookiesCompletedHandler};
 use windows::core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::System::Com::{CoTaskMemFree, IStream, STREAM_SEEK_SET};
 use windows::Win32::UI::Shell::{SHCreateMemStream, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Downloads, KF_FLAG_DEFAULT};
@@ -81,6 +81,42 @@ pub fn set_appearance(window: &Window, appearance: Appearance, backdrop: Backdro
     }
 }
 
+/// The right-click menu of a shell web view and of the app frames in it: WebView2's own, less the entries that belong to a
+/// browser (Back, Reload, Save as, Print, Share and so on), and none at all where nothing else is left. A WebView2 older
+/// than this event keeps the full menu.
+pub fn plain_context_menu(webview: &ICoreWebView2) {
+    let Ok(webview) = webview.cast::<ICoreWebView2_11>() else { return };
+    let handler = ContextMenuRequestedEventHandler::create(Box::new(|_, args| {
+        let Some(args) = args else { return Ok(()) };
+        // SAFETY: getters and removals on live interfaces, on the UI thread that raised the event.
+        unsafe {
+            let items = args.MenuItems()?;
+            let mut count = 0u32;
+            items.Count(&mut count)?;
+            let mut named = Vec::with_capacity(count as usize);
+            for i in 0..count {
+                let item = items.GetValueAtIndex(i)?;
+                let mut kind = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
+                item.Kind(&mut kind)?;
+                named.push((pwstr_text(|p| item.Name(p))?, kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR));
+            }
+            let out = crate::winlook::menu_removals(&named);
+            if out.len() == named.len() {
+                return args.SetHandled(true);
+            }
+            for i in out {
+                items.RemoveValueAtIndex(i as u32)?;
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: the web view keeps the handler for as long as it lives.
+    if let Err(e) = unsafe { webview.add_ContextMenuRequested(&handler, &mut token) } {
+        tracing::debug!("the right-click menu keeps the browser's entries: {e}");
+    }
+}
+
 /// Is the page's window shown (the controller's `IsVisible`)?
 pub fn is_visible(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller) -> bool {
     let mut v = BOOL(0);
@@ -108,11 +144,7 @@ pub fn require_webview2() -> anyhow::Result<()> {
             tracing::debug!(version = %v, "WebView2 runtime found");
             Ok(())
         }
-        Err(_) => anyhow::bail!(
-            "Mini needs the Microsoft Edge WebView2 Runtime, which is not installed on this PC. \
-             Install it from https://developer.microsoft.com/microsoft-edge/webview2/ (the Evergreen Runtime) and start Mini again. \
-             Or run `mini serve` and open the address it prints in a browser."
-        ),
+        Err(_) => Err(crate::winlook::NeedsWebView2.into()),
     }
 }
 

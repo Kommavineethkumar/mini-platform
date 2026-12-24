@@ -546,6 +546,10 @@ struct WinCtx {
     refused: HashSet<&'static str>,
     /// Whether the window was in full screen when its shell was last told (see [`Native::push_full_screen`]).
     full_screen: bool,
+    /// Whether the shell was last told that the window is maximized (Windows; see [`Native::push_maximized`]).
+    maximized: Option<bool>,
+    /// The scale factor of [`WinCtx::last_logical_size`].
+    last_scale: f64,
     /// Last logical window size applied in [`Native::resize_window`], to skip duplicate resize bursts (Stage Manager / Wayland / snap).
     last_logical_size: Option<(f64, f64)>,
 }
@@ -568,25 +572,17 @@ fn remembered(state: WindowState, full_width: Option<f64>) -> WindowState {
     }
 }
 
-/// The logical rectangles of the monitors a window can see.
+/// The logical rectangles of the monitors a window can see (on Windows without the taskbar, like all of these).
 fn monitors_of(window: &Window) -> Vec<MonitorRect> {
     window
         .available_monitors()
-        .map(|m| {
-            let sf = m.scale_factor();
-            let p = m.position().to_logical::<f64>(sf);
-            let s = m.size().to_logical::<f64>(sf);
-            (p.x, p.y, s.width, s.height)
-        })
+        .map(|m| Current::monitor_rect(&m))
         .collect()
 }
 
 /// The logical rectangle of the monitor a window is on.
 fn monitor_of(window: &Window) -> Option<MonitorRect> {
-    let m = window.current_monitor()?;
-    let sf = m.scale_factor();
-    let (p, s) = (m.position().to_logical::<f64>(sf), m.size().to_logical::<f64>(sf));
-    Some((p.x, p.y, s.width, s.height))
+    window.current_monitor().map(|m| Current::monitor_rect(&m))
 }
 
 /// Builds the IPC handler of a window: `(window id, the window)`. The handler holds the window weakly (the
@@ -949,15 +945,25 @@ pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, fullscreen: false, environment: last.environment }
 }
 
+/// How far what is drawn starts from the window's own corner: Windows keeps invisible resize edges around a window without
+/// a native frame, which would leave a gap beside a tiled one. Nothing elsewhere.
+fn hidden_edges(window: &Window) -> (f64, f64) {
+    if !cfg!(windows) {
+        return (0.0, 0.0);
+    }
+    match (window.inner_position(), window.outer_position()) {
+        (Ok(inner), Ok(outer)) => {
+            let sf = window.scale_factor();
+            (f64::from(inner.x - outer.x) / sf, f64::from(inner.y - outer.y) / sf)
+        }
+        _ => (0.0, 0.0),
+    }
+}
+
 fn monitor_rects(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
     target
         .available_monitors()
-        .map(|m| {
-            let sf = m.scale_factor();
-            let p = m.position().to_logical::<f64>(sf);
-            let s = m.size().to_logical::<f64>(sf);
-            (p.x, p.y, s.width, s.height)
-        })
+        .map(|m| Current::monitor_rect(&m))
         .collect()
 }
 
@@ -1091,7 +1097,7 @@ impl Native {
             WinCtx {
                 #[cfg(target_os = "macos")]
                 _lights: crate::macos::watch_traffic_lights(&window, false),
-                glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None },
+                glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false, maximized: None, last_logical_size: None, last_scale: 1.0 },
         );
 
         #[cfg(all(target_os = "macos", feature = "desktop-rehearsal"))]
@@ -1292,6 +1298,11 @@ impl Native {
     /// The app window on screen that had the keyboard last: the one that answers a host `view.open`.
     pub fn primary(&self) -> Option<&str> {
         self.last_focused.iter().rev().map(String::as_str).find(|id| self.windows.contains_key(*id) && (*id != MAIN_WINDOW || self.main_visible()))
+    }
+
+    /// The main window itself.
+    pub fn main_window(&self) -> &Window {
+        &self.windows[MAIN_WINDOW].window
     }
 
     /// Make sure the main window is usable after it comes back: when it is smaller than its minimum or off every screen
@@ -1595,7 +1606,7 @@ impl Native {
             WinCtx {
                 #[cfg(target_os = "macos")]
                 _lights: crate::macos::watch_traffic_lights(&window, true),
-                glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None },
+                glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false, maximized: None, last_logical_size: None, last_scale: 1.0 },
         );
         // A new window opens in front.
         self.focused(&id);
@@ -2263,7 +2274,8 @@ impl Native {
             cur_idx
         };
         let (tx, ty, tw, th) = crate::window_state::tile_rect(op, (pos.x, pos.y, size.width, size.height), work_areas[target_idx]);
-        w.window.set_outer_position(LogicalPosition::new(tx, ty));
+        let (dx, dy) = hidden_edges(&w.window);
+        w.window.set_outer_position(LogicalPosition::new(tx - dx, ty - dy));
         w.window.set_inner_size(LogicalSize::new(tw, th));
         focus_ctx(w);
         self.resize_window(&win_id);

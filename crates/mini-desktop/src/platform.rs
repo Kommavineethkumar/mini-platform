@@ -1,7 +1,7 @@
 //! Statically selected desktop operations. Toolkit calls stay on the event loop thread.
 use crate::app::UserEvent;
 use crate::capabilities::{Display, Engine};
-use crate::window_state::{Backdrop, Reveal, RevealCause};
+use crate::window_state::{Backdrop, MonitorRect, Reveal, RevealCause, WindowState};
 use crate::DesktopOptions;
 use std::path::Path;
 use tao::event_loop::{EventLoop, EventLoopBuilder};
@@ -41,6 +41,35 @@ pub(crate) trait Backend: Sized {
     }
     fn apply_backdrop(_window: &Window, _wanted: Backdrop) -> Backdrop {
         Backdrop::None
+    }
+    /// Called once for every window Mini makes, right after it is built. `top_edge`: it has Mini's own title bar.
+    fn window_built(_window: &Window, _top_edge: bool) {}
+    /// The colour the shell paints: what shows of the window itself while its web view is not there yet or lags behind a resize.
+    fn window_ground(_window: &Window, _rgb: [u8; 3]) {}
+    /// The window moved to a display with another scale.
+    fn scale_changed(_window: &Window) {}
+    /// Is this the window the person is working in?
+    fn window_active(window: &Window) -> bool {
+        window.is_focused()
+    }
+    /// Whether the window is maximized, where the shell is told so (it draws the caption buttons there).
+    fn shell_maximized(_window: &Window) -> Option<bool> {
+        None
+    }
+    /// The part of a screen windows are placed in, in logical units.
+    fn monitor_rect(m: &tao::monitor::MonitorHandle) -> MonitorRect {
+        let sf = m.scale_factor();
+        let p = m.position().to_logical::<f64>(sf);
+        let s = m.size().to_logical::<f64>(sf);
+        (p.x, p.y, s.width, s.height)
+    }
+    /// The smallest size of a window that opens on this screen.
+    fn first_min(min: (f64, f64), _room: Option<MonitorRect>) -> (f64, f64) {
+        min
+    }
+    /// Where the main window opens. `room`: the main screen's.
+    fn first_place(state: WindowState, _room: Option<MonitorRect>) -> WindowState {
+        state
     }
     fn title_double_click(w: &Window) {
         w.set_maximized(!w.is_maximized());
@@ -155,6 +184,7 @@ impl WindowEffects {
             wb
         };
         let window = wb.build(target)?;
+        Current::window_built(&window, true);
         Current::apply_backdrop(&window, self.active);
         Ok(window)
     }
@@ -165,7 +195,7 @@ impl WindowEffects {
 pub(crate) struct SystemMenu {
     #[cfg(target_os = "macos")]
     controller: Option<crate::macos::MenuController>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     badge: Option<String>,
 }
 
@@ -197,7 +227,8 @@ impl SystemMenu {
         let _ = (title, items);
     }
 
-    pub(crate) fn update_badge(&mut self, read: impl FnOnce() -> Option<String>) {
+    /// How many requests wait, on Mini's Dock icon (macOS) or on the main window's taskbar button (Windows).
+    pub(crate) fn update_badge(&mut self, main: &Window, read: impl FnOnce() -> Option<String>) {
         #[cfg(target_os = "macos")]
         {
             let badge = read();
@@ -205,9 +236,18 @@ impl SystemMenu {
                 crate::macos::set_dock_badge(badge.as_deref());
                 self.badge = badge;
             }
+            let _ = main;
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = read;
+        #[cfg(windows)]
+        {
+            let badge = read();
+            if badge != self.badge {
+                crate::win_frame::set_taskbar_mark(main, badge.as_deref());
+                self.badge = badge;
+            }
+        }
+        #[cfg(target_os = "linux")]
+        let _ = (main, read);
     }
 
     pub(crate) fn uninstall(self) {

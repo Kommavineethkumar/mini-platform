@@ -27,6 +27,8 @@ pub struct Tray {
     icon: TrayIcon,
     shown: Vec<MenuEntry>,
     look: TrayLook,
+    /// The side of the image shown, in pixels (Windows: the size of a notification-area icon at the display's scale).
+    side: u32,
 }
 
 impl Tray {
@@ -51,7 +53,7 @@ impl Tray {
             .with_menu_on_right_click(true)
             .build()
             .map_err(|e| format!("Mini could not put its icon in the {}: {e}", area_name()))?;
-        Ok(Tray { icon: built, shown: entries, look: TrayLook::default() })
+        Ok(Tray { icon: built, shown: entries, look: TrayLook::default(), side })
     }
 
     /// Where the icon is on screen (physical), when the system says: Linux trays never do.
@@ -71,14 +73,24 @@ impl Tray {
 
     /// Draw what the icon has to say: Mini's face and the mark that requests are waiting (crate::glance). The tooltip stays the constant.
     pub fn set_look(&mut self, look: TrayLook) {
-        if look == self.look {
-            return;
+        if look != self.look {
+            self.draw(look);
         }
+    }
+
+    /// The displays' scale changed: draw the icon again when it needs another size now.
+    pub fn refresh_size(&mut self) {
+        if crate::icon::tray_rgba().1 != self.side {
+            self.draw(self.look);
+        }
+    }
+
+    fn draw(&mut self, look: TrayLook) {
         let (rgba, side, _) = crate::icon::tray_rgba_showing(look);
         match Icon::from_rgba(rgba, side, side) {
             // The icon keeps the template flag it was built with.
             Ok(icon) => match self.icon.set_icon(Some(icon)) {
-                Ok(()) => self.look = look,
+                Ok(()) => (self.look, self.side) = (look, side),
                 Err(e) => tracing::warn!("could not redraw the {} icon: {e}", area_name()),
             },
             Err(e) => tracing::warn!("the redrawn tray icon image is invalid: {e}"),

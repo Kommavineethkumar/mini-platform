@@ -8,7 +8,7 @@ impl Native {
 
     /// The menu accelerator reaches us even when the shell is not the native first responder.
     pub fn inspect_focused(&self) {
-        let Some((id, _)) = self.windows.iter().find(|(_, w)| w.window.is_focused()) else { return };
+        let Some((id, _)) = self.windows.iter().find(|(_, w)| Current::window_active(&w.window)) else { return };
         if self.developer_mode {
             #[cfg(target_os = "macos")]
             if let Some(child) = self.children.values().find(|c| c.window == *id && crate::macos::has_keyboard_focus(&c.view.webview())) {
@@ -35,7 +35,7 @@ impl Native {
             return Err(MiniError::forbidden("Inspector windows are unavailable in a hidden desktop rehearsal."));
         }
         let port = automation::validate_inspector_url(url)?;
-        let origin_window = origin_window.or_else(|| self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone()));
+        let origin_window = origin_window.or_else(|| self.windows.iter().find(|(_, w)| Current::window_active(&w.window)).map(|(id, _)| id.clone()));
         if let Some(w) = self.inspectors.values_mut().find(|w| match &page_id {
             Some(page) => w.page_id.as_ref() == Some(page),
             None => w.url == url,
@@ -69,6 +69,7 @@ impl Native {
                 .build(target)
                 .map_err(|e| MiniError::internal(format!("Mini could not open the inspector window: {e}")))?,
         );
+        Current::window_built(&window, false);
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
         let allowed_port = Arc::new(std::sync::atomic::AtomicU16::new(port));
@@ -95,7 +96,7 @@ impl Native {
     pub fn close_inspector(&mut self, id: &str) -> bool {
         let Some(w) = self.inspectors.remove(id) else { return false };
         self.by_tao.remove(&w.window.id());
-        let restore_focus = w.window.is_focused();
+        let restore_focus = Current::window_active(&w.window);
         let origin = w.origin_window.clone();
         w.window.set_visible(false);
         drop(w);
