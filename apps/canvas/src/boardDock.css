@@ -17,7 +17,7 @@
 .canvas-app .dock-say { flex: 1; min-width: 0; opacity: 0; visibility: hidden; transition: height calc(var(--dur-slow) * 1.7) var(--ease), opacity var(--dur-base), visibility 0s var(--dur-base); }
 .canvas-app .board-dock:not([data-state="still"]) .dock-say { opacity: 1; visibility: visible; transition: height calc(var(--dur-slow) * 1.7) var(--ease), opacity var(--dur-slow) var(--dur-fast); }
 .canvas-app .dock-bubble { width: max-content; max-width: 100%; padding: var(--sp-25) var(--sp-4) var(--sp-25) 0; max-height: 32vh; overflow: auto; font-size: var(--fs-lg); line-height: 1.48; text-wrap: pretty; }
-.canvas-app .dock-bubble a, .canvas-app .dock-source { font-size: var(--fs-body); white-space: nowrap; color: var(--accent-ink, var(--accent)); }
+.canvas-app .dock-bubble a, .canvas-app .dock-source { font-size: var(--fs-body); white-space: nowrap; }
 .canvas-app .dock-source { color: var(--muted); }
 .canvas-app .dock-word { animation: dock-word var(--dur-slow) calc(var(--i) * 42ms) backwards; } /* style-ok: 42ms is the pace words are said at */
 .canvas-app .dock-bubble[data-kind="busy"] { color: var(--muted); }
@@ -40,8 +40,11 @@
 .canvas-app :is(.dock-about, .dock-offer) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .canvas-app .dock-about svg { flex: none; }
 .canvas-app :is(.dock-offer, .dock-mode):hover { background: var(--hover); color: var(--ink); }
-.canvas-app .dock-about { background: var(--accent-wash, var(--fill2)); color: var(--ink); font-weight: 600; }
-.canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--ink); color: var(--ground); }
+.canvas-app .dock-about { background: var(--fill2); color: var(--ink); font-weight: 600; }
+.canvas-app .dock-about:hover { background: var(--sel-strong); }
+.canvas-app .dock-about:not(:hover) svg { color: var(--muted); }
+.canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--ink); color: var(--ground-solid); }
+.canvas-app .dock-more .dock-send:hover { background: color-mix(in srgb, var(--ink) 84%, var(--ground-solid)); }
 .canvas-app .dock-send:disabled { display: none; }
 .canvas-app .dock-tools { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .canvas-app .dock-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-15); color: var(--muted); }
