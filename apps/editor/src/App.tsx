@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -44,6 +44,7 @@ import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
 import { CLOSE_FILE, fileRows } from "./openRows";
 import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
+import { useKeepFocus, useTabRow } from "./keyboard";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
@@ -414,6 +415,7 @@ export function App() {
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
+    onTabOut: (leaves: boolean) => { mini.ui.toast(leaves ? "Tab now leaves the code" : "Tab now indents"); },
   });
 
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
@@ -1997,6 +1999,17 @@ export function App() {
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
+  const tabRow = useTabRow(tabs.map((t) => t.path), active, closeTab);
+  // A control that goes away with the keyboard on it (a closed tab, Save once saved, a notice) hands it to the code, else nearby.
+  useKeepFocus(rootRef, (gone) => {
+    const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
+    const row = near('.tabs .tab:not([data-exit]) .name[tabindex="0"]');
+    if (gone.closest(".tab") && row) row.focus();
+    else if (gone.closest(".tree") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-head button"))?.focus();
+    else if (showEditor && view.current) view.current.focus();
+    else if (shown === "table") gridLink.focus(true);
+    else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
+  });
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
@@ -2209,15 +2222,15 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onContextMenu={fileMenu.onMenu} onWheel={(e) => {
+          <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onContextMenu={fileMenu.onMenu} {...tabRow.props} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}
+              <div key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}
                 onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
-                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} /></span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
-                <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
+                <button type="button" class="name" tabIndex={tabRow.tabIndex(t.path)} title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} /></span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="x" tabIndex={tabRow.tabIndex(t.path)} aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close (or press Delete on the tab)"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
             {dryTab?.ghost && <div class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></div>}
@@ -2355,6 +2368,8 @@ export function App() {
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
+          {showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}
+            onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.toggleTabOut(v); } }}>Tab leaves code</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
           {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}

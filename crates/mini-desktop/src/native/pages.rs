@@ -587,6 +587,10 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
+        #[cfg(target_os = "linux")]
+        if store == Store::Agent {
+            crate::gtk_window::full_screen_key(&view);
+        }
         let perf_after_build = perf_t0.map(|_| Instant::now());
         #[cfg(windows)]
         if let Err(error) = observe_frame_messages(&view, frame_hook) {
@@ -799,6 +803,9 @@ fn with_download_hooks<'a>(
 fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bounds: Bounds, visible: bool) -> wry::Result<WebView> {
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
+    crate::gtk_compositing::guard(&view);
+    crate::gtk_window::enable_spell_checking(&view);
+    crate::gtk_window::name_page_menu(&view);
     let gw = view.webview();
     scratch.remove(&gw);
     gw.set_widget_name(id);

@@ -8,6 +8,7 @@ import type { McpServer, McpServersResponse } from "../pages/settings/mcpServers
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { iconVersion } from "../state/iconFresh";
 import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
 import { noteWindowCall } from "../state/windowCalls";
@@ -189,7 +190,7 @@ export function normalizeReview(raw: any): InstallReview {
   const appId = String(raw?.appId ?? raw?.app?.id ?? "");
   return {
     reviewId: String(raw?.id ?? raw?.reviewId ?? ""),
-    app: { id: appId, name: String(raw?.name ?? appId), version: String(raw?.version ?? ""), publisher: String(raw?.publisher ?? ""), icon: appId ? `${base}/api/v1/apps/${appId}/icon` : undefined, description: raw?.description, category: raw?.category },
+    app: { id: appId, name: String(raw?.name ?? appId), version: String(raw?.version ?? ""), publisher: String(raw?.publisher ?? ""), icon: typeof raw?.icon === "string" && raw.icon ? raw.icon : appId ? `${base}/api/v1/apps/${appId}/icon` : undefined, description: raw?.description, category: raw?.category },
     capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted), perUse: c.perUse === true ? true : undefined })) : [],
     scope: raw?.scope ?? { kind: "user" },
     source: raw?.source,
@@ -749,15 +750,15 @@ export const api = {
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
   },
-  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host. */
-  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon`,
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). */
+  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${iconVersion(id)}`,
   /**
    * The layers of the icon `iconUrl` gives, back first, as image URLs. They come from the pack when the icon does;
    * otherwise from the app itself, which has `own` of them (the length of its manifest's `iconLayers`). Fewer than two
    * means the icon is one piece.
    */
   iconLayers: (id: string, own: number): Promise<readonly string[]> =>
-    packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}`)),
+    packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}${iconVersion(id)}`)),
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),

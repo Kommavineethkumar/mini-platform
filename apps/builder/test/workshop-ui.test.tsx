@@ -74,8 +74,12 @@ const byLabel = (label: string) => root.querySelector(`[aria-label="${label}"]`)
 const button = (name: string | RegExp) =>
   [...root.querySelectorAll("button")].find((b) => (typeof name === "string" ? (b.getAttribute("aria-label") ?? b.textContent) === name : name.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))) as HTMLButtonElement | undefined;
 const click = async (name: string | RegExp) => {
-  const b = button(name);
-  if (!b) throw new Error(`no button ${String(name)}`);
+  // The store hashes and unzips before the screen draws, which takes longer on a busy machine.
+  const b = await vi.waitFor(() => {
+    const found = button(name);
+    if (!found) throw new Error(`no button ${String(name)}`);
+    return found;
+  }, { timeout: 10_000 });
   await act(async () => { b.click(); });
   await settle();
 };

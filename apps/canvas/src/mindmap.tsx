@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import type { EditReceipt } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
-import { lossWords } from "./graphBoard";
+import { insideFrame, lossWords } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
 import { TEXT_SIZE, type Measure } from "./graph/measure";
 import {
@@ -25,7 +25,7 @@ import {
   removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
 } from "./mindOps";
 import { isMindNode, mindForest } from "./mindTree";
-import { frameAt, toLocal, type DocOp, type MindDir, type Rect, type ShapeId, type World } from "./model";
+import { frameAt, toLocal, type DocOp, type MindDir, type ParentId, type Rect, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
 import type { Pt, Viewport } from "./tools";
 
@@ -172,7 +172,8 @@ export function useMindMap(host: MindMapHost): MindMap {
     const h = live.current;
     if (!h.ready || h.readOnly) return false;
     const world = h.layout(), parent = frameAt(world, at), c = ctx();
-    const out = outlineOps(text, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(c.measure ? { measure: c.measure } : {}) });
+    const placeIn = (parent: ParentId) => outlineOps(text, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(c.measure ? { measure: c.measure } : {}) });
+    const inFrame = placeIn(parent), out = inFrame?.placed.ok && !insideFrame(world.doc, parent, inFrame.placed.bounds) ? placeIn("root") : inFrame;
     if (!out) { h.say("Nothing to paste as a mind map: the clipboard holds no lines of text.", false); return false; }
     const { placed, left } = out;
     if (!placed.ok) { h.say(placed.message, false); return false; }

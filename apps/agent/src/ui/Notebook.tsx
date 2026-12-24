@@ -4,8 +4,8 @@
 // came from outside the person, or that read like an instruction, wait under "Waiting for you" and are not used until
 // the person keeps them. "Show what the last answer used" lights up the lines put in front of the agent for the last
 // answer in this chat. The model is `core/memory/notebook.ts`; this view only reads it and calls the controller.
-import { Button, Empty, Field, Icon, IconButton } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { Button, Empty, Field, Icon, IconButton, useListMotion } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
@@ -64,8 +64,10 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
   const editHint = protectEdit ? "Save or cancel this edit first." : undefined;
   const proposed = it.status === "proposed";
   const struck = !!it.struck;
+  const line = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => { if (edit !== undefined) line.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [edit !== undefined]);
   return (
-    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by}>
+    <li ref={line} data-flip-key={it.id} class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by}>
       <div class="nb-body">
         {edit === undefined ? (
           struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
@@ -120,6 +122,9 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
   const page = { waiting: full.waiting.filter((w) => matchNotebook([w.item], query).length), lines: matchNotebook(full.lines, query), struck: matchNotebook(full.struck, query) };
   const total = full.waiting.length + full.lines.length + full.struck.length;
   const found = page.waiting.length + page.lines.length + page.struck.length;
+  // A line kept, struck out or restored travels to its new group; a forgotten one goes and the rest close up.
+  const book = useRef<HTMLDivElement>(null);
+  useListMotion(book, [...page.waiting.map((w) => w.item.id), ...page.lines.map((i) => i.id), ...page.struck.map((i) => i.id)], { view: query });
   const usedIds = lastAnswerUsed(s.conv, s.runs);
   const used = new Set(showUsed ? usedIds ?? [] : []);
   const usedHere = page.lines.filter((i) => used.has(i.id)).length;
@@ -129,7 +134,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
     : !showUsed ? ""
     : usedHere ? `${usedHere} of these lines were used.` : "None of these lines were used.";
   return (
-    <div class="nb" aria-label="Notebook">
+    <div ref={book} class="nb" aria-label="Notebook">
       <div class="nb-tools">
         <button type="button" class="pick" aria-pressed={showUsed} disabled={!usedIds} onClick={() => setShowUsed(!showUsed)}>
           <Icon name="eye" size={11} />Show what the last answer used
@@ -147,13 +152,13 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
       )}
       {page.waiting.length > 0 && (
         <section aria-label="Waiting for you" class="nb-section">
-          <div class="menu-head">Waiting for you · {page.waiting.length}</div>
+          <div data-flip-key="head:1" class="menu-head">Waiting for you · {page.waiting.length}</div>
           <div class="muted nb-note">Not used until you keep them. Their words came from a page, a file or another tool, or read like an instruction.</div>
           <ul class="nb-list">{page.waiting.map((w) => <Line key={w.item.id} c={c} s={s} it={w.item} used={false} waiting={w.why} />)}</ul>
         </section>
       )}
       <section aria-label="What the agent knows" class="nb-section">
-        <div class="menu-head">What I know about you{page.lines.length ? ` · ${page.lines.length}` : ""}</div>
+        <div data-flip-key="head:2" class="menu-head">What I know about you{page.lines.length ? ` · ${page.lines.length}` : ""}</div>
         {page.lines.length ? (
           <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
         ) : query.trim() && total ? (
@@ -164,7 +169,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
       </section>
       {page.struck.length > 0 && (
         <section aria-label="Struck out" class="nb-section">
-          <div class="menu-head">Struck out · {page.struck.length}</div>
+          <div data-flip-key="head:3" class="menu-head">Struck out · {page.struck.length}</div>
           <div class="muted nb-note">Still here for you to read. The agent does not use them.</div>
           <ul class="nb-list">{page.struck.map((i) => <Line key={i.id} c={c} s={s} it={i} used={false} />)}</ul>
         </section>

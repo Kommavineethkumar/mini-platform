@@ -13,13 +13,27 @@ pub fn window_icon() -> Option<tao::window::Icon> {
     tao::window::Icon::from_rgba(WINDOW_RGBA.to_vec(), WINDOW_SIDE, WINDOW_SIDE).ok()
 }
 
+/// Linux: the window icon in every size panels, title bars and switchers draw, for all of this app's windows and dialogs.
+#[cfg(target_os = "linux")]
+pub fn set_default_window_icons() {
+    crate::gtk_window::set_default_icons(WINDOW_RGBA, WINDOW_SIDE);
+}
+
+/// The window icon's pixels and its side, for a notification on a desktop whose icon theme has no Mini.
+#[cfg(target_os = "linux")]
+pub fn window_rgba() -> (&'static [u8], u32) {
+    (WINDOW_RGBA, WINDOW_SIDE)
+}
+
 /// The icon of background Mini's menu-bar extra, tray icon or StatusNotifierItem: `(rgba, side, is_template)`. macOS gets the black
-/// template mark (the menu bar tints it for light, dark and highlighted states); Windows and Linux get the coloured Mini icon,
-/// which reads on both light and dark panels. Windows gets it in the exact size its notification area shows (it would drop
-/// pixels from a larger one); a Linux panel scales the large one itself.
+/// template mark (the menu bar tints it for light, dark and highlighted states); Windows gets the coloured Mini icon, which
+/// reads on both light and dark panels, in the exact size its notification area shows (it would drop pixels from a larger one). Linux gets the coloured flower with no
+/// tile, drawn for a 22 px panel at 2x: a dark tile vanishes in GNOME's and KDE's dark panels and leaves a tiny flower.
 pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
     /// 36 x 36 = 18 pt at 2x, black on transparent (`assets/brand/tray/mini-trayTemplate@2x.png`).
     const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
+    /// 44 x 44 (`assets/brand/linux/mini-tray.png`).
+    const LINUX_RGBA: &[u8] = include_bytes!("../../../assets/brand/linux/mini-tray-44.rgba");
     #[cfg(windows)]
     {
         let side = crate::win_frame::tray_icon_side();
@@ -27,8 +41,11 @@ pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
             return (rgba, side, false);
         }
     }
-    if mini_host::os::Os::current().is_mac() {
+    let os = mini_host::os::Os::current();
+    if os.is_mac() {
         (TEMPLATE_RGBA.to_vec(), 36, true)
+    } else if os.is_linux() {
+        (LINUX_RGBA.to_vec(), 44, false)
     } else {
         (WINDOW_RGBA.to_vec(), WINDOW_SIDE, false)
     }

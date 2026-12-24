@@ -1,3 +1,4 @@
+import { isTeamWorkspace } from "@mini/types/workspace";
 export type Health = "on_track" | "at_risk" | "off_track";
 export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string; updatedAt?: number }
 export interface Draft { done: string; next: string; blockers: string; suggestedHealth: Health }
@@ -5,7 +6,7 @@ export interface Signoff { id: string; title: string; reviewedAt: number | null;
 export interface Update { id: string; health: Health; title?: string; body: string; createdAt: number; author?: { name: string } }
 export interface Milestone { id: string; title: string; status?: string }
 export const bare = (id?: string | null) => (id ?? "").split("/").pop() ?? "";
-export const personal = (c: Context) => !c.account || !c.workspace || c.workspace.startsWith("local:");
+export const personal = (c: Context) => !isTeamWorkspace(c);
 export interface Context { account?: string; org?: string; workspace: string; project?: string }
 export const scopeKey = (c: Context) => [c.account ?? "local", c.workspace, c.project ?? ""].map(encodeURIComponent).join(":");
 export const doneTask = (t: Task, doneColumn = "done") => (t.columnId ?? t.column).toLowerCase() === doneColumn.toLowerCase();

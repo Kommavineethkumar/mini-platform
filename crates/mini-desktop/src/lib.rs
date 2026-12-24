@@ -81,6 +81,10 @@ mod print_gtk;
 mod gtk_cookies;
 #[cfg(target_os = "linux")]
 mod gtk_appearance;
+#[cfg(target_os = "linux")]
+mod gtk_compositing;
+#[cfg(target_os = "linux")]
+mod gtk_window;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]

@@ -40,6 +40,7 @@ impl Native {
         if id == MAIN_WINDOW {
             self.ground = Some(ground);
         }
+        Current::ground(ground);
         if self.vibrant {
             return;
         }
@@ -92,7 +93,15 @@ impl Native {
                 let _ = w.main.evaluate_script(&script);
             }
             self.apply_forced_glass(&id);
+            #[cfg(target_os = "linux")]
+            self.push_desktop_accent(&id);
         }
+    }
+
+    /// Tell window `id`'s shell the desktop's accent colour (Linux: WebKitGTK's own `AccentColor` is always the same blue).
+    #[cfg(target_os = "linux")]
+    pub fn push_desktop_accent(&self, id: &str) {
+        self.run_in_shell_of(id, &scripts::desktop_accent_script(crate::gtk_appearance::accent().as_deref()));
     }
 
     /// Bring window `id` in line with [`Native::set_forced_glass`] (macOS; nothing elsewhere).
@@ -108,8 +117,15 @@ impl Native {
     /// A shell reported its viewport size: learn WebKit's top inset (if any) and re-place that window's pages.
     pub fn set_viewport(&mut self, id: &str, css_w: f64, css_h: f64) {
         let Some(w) = self.windows.get_mut(id) else { return };
-        let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
-        if w.viewport.learn(size.width, size.height, css_w, css_h) {
+        let size = Current::content_size(&w.window);
+        #[cfg(target_os = "linux")]
+        let changed = {
+            let _ = css_h;
+            w.viewport.learn_scale(size.width, css_w, crate::gtk_window::current_text_scale())
+        };
+        #[cfg(not(target_os = "linux"))]
+        let changed = w.viewport.learn(size.width, size.height, css_w, css_h);
+        if changed {
             if w.viewport.top_inset > 0.0 {
                 tracing::warn!(window = %id, inset = w.viewport.top_inset, "the shell starts below the window's top; pages are placed with that offset");
             }
@@ -188,7 +204,7 @@ impl Native {
     /// window by themselves), and re-place its pages: their AppKit frames are measured from the bottom, which moved.
     pub fn resize_window(&mut self, id: &str) {
         let Some(w) = self.windows.get_mut(id) else { return };
-        let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
+        let size = Current::content_size(&w.window);
         let logical = (size.width, size.height);
         // A minimized, off-stage (Stage Manager) or mid-animation window reports a zero or sliver size. That is not a
         // layout: keep the last real one, so the shell and its pages are not squeezed flat and then re-placed.

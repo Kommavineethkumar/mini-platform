@@ -59,6 +59,23 @@ impl Viewport {
     }
 }
 
+impl Viewport {
+    /// Linux: the shell's web view starts at the overlay's own top, so there is never an inset, but WebKitGTK draws its
+    /// pages larger by the desktop's text scale (GNOME's Large Text, a font DPI above 96): one CSS pixel is then more than
+    /// one window pixel. Which of the two applies is read from the widths: `native_w` is the content's, `css_w` the
+    /// shell's `innerWidth`. A sample from the middle of a resize still names the nearer one. `true` when it changed.
+    pub fn learn_scale(&mut self, native_w: f64, css_w: f64, text_scale: f64) -> bool {
+        if !(native_w.is_finite() && css_w.is_finite() && text_scale.is_finite()) || css_w <= 0.0 || native_w <= 0.0 || text_scale <= 0.0 {
+            return false;
+        }
+        let off = |zoom: f64| (css_w * zoom - native_w).abs();
+        let zoom = if off(text_scale) < off(1.0) { text_scale } else { 1.0 };
+        let changed = (zoom - self.zoom).abs() > 1e-6 || self.top_inset != 0.0;
+        *self = Viewport { zoom, top_inset: 0.0 };
+        changed
+    }
+}
+
 /// Smallest window edge (logical points) that counts as a real layout. Below it the window is minimized, off-stage
 /// (Stage Manager) or mid-animation, and its size must not reach the shell or the pages.
 pub const MIN_WINDOW_EDGE: f64 = 32.0;
@@ -210,6 +227,24 @@ mod tests {
         // absurd differences are not insets
         assert!(!v.learn(1280.0, 800.0, 1280.0, 400.0));
         assert!(!v.learn(1280.0, 800.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_larger_desktop_text_size_scales_the_page_places() {
+        let mut v = Viewport { zoom: 1.0, top_inset: 37.0 };
+        // no inset on Linux, whatever was there
+        assert!(v.learn_scale(1440.0, 1440.0, 1.0));
+        assert_eq!(v, Viewport::default());
+        // Large Text: a 1440 px window is 1152 CSS px wide
+        assert!(v.learn_scale(1440.0, 1152.0, 1.25));
+        assert_eq!(v.to_window(b(100.0, 40.0, 800.0, 600.0)), b(125.0, 50.0, 1000.0, 750.0));
+        // half way through a resize the nearer scale stays
+        assert!(!v.learn_scale(1400.0, 1152.0, 1.25));
+        // a WebKit that does not scale: the desktop asks for 1.25, the page is as wide as the window
+        assert!(v.learn_scale(1440.0, 1440.0, 1.25));
+        assert_eq!(v.zoom, 1.0);
+        assert!(!v.learn_scale(1440.0, 0.0, 1.25));
+        assert!(!v.learn_scale(f64::NAN, 1440.0, 1.25));
     }
 
     #[test]

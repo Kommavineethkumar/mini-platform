@@ -351,7 +351,7 @@ export function Glide() {
   const sel = s.items[s.sel];
   const selT = sel ? itemTitle(sel) : null;
   const mac = shortcutOs === "mac";
-  const tab = formatShortcut("Tab");
+  const tab = formatShortcut("Tab"), shift = mac ? "⇧" : "Shift";
   const status = cardStatuses(islandEntries.value);
   const needing = s.items.some((it) => status.get(it.appId)?.kind === "needs");
 
@@ -414,8 +414,8 @@ export function Glide() {
       </div>
 
       <div class="gl-hint" aria-hidden="true" style={{ left: `${Math.round(s.view.x + s.view.w / 2)}px`, top: `${Math.round(s.view.y + s.view.h - 16)}px` }}>
-        {s.held ? <><span class="kbd">{mac ? `⌃ ${tab}` : `Ctrl+${tab}`}</span> next</> : <><span class="kbd">{tab}</span> next</>}
-        <span class="kbd">{mac ? "⇧" : "Shift"}</span> back <span class="kbd">Space</span> {s.overview ? "closer" : "everything"}
+        {s.held ? <><span class="kbd">{mac ? "⌃ ⇥" : "Ctrl+Tab"}</span> next</> : <><span class="kbd">{tab}</span> next</>}
+        <span class="kbd">{shift}</span> back <span class="kbd">Space</span> {s.overview ? "closer" : "everything"}
         {needing && <><span class="kbd">N</span> needs you</>}
         {s.held ? <> · let go to open</> : <> <span class="kbd">{formatShortcut("Enter")}</span> open</>} <span class="kbd">Esc</span> stay
       </div>

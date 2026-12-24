@@ -142,7 +142,7 @@ describe("a screen that changes under the person", () => {
     await type(""); late(list("d")); await flush(20);
     expect(active().value).toBe("");
     expect(titles(shown()!)).toEqual(["For all"]);
-    expect(shown()!.querySelector('[role="status"]')).toBeNull();
+    expect(shown()!.querySelector('.pal-reel-spin')).toBeNull();
   });
 
   it("does not run a row found for other words while the app is still searching", async () => {

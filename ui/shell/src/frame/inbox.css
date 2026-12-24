@@ -13,15 +13,26 @@
 .inbox-body { flex: 1; min-height: 0; overflow-y: auto; }
 .inbox-body .mini-empty { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
 .inbox-body .flow-state { padding: var(--sp-4); }
-.inbox-group { margin: var(--sp-2) var(--sp-3) var(--sp-05); font-size: var(--fs-meta); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+/* A group's heading, as headings read elsewhere in Mini: sentence case, with the group's one action at its end. */
+.inbox-group { margin: var(--sp-2) var(--sp-3) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.inbox-group-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-right: var(--sp-3); min-height: var(--hit-sm); }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
-.inbox-row { display: flex; gap: var(--sp-2); align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); margin: 0 var(--sp-1); }
+/* The row is one press: it opens what it is about. Who, what they did, the thing itself, then where and when. */
+.inbox-row { display: flex; gap: var(--sp-25); align-items: flex-start; padding: var(--sp-2) var(--sp-2); border-radius: var(--r-md); margin: 0 var(--sp-1); transition: background-color var(--dur-fast) var(--ease); }
+.inbox-row:hover { background: var(--hover); }
+.inbox-row:active:not(:has(button:active)) { background: var(--press); }
 /* Keyboard focus only (arrow keys move it between rows); a click shows no ring. Inset, so the scrolling list never clips it. */
 .inbox-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.inbox-row.unread { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.inbox-text { min-width: 0; font-size: var(--fs-body); }
-.inbox-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-title { font-weight: var(--fw-semibold); }
+/* Unread: a dot on the picture and a heavier title. The words "New" and "Unread" say it too. */
+.inbox-lead { position: relative; flex: none; display: inline-flex; margin-top: var(--sp-05); }
+.inbox-dot { position: absolute; top: -4px; right: -4px; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--pop); border-radius: var(--r-round); background: var(--sys-accent); }
+@media (forced-colors: active) { .inbox-dot { background: Highlight; } }
+.inbox-text { flex: 1; min-width: 0; font-size: var(--fs-body); }
+.inbox-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink2); }
+/* What it is about gets the room: two lines before it is cut. */
+.inbox-title { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.inbox-row.unread .inbox-title, .inbox-row.agent-needs .inbox-title { font-weight: var(--fw-semibold); }
 /* Where and when: two lines at most, so a long workspace or project name cannot make one row twice as tall as the next. */
-.inbox-meta { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.inbox-actions { display: flex; flex-direction: column; gap: var(--sp-1); flex: none; }
+.inbox-meta { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.inbox-actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
+.inbox-row.agent-needs .inbox-actions { flex-direction: column; align-items: stretch; }

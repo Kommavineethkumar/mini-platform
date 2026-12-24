@@ -9,6 +9,7 @@
 @media (prefers-reduced-motion: reduce) { .voice .history .hist-more { transition: none; } }
 :root[data-motion="reduced"] .voice .history .hist-more { transition: none; }
 .voice .hist-empty { margin: 0; }
+.voice .history .a.whole { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Voice messages (Messages.tsx): who it is for or from, the words, then the answer in a box of its own. Both are there to read whole
    as well as to play, and scroll when they are long. */

@@ -185,8 +185,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     const g = c.getContext("2d");
     if (!g) return;
     draw(g, {
-      layout, moved: new Map(), selection: chosen, peers: marked.length ? [{ hue: 0, name: "Changed", selection: marked }] : [],
-      marquee: null, draft: null, editing: null, handles: false, crisp: true,
+      layout, moved: new Map(), selection: chosen, peers: marked.length ? [{ hue: 0, name: diff.changed.length ? "Changed" : "Added", selection: marked }] : [],
+      marquee: null, draft: null, editing: null, handles: false, crisp: true, depth: true,
     }, vp, { w, h, dpr }, readPalette(el));
   }, [layout, vp, size, marked, chosen.join(" ")]);
 
@@ -297,7 +297,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           <IconButton icon="left" label="Earlier moment" shortcut="Left" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
           <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} shortcut="Space" disabled={moments.length < 2} onClick={toggle} />
           <IconButton icon="right" label="Later moment" shortcut="Right" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
-          <input ref={scrubber} class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
+          <input ref={scrubber} class="mini-range canvas-history-scrub" style={{ "--p": `${moments.length > 1 ? (index / (moments.length - 1)) * 100 : 0}%` }} type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
             aria-label="Moment" aria-valuetext={`${position}, ${label}`}
             onInput={(e) => { setPlaying(false); go(Number((e.target as HTMLInputElement).value)); }} />
           <span class="canvas-history-count num">{index + 1} / {moments.length}</span>

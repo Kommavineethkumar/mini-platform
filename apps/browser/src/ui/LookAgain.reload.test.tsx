@@ -10,6 +10,8 @@ import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
 
+// The keys a tooltip names, as this platform calls them.
+
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {
   if (value == null) throw new Error(`expected ${what} to be present`);

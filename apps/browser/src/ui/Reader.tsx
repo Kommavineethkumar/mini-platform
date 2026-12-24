@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Condensed, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
+import { Condensed, reducedMotion, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import type { Article, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
+import { findMatches, nextMatch, type Match } from "../core/typesetPages";
 import { quietToast } from "../live";
+import { readerFinder, type FindResult } from "../typesetFind";
+import { markFound, rangeIn } from "./findMark";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import { ReaderProgress } from "./ReaderProgress";
 import { wordCount } from "./reader-progress";
@@ -72,6 +75,33 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   useEffect(() => setLength(undefined), [lengthScope, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
+  // Find searches the article shown here, never the web page behind it. A new search starts at the first match in or below view.
+  useEffect(() => {
+    let last: { q: string; i: number; matches: Match[] } = { q: "", i: -1, matches: [] };
+    const at = (block: number) => inEl.current?.querySelector<HTMLElement>(`[data-b="${block}"],[data-tb="${block}"]`) ?? null;
+    const find = (q: string, backwards: boolean): FindResult => {
+      if (!q) { last = { q, i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
+      const fresh = q !== last.q;
+      const matches = fresh ? findMatches(article.blocks, q) : last.matches;
+      const top = scrollEl.current?.getBoundingClientRect().top ?? 0;
+      const from = fresh ? Math.max(0, article.blocks.findIndex((_, k) => (at(k)?.getBoundingClientRect().bottom ?? -Infinity) > top)) : 0;
+      const i = nextMatch(matches.length, fresh ? -1 : last.i, backwards, fresh, matches, from);
+      last = { q, i, matches };
+      const m = matches[i];
+      if (!m) { markFound(null); return { found: false, count: 0 }; }
+      const el = at(m.block);
+      // A table's cells don't hold its text in one run, so a match there shows the table without a mark.
+      const range = el?.dataset.b ? rangeIn(el, m.start, m.end) : null;
+      markFound(range);
+      // A long line of code scrolls sideways in its own box: bring the match into that box too.
+      const hit = range?.getBoundingClientRect?.(), box = el?.getBoundingClientRect();
+      if (el?.tagName === "PRE" && hit && box && (hit.right > box.right || hit.left < box.left)) el.scrollLeft += hit.left - box.left - box.width / 2;
+      el?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      return { found: true, count: matches.length, index: i + 1 };
+    };
+    readerFinder.value = find;
+    return () => { if (readerFinder.peek() === find) readerFinder.value = null; markFound(null); };
+  }, [article.blocks, level]);
   const blocks = useMemo(() => article.blocks.map((b, i, all) => {
     switch (b.t) {
       case "h": {
@@ -79,6 +109,19 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         return <Tag key={i} data-b={i}>{text(b, marks, i)}</Tag>;
       }
       case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
+      case "table": {
+        const [first, ...rest] = b.rows;
+        const wide = Math.max(...b.rows.map((r) => r.length));
+        const cells = (r: string[]) => Array.from({ length: wide }, (_, k) => r[k] ?? "");
+        return (
+          <div key={i} class="reader-table" data-tb={i}>
+            <table>
+              {b.head && first && <thead><tr>{cells(first).map((c, k) => <th key={k} scope="col">{c}</th>)}</tr></thead>}
+              <tbody>{(b.head ? rest : b.rows).map((r, k) => <tr key={k}>{cells(r).map((c, n) => <td key={n}>{c}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+        );
+      }
       case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
       case "li": {
         const previous = all[i - 1];
@@ -96,7 +139,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
     }
   }), [article.blocks, marks]);
   return (
-    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title} tabIndex={0}
       onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
       <ReaderProgress target={scroller} minutes={article.minutes} focusStart={() => titleEl.current?.focus({ preventScroll: true })} />
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>

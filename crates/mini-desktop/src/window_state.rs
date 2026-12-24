@@ -211,6 +211,10 @@ pub type MonitorRect = (f64, f64, f64, f64);
 pub struct Ground {
     pub rgb: [u8; 3],
     pub dark: bool,
+    /// The colour along the shell's top edge, where a Linux title bar meets it (the sidebar's, not the stage's).
+    /// Only a shell on Linux says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<[u8; 3]>,
 }
 
 impl Ground {
@@ -754,8 +758,8 @@ mod tests {
     fn the_ground_round_trips_and_only_plain_hex_is_taken() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Ground::load(dir.path()), None);
-        Ground { rgb: [235, 235, 234], dark: false }.save_with(dir.path(), &Saver::inline());
-        assert_eq!(Ground::load(dir.path()), Some(Ground { rgb: [235, 235, 234], dark: false }));
+        Ground { rgb: [235, 235, 234], dark: false, edge: None }.save_with(dir.path(), &Saver::inline());
+        assert_eq!(Ground::load(dir.path()), Some(Ground { rgb: [235, 235, 234], dark: false, edge: None }));
         assert_eq!(Ground::parse_hex("#131314"), Some([19, 19, 20]));
         for bad in ["131314", "#13131", "#13131g", "rgb(1,2,3)", "#1313141"] {
             assert_eq!(Ground::parse_hex(bad), None, "{bad}");

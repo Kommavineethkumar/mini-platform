@@ -83,9 +83,9 @@ export function policyDirty(d: PolicyDraft, p: FederationPolicy): boolean {
 
 /** One line on what the policy lets through, for people who cannot edit it. */
 export function policySummary(portal: FederationPortal, p: FederationPolicy): string {
-  if (!portal.enabled) return "This portal does not exchange mail with other organizations.";
-  if (!p.enabled || !p.allow.length) return "This organization exchanges mail with nobody outside it.";
-  if (p.allow.includes("*")) return p.deny.length ? `Mail with any organization except ${p.deny.join(", ")}.` : "Mail with any organization.";
+  if (!portal.enabled) return "This portal does not exchange mail with other organisations.";
+  if (!p.enabled || !p.allow.length) return "This organisation exchanges mail with nobody outside it.";
+  if (p.allow.includes("*")) return p.deny.length ? `Mail with any organisation except ${p.deny.join(", ")}.` : "Mail with any organisation.";
   return `Mail with ${p.allow.join(", ")}${p.deny.length ? `, except ${p.deny.join(", ")}` : ""}.`;
 }
 

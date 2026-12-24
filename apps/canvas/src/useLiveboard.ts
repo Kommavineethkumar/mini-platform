@@ -5,7 +5,7 @@
 // of typing read once it has gone quiet.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab, UiHandlerCtx } from "@mini/sdk";
-import type { Measure as CardMeasure } from "@mini/boardkit";
+import type { BoardKit, Measure as CardMeasure } from "@mini/boardkit";
 import type { CollabScope } from "@mini/types";
 import { chatBoard, chatBooks, isChatBoard } from "./chatBoard";
 import { ChatBoards } from "./chatBoards";
@@ -75,6 +75,8 @@ export interface LiveboardHost {
   openingHidden?: () => boolean;
   /** Whether agents from outside Mini may draw (Labs). Absent: they may not. */
   outside?: () => boolean;
+  /** The board kit in use on this device (kits.ts), for what agents from outside draw. Absent: the base kit. */
+  kit?: () => Promise<BoardKit | undefined>;
   /** A link that opens the board on this frame. */
   link: (frame: ShapeId) => string | null;
   /** `mini.call`: another app's action. Absent on a host that has none; edits are then kept, undelivered. */
@@ -222,14 +224,15 @@ export class LiveboardEngine {
   private async drawNow(input: DrawInput, who: Drawing, board: string, ref: ApplyInput["board"]): Promise<DrawOutput> {
     const { task, owner } = this.outsideOf(who, board);
     await this.next(() => this.look(task));
-    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who, task, now: this.now() });
+    const kit = await this.host().kit?.().catch(() => undefined);
+    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who, task, now: this.now(), ...(kit ? { kit } : {}) });
     if ("guide" in plan) { const changes = changesOf(this.entry(task)?.edits); return { applied: false, guide: plan.guide, note: `Send "picture" as the guide describes it. ${noteOn(changes)}`, ...(changes.length ? { changes } : {}) }; }
     if ("problems" in plan) return { applied: false, problems: plan.problems, note: `Nothing was changed. Put this right and send it again. ${noteOn(changesOf(this.entry(task)?.edits))}`, changes: changesOf(this.entry(task)?.edits) };
     const out = await this.apply({ doc: outsideDoc(plan.entry, task, owner), resolve: plan.resolve, ...(ref ? { board: ref } : {}) });
     if (!out.applied) return { applied: false, note: "The board could not take the drawing: it may be read only, full, or was just closed. Nothing was kept; try once more." };
     const kept = await this.keep(outsideKey(task), plan.entry), changes = changesOf(this.entry(task)?.edits);
     return {
-      applied: true, note: `${kept ? "Drawn." : "Drawn, but Canvas could not keep the description: send the whole picture next time."} ${noteOn(changes)}`,
+      applied: true, note: `${kept ? "Drawn." : "Drawn, but Canvas could not keep the description: send the whole picture next time."} ${plan.scene ? `${plan.scene}\n` : ""}${noteOn(changes)}`,
       ...(out.link ? { link: out.link } : {}), ...(plan.fixed.length ? { fixed: plan.fixed } : {}), ...(changes.length ? { changes } : {}),
     };
   }

@@ -28,13 +28,14 @@ import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, doorApplies, useDoorGate } from "../settings/Door";
-import { connectDoneText, connectLabel, isLoopbackIp, parseInvite } from "../settings/accountsLogic";
+import { connectDoneText, connectLabel, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
 import { PROVIDER_KINDS, detectedChip, detectedSub, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
+import { ChoiceGroup } from "../settings/SettingsUi";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { keyKeeper, needsRecovery } from "./recoveryModel";
@@ -43,7 +44,7 @@ import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
-  agentSummary, destinationKey, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
+  agentSummary, destinationKey, foundSummary, notReadySummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
   settledCount, sortFirstParty, stepInfo, workspacePlan, WELCOME_PATHS, moveChoice, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
 
@@ -211,7 +212,7 @@ export function OnboardingPage(props: PageProps) {
 
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
-    <Page>
+    <Page ownFocus>
       {labBackdrop.value ? <OnboardingBackdrop /> : <div class="onb-aurora" aria-hidden="true"><i /><i /><i /><b class="onb-glow" /></div>}
       {step === "done" && cheer && <Confetti />}
       <div ref={stage} class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}${step === "welcome" && firstWelcome ? " intro" : ""}`} data-step={step}>
@@ -334,7 +335,7 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
     <>
       <div class="onb-head">
         {lead}
-        <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}><Words key={title} text={title} /></h1>{sub && !/[.!?…]$/.test(title) && <span class="onb-stop" aria-hidden="true">.</span>}
+        <h1 class={`t-head${sub && !/[.!?…]$/.test(title) ? " onb-stop" : ""}`} style={{ margin: lead ? "14px 0 0" : 0 }}><Words key={title} text={title} /></h1>
         {sub && <div class="muted onb-desc" style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-1)", lineHeight: 1.45 }}>{sub}</div>}
       </div>
       <div ref={body} class="onb-body mini-scroll-fade">{children}</div>
@@ -379,7 +380,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
       <span class="onb-mark" aria-hidden="true">mi</span>
       <span class="onb-roll" aria-hidden="true">One calm window to <span class="onb-roll-win"><span class="onb-roll-list"><b>browse</b><b>ask</b><b>build</b><b>focus</b><b>browse</b></span></span></span>
       <h1 class="t-head onb-hero-title"><Words text="Welcome to Mini" /></h1>
-      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. How do you want to use it? Most people pick For me, where Quick start sets everything up in one step.</p>
+      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
           const on = sel === p.v, shown = on && open === p.v;
@@ -400,7 +401,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
                       <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick onClick={() => void quick()} disabled={busy}>
                         {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
                       </button>
-                      <button type="button" class="btn ghost onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
+                      <button type="button" class="btn onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
                     </div>
                   ) : (
                     <div class="onb-hello-acts">
@@ -426,7 +427,7 @@ const SidebarNote = ({ children }: { children: any }) => <div class="onb-note on
 
 // ------------------------------------------------------------------ team: stay personal, join a portal, or start one
 const MODES: { v: Start; icon: string; title: string; sub: string }[] = [
-  { v: "me", icon: "user", title: "Just me for now", sub: "Keep to your personal workspace. You can join a team later in Settings, Accounts." },
+  { v: "me", icon: "user", title: "Just me for now", sub: "Keep to your personal workspace. You can join a team later in Settings › Accounts." },
   { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server." },
 ];
@@ -443,7 +444,7 @@ function Team(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
     refs.current[n]?.focus();
   };
   return (
-    <Frame title="Working with a team?" sub="A team lives in a portal. Join one, start one, or skip this. Your personal workspace stays either way." left={stepText(c)}
+    <Frame title="Working with a team?" sub="A team lives in a portal. Join one, start one, or skip this. Your personal workspace stays." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue<Icon name="right" size={13} /></Button></>}>
       <div class="onb-modes" role="radiogroup" aria-label="Working with a team">
         {MODES.map((m, i) => {
@@ -469,9 +470,14 @@ function Team(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
 function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
   const act = useAction();
   const problem = nameProblem(c.name);
+  // The name comes filled in: it is selected, so typing replaces it and Enter keeps it.
+  useEffect(() => {
+    const t = setTimeout(() => { const el = document.querySelector<HTMLInputElement>('.onb-step input[name="workspace-name"]'); if (el && document.activeElement === el) el.select(); }, 0);
+    return () => clearTimeout(t);
+  }, []);
   const go = async () => { if (problem) return; const ok = await act.run(() => applyWorkspaceName(c.name)); if (ok !== undefined) c.next(); };
   return (
-    <Frame title="Name your workspace" sub="A workspace keeps its own tabs, apps and layout. You can add more any time in Settings, Workspaces." left={stepText(c)}
+    <Frame title="Name your workspace" sub="It keeps its own tabs, apps and layout, and you can add more any time." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!problem}>{act.busy ? "Saving…" : "Continue"}</Button></>}>
       <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void go()} error={c.name ? problem : undefined} autoFocus />
       <SidebarNote>The name appears at the top of the sidebar as you type.</SidebarNote>
@@ -504,7 +510,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
     if (direction === "back") c.back(); else c.next();
   };
   return (
-    <Frame title="Pick your starter apps" sub="Every built-in app is picked for you, so Mini is complete from the start. Untick any you do not want." left={stepText(c)}
+    <Frame title="Pick your starter apps" sub="Every built-in app is picked for you. Untick any you do not want." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
         <Button kind="ghost" onClick={() => leave("skip")}>Continue without apps</Button>
@@ -524,7 +530,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
                   <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={32} />
                   <span class="tx">
                     <span class="nm">{e.name}{dash && <Pill kind="progress">Start here</Pill>}</span>
-                    <span class="ds onb-desc">{e.description}</span>
+                    <span class="ds onb-desc" title={e.description}>{e.description}</span>
                   </span>
                   <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={11} />}</span>
                 </button>
@@ -654,7 +660,7 @@ export function BrowserEngine(c: Ctx) {
   });
 
   return (
-    <Frame title="How should Mini browse?" sub="Built-in is the lightest and needs nothing. You can change this any time in Settings, Browser engine." left={stepText(c)}
+    <Frame title="How should Mini browse?" sub="Built-in is the lightest and needs nothing. You can change this any time." left={stepText(c)}
       right={<>
         <Button kind="ghost" disabled={act.busy || !!review} onClick={() => {
           if (!running.current && !reviewNow.current && !leaving.current) { leaving.current = true; c.back(); }
@@ -666,12 +672,12 @@ export function BrowserEngine(c: Ctx) {
         : list.loading && !list.data ? <Loading rows={3} />
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
-          <div class="onb-choices" role="radiogroup" aria-label="Browser engine">
+          <ChoiceGroup class="onb-choices" label="Browser engine">
             {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => {
               if (running.current || reviewNow.current || leaving.current) return;
               pickedNow.current = card.engine.id; setPicked(card.engine.id);
             }} />)}
-          </div>
+          </ChoiceGroup>
         )}
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
       <ErrorNote error={act.error} />
@@ -792,6 +798,7 @@ export function ModelStep(c: Ctx) {
     : pendingEnvKeys(det.data).length && !count ? "Checking the API keys in your environment…"
     : checkIncomplete ? (count ? "Some checks couldn’t finish. Showing what Mini found so far." : "Mini couldn’t finish checking for models. Add one below, or skip for now.")
     : count ? foundSummary(foundNames)
+    : agents.length ? notReadySummary(agents)
     : "Nothing found on this computer. Add a key below, or skip for now.";
   // Setting a model up by hand and the agent's room wait under More options. The fold opens itself (it never closes itself)
   // when the search settled with nothing usable, a form is open, or the saved mode is not the default.
@@ -808,7 +815,7 @@ export function ModelStep(c: Ctx) {
     </div>
   );
   return (
-    <Frame title="Give the agent a model" sub="Mini looked for models you already have. Connect one in a click, add a key, or skip; the agent waits until it has one." left={stepText(c)}
+    <Frame title="Give the agent a model" sub="Use one Mini found, add a key, or skip. The agent waits until it has one." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
       <section class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
@@ -837,7 +844,7 @@ export function ModelStep(c: Ctx) {
                   <div class="onb-provform">
                     {p.value === "ollama" && <Field label="Address" value={open.baseUrl} onInput={(v) => setOpen({ ...open, baseUrl: v })} mono error={errs.baseUrl} />}
                     {p.keyed && <Field label="API key" type="password" value={open.apiKey} onInput={(v) => setOpen({ ...open, apiKey: v })} mono error={errs.apiKey} autoFocus onEnter={save} />}
-                    <Field label="Model" value={open.models} onInput={(v) => setOpen({ ...open, models: v })} mono error={errs.models} hint="Change it any time in Settings, Models." />
+                    <Field label="Model" value={open.models} onInput={(v) => setOpen({ ...open, models: v })} mono error={errs.models} hint="Change it any time in Settings › Agent › Models." />
                     <ErrorNote error={act.error} />
                     <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
                   </div>
@@ -883,6 +890,14 @@ function PasteInvite({ version, onPaste }: { version: () => number; onPaste: (te
   };
   return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button>{note && <span role="status" class="muted">{note}</span>}</div>;
 }
+
+/** What each way of connecting asks for, said in the step's heading. */
+const ACCOUNT_SUB: Record<ConnectForm["mode"], string> = {
+  signin: "Use your work email and the address of your team’s portal.",
+  invite: "Paste the invite you were sent, then choose a name and password.",
+  create: "Some portals let you create an account without an invite.",
+  recover: "Use the one-time code your portal’s operator gave you.",
+};
 
 function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: string; password?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
   const [busyAfter, setBusyAfter] = useState(false);
@@ -989,8 +1004,8 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: 
     </Frame>
   );
   return (
-    <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
-      sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
+    <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : conn.f.mode === "recover" ? "Recover your account" : "Sign in to your portal"}
+      sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : ACCOUNT_SUB[conn.f.mode]} left={stepText(c)}
       right={gate.showing ? <DoorButtons gate={gate} c={conn} busy={busyAfter} /> : <><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); if (live.current && !confirmedInvite.current) void (doorApplies(conn.f) ? gate.ask() : go()); }} disabled={conn.busy || busyAfter}>{doorApplies(conn.f) && !conn.busy && !busyAfter ? DOOR_CONTINUE : connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
       {gate.stage === "door" && <DoorPanel m={gate.model} />}
       {gate.stage === "reading" && <p role="status" class="muted">Reading the invite…</p>}
@@ -1101,8 +1116,8 @@ function WorkspaceDestination(c: Ctx & {
   return <Frame title="Choose your team workspace" sub="Select where to start. Mini will only apply that workspace’s apps and settings." left={stepText(c)}
     right={<><Button kind="ghost" disabled={act.busy} onClick={() => { if (!closing.current) c.back(); }}>Back</Button>
       <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
-    <p>{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</p>
-    <label>Team workspace
+    <div class="onb-conn"><Pill kind="ok" dot>Connected</Pill><span class="ell">{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</span></div>
+    <label class="onb-dest"><span class="lbl">Team workspace</span>
       <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => {
         if (!closing.current) {
           pickedNow.current = e.currentTarget.value;
@@ -1147,7 +1162,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
         : (
           <>
             {/* The team form carries its own connected line; the member's "ask an owner" card does not. */}
-            {(!gap || (gap.kind === "no-workspace" && !gap.canCreate)) && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>}
+            {(!gap || (gap.kind === "no-workspace" && !gap.canCreate)) && <div class="onb-conn"><Pill kind="ok" dot>Connected</Pill><span class="ell">{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>}
             {gap && <TeamWorkspace gap={gap} />}
             {openedDestination && <p>Workspace in use: <strong>{openedDestination.label}</strong></p>}
             {!activeWorkspace && !!org?.workspaces.length && <p>Available workspaces: {org.workspaces.map((w) => w.name).join(", ")}</p>}
@@ -1340,6 +1355,9 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     })();
   }, [cat.data]);
 
+  // No catalog, nothing to install: finish anyway and say why, instead of turning for ever.
+  useEffect(() => { if (cat.error && !cat.data && !started.current) setPhase("done"); }, [cat.error, cat.data]);
+
   const [inventory, setInventory] = useState<"ready" | "checking" | "failed">("ready");
   const inventoryFlight = useRef(false);
   const inventoryView = useRef(true);
@@ -1371,7 +1389,8 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const total = Object.keys(rows).length;
   const settled = settledCount(rows);
   const ready = Object.values(rows).filter((v) => v === "installed").length;
-  const busy = phase === "running" || phase === "review" || !cat.data;
+  // "All set" is only ever said once the work is over: before it starts there is a moment with a catalog and no work yet.
+  const busy = phase !== "done";
   // Fifteen seconds: the sentence kept on the first screen is applied here, once the starter apps are in.
   const fifteen = useMemo(() => (labFifteen.value ? readPending() : null), []);
   const fifteenPlan = useLoad(async () => {
@@ -1392,8 +1411,8 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const steps = c.info.total - 1;
   useEffect(() => { c.onCheer?.(!busy); return () => c.onCheer?.(false); }, [busy]);
   return (
-    <Frame title={busy ? "Setting up Mini" : "You're all set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
-      left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
+    <Frame title={busy ? "Setting up Mini" : "You’re all set"} sub={busy ? "Installing your starter apps." : "Mini is ready. Change anything in Settings."}
+      left={busy ? <span class="onb-count">{total ? `${settled} of ${total} apps` : ""}</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
       lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <span class="onb-cheer"><span class="onb-burst" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ "--a": `${i * 30}deg`, "--d": `${(i % 3) * 40}ms` }} />)}</span><Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" /></span>}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
@@ -1429,7 +1448,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         <div class="onb-sum">
           {[
             { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
-            { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
+            { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings › Agent › Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
             ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
           ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
@@ -1442,6 +1461,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         {!busy && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
         {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
       </div>
+      {!cat.data && cat.error && <ErrorNote error={cat.error} />}
       {errors.map((n) => <ErrorNote error={n} />)}
       {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
     </Frame>

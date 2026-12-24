@@ -146,6 +146,8 @@ shell test suite.
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
   `shortcuts`; the frame's key handler reads them first. System, text editing and Browser keys are explained, never taken.
+- A launcher row can have a key (`row:<row id>`): own commands and rows with an alias or a pin are listed under Launcher, and
+  "Set a keyboard shortcut" in a row's Actions menu opens this page recording one for it.
 - Hyper is behind Settings › Labs › Hyper key (`labs.hyper`), off: a Hyper layer (Hyper+1 to 6 for panes and more), Caps
   Lock is Hyper inside the window, and the Hyper map that lights each chord on the part it acts on.
 - Missing: system-wide capture on any OS, keys while focus is inside an app frame, apps' own actions beyond "Open <app>".
@@ -3865,7 +3867,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Trash)" is not built; nothing in this flow deletes anything the host did not already delete, and `crates/` is unchanged.
 - Built, the remove step: the row menu says Remove…, and the dialog "Remove “Name”?" asks "Choose what happens to its
   data." with two cards. "Remove it, keep its data" (chosen first): "Mini keeps its name, folder and layout on this Mac, so
-  you can add it back from this page." "Remove it and delete its data": "Its layout is deleted and it cannot be added
+  you can add it back in Settings › Workspaces." "Remove it and delete its data": "Its layout is deleted and it cannot be added
   back." Under both: files in its folder are not touched, and apps installed only for it are uninstalled (their own data
   stays). Delete needs a second confirm: a field "Type “Name” to delete its data" ("This cannot be undone."); the button
   ("Remove and delete data") stays off until the name is typed as it is. The only local workspace still cannot be removed.

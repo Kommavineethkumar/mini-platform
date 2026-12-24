@@ -12,8 +12,8 @@
 // Arrows and scribbles need Patch cables (labs.cables) on, and say so when it is off. Everything is in this window's memory.
 // A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
 // command bar, and ⌘Z while the shell's focus is not in a field).
-import { formatShortcut } from "@mini/kit";
 import { batch, signal } from "@preact/signals";
+import { formatShortcut } from "@mini/kit";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";

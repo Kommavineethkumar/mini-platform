@@ -1,21 +1,22 @@
-// Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
+// Personal workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
 // They never leave this computer. Team workspaces are managed in Accounts; here each can have a folder on this computer (D104).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, tidyPath } from "@mini/kit";
 import { api } from "../../api/client";
-import { refreshContexts, switchContext } from "../../state";
+import { contexts, refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
 import { pathExample, typedPath } from "../../state/typedPath";
 import { addedBackText, BOTH_TEXT, CHOICE_TEXT, deleteConfirmed, keptSub, removedText, type RemoveChoice } from "../../state/keptWorkspaces";
 import { addBackWorkspace, forgetKept, keptWorkspaces, removeLocalWorkspace, restoreKept } from "../../state/keptWorkspacesStore";
+import { workspaceEdit } from "../../state/workspaceEdit";
 import { useContexts } from "../common/data";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
-import type { PageProps } from "../common/shell";
-import { Choice, SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
+import { shellToast, type PageProps } from "../common/shell";
+import { Choice, ChoiceGroup, SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
 import { folderError, folderPickFrom, teamFolderRows, validateWorkspace, type TeamFolderRow, type WsForm } from "./workspacesLogic";
 
 type Local = { id: string; name: string; folder?: string };
@@ -50,9 +51,9 @@ export function Workspaces(props: PageProps) {
       <SectionHead title="Workspaces" sub={subtitle} />
       <SettingGroup id="local-workspaces" title={`On ${host}`}>
         <Setting id="new-workspace" title="New workspace" sub="Keep a set of apps and layout together."
-          help="A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations."
+          help="A folder lets apps like the Editor and Terminal start there. Team workspaces are managed in Accounts and organisations."
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
-        {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." /></div> : (
+        {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No personal workspaces" sub="Create one to keep a set of apps and layout together." /></div> : (
           t.local.map((w) => (
             <div class="set-row set-row-inline" data-setting={`workspace-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
@@ -95,6 +96,20 @@ export function Workspaces(props: PageProps) {
       {del && <RemoveWorkspaceDialog ws={del} only={t.local.length <= 1} onClose={() => setDel(undefined)} toast={props.toast} onRemoved={() => setDel(undefined)} />}
     </>
   );
+}
+
+/** The same two dialogs over whatever is open, for the sidebar's workspace menu (state/workspaceEdit.ts). */
+export function WorkspaceEditDialog() {
+  const e = workspaceEdit.value;
+  const local = contexts.value?.local ?? [];
+  // Held from when the dialog opened: its workspace leaves the list while the removal is still finishing.
+  const [ws] = useState<Local | undefined>(() => local.find((w) => w.id === e?.id));
+  const close = () => { workspaceEdit.value = null; };
+  useEffect(() => { if (!ws) close(); }, []);
+  if (!e || !ws) return null;
+  return e.kind === "remove"
+    ? <RemoveWorkspaceDialog ws={ws} only={local.length <= 1 && local[0]?.id === ws.id} onClose={close} toast={shellToast} onRemoved={close} />
+    : <WorkspaceDialog ws={ws} names={local.map((w) => w.name)} onClose={close} onSaved={(msg) => { close(); shellToast(msg); void refreshContexts(); }} />;
 }
 
 function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Local; pickFolder?: boolean; names: string[]; onClose: () => void; onSaved: (msg: string) => void }) {
@@ -175,14 +190,14 @@ function RemoveWorkspaceDialog({ ws, only, onClose, onRemoved, toast }: { ws: Lo
   return (
     <ConfirmDialog title={`Remove “${ws.name}”?`} sub={only ? undefined : "Choose what happens to its data."} confirm={choice === "delete" ? "Remove and delete data" : "Remove workspace"} danger
       busy={act.busy} error={act.error} onClose={onClose} disabled={!ready} onConfirm={() => void remove()}>
-      {only ? <div style={{ fontSize: "var(--fs-body)" }}>It is your only local workspace, so it cannot be removed. Create another first.</div> : (
+      {only ? <div style={{ fontSize: "var(--fs-body)" }}>It is your only personal workspace, so it cannot be removed. Create another first.</div> : (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-          <div role="radiogroup" aria-label="What happens to its data" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+          <ChoiceGroup label="What happens to its data" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {(["keep", "delete"] as const).map((c) => (
               <Choice key={c} name={`remove-${c}`} selected={choice === c} onClick={() => { setChoice(c); act.setError(undefined); }} title={CHOICE_TEXT[c].label} sub={CHOICE_TEXT[c].sub}
                 lead={<span style={{ color: c === "delete" ? "var(--danger)" : "var(--muted)", display: "flex" }}><Icon name={c === "delete" ? "trash" : "folder"} size={16} /></span>} />
             ))}
-          </div>
+          </ChoiceGroup>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{BOTH_TEXT}</div>
           {choice === "delete" && (
             <Field label={`Type “${ws.name}” to delete its data`} value={typed} onInput={setTyped} autoFocus onEnter={() => void remove()}
@@ -217,7 +232,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
           <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
           <div class="tx">
             <div class="ti">{e.name}</div>
-            <div class="su mono">{keptSub(e, now)}</div>
+            <div class="su">{keptSub(e, now)}</div>
           </div>
           <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back…" : "Add back"}</Button>
           <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />

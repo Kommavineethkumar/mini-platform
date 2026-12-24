@@ -23,7 +23,7 @@ import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, clipPath, dockRect, geometry, LIQUID_FLOAT, stageClip, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
 import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./shortcut";
-import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
+import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO_SYSTEM_KEYS_TOLD, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
@@ -322,6 +322,9 @@ export function IslandHost() {
         if (!x || x.name !== "voice") return saved.shortcutResult?.(r) ?? false;
         if (x.ok) { lastGood = shortcut.value; markRegistered(); return true; }
         const failed = shortcut.value;
+        // A desktop without system-wide shortcuts (GNOME before 48, many Wayland desktops) refuses the usual key at every start. Nobody
+        // chose anything then, and the key works inside Mini: Settings › Voice says so, and no notice does.
+        if (failed === lastGood && !globalShortcut.value.supported) return true;
         toast(`${shortcutLabel(failed)} could not be used${x.reason ? `: ${x.reason}` : ""}. Keeping ${shortcutLabel(lastGood)}.`, { icon: "warn" });
         if (failed !== lastGood) {
           shortcut.value = lastGood;
@@ -336,7 +339,7 @@ export function IslandHost() {
         const supported = x.supported !== false;
         const was = globalShortcut.value.supported;
         globalShortcut.value = { supported, reason: supported ? undefined : String(x.reason ?? "").slice(0, 200), registered: globalShortcut.value.registered };
-        if (!supported && was) toast(`${x.reason || "System-wide shortcuts do not work in this session."} The voice shortcut works while Mini is the active window.`, { icon: "warn" });
+        if (!supported && was && firstTimeHere(NO_SYSTEM_KEYS_TOLD)) toast(`${x.reason || "System-wide shortcuts do not work in this session."} The voice shortcut works while Mini is the active window.`, { icon: "warn" });
         return true;
       };
     }

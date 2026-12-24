@@ -39,7 +39,8 @@ import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { afterTurn } from "../core/afterTurn";
-import { type AppMark, type AppPicture, markOf, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
+import { type AppMark, markOf } from "../core/appIcon";
+import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesSentence } from "../core/app/crossApp";
@@ -91,6 +92,8 @@ import {
   BEAT_MS, creditFor, cutShort, type KeptTogether, projectForSession, projectForTurn, type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogether, togetherAsk, togetherOn, togetherState,
   withBeat, withCredit, withEnd, withProject, withTurn,
 } from "../core/together";
+import { boardKitsOn, type KitShelf } from "../core/kitShelf";
+import type { KitTeam } from "../core/kitTeam";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -192,6 +195,10 @@ export interface Host {
   theme: () => "light" | "dark";
   onTheme: (f: (t: "light" | "dark") => void) => void;
   setTitle: (t: string, sub?: string) => void;
+  /** Canvas's board kits (Labs). Absent outside Mini. */
+  kits?: KitShelf | null;
+  /** The kits that the workspace or project Builder is open in shares; null in a person's own copy. */
+  kitTeam?: () => Promise<KitTeam | null>;
   /** Ask Mini's agent (agent.ask.v1). Absent outside Mini; it rejects when Agent is not installed. */
   ask?: Ask | null;
   /** Hosted in Mini's shell, whose header already shows the app's icon and name and the title set here. */
@@ -424,6 +431,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Steps made for each build. Off unless the Builder setting `labsPlanSteps` is on: the model plans each build's or
   // change's own steps and the stage prints them out as they are really written (core/planSteps.ts, ui/Press.tsx).
   const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(labs()); } catch { return false; } });
+  // Labs: Board kits. New… also offers a kit for the boards that agents draw.
+  const [kitLab, setKitLab] = useState(() => { try { return boardKitsOn(labs()); } catch { return false; } });
   // Labs: Build together from Creative. Off unless the Builder setting `labsTogether` is on: Builder serves
   // `work.together.builder`, so a Creative session on this device can ask it to build what the group chose, and tells the
   // session how that turn goes (core/together.ts). `tg` is the session's latest turn.
@@ -507,6 +516,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
     setStepsLab(planStepsOn(s));
     setTogetherLab(togetherOn(s));
+    setKitLab(boardKitsOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -1220,7 +1230,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
-  // Each app on Start shows its own icon and colour, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
+  // Each app on Start shows its own icon, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
   // Both come from the kept app, which is read again only when it has changed since (the list's `updatedAt`).
   const [marks, setMarks] = useState<Record<string, AppMark>>({});
   const [pictures, setPictures] = useState<Record<string, AppPicture>>({});
@@ -1242,8 +1252,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     let live = true;
     void Promise.all(want.map(async ({ a, at }) => {
       try {
-        const { app, id } = await host.store.project(a.id);
-        return { a, at, id, mark: markOf(app), pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
+        const kept = await host.store.project(a.id);
+        const { app, id } = kept;
+        return { a, at, id, mark: app ? markOf(kept) : undefined, pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
       } catch { return { a, at, id: undefined, mark: undefined, pic: undefined }; }
     })).then((got) => {
       if (!live) return;
@@ -1260,9 +1271,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setMarks(put((g) => g.mark));
       setAppIds(put((g) => g.id));
       setPictures(put((g) => g.pic));
+      // Apps kept before the list noted icons: note theirs once, so the sidebar's rows have them too.
+      const lacking = got.filter((g) => g.mark && !g.a.mark);
+      if (lacking.length) void host.store.noteMarks(Object.fromEntries(lacking.map((g) => [g.a.id, g.mark as AppMark]))).then(refreshApps, () => {});
     });
     return () => { live = false; };
-  }, [picturesLab, atStart, apps, host.store]);
+  }, [picturesLab, atStart, apps, host.store, refreshApps]);
   const openApp = async (id: string) => {
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);
@@ -2006,7 +2020,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} />}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
             </section>
           )}
 

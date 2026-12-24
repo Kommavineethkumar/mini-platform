@@ -1,7 +1,7 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut, isApplePlatform } from "@mini/kit";
+import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { fieldText, isWebUrl, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";

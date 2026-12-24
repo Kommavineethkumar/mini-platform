@@ -1,7 +1,7 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, qrPath } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, qrPath, useFocusScope } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { useNow } from "./bits";
@@ -76,12 +76,10 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const [moreOpen, setMoreOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  // A layout effect, so Escape works from the moment the dialog is on screen (a passive effect runs a frame later).
+  // Focus goes to the first choice, stays in the dialog, and goes back to the button that opened it; Escape closes.
+  useFocusScope(ref, { onEscape: close, trap: true, first: ".modal-body select, .modal-body input, .modal-body button" });
   useLayoutEffect(() => {
     activeDialog.current = true;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    document.addEventListener("keydown", key);
-    ref.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
     // While open and visible, pick up phones as they connect (the host may also push them with remote.state).
     const fetchStatus = () => { void api?.status().catch(() => null); };
     let poll: ReturnType<typeof setInterval> | null = null;
@@ -95,11 +93,16 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
     document.addEventListener("visibilitychange", onVis);
     return () => {
       activeDialog.current = false;
-      document.removeEventListener("keydown", key);
       document.removeEventListener("visibilitychange", onVis);
       stop();
     };
   }, []);
+  // Starting or stopping sharing swaps the whole body: focus goes on to what came, not out of the dialog.
+  const sharing = !!p?.active;
+  useLayoutEffect(() => {
+    const now = document.activeElement;
+    if ((!now || now === document.body) && document.hasFocus()) ref.current?.querySelector<HTMLElement>(".pair-live input, .pair-start select")?.focus({ preventScroll: true });
+  }, [sharing]);
   const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
   // Open the fold by itself (never close it) once it holds something in use: a connected portal, a changed duration

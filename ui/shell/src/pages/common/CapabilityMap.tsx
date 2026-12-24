@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
+import { OWN_FOCUS, focusIsLost } from "./keepPlace";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
@@ -26,6 +27,7 @@ import {
 } from "./touchMap";
 import { keepPutBack, putBack, putBacksFor } from "./touchPutBack";
 import { noteTaken, takenFor, takenText } from "./touchTaken";
+import { hereWords } from "./hereWords";
 import { tellAccess, withTold } from "../../frame/touchTold";
 import "./touchMap.css";
 
@@ -125,10 +127,19 @@ export function CapabilityMap(props: CapabilityMapProps) {
         </span>
       </div>
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: only follows which tile has the keyboard; every action is on the tiles */}
         <div class="cmap-mapcol"
-          onFocusIn={(e) => setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined)}
+          onFocusIn={(e) => {
+            // Only for the keyboard: a sheet that opens with its first tile focused must not look as if someone pointed at it.
+            const el = e.target as Element | null;
+            setFocused(el?.matches?.(":focus-visible") ? el.closest("[data-cap]")?.getAttribute("data-cap") ?? undefined : undefined);
+          }}
+          onKeyUp={(e) => {
+            // WebKit does not call focus moved by a script (the arrows here) focus-visible: the key that brought it says so.
+            if (/^(Tab|Arrow|Home$|End$)/.test(e.key)) setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined);
+          }}
           onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setFocused(undefined); }}>
-          <div class="cmap-areas" {...grid.props}>
+          <div class="cmap-areas" {...grid.props} {...OWN_FOCUS}>
             {areas.map((a) => (
               // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
               <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
@@ -185,12 +196,12 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   const undoRef = useRef<HTMLButtonElement>(null);
   const hasUndo = Boolean(recent?.onUndo);
   // The pressed tile turns from a button into a plain tile once the grant is gone, which drops focus on the page: the
-  // inline Undo takes it, so the keyboard stays where the person was.
+  // inline Undo takes it, or the tile itself when there is no undo, so the keyboard stays where the person was.
+  const plainRef = useRef<HTMLDivElement>(null);
+  const revoked = Boolean(recent) && t.state !== "lit";
   useEffect(() => {
-    if (!hasUndo) return;
-    const a = document.activeElement;
-    if (!a || a === document.body) undoRef.current?.focus();
-  }, [hasUndo]);
+    if ((hasUndo || revoked) && focusIsLost()) (undoRef.current ?? plainRef.current)?.focus();
+  }, [hasUndo, revoked]);
   const after = recent && (
     <span class="cmap-undo" data-testid="cmap-undo">
       <span>Revoked</span>
@@ -208,7 +219,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
         {t.isNew && <span class="cmap-tag" data-k={t.wider ? "wider" : "new"} aria-hidden="true">{t.wider ? "Wider" : "New"}</span>}
         {t.since && <span class="cmap-tag" data-k="new" aria-hidden="true">Added</span>}
       </span>
-      {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
+      {t.state !== "dim" && <span class="cmap-sentence">{hereWords(t.info.sentence)}</span>}
       {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
       {who && <span class="cmap-last" data-testid="cmap-who">{who}</span>}
       {taken && <span class="cmap-last" data-testid="cmap-taken">{taken}</span>}
@@ -236,7 +247,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
     "data-current": current ? "" : undefined,
     "data-use": used?.state,
     "data-picked": picked ? "" : undefined,
-    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
@@ -253,7 +264,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
             <span class="cmap-name">{t.name}</span>
             <span class="cmap-tag" data-k="revoked" aria-hidden="true">{recent.undoing ? "Putting back…" : "Revoked"}</span>
           </span>
-          <span class="cmap-sentence">{t.info.sentence}</span>
+          <span class="cmap-sentence">{hereWords(t.info.sentence)}</span>
           {taken && <span class="cmap-last" data-testid="cmap-taken">{taken}</span>}
           <span class="sr-only">. {says}</span>
         </button>
@@ -281,7 +292,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
       </li>
     );
   }
-  return <li class="cmap-cell" data-grid-cell><div {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
+  return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
 }
 
 /**
@@ -299,7 +310,7 @@ function PlainWords({ uid, says, off, current }: { uid: string; says: readonly P
           <li key={l.id} data-says={l.id} data-current={current === l.id ? "" : undefined}>
             <span class="cmap-dot" data-amber={l.amber ? "" : undefined} data-new={l.isNew ? "" : undefined} aria-hidden="true" />
             <span class="cmap-says-text">
-              <span>{l.text}</span>
+              <span>{hereWords(l.text)}</span>
               {l.reason && <span class="cmap-says-why">Its reason: {l.reason}</span>}
               {l.notes.length > 0 && <span class="cmap-says-notes">{l.notes.join(" · ")}</span>}
             </span>

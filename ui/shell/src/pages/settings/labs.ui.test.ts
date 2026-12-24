@@ -11,6 +11,7 @@ import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labRowId, openLabGroups } from "./Labs";
+import { labWords } from "./labWords";
 import { labGroupId, labGroups } from "./labsGroups";
 import { focusSettingSoon } from "./SettingsUi";
 
@@ -146,6 +147,59 @@ describe("Settings › Labs", () => {
     core = { "labs.kin": false };
     await mount();
     expect(row("kin").querySelector(".su")?.textContent).toBe(`Off. Mini comes with this on. Where: ${labOf("kin").where}.`);
+  });
+
+  describe("the tools that come with No-code view", () => {
+    const TOOLS: LabId[] = ["pointat", "words", "look", "compare", "ideas", "lineup", "askabout"];
+    const states = () => Object.fromEntries(TOOLS.map((id) => [id, toggle(id).getAttribute("aria-checked")]));
+    const all = (v: string) => Object.fromEntries(TOOLS.map((id) => [id, v]));
+    const key = (id: LabId) => labOf(id).switch.key;
+    // As the host answers: No-code view has its manifest default, and a tool nobody has switched reads as null.
+    beforeEach(() => { perApp[BUILDER_APP] = { labsNoCode: true, ...Object.fromEntries(TOOLS.map((id) => [key(id), null])) }; apps.value = [...apps.value, app(BUILDER_APP)]; });
+
+    it("are the ones Builder turns on with it, and each says why it is on", async () => {
+      expect(LABS.filter((l) => l.comesWith === "nocode").map((l) => l.id).sort()).toEqual([...TOOLS].sort());
+      await mount();
+      expect(states()).toEqual(all("true"));
+      expect(row("words").textContent).toContain("On with No-code view.");
+    });
+
+    it("go off and on with No-code view, and a tool the person switched keeps their choice", async () => {
+      await mount();
+      await press("compare");
+      expect(perApp[BUILDER_APP]?.labsCompare).toBe(false);
+      expect(states()).toEqual({ ...all("true"), compare: "false" });
+      expect(row("compare").textContent).toContain("Off. No-code view comes with this on.");
+      await press("nocode");
+      expect(states()).toEqual(all("false"));
+      await press("words");
+      expect(states()).toEqual({ ...all("false"), words: "true" });
+      expect(row("words").textContent).not.toContain("On with No-code view.");
+      await press("nocode");
+      expect(states()).toEqual({ ...all("true"), compare: "false" });
+    });
+
+    it("are not counted as moved while they only follow it, and Put them back lets a switched one follow again, with Undo", async () => {
+      await mount();
+      act(() => chip("Turned on").click()); await settle();
+      expect(root.querySelector(".lab-back")).toBeNull();
+      await press("look");
+      expect(root.querySelector(".lab-back")?.textContent).toContain("1 switch is");
+      act(() => must(root.querySelector<HTMLButtonElement>(".lab-back button"), "Put them back").click()); await settle();
+      expect(perApp[BUILDER_APP]?.labsLook).toBeNull();
+      expect(states()).toEqual(all("true"));
+      const undo = must(props.toast.mock.calls.at(-1)?.[1] as { run: () => void } | undefined, "Undo");
+      act(() => undo.run()); await settle();
+      expect(perApp[BUILDER_APP]?.labsLook).toBe(false);
+      expect(toggle("look").getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("are not offered as ones to try while they are on", async () => {
+      await mount();
+      const titles = () => [...must(root.querySelector(".set-group"), "the first group").querySelectorAll(".set-row")].map((r) => r.textContent ?? "").join("|");
+      expect(root.textContent).toContain("Good ones to try first");
+      expect(titles()).not.toContain(labOf("words").name);
+    });
   });
 
   it("offers to open the app a lab was turned on in, and only when it is turned on", async () => {
@@ -324,7 +378,8 @@ describe("Settings › Labs", () => {
 
   it("shows only the switches that are on, and keeps one in sight after it is turned off", async () => {
     await mount();
-    const on = LABS.filter((l) => l.defaultOn).map((l) => labRowId(l.id));
+    // An app's own switch counts only while that app is here to hold it.
+    const on = LABS.filter((l) => l.defaultOn && (l.switch.kind === "core" || perApp[l.switch.app])).map((l) => labRowId(l.id));
     expect(chip("Turned on").querySelector(".mini-chip-n")?.textContent).toBe(String(on.length));
     act(() => chip("Turned on").click());
     await settle();
@@ -367,7 +422,7 @@ describe("Settings › Labs", () => {
     for (const lab of LABS) {
       const r = row(lab.id);
       expect(r.querySelector(".ti")?.textContent, lab.id).toContain(lab.name);
-      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${lab.where}.`);
+      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${labWords(lab.where)}.`);
       expect(toggle(lab.id).getAttribute("aria-label"), lab.id).toBe(lab.name);
     }
     // What it does is on the row in one plain line; the whole sentence waits behind the "?".

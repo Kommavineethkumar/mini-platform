@@ -6,6 +6,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { MiniApiError } from "@mini/sdk";
 
+// The keys a tooltip names, as this platform calls them.
+
 const store = new Map<string, unknown>();
 const startCall = vi.hoisted(() => vi.fn());
 const context: { workspace?: string; account?: string; org?: string; project?: string } = {};
@@ -2927,7 +2929,7 @@ it.each([
     await act(async () => { await S.loadHostHistory(); });
     expect(root.textContent).toContain("No history yet");
     expect(btn("Retry history")).toBeUndefined();
-    expect(historySubtitle()).toBe("0 pages");
+    expect(historySubtitle()).toBeUndefined();
     expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
     expect(onOpen).not.toHaveBeenCalled();
   } finally {

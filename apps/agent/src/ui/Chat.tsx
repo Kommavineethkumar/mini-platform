@@ -1,7 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges, textPx } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -21,8 +21,10 @@ import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
+import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
+import { messageBox, useDrawerKeys, useRovingRows } from "./keyFocus";
 import { useLook } from "./look";
 import { ColumnResizer, LookPanel } from "./LookPanel";
 import { SideChat } from "./SideChat";
@@ -115,6 +117,16 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`;
   }, [editing, text]);
   useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
+  // Cancel and Escape take the box away: the keyboard goes back to the pencil that opened it. A resend goes on in the message box.
+  const shown = useRef<HTMLDivElement>(null);
+  useSentMotion(shown, it.at);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    const closed = wasEditing.current && !editing;
+    wasEditing.current = editing;
+    const at = document.activeElement;
+    if (closed && (!at || at === document.body)) (shown.current?.querySelector<HTMLElement>(".msg-user-acts > [aria-label^=\"Edit\"]") ?? messageBox())?.focus({ preventScroll: true });
+  }, [editing]);
   const all = it.attachments ?? [];
   const images = all.filter((a) => !!imageSrc(a));
   const others = all.filter((a) => !imageSrc(a));
@@ -123,7 +135,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     setBusy(true);
     const ok = await c.editAndResend(it.id, text);
     setBusy(false);
-    if (ok) setEditing(false);
+    if (ok) { messageBox()?.focus({ preventScroll: true }); setEditing(false); }
   };
   if (editing) {
     return (
@@ -147,7 +159,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     );
   }
   return (
-    <div class="msg-user-row">
+    <div ref={shown} class="msg-user-row">
       {versions && <TurnVersions c={c} v={versions} busy={!!running} />}
       {(canEdit || replay !== undefined || menu) && (
         <span class="msg-user-acts">
@@ -365,12 +377,9 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
   }, [anchor, kind, loaded, s.contexts]);
-  useEffect(() => {
-    (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [kind]);
+  // Arrow keys, Escape, and focus back on the row's button when the menu goes, however it goes.
+  useFocusScope(ref, { menu: true, autofocus: false, onEscape: onClose });
+  useEffect(() => { (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus(); }, [kind]);
   useEffect(() => {
     if (kind === "project" && s.contexts === null) void c.loadContexts();
   }, [kind]);
@@ -431,7 +440,8 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   const workspace = useRef(c.mini.context?.workspace).current;
   const composing = useRef(false);
   const active = useRef(true);
-  useLayoutEffect(() => () => { active.current = false; }, []);
+  // `autoFocus` alone does nothing in a page that already had a focus.
+  useLayoutEffect(() => { name.current?.focus(); return () => { active.current = false; }; }, []);
   const here = () => active.current && c.state.renaming === cv.id && c.mini.context?.workspace === workspace;
   const close = () => {
     if (!here()) return;
@@ -483,7 +493,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
   return (
-    <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
+    <div ref={row} data-flip-key={cv.id} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
@@ -570,6 +580,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const [composing, setComposing] = useState(false);
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const chatRows = useRovingRows(".row, .hit, .list-head.toggle");
   const [project, setProject] = useState("");
   const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
@@ -638,10 +649,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     clearTimeout(timer.current);
     void c.runSearch(query, eligible);
   };
+  // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
+  const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
+  useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
   const section = (title: string, list: ConversationSummary[]) =>
     list.length > 0 && (
       <>
-        <div class="list-head">{title}</div>
+        <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
         {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
       </>
     );
@@ -680,7 +694,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </div>
         )}
       </div>
-      <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
+      <div ref={chatRows} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {listRead ? (
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
             {listRead.phase === "checking" ? <span role="status">Reading saved chats…</span> : <>
@@ -721,7 +735,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {section("Bots", bots)}
             {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
             {archived.length > 0 && (
-              <button type="button" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
+              <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
@@ -920,6 +934,7 @@ export function Chat({ c }: { c: Controller }) {
     if (delta > 0) el.scrollTop = a.top + delta;
   }, [start, scroll]);
   useScrollEdges(scroll, tick);
+  useThreadSettle(scroll, page === "chat" ? convId : page, () => !!items?.some((x) => x.kind === "user" && justSent(x.at)));
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
   useEffect(() => {
@@ -939,6 +954,7 @@ export function Chat({ c }: { c: Controller }) {
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
   const closeDrawer = useCallback(() => { if (!wide) setShowList(false); }, [wide]);
+  useDrawerKeys(drawer, closeDrawer);
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
@@ -1093,7 +1109,7 @@ export function Chat({ c }: { c: Controller }) {
         {conv && page === "chat" && railRoom && paneRoom && longEnoughForRail(conv.items) && <TurnRail key={conv.id} items={conv.items} />}
         <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
-            <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
+            <Waiting class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></Waiting>
           ) : noModels && !conv ? (
             <NoModels c={c} />
           ) : !conv ? null : (

@@ -3,10 +3,10 @@ import { Button, Icon } from "@mini/kit";
 import { lazyComponent } from "./frame/lazy";
 import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
-import { postDesktop } from "./state/popWindows";
+import { onLinuxDesktop, postDesktop } from "./state/popWindows";
 import { themePackPref } from "./state/themePack";
 import { transparencyPref } from "./state/appearance";
-import { groundHex } from "./state/ground";
+import { edgeHex, groundHex } from "./state/ground";
 import { PREVIEW } from "./state/packPreview";
 import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
 import { effect } from "@preact/signals";
@@ -97,9 +97,17 @@ export function App() {
   // start: the window and its web view are that colour before the page loads (crates/mini-desktop window_state::Ground).
   useEffect(() => {
     if (isAuxiliaryWindow || PREVIEW) return;
-    const hex = groundHex();
-    if (hex) postDesktop({ type: "window", op: "ground", value: hex, scheme: resolvedTheme.value });
-  }, [resolvedTheme.value, themePackPref.value]);
+    const tell = () => {
+      const hex = groundHex();
+      // Linux: the title bar above the page takes the colour of the edge it meets.
+      const edge = onLinuxDesktop() ? edgeHex() : null;
+      if (hex) postDesktop({ type: "window", op: "ground", value: hex, scheme: resolvedTheme.value, ...(edge ? { edge } : {}) });
+    };
+    tell();
+    if (!onLinuxDesktop()) return;
+    const settled = setTimeout(tell, 400); // once the fade between two looks is over
+    return () => clearTimeout(settled);
+  }, [resolvedTheme.value, themePackPref.value, b.state]);
   // Every kind of window is covered while the device is locked, so the hook stays here rather than with the frame.
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (isMenubarWindow) return <MenuBarPopover />;

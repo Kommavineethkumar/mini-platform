@@ -20,7 +20,7 @@ import { act } from "preact/test-utils";
 import type * as Bridge from "../bridge";
 
 const focusedWindows: string[] = [];
-vi.mock("../../state/runtimeBus", async (orig) => ({ ...(await orig<object>()), runtimeBus: () => ({ focus: (id: string) => { focusedWindows.push(id); } }) }));
+vi.mock("../../state/runtimeBus", async (orig) => ({ ...(await orig<object>()), runtimeBus: () => ({ focus: (id: string) => { focusedWindows.push(id); }, pressTab: (_: string, id: string) => { focusedWindows.push(id); } }) }));
 const asked: { to: string; name: string }[] = [];
 const sent: { to: string; params: unknown }[] = [];
 const items = () => [...layout.peek().items, ...parked.peek().map((p) => p.item)];
@@ -158,7 +158,7 @@ describe("a tab in a window of its own", () => {
   });
   it("a press brings that window forward and leaves this one as it is", async () => {
     expect(await press("t3")).toEqual({ ok: true });
-    expect(focusedWindows).toEqual(["win_2"]);
+    expect(focusedWindows).toEqual(["win_2", "t3"]);
     expect([asked, sent]).toEqual([[], []]);
     expect(layout.value.items.map((i) => i.id)).toEqual(["l"]);
   });

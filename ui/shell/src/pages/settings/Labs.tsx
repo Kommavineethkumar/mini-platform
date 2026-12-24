@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
-import { LABS, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { LABS, appLabOn, labById, labCameOn, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
@@ -24,6 +24,7 @@ import { StainHealth } from "./LabStain";
 import { StainKeptOpener } from "./StainKept";
 import { TRY_FIRST, findLabs, labGroupId, labGroups, labRowId, type LabGroup } from "./labsGroups";
 import { newLabs } from "./labsNew";
+import { labWords } from "./labWords";
 import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export { labRowId } from "./labsGroups";
@@ -58,7 +59,7 @@ const old = (lab: Lab, is: boolean) => { staleLabs.value = { ...staleLabs.peek()
  * share one nested settings object, so each save must see the one before it, also when a person leaves Labs, comes back and
  * presses Undo. Pressing a switch again while it waits changes nothing.
  */
-const waiting = new Map<Lab, { on: boolean; asker: Asker; batch?: Batch }>();
+const waiting = new Map<Lab, { on: boolean | null; asker: Asker; batch?: Batch }>();
 let saving = false;
 /** The Labs pages on screen: each reads its switches again after a save, whichever visit asked for it. */
 const pages = new Set<() => Promise<void>>();
@@ -76,7 +77,7 @@ async function saveWaiting(): Promise<void> {
         if (lab.switch.kind === "app" && labNeeds(lab, availableApps())) continue;
         await setLab(lab, on, saveSetting);
         if (batch) batch.done.push(lab);
-        else { await readAgain(); asker.saved(lab, on); }
+        else { await readAgain(); asker.saved(lab, on === true); }
         old(lab, false);
       } catch (e) {
         batch?.failed.push(lab);
@@ -84,7 +85,7 @@ async function saveWaiting(): Promise<void> {
           // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
           old(lab, true);
           void refreshUpdates();
-        } else said(lab, `${lab.name} is still ${on ? "off" : "on"}. ${humanError(e)}`);
+        } else said(lab, `${on === null ? `${lab.name} could not be put back.` : `${lab.name} is still ${on ? "off" : "on"}.`} ${humanError(e)}`);
         if (!batch) await readAgain();
       } finally {
         waiting.delete(lab);
@@ -103,27 +104,34 @@ function opens(lab: Lab): { id: string; name: string } | undefined {
 }
 
 type Switches = Partial<Record<LabId, boolean>>;
+/** Every lab's switch, and the ones a person moved themselves among those that come with another lab. */
+type Read = { on: Switches; own: ReadonlySet<LabId> };
 
 /**
  * Every lab's switch, from one read of core settings and one per app that owns a lab (not one per lab). A lab whose
  * app is missing reads as off; a lab whose settings could not be read is left out, so its row can say so instead of
  * showing a guess.
  */
-async function readSwitches(installed: ReadonlySet<string> | null): Promise<Switches> {
+async function readSwitches(installed: ReadonlySet<string> | null): Promise<Read> {
   const appIds = [...new Set(LABS.flatMap((l) => (l.switch.kind === "app" && !labNeeds(l, installed) ? [l.switch.app] : [])))];
   const [core, ...perApp] = await Promise.all([
     api.coreSettings().catch(() => null),
     ...appIds.map((id) => api.settings(id).catch(() => null)),
   ]);
   const byApp = new Map(appIds.map((id, i) => [id, perApp[i] ?? null]));
-  const out: Switches = {};
+  const out: Switches = {}, own = new Set<LabId>();
   for (const l of LABS) {
     const dflt = l.defaultOn === true;
     if (labNeeds(l, installed)) out[l.id] = false;
     else if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
-    else { const s = byApp.get(l.switch.app); if (s) out[l.id] = labOn(s[l.switch.key], dflt); }
+    else {
+      const s = byApp.get(l.switch.app);
+      if (!s) continue;
+      out[l.id] = appLabOn(l, s);
+      if (l.comesWith && typeof s[l.switch.key] === "boolean") own.add(l.id);
+    }
   }
-  return out;
+  return { on: out, own };
 }
 
 /**
@@ -144,6 +152,7 @@ export function Labs(props: PageProps) {
   const installed = availableApps();
   const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
   const load = useLoad(() => readSwitches(installed), [needsKey]);
+  const now = load.data?.on;
   const read = useRef(load.reload);
   read.current = load.reload;
   useEffect(() => {
@@ -159,7 +168,7 @@ export function Labs(props: PageProps) {
   const asker: Asker = {
     saved: (lab, on) => {
       const app = on ? opens(lab) : undefined;
-      const text = on ? `${lab.name} is on. Look in ${lab.where}.` : `${lab.name} is off.`;
+      const text = on ? `${lab.name} is on. Look in ${labWords(lab.where)}.` : `${lab.name} is off.`;
       if (app) props.toast(text, { label: `Open ${app.name}`, run: () => props.openApp(app.id) });
       else props.toast(text);
     },
@@ -172,7 +181,7 @@ export function Labs(props: PageProps) {
   };
 
   /** Turn several switches at once: read again and said once, at the end. */
-  const flipAll = (labs: readonly Lab[], to: (lab: Lab) => boolean, end: Batch["end"]) => {
+  const flipAll = (labs: readonly Lab[], to: (lab: Lab) => boolean | null, end: Batch["end"]) => {
     const free = labs.filter((l) => !waiting.has(l));
     const batch: Batch = { left: free.length, done: [], failed: [], end };
     for (const l of free) waiting.set(l, { on: to(l), asker, batch });
@@ -183,14 +192,15 @@ export function Labs(props: PageProps) {
   /** Every switch a person moved goes back to how Mini came, with one Undo for all of them. */
   const putBack = (labs: readonly Lab[]) => {
     if (putting) return;
-    setPutting(flipAll(labs, (l) => l.defaultOn === true, (done, left) => {
+    const was = new Map(labs.map((l) => [l.id, isOn(l)]));
+    setPutting(flipAll(labs, (l) => (l.comesWith ? null : l.defaultOn === true), (done, left) => {
       setPutting(false);
       // One that stayed as it was says why on its row, so its row has to be in sight.
       if (left.length) setOnlyOn((prev) => prev && new Set([...prev, ...left.map((l) => l.id)]));
       const not = left.length ? `${switches(left.length)} could not be put back.` : "";
       if (!done.length) { if (not) props.toast(not); return; }
       props.toast([done.length === 1 ? `${done[0]?.name} is back to how it came.` : `${done.length} switches are back to how they came.`, not].filter(Boolean).join(" "),
-        { label: "Undo", run: () => flipAll(done, (l) => l.defaultOn !== true, (undone, stuck) => {
+        { label: "Undo", run: () => flipAll(done, (l) => was.get(l.id) === true, (undone, stuck) => {
           if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Labs.`);
           else if (undone.length) props.toast("Your switches are as you had them.");
         }) });
@@ -231,21 +241,23 @@ export function Labs(props: PageProps) {
 
   /** One lab's row. `again` is a second showing of it (Good ones to try first): it takes no row id, so links go to its own group. */
   const row = (lab: Lab, again = false) => {
-    const value = load.data?.[lab.id];
+    const value = now?.[lab.id];
     const on = value === true;
     const needs = labNeeds(lab, installed);
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
-    const base = labWaitsOn(lab, load.data);
+    const base = labWaitsOn(lab, now);
     // The app that base lab lives in may itself not be here: then there is nothing to turn on, and the row says what is missing.
     const baseNeeds = base ? labNeeds(base, installed) : null;
-    const unread = !needs && !!load.data && value === undefined;
+    // A tool another lab brings says so, until the person moves its own switch.
+    const brings = lab.comesWith && labById(lab.comesWith), chose = load.data?.own.has(lab.id) === true;
+    const unread = !needs && !!now && value === undefined;
     const appId = lab.switch.kind === "app" ? lab.switch.app : undefined;
     const listedButUnavailable = !!needs && apps.value.some((a) => a.id === appId && a.enabled === false);
     const state = needs ? (listedButUnavailable
       ? `Needs ${needs}, which is installed but unavailable here. Check Installed apps in the Library.`
       : `Needs ${needs}, which is not installed.`)
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
-      : on ? (lab.defaultOn ? "On by default." : "") : lab.defaultOn ? "Off. Mini comes with this on." : "";
+      : on ? (lab.defaultOn ? "On by default." : brings && !chose ? `On with ${brings.name}.` : "") : lab.defaultOn ? "Off. Mini comes with this on." : brings && chose && now?.[brings.id] ? `Off. ${brings.name} comes with this on.` : "";
     const quiet = on ? quietDays(lab.id, true) : null;
     const owner = lab.switch.kind === "app" && stale[lab.id] ? lab.switch.app : null;
     const offer = owner ? updateOffers.value[owner] : undefined;
@@ -255,7 +267,7 @@ export function Labs(props: PageProps) {
     const why = failed[lab.id] ?? (base && on ? failed[base.id] ?? (stale[base.id] ? `${base.name} needs a newer copy of its app. Its own row has the update.` : undefined) : undefined);
     const sub = (
       <>
-        {state && `${state} `}Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
+        {state && `${state} `}Where: {labWords(lab.where)}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
         {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={(e) => { const at = (e.currentTarget as Element).closest(".set-row"); handOn(e, () => at?.querySelector<HTMLElement>('[role="switch"]')); void flip(base, true); }}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {why && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{why}</span>}
@@ -269,7 +281,7 @@ export function Labs(props: PageProps) {
     );
     return (
       <Fragment key={lab.id}>
-        <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labShort(lab)} sub={sub} help={lab.sentence}
+        <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labWords(labShort(lab))} sub={sub} help={labWords(lab.sentence)}
           control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
         {lab.id === "stain" && on && <StainHealth />}
         {lab.id === "stain" && on && <StainKeptOpener />}
@@ -280,7 +292,7 @@ export function Labs(props: PageProps) {
     );
   };
 
-  const isOn = (lab: Lab) => load.data?.[lab.id] === true;
+  const isOn = (lab: Lab) => now?.[lab.id] === true;
   const onCount = LABS.filter(isOn).length;
   const [q, setQ] = useState("");
   // Only the ones that are on. A lab turned off while this is pressed stays in sight, so a slip can be put right.
@@ -297,12 +309,13 @@ export function Labs(props: PageProps) {
   // Labs that came with a newer Mini than the last visit, worked out once a visit.
   const [fresh] = useState(() => newLabs(LABS.map((l) => l.id)));
   const [onlyNew, setOnlyNew] = useState(false);
-  const moved = LABS.filter((l) => load.data?.[l.id] !== undefined && !labNeeds(l, installed) && isOn(l) !== (l.defaultOn === true));
+  const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
   // Offered only to a person who has not moved a switch, and it stays for the visit, so it does not vanish under the first press.
-  const [starter, setStarter] = useState<boolean | null>(null);
-  if (starter === null && load.data) setStarter(moved.length === 0);
-  const tryFirst = starter ? TRY_FIRST.map((id) => LABS.find((l) => l.id === id)).filter((l): l is Lab => !!l && !labNeeds(l, installed)).slice(0, 3) : [];
+  // A tool that is already on is not one to try.
+  const [starter, setStarter] = useState<readonly Lab[] | null>(null);
+  if (starter === null && load.data) setStarter(moved.length === 0 ? TRY_FIRST.map(labById).filter((l): l is Lab => !!l && !isOn(l)) : []);
+  const tryFirst = (starter ?? []).filter((l) => !labNeeds(l, installed)).slice(0, 3);
 
   const lead = (g: LabGroup) => <span class="lab-lead" aria-hidden="true">{g.app ? <AppIcon appId={g.app} name={g.name} size={20} /> : <Icon name={g.icon ?? "box"} size={16} />}</span>;
   const missing = (g: LabGroup) => !!g.app && !!installed && !installed.has(g.app);

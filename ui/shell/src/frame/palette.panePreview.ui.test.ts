@@ -6,8 +6,8 @@
 // in the ghost line and the detail. Moving off, closing and running take it away (`bar.preview.end`) first; nothing runs
 // until Return. Never for another app's action, one that sends data out or deletes, one with a secret in its input, a
 // floating palette or with the lab off.
-import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ActionInfo } from "@mini/types";

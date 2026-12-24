@@ -3,6 +3,8 @@ import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
 import { HISTORY_LOOKUPS, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
 
+// The keys a tooltip names, as this platform calls them.
+
 const you = (url: string, profile?: string) => ({ url, by: "you" as const, ...(profile ? { profile } : {}) });
 
 describe("historyLookups", () => {

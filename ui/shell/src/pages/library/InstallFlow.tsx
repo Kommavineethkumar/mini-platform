@@ -5,6 +5,7 @@ import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini
 import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
+import { hereWords } from "../common/hereWords";
 import { useAction } from "../common/hooks";
 import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon } from "../common/ui";
@@ -241,7 +242,7 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
                 <span class={titled ? undefined : "mono"} style={{ fontWeight: "var(--fw-semibold)" }}>{info.title}</span>
                 {titled && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
               </div>
-              <div style={{ fontSize: textPx(12.5) }}>{info.sentence}</div>
+              <div style={{ fontSize: textPx(12.5) }}>{hereWords(info.sentence)}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
               {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
             </div>
@@ -369,7 +370,9 @@ export function ReviewDialog(props: {
         </Banner>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-        <AppIcon icon={target.icon} appId={target.appId ?? review.app.id} name={review.app.name} category={target.category} size={44} />
+        {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed.
+            With no listing (a file, an app from Builder), it is the picture the package brings. */}
+        <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
@@ -384,7 +387,7 @@ export function ReviewDialog(props: {
       )}
       <NeedsNote names={props.target.needs} />
       {/* Without the lab, the permission rows are a <fieldset> (a group) named by the heading above them, with no fieldset frame. */}
-      {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
+      {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
         <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <h3 class="cap" style={CAP_HEADING} id={permsHead}>Permissions</h3>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}

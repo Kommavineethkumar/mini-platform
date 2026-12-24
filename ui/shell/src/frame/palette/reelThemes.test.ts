@@ -1,6 +1,6 @@
 // Reel's Themes stop: which themes are listed, what a card shows, and what is painted while one is tried on.
-import { formatShortcut } from "@mini/kit";
 import { describe, expect, it } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import type { GalleryEntry } from "../../pages/themes/themesModel";
 import { BUILTIN_PACKS, type ThemePack } from "../../state/themePack";
 import { themePillText, themeRows, themeSwatch, tryOn } from "./reelThemes";

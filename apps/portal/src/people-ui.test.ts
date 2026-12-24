@@ -110,7 +110,7 @@ describe("person sheet", () => {
     const { PortalError } = await import("./host");
     calls.fail = new PortalError("invalid_input", "Bea reports to Amy, so Amy cannot report to Bea.", 400, { code: "manager_cycle" });
     act(() => { const s = select("Manager"); s.innerHTML += '<option value="bea">Bea</option>'; s.value = "bea"; s.dispatchEvent(new Event("change", { bubbles: true })); });
-    await act(async () => { button(/^Save Amy/).click(); });
+    await act(async () => { button(/^Save changes/).click(); });
     expect(calls.patch).toEqual([{ user: "amy", body: { managerUserId: "bea" } }]);
     expect(root.querySelector('[role="alert"]')?.textContent).toBe("Bea reports to Amy, so Amy cannot report to Bea.");
   });
@@ -143,7 +143,7 @@ describe("person sheet", () => {
       manager.value = "";
       manager.dispatchEvent(new Event("change", { bubbles: true }));
       field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      button(/^Save Amy/).click();
+      button(/^Save changes/).click();
     });
     expect(calls.patch).toEqual([{ user: "amy", body: { title: "Executive chair" } }]);
     expect(saved).toHaveBeenCalledTimes(1);
@@ -161,7 +161,7 @@ describe("person sheet", () => {
       await act(() => { const node = select("Manager"); node.value = "amy"; node.dispatchEvent(new Event("change", { bubbles: true })); });
       await mount(s, { ...cal, title: "Teammate title" }, onSaved);
     }
-    await act(() => button(/^Save Cal/).click());
+    await act(() => button(/^Save changes/).click());
     expect(calls.patch, "keeps the teammate update out of the local patch").toEqual([{ user: "cal",
       body: field === "title" ? { title: "New title" } : { managerUserId: "amy" },
     }]);
@@ -203,10 +203,10 @@ describe("person sheet", () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     };
     act(() => typeTitle("Founder"));
-    await act(async () => { typeTitle("a".repeat(81)); button(/^Save Amy/).click(); });
+    await act(async () => { typeTitle("a".repeat(81)); button(/^Save changes/).click(); });
     expect(calls.patch).toEqual([]);
     act(() => typeTitle("Founder"));
-    await act(async () => { button(/^Close$/).click(); button(/^Save Amy/).click(); });
+    await act(async () => { button(/^Close$/).click(); button(/^Save changes/).click(); });
     expect(calls.patch).toEqual([]);
   });
 

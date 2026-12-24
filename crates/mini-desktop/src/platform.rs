@@ -93,6 +93,22 @@ pub(crate) trait Backend: Sized {
     fn full_screen(window: &Window) -> bool {
         window.fullscreen().is_some()
     }
+    /// The size of the window's content in logical pixels: what the shell fills, and what `with_inner_size` takes.
+    fn content_size(window: &Window) -> tao::dpi::LogicalSize<f64> {
+        window.inner_size().to_logical(window.scale_factor())
+    }
+    /// Whether the desktop tells an app where its windows are and lets it place them.
+    fn places_windows() -> bool {
+        true
+    }
+    /// The icon a window is built with.
+    fn builder_icon() -> Option<tao::window::Icon> {
+        crate::icon::window_icon()
+    }
+    /// Finish a window of Mini's own (main or pop-out) right after it is built.
+    fn dress(_window: &Window) {}
+    /// The shell in one of Mini's windows painted a new ground.
+    fn ground(_ground: crate::window_state::Ground) {}
     /// Enter or leave full screen. Borderless on the window's own monitor, so the title bar goes and nothing changes video mode.
     fn set_full_screen(window: &Window, on: bool) {
         window.set_fullscreen(on.then_some(tao::window::Fullscreen::Borderless(None)));
@@ -120,7 +136,7 @@ pub(crate) fn configure_window(wb: WindowBuilder, desktop_services: bool) -> Win
     if desktop_services {
         Current::install_services();
     }
-    wb.with_window_icon(crate::icon::window_icon())
+    wb.with_window_icon(Current::builder_icon())
 }
 
 /// Transparency precedes creation. Pop-outs reuse only the effect the OS actually applied.

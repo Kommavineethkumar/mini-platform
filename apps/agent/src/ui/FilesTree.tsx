@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { openInEditor, openView } from "./common";
 import type { Controller } from "./controller";
+import { useRovingRows } from "./keyFocus";
 
 export interface TreeEntry { name: string; dir: boolean }
 type Listing = { state: "loading" } | { state: "ok"; entries: TreeEntry[] } | { state: "error"; error: string } | { state: "missing" };
@@ -140,6 +141,8 @@ export function FilesTree({ c }: { c: Lister }) {
   const current = () => owner.active && generation.current === stamp && scopeOf(c) === scope;
   const [fold, setFold] = useState(0);
   const [reread, setReread] = useState(0);
+  // One Tab stop, however many folders are open; `treeKeys` moves between the rows.
+  const tree = useRovingRows(".ag-tree-row", { keys: false });
   return (
     <>
       <div class="ag-tree-tools">
@@ -148,7 +151,7 @@ export function FilesTree({ c }: { c: Lister }) {
         <IconButton icon="refresh" size={12} label="Refresh files" onClick={() => setReread((n) => n + 1)} />
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics */}
-      <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1} onKeyDown={treeKeys}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
+      <div ref={tree} class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1} onKeyDown={treeKeys}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
     </>
   );
 }

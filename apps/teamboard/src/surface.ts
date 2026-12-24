@@ -75,7 +75,7 @@ export interface SurfaceBoardState { personal: boolean; loaded: boolean; canWrit
 
 /** Why this board cannot hold or follow a linked card now, in words the shell shows, or null when it can. */
 export function surfaceRefusal(s: SurfaceBoardState): string | null {
-  if (!s.personal) return "This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one.";
+  if (!s.personal) return "This is your team's board, and a linked card stays on this device. Only your personal board, in a personal workspace, can hold one.";
   if (!s.loaded) return "The board is not open yet.";
   if (!s.canWrite) return "This board is view only.";
   return null;

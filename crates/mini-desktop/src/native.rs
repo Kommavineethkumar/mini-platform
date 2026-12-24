@@ -864,6 +864,8 @@ pub struct Native {
     environments: Environments,
     /// The main window's title on local.
     local_title: String,
+    /// What the main window shows now, as its shell last said (Linux: the first half of its title).
+    main_page: String,
     effects: crate::platform::WindowEffects,
 }
 
@@ -909,12 +911,23 @@ struct ShellSpec {
 /// The platform as the shell names it (`window.__MINI__.platform`).
 const PLATFORM: &str = Os::current().id();
 
+/// The main window's native title: what is open in it, then the window's own name.
+fn main_window_title(page: &str, name: &str) -> String {
+    if page.is_empty() || page == name { name.to_string() } else { format!("{page} - {name}") }
+}
+
+/// Whether the window is in full screen. On Linux the window manager's word counts, not the last request: it can end full
+/// screen by itself.
+fn is_full_screen(window: &Window) -> bool {
+    if cfg!(target_os = "linux") { Current::full_screen(window) } else { window.fullscreen().is_some() }
+}
+
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
     // In full screen the frame from before it stays, and so does whether that frame was maximized.
-    let full = window.fullscreen().is_some() || Current::full_screen(window);
+    let full = is_full_screen(window) || Current::full_screen(window);
     if full {
         return WindowState { fullscreen: true, ..last };
     }
@@ -922,8 +935,13 @@ pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
         return WindowState { maximized, fullscreen: false, ..last };
     }
     let sf = window.scale_factor();
-    let size = window.inner_size().to_logical::<f64>(sf);
-    let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
+    let size = Current::content_size(window);
+    let pos = if Current::places_windows() {
+        window.outer_position().ok().map(|p| p.to_logical::<f64>(sf))
+    } else {
+        // Wayland names no place (it reads 0, 0): keep the one a start under X11 left.
+        last.x.zip(last.y).map(|(x, y)| LogicalPosition::new(x, y))
+    };
     WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, fullscreen: false, environment: last.environment }
 }
 
@@ -969,9 +987,14 @@ pub fn downloads_dir() -> Option<PathBuf> {
     crate::win::downloads_dir()
 }
 
-/// `$HOME/Downloads`, created on demand.
+/// `$HOME/Downloads`, created on demand. Linux: the desktop's own folder (`xdg-user-dirs`), whatever its name is.
 #[cfg(not(windows))]
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = mini_host::linux_desktop::downloads_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let dir = home.join("Downloads");
     let _ = std::fs::create_dir_all(&dir);
@@ -1148,6 +1171,7 @@ impl Native {
             bridges,
             environments,
             local_title,
+            main_page: String::new(),
             effects,
         })
     }
@@ -1286,7 +1310,7 @@ impl Native {
     pub fn restore_main_size(&self) {
         let w = &self.windows[MAIN_WINDOW];
         let window = &w.window;
-        if window.is_maximized() || window.fullscreen().is_some() {
+        if window.is_maximized() || is_full_screen(window) {
             return;
         }
         let monitors = monitors_of(window);
@@ -1328,14 +1352,14 @@ impl Native {
     pub fn stage(&mut self, id: &str, op: StageOp) {
         let Some(w) = self.windows.get_mut(id) else { return };
         let window = &w.window;
-        if window.fullscreen().is_some() {
+        if is_full_screen(window) {
             return;
         }
         if window.is_maximized() {
             window.set_maximized(false);
         }
         let sf = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(window);
         let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
         let full_min = w.full_min();
         let width = match op {
@@ -1368,12 +1392,12 @@ impl Native {
     pub fn grow(&mut self, id: &str, edge: GrowEdge, by: f64) {
         let Some(w) = self.windows.get(id) else { return };
         let window = &w.window;
-        if window.is_maximized() || window.fullscreen().is_some() || window.is_minimized() || w.full_width.is_some() {
+        if window.is_maximized() || is_full_screen(window) || window.is_minimized() || w.full_width.is_some() {
             return;
         }
         let GrowEdge::Right = edge;
         let sf = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(window);
         let Some(pos) = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)) else { return };
         let width = grown_width(pos.x, size.width, by, monitor_of(window));
         if width - size.width >= 0.5 {
@@ -1406,7 +1430,7 @@ impl Native {
     pub fn window_rects(&self) -> Vec<(String, magnet::Rect)> {
         self.windows
             .iter()
-            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && w.window.fullscreen().is_none())
+            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && !is_full_screen(&w.window))
             .filter_map(|(id, w)| {
                 let sf = w.window.scale_factor();
                 let pos = w.window.outer_position().ok()?.to_logical::<f64>(sf);
@@ -1522,6 +1546,7 @@ impl Native {
         // shell's slim bar; on Windows and Linux the native one.
         wb = crate::titlebar::TitleBar::current().apply(wb);
         let window = Rc::new(self.effects.build_pop(wb, target).map_err(|e| format!("Mini could not open a new window: {e}"))?);
+        Current::dress(&window);
 
         let id = format!("win_{}", self.next_window);
         self.next_window += 1;
@@ -1637,13 +1662,27 @@ impl Native {
         Some(closed)
     }
 
-    /// A pop-out's native title follows its view's title.
-    pub fn set_pop_title(&mut self, id: &str, title: &str) {
+    /// A pop-out's native title follows its view's title. On Linux the main window's does too ("Notes - Mini"): the title
+    /// bar, the taskbar and the window switcher there show nothing else. (macOS hides it, Windows draws no title bar.)
+    pub fn set_window_title(&mut self, id: &str, title: &str) {
+        if id == MAIN_WINDOW {
+            if Os::current().is_linux() {
+                self.main_page = title.trim().to_string();
+                self.show_main_title();
+            }
+            return;
+        }
         if let Some(WinCtx { window, kind: WinKind::Pop(p), .. }) = self.windows.get_mut(id) {
             if !title.trim().is_empty() && p.title != title {
                 p.title = title.to_string();
                 Current::set_pop_title(window, title);
             }
+        }
+    }
+
+    fn show_main_title(&self) {
+        if let Some(w) = self.win(MAIN_WINDOW) {
+            w.window.set_title(&main_window_title(&self.main_page, &w.binding.main_title(&self.local_title)));
         }
     }
 
@@ -1731,7 +1770,7 @@ impl Native {
             .iter()
             .map(|(id, w)| {
                 let sf = w.window.scale_factor();
-                let size = w.window.inner_size().to_logical::<f64>(sf);
+                let size = Current::content_size(&w.window);
                 let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
                 let pages = self.children.values().filter(|c| &c.window == id).count();
                 let (kind, app, view, title, runtime, views) = match &w.kind {
@@ -2138,6 +2177,8 @@ impl Native {
         window_chrome(window, &main, pop);
         set_view_devtools(&main, self.developer_mode);
         if !pop {
+            // What the old shell showed is gone; the new one says what it shows.
+            self.main_page.clear();
             window.set_title(&binding.main_title(&self.local_title));
         }
         let Some(w) = self.windows.get_mut(win) else { return };
@@ -2209,7 +2250,7 @@ impl Native {
             return None;
         }
         let w = self.windows.get_mut(&win_id)?;
-        if w.window.fullscreen().is_some() {
+        if is_full_screen(&w.window) {
             return None;
         }
         if w.window.is_maximized() {
@@ -2219,7 +2260,7 @@ impl Native {
         let full_min = w.full_min();
         w.window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
         let sf = w.window.scale_factor();
-        let size = w.window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(&w.window);
         let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalPosition::new(0.0, 0.0));
         let cx = pos.x + size.width / 2.0;
         let cy = pos.y + size.height / 2.0;
@@ -2772,7 +2813,7 @@ mod tests {
         assert_eq!(native.matches(concat!("ground: ", "self.ground,")).count(), 2, "the pop-out and the environment rebuild");
         // The shell's Ground message reaches the live web view and is kept for those later shells.
         let app = include_str!("app.rs");
-        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {").expect("the Ground arm")..];
+        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground(ground)) => {").expect("the Ground arm")..];
         assert!(arm[..arm.find("ShellIpc::Window(WindowOp::Backdrop").expect("the next arm")].contains("native.set_ground(&win, ground)"));
         let appearance = include_str!("native/appearance.rs");
         assert!(appearance.contains("self.ground = Some(ground);") && appearance.contains(".set_background_color((r, g, b, 255))"));
@@ -3254,4 +3295,12 @@ mod tests {
             assert!(!inspector_navigation_allowed(url, 43211), "{url}");
         }
     }
+}
+
+#[test]
+fn the_main_windows_title_says_what_is_open() {
+    assert_eq!(main_window_title("Notes", "Mini"), "Notes - Mini");
+    assert_eq!(main_window_title("", "Mini"), "Mini");
+    assert_eq!(main_window_title("Mini", "Mini"), "Mini", "never the name twice");
+    assert_eq!(main_window_title("Notes", "Studio: Mini"), "Notes - Studio: Mini");
 }

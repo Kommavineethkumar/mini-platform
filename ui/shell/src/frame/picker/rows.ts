@@ -25,7 +25,7 @@ export function appCommandRows(apps: readonly AppLike[]): PaletteItem[] {
 
 export function ownCommandRows(own: readonly LauncherOwnCommand[]): PaletteItem[] {
   return own.map((o) => ({
-    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${o.madeBy.name} · ${OWN_SUB[o.do]}` : o.subtitle ?? OWN_SUB[o.do],
+    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${plain(o.madeBy.name)} · ${OWN_SUB[o.do]}` : o.subtitle ?? OWN_SUB[o.do],
     keywords: o.keywords, icon: o.icon ?? OWN_ICON[o.do], data: { from: "own", own: o } satisfies LaunchData,
   }));
 }
@@ -33,6 +33,17 @@ export function ownCommandRows(own: readonly LauncherOwnCommand[]): PaletteItem[
 /** The actions that only answer a screen: their command is the row, so the bare action is not listed beside it. */
 export function screenActions(apps: readonly AppLike[]): ReadonlySet<string> {
   return new Set(apps.flatMap((a) => launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : []))));
+}
+
+/** The host counts actions, not commands: a screen's count is its command's, so what a person looks up often rises like anything else. */
+export function withScreenUse(usage: ReadonlyMap<string, number>, rows: readonly PaletteItem[]): ReadonlyMap<string, number> {
+  const out = new Map(usage);
+  for (const r of rows) {
+    const d = launchOf(r);
+    const n = d?.from === "app" && d.command.mode === "screen" ? usage.get(`action:${d.command.action}`) : undefined;
+    if (n) out.set(r.id, n);
+  }
+  return out;
 }
 
 /** `items` without what the person hid, and without commands that start hidden until the person shows them. */
@@ -92,7 +103,7 @@ export const unasked = (input: Record<string, unknown> | undefined, fields: read
   Object.fromEntries(Object.entries(input ?? {}).filter(([k]) => !fields.some((f) => f.key === k)));
 
 /** Characters that draw nothing or turn the text around are spelled out, and a run of empty lines is counted, so what is read is what is there. */
-const plain = (s: string): string => s
+export const plain = (s: string): string => s
   .replace(/\n(?:[^\S\n]*\n){3,}/g, (m) => `\n⟨${m.split("\n").length - 2} empty lines⟩\n`)
   .replace(/[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, (c) => (/[\n\t\u200c\u200d]/.test(c) ? c : `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`));
 

@@ -21,6 +21,7 @@ import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf
 import { canJustify, dropCapBlock, marginFits, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, wideFigure, zoomedScale, type MarginNote } from "../core/typeset";
 import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount, pageGeom, pageLabel, pageOfAnchor, viewStart, type Anchor, type Fragment as PageFragment, type Match, type PageGeom } from "../core/typesetPages";
 import { readerFinder, type FindResult } from "../typesetFind";
+import { markFound, rangeIn } from "./findMark";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -94,31 +95,6 @@ function fragments(inEl: HTMLElement, g: Pick<PageGeom, "pitch">): PageFragment[
 function pageOfBox(inEl: HTMLElement, target: { getClientRects(): ArrayLike<DOMRect> | DOMRectList }, g: Pick<PageGeom, "pitch">): number | null {
   const r = Array.from(target.getClientRects?.() ?? []).find((x) => x.width > 0 || x.height > 0);
   return r ? pageAtX(r.left - inEl.getBoundingClientRect().left, g) : null;
-}
-
-/** A DOM range over characters `start` to `end` of a block's drawn text (marks and note references keep the text exact). */
-function rangeIn(el: HTMLElement, start: number, end: number): Range | null {
-  const doc = el.ownerDocument;
-  const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const r = doc.createRange();
-  let pos = 0;
-  let began = false;
-  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
-    const len = n.data.length;
-    if (!began && start <= pos + len) { r.setStart(n, start - pos); began = true; }
-    if (began && end <= pos + len) { r.setEnd(n, end - pos); return r; }
-    pos += len;
-  }
-  return null;
-}
-
-/** The current find match, drawn with the CSS Custom Highlight API where the engine has it (the page's own text is untouched). */
-const FIND_MARK = "ts-find";
-function markFound(range: Range | null) {
-  const reg = (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights;
-  const Make = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
-  if (!reg) return;
-  if (range && Make) reg.set(FIND_MARK, new Make(range)); else reg.delete(FIND_MARK);
 }
 
 /** Keys typed here belong to the control, not the pages: fields, the length switch, menus, the highlight bar and rail. */
@@ -478,7 +454,8 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const lastAt = viewStart(count - 1, perView, count);
   return (
     <div ref={scrollEl} class={`reader typeset ${prefs.theme} ${prefs.font}${paged ? " paged" : ""}${gathered && rail && page ? " gathered" : ""}`} role="article" aria-label={article.title}
-      lang={article.lang} style={{ ...scaleVars(scale), ...pageVars }} tabIndex={paged ? 0 : undefined} onKeyDown={paged ? onKey : undefined}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+      lang={article.lang} style={{ ...scaleVars(scale), ...pageVars }} tabIndex={0} onKeyDown={paged ? onKey : undefined}
       onWheel={paged ? onWheel : undefined} onScroll={paged ? undefined : onScroll}>
       <div ref={pageEl} class={`ts-page${wide ? " ts-wide" : ""}${geom ? ` ts-pages${geom.margin ? " ts-pmargin" : ""}${geom.perView === 2 ? " ts-spread" : ""}` : ""}`}>
         {railButton && !paged && <div class="ts-tools">{railButton}</div>}

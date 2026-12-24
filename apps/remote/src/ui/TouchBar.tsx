@@ -1,7 +1,7 @@
 // The Touch Bar strip: focused-app selector and Needs You on the left, the focused app's live status and actions in
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
-import { useCallback, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout, type TopbarEntry } from "../model";
@@ -219,6 +219,23 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const menu = rows.map((r, i) => (r === "sep" ? <MenuSep key={`sep-${i}`} /> : <MenuItem key={r.key} icon={r.icon} danger={r.danger} onClick={r.onClick}>{r.label}</MenuItem>));
   const moreOpen = open === "more" && rows.length > 0;
 
+  // In the strip, a sheet or an open control takes the whole bar, so the button that was pressed is gone. Focus goes into what
+  // came (after its Close), and back to that button when the bar returns.
+  const sub = !strip ? null : ctl.sheet ? `act:${ctl.sheet.key}` : open && (open !== "more" || moreOpen) ? open : null;
+  const from = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = from.current;
+    from.current = sub;
+    if (sub === was || !document.hasFocus() || (now && now !== document.body)) return;
+    if (sub) {
+      const bar = document.querySelector(".tb.sub");
+      (bar?.querySelector<HTMLElement>(":is(.tb-scrub, form) :is(button, input, select, textarea):not([disabled])") ?? bar?.querySelector<HTMLElement>(".close"))?.focus();
+    } else if (was) {
+      const bar = document.querySelector(".tb");
+      (bar?.querySelector<HTMLElement>(`[data-opens="${CSS.escape(was)}"]`) ?? bar?.querySelector<HTMLElement>('[aria-label="More"], .app-pill'))?.focus();
+    }
+  }, [sub]);
+
   // In the strip, a sheet or an open control takes the whole bar.
   if (strip && ctl.sheet) {
     return (
@@ -251,7 +268,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
     <div class={`tb-wrap tb-${layout}`}>
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar">
         <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
-          <button type="button" class="tb-pill app-pill" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
+          <button type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={11} />
@@ -259,7 +276,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           <FollowToggle ctl={ctl} />
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
-              <button type="button" class="tb-pill needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
+              <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
                 <span class="pulse" aria-hidden="true" />Needs you<span class="num">{reqs.length}</span>
               </button>
               {first && !strip ? null : first && first.kind !== "question" ? (
@@ -275,7 +292,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 
         <div class="tb-right">
           {showAlerts && (
-            <button type="button" class={`tb-pill alerts${dnd.enabled ? " dnd" : ""}`} data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
+            <button type="button" class={`tb-pill alerts${dnd.enabled ? " dnd" : ""}`} data-opens="topbar" data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
               <Icon name={dnd.enabled ? "eyeoff" : presenting ? "eye" : "bell"} size={14} />
               {alerts > 0 && <span class="num">{alerts}</span>}
             </button>
@@ -338,12 +355,12 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
         </span>
       )}
       {shown.map((it) => it.kind === "topbar" ? (
-        <button key={scrubKey(it)} type="button" class={`tb-btn act topbar${it.entry.topbar.hidden ? " hidden-tb" : ""}`} title={it.entry.topbar.shortcut ? `${it.entry.topbar.title} (${it.entry.topbar.shortcut})` : it.entry.topbar.title}
+        <button key={scrubKey(it)} type="button" data-opens={`act:${scrubKey(it)}`} class={`tb-btn act topbar${it.entry.topbar.hidden ? " hidden-tb" : ""}`} title={it.entry.topbar.shortcut ? `${it.entry.topbar.title} (${it.entry.topbar.shortcut})` : it.entry.topbar.title}
           onClick={() => pressScrub(ctl, app, it)}>
           <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={13} /><span>{it.entry.topbar.title}</span>
         </button>
       ) : (
-        <button key={scrubKey(it)} type="button" class={`tb-btn act ${it.kind}`} title={it.action.description ?? it.action.title} onClick={() => pressScrub(ctl, app, it)}>
+        <button key={scrubKey(it)} type="button" data-opens={`act:${scrubKey(it)}`} class={`tb-btn act ${it.kind}`} title={it.action.description ?? it.action.title} onClick={() => pressScrub(ctl, app, it)}>
           <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={13} />
           <span>{it.action.title}</span>{it.kind === "input" && <span class="more" aria-label="needs input">…</span>}
         </button>

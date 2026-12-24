@@ -93,6 +93,9 @@ fn menubar_place(target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> 
         MenubarAsk::Key(r) => r,
     };
     let anchor = icon.map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h));
+    // Some panels report no place for the icon that was clicked.
+    #[cfg(target_os = "linux")]
+    let anchor = anchor.map(crate::gtk_window::tray_anchor);
     #[cfg(target_os = "macos")]
     let area = match anchor {
         Some((x, y, w, h)) => crate::macos::screen_work_area_for_point(x + w / 2.0, y + h / 2.0),
@@ -171,6 +174,8 @@ impl Native {
 
     fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, (w, h): (f64, f64), style: AuxStyle) -> Option<AuxWin> {
         let wb = crate::titlebar::floating_panel_builder(title, w, h);
+        #[cfg(target_os = "linux")]
+        let wb = tao::platform::unix::WindowBuilderExtUnix::with_skip_taskbar(wb, true);
         let window = match wb.build(target) {
             Ok(win) => Rc::new(win),
             Err(e) => {
@@ -194,6 +199,8 @@ impl Native {
             }
             AuxStyle::Island => crate::macos::configure_island_panel(&window),
         }
+        #[cfg(target_os = "linux")]
+        crate::gtk_window::dress_panel(&window);
         #[cfg(not(target_os = "macos"))]
         let _ = style;
 
@@ -400,7 +407,7 @@ impl Native {
             let url = crate::ipc::island_url(&self.environments.local.url);
             self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", (crate::island::PILL_W, crate::island::PILL_H), AuxStyle::Island);
         }
-        let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| w.window.fullscreen().is_some());
+        let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| is_full_screen(&w.window));
         let presenting = self.glance.latest().and_then(|m| m.get("audience")).and_then(Value::as_str) == Some("presenting");
         let show = crate::island::should_show(true, &self.glance.counts(), fullscreen, presenting);
         if !show {
@@ -446,6 +453,16 @@ impl Native {
         self.windows.iter().find(|(_, w)| Current::window_active(&w.window)).map(|(id, _)| id.clone())
     }
 
+    /// Wayland: the Mini window a panel is shown over, which is the only way to say where it goes. Only the one with the
+    /// keyboard: with another app in front, a parent would bring Mini's window forward with the panel.
+    #[cfg(target_os = "linux")]
+    fn panel_parent(&self) -> Option<Rc<Window>> {
+        if Current::places_windows() {
+            return None;
+        }
+        self.key_app_window().and_then(|id| self.window_rc(&id))
+    }
+
     pub fn toggle_palette(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         if self.palette.as_ref().is_some_and(|p| p.shown) {
             self.hide_palette();
@@ -464,20 +481,24 @@ impl Native {
             {
                 crate::macos::mouse_screen_work_area()
             }
+            #[cfg(target_os = "linux")]
+            {
+                crate::gtk_window::pointer_work_area()
+            }
             // The screen the person is at, not the first one Windows lists.
             #[cfg(windows)]
             {
                 target.cursor_position().ok().and_then(|p| crate::win::work_area_at(p.x, p.y)).map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h))
-            }
-            #[cfg(target_os = "linux")]
-            {
-                None
             }
         }
         .or_else(|| monitor_rects(target).into_iter().next())
         .unwrap_or((0.0, 0.0, 1440.0, 900.0));
         let (x, y, w, h) = crate::window_state::palette_rect(monitor, PALETTE_W, PALETTE_H);
 
+        #[cfg(target_os = "linux")]
+        if let Some(p) = &self.palette {
+            crate::gtk_window::set_panel_parent(&p.window, self.panel_parent().as_deref());
+        }
         if let Some(p) = self.palette.as_mut() {
             p.window.set_inner_size(LogicalSize::new(w, h));
             p.window.set_outer_position(LogicalPosition::new(x, y));
@@ -547,6 +568,10 @@ impl Native {
         self.menubar_state.drag = Drag::No;
         let kept = self.menubar_state.kept;
 
+        #[cfg(target_os = "linux")]
+        if let Some(m) = &self.menubar {
+            crate::gtk_window::set_panel_parent(&m.window, self.panel_parent().as_deref());
+        }
         if let Some(m) = self.menubar.as_mut() {
             m.window.set_inner_size(LogicalSize::new(w, h));
             m.window.set_outer_position(LogicalPosition::new(x, y));

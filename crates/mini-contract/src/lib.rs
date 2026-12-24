@@ -43,6 +43,8 @@ pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `Action
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
+pub mod workspace; // docs/design/workspaces.md: personal or team, the one rule and the one name limit
+pub use workspace::{is_personal_workspace_id, workspace_name, WorkspaceKind, PERSONAL_ACCOUNT_ID, WORKSPACE_NAME_MAX};
 pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
@@ -1290,7 +1292,7 @@ pub struct Scope {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Context {
-    /// Portal account id; `None` for local workspaces.
+    /// Portal account id; `None` for personal workspaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1299,12 +1301,6 @@ pub struct Context {
     pub workspace: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-}
-
-impl Context {
-    pub fn is_local(&self) -> bool {
-        self.account.is_none()
-    }
 }
 
 // ---------------------------------------------------------------- actors
@@ -1781,6 +1777,11 @@ pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
     /// Folder bound to a workspace (local workspaces can have one), used for `${workspace}` roots.
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf>;
+    /// True only when the host read this personal workspace's record and it names no folder. An unknown workspace,
+    /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
+    fn personal_workspace_unbound(&self, _context: &Context) -> bool {
+        false
+    }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);
 

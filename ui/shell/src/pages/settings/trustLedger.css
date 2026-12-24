@@ -2,6 +2,7 @@
 /* One height across the bar: the search box and the sort list come down to the buttons' and the switch's height. */
 .tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; --field-h: var(--hit); }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
+.tl-bar[data-bare] > :nth-child(2) { flex: none; min-width: 0; margin-left: auto; }
 .tl-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .tl-summary { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
@@ -42,6 +43,8 @@
 /* A harness line (TRUST-HOST.md Part 3): striking it offers two ways to end the agent; once struck it can't come back. */
 .tl-end { display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end; }
 .tl-gone { font-size: var(--fs-meta); }
+/* The last line of the card: the same room under it as beside it. */
+.tl-foot { font-size: var(--fs-sm); padding-bottom: var(--sp-35); }
 /* The static Pi row: nothing to strike. */
 .tl-static { padding-bottom: var(--sp-2); }
 .tl-row.static { background: var(--fill); box-shadow: none; }

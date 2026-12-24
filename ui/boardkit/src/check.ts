@@ -2,6 +2,8 @@
 import { amount, day, dayLike } from "./amounts";
 import { PICTURES } from "./art";
 import { CATALOG, isObject, KINDS } from "./catalog";
+import type { BoardKit } from "./kit";
+import { adopt, checkMades, MADE, type MadeObject, madeValues, nameTaken } from "./made";
 import { letters } from "./wrap";
 import { CHECK_WORDS, LINK_WORDS, MAX, STEP_WORDS, THOUGHTS } from "./words";
 
@@ -43,7 +45,7 @@ const meant = (word: unknown, list: readonly string[]): string => { const n = ne
 
 const CARD = ["title", "note", "why", "when", "source"];
 const FIELDS = {
-  board: ["title", "goal", "decision", "picture", "checks", "steps", "thinking"],
+  board: ["title", "goal", "decision", "picture", "checks", "steps", "thinking", "objects"],
   decision: [...CARD, "id", "object", "tag", "facts"],
   part: [...CARD, "id", "kind", "tag", "value", "object", "by", "state", "facts", "group"],
   check: [...CARD, "id", "value", "state", "object", "facts", "blocks"],
@@ -51,8 +53,10 @@ const FIELDS = {
   thought: [...CARD, "id", "kind", "answer"],
 } as const;
 
-export function check(board: unknown): string[] {
-  if (!isObj(board)) return ["The board must be one JSON object."];
+/** `kit`: its objects may be used by name, as an agent that was told of them does. `kept`: the objects that were on the board before this change; only a new one is asked whether its name is free. */
+export function check(sent: unknown, kit?: Pick<BoardKit, "objects">, kept: readonly unknown[] = kit?.objects ?? []): string[] {
+  if (!isObj(sent)) return ["The board must be one JSON object."];
+  const board: Obj = adopt(sent, kit?.objects);
   const problems: string[] = [];
   const say = (s: string): void => { problems.push(s); };
   const text = (v: unknown, max: number, where: string): void => {
@@ -73,15 +77,25 @@ export function check(board: unknown): string[] {
     return v;
   };
 
+  const made = new Map<unknown, MadeObject>();
+  if (board.objects != null) {
+    problems.push(...checkMades(board.objects, MADE.board));
+    for (const o of Array.isArray(board.objects) ? board.objects : []) if (isObj(o) && typeof o.name === "string") {
+      made.set(o.name, o as unknown as MadeObject);
+      const taken = kept.some((x) => isObj(x) && x.name === o.name) ? undefined : nameTaken(o.name);
+      if (taken) say(taken);
+    }
+  }
   const object = (o: unknown, where: string): void => {
     if (o == null) return;
     if (!isObj(o)) { say(`${where}: the object must look like {"is": "store"}.`); return; }
-    if (!isObject(o.is)) {
-      const n = near(o.is, [...Object.keys(CATALOG), ...Object.keys(ALSO)]);
+    const own = made.get(o.is);
+    if (!own && !isObject(o.is)) {
+      const n = near(o.is, [...[...made.keys()].map(String), ...Object.keys(CATALOG), ...Object.keys(ALSO)]);
       say(`${where}: there is no object called "${o.is}".${n ? ` Did you mean "${ALSO[n] ?? n}"?` : ' Use "sign" with a short word.'}`);
       return;
     }
-    const { values } = CATALOG[o.is];
+    const values = own ? madeValues(own) : CATALOG[o.is as string].values;
     for (const [name, spec] of Object.entries(values)) {
       const v = o[name], at = `${where}: ${o.is} ${name}`;
       if (v == null) { if (spec.required) say(`${where}: ${o.is} needs "${name}" (${spec.type}).`); continue; }

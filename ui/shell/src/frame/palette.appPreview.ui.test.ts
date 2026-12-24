@@ -3,8 +3,8 @@
 // `preview: { kind: "text", template }` shows its sentence, filled from what was typed, in the selected row's detail and,
 // with the bar anchored to that app's pane, as a ghost line over the pane. Nothing runs until Return; nothing is asked
 // of the app to draw it. Invalid previews and the lab off draw nothing.
-import { keyWord } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enterWord } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ActionInfo } from "@mini/types";
@@ -112,7 +112,7 @@ describe("bar app previews", () => {
     expect(root.querySelector(".pal-ghost-line .pal-app-preview-val")?.textContent).toBe("Groceries");
     // The row's description says it in words.
     const desc = selected()!.getAttribute("aria-describedby")!;
-    expect(document.getElementById(desc)?.textContent).toBe(`Preview: Creates a note titled “Groceries”. Nothing runs until you press ${keyWord("Enter")}.`);
+    expect(document.getElementById(desc)?.textContent).toBe(`Preview: Creates a note titled “Groceries”. Nothing runs until you press ${enterWord()}.`);
     // Drawing it ran nothing and asked the app nothing.
     expect(invoke).not.toHaveBeenCalled();
   });
