@@ -61,6 +61,7 @@ import type { ProjectEnv } from "./projectEnv";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
+import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
@@ -1042,6 +1043,9 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.show"; item: SharedItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
+  // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
+  | { mini: 1; type: "pages.into"; into: PagesInto | null }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.

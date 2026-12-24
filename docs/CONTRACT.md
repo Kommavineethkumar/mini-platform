@@ -1561,6 +1561,22 @@ mini.shared.show({ key: board.id, title: board.name });  // this view shows it n
 * **`shared.info {key, available, comments, unread, resolved}`** (shell → app), once the shell knows and on every change. `mini.shared.info()` and `mini.shared.onInfo(cb)`. An app may draw a count beside its own button; it needs none, because the pane's own menu has both actions. `available` is false where there is no team, and `mini.shared.discuss()` and `handOver()` do nothing then.
 * **Opening an item** a teammate has open, wrote about or handed over: the shell opens the app's view with the params `{sharedItem: key}` and nothing beside them. The SDK takes these out of `init.view.params` and `view.params` and gives the key to `mini.shared.onOpen`; no other listener hears it. **The key comes from another person.** An app looks it up like anything typed by somebody else, and says so when it is gone or not the person's to see. The shell passes no other params that a teammate wrote.
 
+### Pages dropped on a view
+
+Added 2026-12-24, additive. While a Browser tab is dragged the shell takes the pointer from every frame, so an app never sees the drag. An app whose view shows something a page can go into says so, and the shell does the rest: one drop area over that pane ("Add to this board", "Add to this note", "Attach to this chat") between the two edges that open the tab beside it, and the same as a row in the tab's sidebar menu while the pane is on screen. Types: `sdk/types/pageDrop.ts`. Checks: `sdk/js/src/pages.ts`, shared by the SDK and the shell. State: `ui/shell/src/state/pageTakers.ts`.
+
+```ts
+mini.pages.into(board ? "board" : null);                    // what this view shows takes pages now, or nothing
+mini.pages.onTake(({ pages, at }) => { put(pages, at); return { ok: true }; });
+```
+
+* **`pages.into {into: "board" | "note" | "chat" | null}`** (app → shell). It only picks the words of the area; no text of the app's is drawn. The SDK sends it when it changes. The shell keeps it for the view and drops it with the view's document. Say `null` when nothing is open. A view-only item may still say what it is and refuse in words on the drop.
+* **`pages.take`** (shell → app `command`; only the shell sends it, no manifest declares it, so the host never routes it). `args: {pages: [{url, title?, tabId?}], at?: {x, y}}`, 1 to 20 pages, each address once. Sent once, to that one view, on the person's drop or press of the menu row. Every address goes through `sourceUrl` (http or https, no password, session or advert fields, nothing after `#`). A title that is only the address is left out, since it could carry what the address lost. `tabId` is the Browser's id of the open tab. `at` is the point in the view's own CSS pixels; the menu gives none.
+* **The answer**: `{ok: true}` or `{ok: false, reason}`. The shell shows `reason` (one line, at most 200 characters) as it is. The app says itself what it did, with its own Undo.
+* **A private tab** gives no page: no area, no menu row, nothing sent. The same for a hidden row and a tab with no web address.
+* **From the sidebar** a dragged tab can also take the pane's place, as before: "Replace Notes" keeps the middle and the lower part of the pane, and the area is above it.
+* **Living seams** (labs) records it as a crossing, kind "drop", content "link".
+
 ### Duplicating what a pane shows (Passing paper, labs)
 
 With Passing paper on (core setting `labs.paper`, off by default), the person may pass a pane to another Room or window on this device as a Copy. Today's Copy carries the owner's view params, so a Copy of a note opens the same note. An app may make a real duplicate instead. Types and checks: `sdk/types/viewDuplicate.ts`, shared by the SDK and the shell.
