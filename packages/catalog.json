@@ -39374,8 +39374,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.24.0",
-    "sha256": "6cded343fbbe5659eb9b2cf3eb7c92524b47b751442863ab551f41a0b13f4aa9",
-    "size": 1555565,
+    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
+    "size": 1555589,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -70462,8 +70462,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.30.0",
-    "sha256": "8d6959d6bbec3a463c6a6cb9269d4262c0b422ba74e2bd927c9395a6984cf98a",
-    "size": 645559,
+    "sha256": "73102d6be1fd05ff9758842f0ab810adddc0c4ea57748e54f15178f9aa3f5c8f",
+    "size": 645598,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
