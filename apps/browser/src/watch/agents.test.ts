@@ -82,7 +82,7 @@ describe("let me know when tickets open", () => {
   });
   it("says so when the page needs a sign-in, and leaves no watch behind", async () => {
     site = { status: 401 };
-    expect(await setUp()).toMatchObject({ created: false, problem: "This page needs a sign-in, so Mini cannot check it in the background.", hint: expect.stringContaining("nothing was set up") });
+    expect(await setUp()).toMatchObject({ created: false, problem: "This page needs a sign-in, and Mini checks pages without yours.", hint: expect.stringContaining("nothing was set up") });
     expect([watches(), toasts]).toEqual([[], []]);
   });
   it("says when it is so already", async () => {

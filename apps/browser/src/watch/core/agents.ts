@@ -3,7 +3,7 @@
 import { scanAll, untrustedEnvelope, type InjectionResult, type Untrusted } from "../../core/injection";
 import { isSearchPage, isSignInPage } from "../../core/noteText";
 import { everyWords } from "./cadence";
-import { problemWords } from "./health";
+import { problemWords, seenWords } from "./trouble";
 import { clean, cut, hostName } from "./page";
 import { QUOTE_MAX, ruleWords } from "./rule";
 import { TITLE_MAX, type Watch, type WatchEvent } from "./types";
@@ -143,14 +143,16 @@ export function foundView(e: { at: number; kind?: WatchEvent["kind"]; result?: s
 }
 
 export type State = "watching" | "cannot_check" | "paused" | "done" | "ended";
-export interface AgentWatch { id: string; name: string; url?: string; site: string; ask: string; when: string; state: State; checked?: string; problem?: string; found?: Found[] }
-export function watchView(w: Watch, name: string, tz: number, seen: string[]): AgentWatch {
+export interface AgentWatch { id: string; name: string; url?: string; site: string; ask: string; when: string; state: State; checked?: string; missed?: string; problem?: string; found?: Found[] }
+export function watchView(w: Watch, name: string, tz: number, seen: string[], now = Date.now()): AgentWatch {
   return given({
     id: w.id, name, site: hostName(w.url), ask: words(w.ask, seen) || "anything changes", when: everyWords(w.every, w.at),
     // An address with a code in it stays with the person.
     url: isSignInPage(w.url) ? undefined : w.url,
     state: w.status === "on" ? (w.problem ? "cannot_check" as const : "watching" as const) : w.status,
     checked: w.lastAt ? localTime(w.lastAt, tz) : undefined,
+    // Said, so that "it found nothing" is not taken for "nothing happened" while Mini was closed.
+    missed: seenWords(w, now).note,
     problem: w.problem && problemWords(w.problem.code),
   });
 }
@@ -179,7 +181,7 @@ export function listForAgent(watches: readonly Watch[], events: readonly WatchEv
   const seen: string[] = [];
   const shown = fits.slice(0, LIST_MAX).map((w): AgentWatch => {
     seen.push(plain(w.title));
-    return { ...watchView(w, names.get(w.id) ?? "", tz, seen), found: (of.get(w.id) ?? []).slice(-FINDS_EACH).reverse().map((e) => foundView(e, tz, seen)) };
+    return { ...watchView(w, names.get(w.id) ?? "", tz, seen, now), found: (of.get(w.id) ?? []).slice(-FINDS_EACH).reverse().map((e) => foundView(e, tz, seen)) };
   });
   const news = fits.filter((w) => of.get(w.id)?.some((e) => e.kind === "match")).length, more = fits.length - shown.length;
   const summary = fits.length ? `${count(fits.length, "page watch", "page watches")}, ${news ? `${news} found what you wait for` : "nothing found"}` : want.length ? "No page watch fits those words" : "No page watches";

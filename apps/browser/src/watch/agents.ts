@@ -3,9 +3,10 @@
 // card shows Mini's own sentence for what will happen, and what pages said comes back marked as untrusted.
 import { agentAsk, agentTitle, agentUrl, asData, foundView, GO_ON_NOTE, listForAgent, notAsked, noteOf, PAUSE_NOTE, personAsked, pickWatch, sameNote, tzOf, watchNames, watchView, type Caller, type Found, type ListAsk } from "./core/agents";
 import { atOf, everyOf } from "./core/cadence";
-import { lasting, problemWords } from "./core/health";
+import { lasting } from "./core/health";
 import { hostName, watchUrl } from "./core/page";
 import { ruleOf } from "./core/rule";
+import { problemWords } from "./core/trouble";
 import { DAYS_MAX, DEFAULT_DAYS, type Watch } from "./core/types";
 import { readEvents, readWatches } from "./store";
 import { ownerOf, watchActions, type Ctx, type WatchInput } from "./worker";
