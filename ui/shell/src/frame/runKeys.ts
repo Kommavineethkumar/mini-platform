@@ -103,7 +103,7 @@ const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundC
  * be a dead end. Ctrl+Shift+, (to a notification) is nothing to a terminal either.
  */
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Quote" && c.shift && !c.alt),
+  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
   "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 

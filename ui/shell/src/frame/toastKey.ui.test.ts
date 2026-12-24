@@ -17,7 +17,7 @@ vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unk
 
 const at = () => document.activeElement as HTMLElement | null;
 const settle = (ms = 40) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-const KEY: KeyboardEventInit = { key: "\"", code: "Quote", shiftKey: true, ...(shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true }), bubbles: true, cancelable: true };
+const KEY: KeyboardEventInit = { key: "<", code: "Comma", shiftKey: true, ...(shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true }), bubbles: true, cancelable: true };
 const press = async (init: KeyboardEventInit = KEY) => { let r = ""; await act(async () => { r = shortcutKey(new KeyboardEvent("keydown", init)); }); await settle(); return r; };
 
 let page: HTMLElement;
