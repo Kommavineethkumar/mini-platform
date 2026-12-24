@@ -36,7 +36,7 @@ describe("keep sidebar open", () => {
     expect(keep()).toBeNull();
     toggle(); toggle();
     expect([sidebarMode.value, !!floating()]).toEqual(["hidden", true]);
-    act(() => keep()!.click());
+    act(() => keep()?.click());
     expect([sidebarMode.value, sidebarSheet.value, sidebarHidden.value]).toEqual(["full", false, false]);
     expect(docked()).not.toBeNull();
     expect([keep(), !!button("Hide sidebar")]).toEqual([null, true]);
@@ -46,16 +46,16 @@ describe("keep sidebar open", () => {
 
   it("leaves the keyboard on the button that hides it again", () => {
     toggle(); toggle();
-    keep()!.focus();
-    act(() => { keep()!.click(); });
+    keep()?.focus();
+    act(() => { keep()?.click(); });
     act(() => { vi.advanceTimersByTime(50); });
     expect(document.activeElement).toBe(button("Hide sidebar"));
   });
 
   it("docks the sidebar the pointer brought from the edge", () => {
     toggle();
-    act(() => { root.querySelector(".sb-edge")!.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS); });
-    act(() => keep()!.click());
+    act(() => { root.querySelector(".sb-edge")?.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS); });
+    act(() => keep()?.click());
     expect([sidebarMode.value, sidebarSheet.value]).toEqual(["full", false]);
   });
 
@@ -80,7 +80,7 @@ describe("the icon strip with the floating style", () => {
     toggle();
     expect([sidebarMode.value, !!floating()]).toEqual(["rail", false]);
     toggle();
-    act(() => keep()!.click());
+    act(() => keep()?.click());
     expect(sidebarMode.value).toBe("full");
   });
 
