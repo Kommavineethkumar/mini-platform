@@ -83,6 +83,8 @@ export interface Desk {
   /** Says what was done, with a way back. */
   tell: (text: string, undo?: Undo, sub?: string) => void;
   fail: (e: unknown) => void;
+  /** Takes something back that the trip on screen may go away with: that is then no news. Shows the list instead of a trip that went. */
+  takingBack: <T extends { deletedTrip?: string } | null>(work: () => Promise<T>) => Promise<T>;
   /** Reads everything again. Null when a later read is on its way. */
   reload: () => Promise<TripOut | null>;
   /** The trip on screen is shared, and the person can look at it but not change it. Their packing list is still theirs. */

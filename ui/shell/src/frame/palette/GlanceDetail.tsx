@@ -7,8 +7,9 @@ import "./glance.css";
 const SAID: Record<NonNullable<AgendaLine["is"]>, string> = { over: "Over", late: "", now: "Now", free: "" };
 
 export function GlanceDetail({ data, onRun, onJoin }: { data: GlanceData; onRun: () => void; onJoin: () => void }) {
+  if (data.glance === "reminder") return null; // NextDetail.tsx
   if (data.glance !== "sum") {
-    return <div class="muted" style={{ fontSize: textPx(12.5) }}>{data.glance === "gap" ? `Opens this day in ${data.open.name}.` : data.glance === "join" ? "Joins the call of this event." : "Mini shows this reminder while it is open. You can take it off here."}</div>;
+    return <div class="muted" style={{ fontSize: textPx(12.5) }}>{data.glance === "gap" ? `Opens this day in ${data.open.name}.` : "Joins the call of this event."}</div>;
   }
   const { agenda, open, join } = data;
   return (

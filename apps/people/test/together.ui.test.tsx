@@ -31,7 +31,8 @@ it("shows the coming meeting, what is open, and one thread of the rest, each wit
   expect(heads()).toEqual(["Next", "Open between you", "Before"]);
   expect(rows()).toEqual(["Tile choice", "Pay the deposit", "Kitchen", "First visit"]);
   expect(root.querySelector(".tog-next .tog-when")?.textContent).toMatch(/Tomorrow, 10:30/);
-  expect(button("Kitchen").textContent).toContain("Names Asha Rao");
+  expect(button("Kitchen").textContent).toContain("Asha Rao");
+  expect(button("Kitchen").textContent).not.toContain("Names Asha Rao");
   expect(root.querySelector(".tog-quote b")?.textContent).toBe("Asha Rao");
   await press("Tile choice"); await press("Kitchen"); await press("Pay the deposit");
   expect(openView.mock.calls.map(([v]) => v)).toEqual([
@@ -63,16 +64,31 @@ it("says plainly that there is nothing, and what is read only when asked", async
   expect(root.querySelector(".tog-note")?.textContent).toMatch(/read from Schedule, Notes and Board in this workspace .* nothing of it is stored\./);
 });
 
-it("mentions a missing app once: when nothing is shown, or when the person asks", async () => {
+it("mentions an app that is not installed only when the person asks where this comes from", async () => {
   delete state.answers[EVENTS]; delete state.answers[TASKS];
   await mount();
-  expect([...root.querySelectorAll(".tog-note")].map((e) => e.textContent)).toEqual(["Schedule and Board are not installed."]);
+  expect(root.textContent).toContain("Nothing with Asha Rao in Notes yet.");
+  expect(root.textContent).not.toContain("not installed");
   state.answers[SEARCH] = notes(1);
   await act(async () => { show(false); show(true); }); await settle();
   expect(rows()).toEqual(["Note 0"]);
   expect(root.textContent).not.toContain("not installed");
   await press("Where this comes from");
   expect(root.textContent).toContain("Schedule and Board are not installed.");
+});
+
+it("is not on the page while none of the three apps is installed", async () => {
+  for (const k of [EVENTS, SEARCH, TASKS]) delete state.answers[k];
+  await mount();
+  expect(root.textContent).toBe("");
+});
+
+it("says why a row is here only when its own line does not show the name", async () => {
+  state.answers[SEARCH] = () => ({ notes: [note("a", "Oak\nAsk Asha Rao about it"), note("b", "Asha Rao, shelves")] });
+  await mount();
+  const whys = [...root.querySelectorAll(".tog-row")].map((r) => [r.querySelector("b")?.textContent ?? "", r.querySelector(".tog-why")?.textContent ?? ""]);
+  expect(whys).toContainEqual(["Asha Rao", ""]);
+  expect(whys).toContainEqual(["", ". Named in the title"]);
 });
 
 it("offers to try again after a failure", async () => {

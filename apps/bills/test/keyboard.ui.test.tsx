@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
-    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; }, onActive: () => () => {},
   } };
 });
 import { App } from "../src/App";
