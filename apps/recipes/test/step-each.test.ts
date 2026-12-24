@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type Recipe, type RunOutput, type RunRecord, KEY, dateVars, fillInput, runFailed, templateVars, validateRecipe } from "../src/core";
 import { planSteps } from "../src/barPreview";
 import { practise } from "../src/practice";
-import { FILE_VERSION, makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
+import { makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
 import { canUndo, didOf, undoPlan } from "../src/runDid";
 import { RUN_HINTS_MAX } from "../src/runHints";
 import { extrasLine, findsBefore, listsBefore, whenFits, whenWords } from "../src/stepEach";
@@ -342,7 +342,7 @@ describe("as a file", () => {
   it("goes along under a new version of the file, is read back the same and is said in the review", () => {
     const r = recipe([LIST, { ...WRITE, when: { value: "{{steps.0.output.count}}", is: "above", than: 1 } }, { action: "mail.send.v1", each: EACH }]);
     const file = makeRecipeFile(r, { defaults: true });
-    expect(JSON.parse(file.text).version).toBe(FILE_VERSION);
+    expect(JSON.parse(file.text).version).toBe(2);
     expect(JSON.parse(makeRecipeFile(recipe([LIST]), { defaults: true }).text).version).toBe(1);
     const back = readRecipeFile(file.text).recipe;
     expect(back.steps).toEqual(r.steps);

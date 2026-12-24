@@ -1197,3 +1197,26 @@ fn what_you_gave_a_teammate_is_listed_until_it_is_done() {
     p.ok(p.patch(&format!("/tasks/{done}"), &bob, json!({"column": "done"})));
     assert!(given(&c.rahul).is_empty());
 }
+
+/// The oldest is what has waited longest: the many that were given and finished since do not push it off the list, and an answer that is full says so.
+#[test]
+fn what_you_gave_long_ago_is_still_listed() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (_, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let make = |title: &str, column: &str| {
+        p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title, "column": column, "assignee": format!("user:{bob_id}")})));
+    };
+    let given = || p.ok(p.get(&format!("/orgs/{org}/tasks/given"), &c.rahul));
+    make("Long ago", "todo");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    (0..301).for_each(|_| make("Finished", "done"));
+    let now = given();
+    assert_eq!((now["tasks"].as_array().unwrap().len(), now["tasks"][0]["title"].as_str(), now["more"].as_bool()), (1, Some("Long ago"), Some(false)));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    (0..100).for_each(|_| make("Open", "todo"));
+    let full = given();
+    assert_eq!((full["tasks"].as_array().unwrap().len(), full["more"].as_bool()), (100, Some(true)));
+}

@@ -1,14 +1,10 @@
 import { inflateSync } from "node:zlib";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { draw, drawIcon, iconInReply, type Kind } from "../src/core/draw/draw";
-import { type IconArt, iconFaults, iconFiles, iconSheet, readIcon } from "../src/core/draw/iconArt";
+import { drawIcon } from "../src/core/draw/draw";
+import { base64Of, draw, type DrawModel, iconInReply, type Kind, contrastOf, hueOf, type IconArt, iconFaults, iconFiles, iconSheet, pathLines, png, rasterise, readIcon, readShapes, rgbOf, TONES, tonesOf, usableHue, writeShapes } from "@mini/draw";
 import { applyArt, ART_TONES, artFaults, artIn, artWanted, FALLBACK_ART, readArt, withoutArt } from "../src/core/draw/pictureArt";
-import { base64Of, png } from "../src/core/draw/png";
-import { pathLines, rasterise } from "../src/core/draw/raster";
-import { readShapes, writeShapes } from "../src/core/draw/shapes";
 import { ICON_METHOD, PICTURE_METHOD } from "../src/core/draw/skills";
-import { contrastOf, hueOf, rgbOf, TONES, tonesOf, usableHue } from "../src/core/draw/tones";
 
 const TONE = [...TONES];
 const wrong = (text: string) => { const r = readShapes(text, TONE, ["lit"]); return r.ok ? [] : r.problems; };
@@ -206,7 +202,7 @@ describe("asking for a drawing", () => {
   });
   it("keeps the last good one when a later try is worse", async () => {
     const kind: Kind<string> = { system: "s", read: (r) => ({ value: r }), faults: (v) => (v === "good" ? [] : ["bad"]), sheet: () => ({ w: 1, h: 1, data: new Uint8ClampedArray(4) }), look: "" };
-    expect(await draw(model(["good", "worse", "worse still"]).m, kind, "x", go)).toBe("good");
+    expect(await draw(model(["good", "worse", "worse still"]).m as unknown as DrawModel, kind, "x", go)).toBe("good");
   });
   it("stops when the person stops, and says when Mini may not ask the model", async () => {
     const ctl = new AbortController(); ctl.abort();

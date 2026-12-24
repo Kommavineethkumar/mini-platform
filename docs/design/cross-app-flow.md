@@ -188,13 +188,35 @@ line. Text is at most 200,000 characters; a cut is said in the text.
 | Reader, a passage: `apps/reader/src/sendTo.ts` `passageRequest` | More, with words selected on the pages | the passage as a quote in whole paragraphs, then `[Title, p. 12]` (both pages for one that runs over two) as Copy citation writes it, at most 20,000 characters | `{ path, page }`; none for a PDF picked from the computer | the rest of the page, other pages, review comments | `apps/reader/test/sendTo.test.ts`, `app-keys.test.tsx` |
 | Reader, kept excerpts: `apps/reader/src/sendTo.ts` `excerptsRequest` | Study's More (Labs), for this PDF or the ones ticked in All PDFs | exactly what "Copy excerpts" writes (`study/share.ts` `excerptsMarkdown`) | `{ path }` when they are from one PDF | the files' paths, ids, boxes, colours, times, recall | `apps/reader/test/sendTo.test.ts` |
 | Terminal: `apps/terminal/src/sendTo.ts` `outputRequest` | More and the right-click menu | the selected output, else what the last finished command printed, as a block; at most its last 300 lines and 40,000 characters, and an exit code other than 0; what was left out is said | `{ sessionId, seam: true }` | values that look like a secret (`secretCover.ts`, with or without the lab, also when only the value was selected) read `[covered]`; the command, the person's and the computer's name, the folder's path | `apps/terminal/test/sendTo.ui.test.ts`, `more-menu.ui.test.tsx` |
-| Files: `apps/files/src/App.tsx` `sendFile` | the open file's More, for a file with text, not while it is edited there | the text: prose, CSV and TSV as written, anything else as a block that names its language | `{ path }` | pictures, PDFs and other files with no text have no row | `apps/files/test/file-ops.ui.test.tsx` |
-| Files, several picked: `apps/files/src/pick/sendNames.ts` `namesRequest` | the bar under the list while rows are picked (Labs: Pick several files), its More | their names as a list, a folder marked "(folder)", a row further in with its place from the open folder | `{ folder }`, the folder they were picked in | what is in the files, their sizes, and where the workspace is on the computer. A picture itself cannot go to a board: Canvas takes words and pages, no files | `apps/files/test/sendNames.test.ts`, `pick.ui.test.tsx` |
+| Files: `apps/files/src/App.tsx` `sendFile` | the open file's More, for a file with text, not while it is edited there | the text: prose, CSV and TSV as written, anything else as a block that names its language | `{ path }` | PDFs and other files with no text have no row; a picture goes as below | `apps/files/test/file-ops.ui.test.tsx` |
+| Files, several picked: `apps/files/src/pick/sendNames.ts` `namesRequest` | the bar under the list while rows are picked (Labs: Pick several files), its More | their names as a list, a folder marked "(folder)", a row further in with its place from the open folder | `{ folder }`, the folder they were picked in | what is in the files, their sizes, and where the workspace is on the computer. A picture that is open goes by itself, below | `apps/files/test/sendNames.test.ts`, `pick.ui.test.tsx` |
 | Editor: `apps/editor/src/sendTo.ts` `fileRequest` | More, with a text file open | the selection, else the whole file as it is in the Editor now, saved or not; prose as written, code as a block | `{ path, line? }`; none for a draft that is no file yet | other files | `apps/editor/test/sendTo.ui.test.tsx` |
 | Browser, a page: `apps/browser/src/ui/Main.tsx` `sharePage` | the "…" menu, "Send to…" (at rest, not behind "More…"; Customize toolbar puts it in the bar), and ⌥⇧⌘S / Ctrl+Alt+Shift+S | `share.url` `{ url, title, excerpt? }` | `{ url }` | a private tab is refused, as in the table above | `core/share.test.ts`, `ui/Main.sharePageReceipt.test.ts` |
 | Browser, a highlight: `ui/Highlights.tsx` `share` | the highlight's send button | `share.text` `{ title, text, url, sourceTitle, app }` | `{ url }` | the thought written beside it; a private tab keeps no highlights | `ui/Highlights.test.tsx` |
 | Browser, selected words: `apps/browser/src/integrations.ts` `sharePageAction("sendSelection")` | the right-click menu on a page or in Reader mode, with words selected | `share.text` `{ title, text, url, sourceTitle, app }`, at most 4,000 characters read from a page | `{ url }` | the rest of the page; not offered in a private tab, and refused there | `integrations.test.ts`, `integrations.private.test.ts`, `ui/PageContextMenu.declutter.test.tsx` |
 | Any app but the Browser's pages, selected words: the shell's selection card, `ui/shell/src/state/lassoActions.ts` `send-to` | "Send to…" beside a selection (it can be turned off in Settings with the card's other shortcuts) | the Agent (an answer), Notes, the Reader and the Editor answer `selection.words` with what their own row would send (`text`, `title`, `back`; `answerSelection`), and the card adds `url?` and `app`; for any other app `share.text` `{ text, title?, sourceTitle?, url?, app }`, the words the app reported | the app's own, checked (`parseSelectionWords`); none for the others | a password field's or a private tab's selection is never reported; nothing is asked of the app before the press | `ui/shell/src/state/lasso.test.ts`, `sdk/js/test/selection-words.test.ts`, each app's `sendTo` test |
+
+### Pictures
+
+A picture goes as `share.file` `{ name, mime, base64, title, url?, back? }`, built and read by `@mini/sdk/picture`. What travels is a
+small copy drawn on this device (at most 1280 pixels a side and 600,000 characters of base64, a PNG, JPEG or WebP), never the file: where a
+photo was taken and the camera's details stay behind, the app that takes it needs no permission to read files, and the picture itself is
+reached by the way back, which the app that has it opens under its own permissions. The chooser shows the copy, its title and, for a page,
+the site. The receiver checks it (`readSentPicture`), draws its own copy again and keeps only that (at most 720 pixels a side and 24,000
+characters, `PICTURE_KEPT`). The shell drops the intent from the pane once the view has it (`agentHandoff.ts`), so no picture stays in a saved layout.
+
+| Exit (file) | Entry point | `url` or `back` | Left out | Tests |
+|---|---|---|---|---|
+| Files: `apps/files/src/App.tsx` `sendPicture` | the open picture's More, "Send to…" | `back { path }` | where the file is on the computer, its size and dates, its camera details | `file-ops.ui.test.tsx`, `sdk/js/test/picture.test.ts` |
+| Browser: `apps/browser/src/pageImage.ts` `sendPageImage` | right-click on a picture, "Send image to…" (under "More…" when words are selected too) | `url`, the page through `sourceUrl`, and `back { url }` | the picture's own address; not offered in a private or an agent's tab, and refused there | `pageImage.test.ts`, `PageContextMenu.image.test.tsx` |
+| Reader: `apps/reader/src/App.tsx` `sendPage` | More, More…, "Send page as a picture…" | `back { path, page }`; none for a PDF picked from the computer | the other pages, review comments | `sdk/js/test/picture.test.ts` |
+
+| Arrival (file) | What it becomes | Where it came from | Tests |
+|---|---|---|---|
+| Canvas, "Put on a board": `apps/canvas/src/pictures.ts`, `sentBoard.ts` `readSentPictureBoard` | one shape, a rectangle with `picture` `{ src, w, h, tone? }` and its caption as the text, one step of Undo; an older Canvas keeps the field and draws the box with the caption. On a team's board it waits for "Put on this board" | the shape's `source`: a page, a PDF's page, or `{ kind: "file", path }`. On a board other people can open only a page's address goes on the shape; the rest stays on this device | `apps/canvas/test/pictures.test.ts` |
+| Creative, "Add to a Creative session": `apps/creative/src/arrivals.ts` `pictureArrival`, `AddToSession.tsx` | a card with the picture in the session the person chooses; its words can be changed first, and nothing is added before Add or Start session | the card's `source`, as for any card ([Into a session](#into-a-session)): in a session other people can open only a page's address is on the card, and a file or a PDF stays on this device | `apps/creative/test/pictureIn.test.ts` |
+
+Pictures pasted or dropped on a board become the same shapes (`useBoardClipboard.ts`, `useBoardDrops.tsx`), with no source.
 
 ### What the Reader sends out
 
@@ -349,6 +371,20 @@ is `{ view, params }`, the view params that open the thing again in the sending 
 | `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line, "Task in To do", with the due date and project when it has them, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
 | `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
 
+**From one board to another:** "Copy to another board…" in an open task's More (`apps/teamboard/src/copyTo.ts` pure, `useCopyTo.ts`, `CopyDialog.tsx`)
+makes the task on another board through the portal, as the person. Nothing is sent before Copy, and the dialog shows what goes and who will see it.
+
+| Question | Answer |
+|---|---|
+| Which boards are offered | From `GET /me` of the account: the boards (a workspace's own, and its projects') where the person's role lets them add. A team's task: only boards of the same account and organisation, as `places.take` has it for words (CONTRACT § 5). A personal task: the boards of every organisation the person is in, the accounts coming from `storage.person` `contexts`. The rule is asked again on the press (`mayCopy`) |
+| Not offered | A personal board, for a team's task: it is kept in a workspace of its own that no other can write, and nothing of an organisation's goes into the store that follows the person. While Mini is locked or presenting there is no row, and an open dialog closes |
+| What goes, exactly | `title`, and `notes`, the steps in them (with their ticks) and `due`, each as ticked; a date that has passed starts unticked. `fields` only for what the other board requires, filled in by the person there |
+| What stays | who has it, the column, comments, labels, milestone, fields, risk, approvals, waits, links, history. The dialog names those the task has |
+| How the two know each other | Links only this person sees (`privateWork.ts`, app `dev.mini.teamboard`, `params` exactly `{ task, account, org, workspace, project? }`): "Copied to Website: …" on the first, and "Copied from Launch: …" on the copy when both boards are in one workspace, whose storage holds them. Never in the room or a request, so teammates are not told of a board they may not be able to open. A link cannot name a personal board, and no other app can send one (`mayLink`) |
+| Two presses, no answer | One copy. A press that got no answer is remembered while the window is open, and the next one reads the board for the copy before it sends again |
+
+Tests: `apps/teamboard/test/copyTo.test.ts`, `copyTo.ui.test.tsx`.
+
 **Into Board** (`share.text` "Add as tasks", `share.url` "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens a form over the
 board, filled in, and makes nothing until the person presses the button that adds. Only `text`, `title`, `url`, `excerpt` and `back` are read, cut to
 the board's limits, and shown as text; a page has to be http or https, loses a name or password in its address, and goes by its site when it has no title.
@@ -374,6 +410,11 @@ file, keep their lines in a code block (`readable`).
 - A capture that was saved or cancelled is remembered by pane and a digest (`panes:over`, `apps/notes/src/dealtWith.ts`), so a restored layout says that
   it is in Notes already instead of offering it as new. The same keeps a new note, a question or a title to type from being repeated.
 
+**Where it went** (Labs, `labs.wentto`): under an open note, in an open task and under a check-in, one quiet line says where the person sent it, "Went to
+Schedule", with Open; several places are behind "Show". It is the kit's `WentTo` with `useWentTo` (`ui/kit/src/parts/wentTo.tsx`) over `mini.links.of`, asked
+with the same `back` the app sends: when the item opens, when the person comes back to the window and right after a send. Check-ins asks for the newest six
+and the one that was opened, since Mini answers a pane at most five times a second. Nothing is kept by the apps.
+
 **From Board back to Notes:** the line under a note that says which tasks it is on (`apps/notes/src/ui/OnTasks.tsx`, "5 tasks on the Board, 2 done")
 counts the tasks it was added to, the ones its own sheet made (Notes names their ids, `board:<note id>`, in `teamboard.work.tasks.v1`'s `tasks`) and, on
 a personal board, the ones made of it through "Send to…", which Board finds in `teamboard.from`. A to-do of the note whose task is finished can be ticked
@@ -389,6 +430,11 @@ team's board only a person there finishes a task, so the task is opened. Tests: 
 
 **Check-ins** (`apps/checkin/src/EntryMore.tsx`, a past check-in's More, "Send to…"): `share.text` with the check-in as it reads, its author and day as
 the title, and `back: { view: "main", params: { update } }`, which opens it again. Replies, who read it and every other id stay.
+
+**Into Files** (`share.text` "Share with your team", `apps/files/src/shelf/sent.ts` `readWords`, Labs' Shared files): opens the share dialog with the
+words as a Markdown file, and shares nothing until the person presses **Share file**. Only `text`, `title` and `back` are read; the words stay whole and are
+shown as text. Which app they came from stays on this device. With the switch off, in a personal workspace, or for someone who may only look, it says why
+and offers to save the words as a file. See [Shared files](shared-files.md), "Words from other apps".
 
 ### Send a contacts file
 
@@ -655,13 +701,16 @@ and offers no action for it, which the agent could then use too. A row also carr
 what it decided, and the detail beside the list shows it. Private rows are left out, and nothing is found while Mini is locked.
 A phrase about when ("sessions from yesterday", `state/byTime.ts`) finds them among the same rows.
 
+The pages a workspace shares in the Browser come from its read-only `browser.team.pages.v1` (`teamPageHits.ts`), which answers from the
+copy of the team's list on this device. Teammates wrote those words, so only http(s) addresses become rows. They open like a bookmark.
+
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
 (`ui/shell/src/frame/palette/hitActions.ts` is the table, `hitRun.ts` runs it as the person, on their press only). Most rows
 stay in the thing's own app or on the clipboard. Two hand it to another app:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
-| `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
+| `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark, a page the team shares or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
 | `fileActions.ts` `terminal`, "Open in Terminal here" on a file or folder | `open.terminal` with `{ cwd }`: the folder's path in the workspace and no command | Terminal | what Files hides or blocks (dot names, keys, credentials) is never listed in the launcher (`pathWalk.ts`), so it has no such row | `palette.pathWalk.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
@@ -711,6 +760,7 @@ address or reference, workspace) or holds the words, never what is in the thing;
 |---|---|---|---|---|
 | open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
 | bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab; this action never names one, and a bookmark it does not name is refused | the same |
+| team page | `browser.team.pages.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a page taken off the team's list meanwhile is refused; who shared it and why stay | the same |
 | history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
 | note | `notes.get.v1` | `share.text` `{ title?, text, back }`, as Notes; `back` is its id, so the app it went to can open it again | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
 | file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
@@ -1147,6 +1197,14 @@ link that was sent (`thingIn`), so one that could not open is not offered. Nothi
 
 Not asked: Reader (its list answers Reader and the person alone) and Creative (it has no action that lists sessions). A session still
 goes on a task from Creative.
+
+**What the Agent is told of it.** "Run with Agent" (`apps/teamboard/src/handoff.ts` `agentHandoff`) opens a new chat with a prompt that
+waits for the person to read and send it. When something is linked to the task, the prompt has a short "Linked to this task" list
+(`apps/teamboard/src/linkedPrompt.ts`), at most 12 with the rest counted.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/linkedPrompt.ts` `linkedLines` | "Run with Agent" on a card and on the task | each link's title, its app's name, and its address in the form that app's own read action takes (`notes.get.v1 { id }`, `files.read.v1 { path }`, a page's URL). Canvas, Creative and apps Board does not know have none, so only where it opens | the message box of the person's own new chat, unsent (`send: false`) | what is in the thing, and words picked on a page. The Agent gets no new action or permission: it reads with what it has. A link "Only you" see is there because the person hands it over, and marked as not for the team; `buildTaskPrompt` leaves it out unless `ownChat` says so. A bot's task (`agent.bot.work.v1`) and "Plan with Agent" for an assigned task carry no links. Titles are quoted as data, and an address over 600 characters is not given | `apps/teamboard/test/linked-prompt.test.ts`, `link-find.ui.test.tsx` |
 
 ## Closing the day
 

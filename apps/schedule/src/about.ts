@@ -7,7 +7,7 @@
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
 import { NOTES_APP } from "./meetingNotes";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
+import { DAY_MINUTES, KIND_ICON, KIND_LABEL, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const ABOUT_LIST_ACTION = "schedule.about.list.v1";
@@ -138,6 +138,11 @@ export function thingsOf(e: Pick<ScheduleEvent, "about">): Thing[] {
 }
 /** The to-dos in Notes an event is for. */
 export const todosOf = (e: Pick<ScheduleEvent, "about">): Thing[] => thingsOf(e).filter((t) => t.app === NOTES_APP);
+
+/** The icon of an event: the app its task or to-do lives in, before the kind it was stored as. Time for a phone call is no build session. */
+export const iconFor = (e: Pick<ScheduleEvent, "about" | "kind">): string => { const app = thingsOf(e)[0]?.app; return app === NOTES_APP ? "note" : app === BOARD_APP ? "kanban" : KIND_ICON[e.kind]; };
+/** The same in words. */
+export const kindSaid = (e: Pick<ScheduleEvent, "about" | "kind">): string => { const app = thingsOf(e)[0]?.app; return app === NOTES_APP ? "Time for a to-do" : app === BOARD_APP ? "Time for a task" : KIND_LABEL[e.kind]; };
 
 /** Whether a value can name a Board task: what `about` can hold. */
 export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });

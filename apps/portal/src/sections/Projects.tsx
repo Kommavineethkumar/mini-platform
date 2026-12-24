@@ -23,7 +23,7 @@ import { WriteUpProjects } from "./WriteUp";
 import { toWrite } from "../portfolioDigest";
 import { placesToStart } from "../projectLike";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
-import { Panel, Rows } from "../moves";
+import { Panel, Rows, List } from "../moves";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
@@ -151,7 +151,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       {/* The tasks can still name a board the tree leaves out. */}
       {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
 
-      <div class="portal-stats" aria-live="polite">
+      <div class="portal-stats" aria-live="polite" aria-atomic="true">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
         {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
@@ -180,7 +180,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <Panel shows={view}>
       {!inCards && lost.length > 0 && (
-        <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
+        <List class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></List>
       )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
         <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one, then add the people who work on it." : s.isAdmin ? "A project lives in a workspace, so make that first." : "You have not been added to a project. A workspace admin can add you."}
@@ -196,7 +196,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
             {live.map(card)}
           </Rows>}
           {archived.length > 0 && <Fold id="projects-archived" title="Archived projects" sub={String(archived.length)} autoOpen={typed.trim() !== "" && live.length === 0}>
-            <ul class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</ul>
+            <List class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</List>
           </Fold>}
         </>
       )}
