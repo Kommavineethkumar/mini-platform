@@ -92,7 +92,7 @@ export function greeting(now = new Date()): string {
 
 export function firstName(name: string | undefined, email?: string): string {
   const n = (name ?? "").trim();
-  if (n) return n.split(/\s+/)[0]!;
+  if (n) return n.split(/\s+/)[0];
   return (email ?? "").split("@")[0] ?? "";
 }
 
@@ -109,7 +109,7 @@ export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number
   const today = Math.floor(now / dayMs);
   const put = (dayIndex: number, n: number) => {
     const i = total - 1 - (today - dayIndex);
-    if (i >= 0 && i < total) out[i]! += n;
+    if (i >= 0 && i < total) out[i] += n;
   };
   if (Array.isArray(raw)) {
     if (raw.every((x) => typeof x === "number")) {
@@ -140,7 +140,7 @@ export function hourlyBuckets(times: number[], now = Date.now()): number[] {
   const end = Math.floor(now / hour);
   for (const t of times) {
     const i = 23 - (end - Math.floor(t / hour));
-    if (i >= 0 && i < 24) out[i]!++;
+    if (i >= 0 && i < 24) out[i]++;
   }
   return out;
 }

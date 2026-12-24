@@ -78,7 +78,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1);
     expect(sidebarCalls()[0]).toMatchObject({ op: "set" });
-    expect(sidebarCalls()[0]!.args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
+    expect(sidebarCalls()[0].args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
 
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1); // nothing changed
@@ -87,7 +87,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await B.publishNow();
     const rest = sidebarCalls().slice(1);
     expect(rest.map((c) => c.op)).toEqual(["set"]);
-    expect(rest[0]!.args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
+    expect(rest[0].args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
   });
 
   it("closes a middle tab in one frame, preserving the order of surviving tabs", async () => {
@@ -112,7 +112,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     T.setThumb("a", "data:image/jpeg;base64,/9j/xx");
     await S.dispatch({ type: "activate", id: "b", now: Date.now() });
     await B.publishNow();
-    const entries = sidebarCalls()[0]!.args.entries as any[];
+    const entries = sidebarCalls()[0].args.entries as any[];
     const b = entries.find((e) => e.id === "b"), a = entries.find((e) => e.id === "a");
     expect(b).toMatchObject({ icon: "data:image/png;base64,AAAA", state: { active: true, loading: true, audible: true } });
     expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
@@ -231,7 +231,7 @@ describe("answering the sidebar", () => {
 
   it("close removes the tab and its page", async () => {
     await open("a"); await open("b");
-    await P.ensurePage(S.tabs.value.tabs[0]!);
+    await P.ensurePage(S.tabs.value.tabs[0]);
     // The tab is kept in recently closed tabs, so the answer names the Undo the shell may offer (flow TAB-03).
     expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true, undo: "undoClose" });
     expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["b"]);
@@ -391,7 +391,7 @@ describe("answering the sidebar", () => {
     await cmd("sidebar.move", { id: "b", groupId: null });
     expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBeNull();
     await cmd("sidebar.move", { id: "b", order: 0 });
-    expect(S.tabs.value.tabs[0]!.id).toBe("b");
+    expect(S.tabs.value.tabs[0].id).toBe("b");
   });
 
   it("actions: pin, new group, duplicate, copy link, sleep", async () => {
@@ -400,7 +400,7 @@ describe("answering the sidebar", () => {
     expect(S.tabs.value.tabs.find((t) => t.id === "a")!.pinned).toBe(true);
     await cmd("sidebar.action", { id: "b", action: "group:new" });
     expect(S.tabs.value.groups).toHaveLength(1);
-    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0]!.id);
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0].id);
     await cmd("sidebar.action", { id: "a", action: "duplicate" });
     expect(S.tabs.value.tabs.filter((t) => t.url === "https://a.example/")).toHaveLength(2);
   });

@@ -1,6 +1,7 @@
 // A main or runtime window: the frame, what sits over it, and the wiring only such a window needs. The entry (main.tsx,
 // App.tsx) loads this module on demand (windowModule.ts), so the palette, menu bar popover and notch island windows, which
 // draw none of it, do not download or evaluate the frame.
+import * as MINI from "@mini/types/appIds";
 import { useEffect } from "preact/hooks";
 import { Frame, Gate, hasOnboardingPage } from "./Frame";
 import { lazyComponent } from "./lazy";
@@ -62,7 +63,7 @@ export function WindowApp() {
     return whenIdle(wireSuggestions);
   }, []);
   if (isStandaloneWindow) return <><StandaloneWindow /><IntentChooser /><TakeDialog /></>;
-  if (popMode?.appId === "dev.mini.browser" && popMode.viewId === PIECES_VIEW) return <PieceWindow />;
+  if (popMode?.appId === MINI.browser && popMode.viewId === PIECES_VIEW) return <PieceWindow />;
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><TakeDialog /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
   return <><Frame /><IntentChooser /><TakeDialog /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;

@@ -231,6 +231,9 @@ describe("the list", () => {
     await type("Search your things", "tv");
     expect(rows("Sold or gone")).toHaveLength(1);
     await type("Search your things", "piano");
+    await press("Add “piano”");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("piano");
+    await press("Cancel");
     await press("Show all things");
     expect(rows()).toHaveLength(7);
     await press("Lent out");

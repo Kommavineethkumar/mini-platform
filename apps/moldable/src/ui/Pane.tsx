@@ -83,7 +83,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     if (to === undefined) return;
     e.preventDefault();
     const next = (to + views.length) % views.length;
-    const view = views[next]!;
+    const view = views[next];
     select(view);
     // The tab may only be drawn after this render (it was under "More views"), so focus it by id once it is.
     requestAnimationFrame(() => document.getElementById(tabId(view))?.focus());

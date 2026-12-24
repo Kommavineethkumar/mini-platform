@@ -80,6 +80,22 @@ export function useAppDates(place: unknown): AppDates {
       .then((was) => { if (alive && pickedRef.current === null) { pickedRef.current = was; setPicked(was); } });
     return () => { alive = false; };
   }, [on]);
+  // Picked from elsewhere in Mini (schedule.dates.from.v1) while this is open: read again, and asked at once.
+  useEffect(() => {
+    if (!on) return;
+    try {
+      return mini.on("storage.changed", (e) => {
+        if ((e as { key?: unknown } | null)?.key !== PICKED_KEY) return;
+        void mini.cap<{ value?: unknown }>("storage.kv", "get", { key: PICKED_KEY }).then((r) => {
+          const now = parsePicked(r?.value);
+          if (pickedRef.current === null || JSON.stringify(now) === JSON.stringify(pickedRef.current)) return;
+          pickedRef.current = now;
+          setPicked(now);
+          ask.current();
+        }, () => { /* the next look finds it */ });
+      });
+    } catch { return undefined; /* not hosted */ }
+  }, [on]);
   const loaded = picked !== null;
   useEffect(() => {
     if (!on || !loaded) return;

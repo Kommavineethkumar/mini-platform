@@ -1,5 +1,6 @@
 // The dot on a setting that is not how Mini came, and Put back in its "?" (SettingsUi `ChangedRows`). It reads and writes through
 // changedModel.ts, as Changed from default does, so only a setting whose default that list knows is marked.
+import * as MINI from "@mini/types/appIds";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { eventTaps } from "../../state/store";
@@ -28,7 +29,7 @@ export function RowChanges({ section, toast, children }: { section: string; toas
       if (ev.type === "app.settings") {
         if (section !== "tabs" && section !== "voice") return;
         const appId = typeof ev.appId === "string" ? ev.appId : "";
-        if (appId && ((section === "tabs" && appId !== "dev.mini.browser") || (section === "voice" && appId !== "dev.mini.voice"))) return;
+        if (appId && ((section === "tabs" && appId !== MINI.browser) || (section === "voice" && appId !== MINI.voice))) return;
         void read.current();
       }
     };
