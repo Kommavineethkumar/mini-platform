@@ -205,7 +205,9 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task
 
 ### What comes first in the inbox
 
-Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
+Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). A question to the reader waits on them too (`isQuestion` in `state/inboxAnswerLogic.ts`: what somebody wrote to them has a sentence that ends in a question mark), and its row says "Ana asked you in". **New** holds the rest: other mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back; a mute does keep back a question.
+
+A mention, a question included, is answered by writing where it was asked: a comment on the task or a message in the conversation marks it read, also when it was not written from the inbox. Work that was given still waits for its own answer.
 
 A task in "Waiting on you" says its date first in its last line, and what is due today or late is at the top, the longest past first. The rest stays newest first.
 
@@ -213,7 +215,7 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 
 **What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done, and the second also once the reader says that they still have it.
 
-**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
+**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
 
 ### Waiting on others
 
