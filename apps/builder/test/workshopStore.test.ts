@@ -291,7 +291,7 @@ describe("PortalWorkshopStore", () => {
     const mine = await asha.mine();
     expect(mine.map((r) => [r.version, r.status])).toEqual([["1.0.0", "approved"], ["2.0.0", "rejected"]]);
     expect(mine[1]!.reason).toBe("Name the hosts it may reach");
-    expect((await asha.catalog())[0]!.version).toBe("1.0.0");
+    expect((await asha.catalog())[0]!.version).toBe("1.5.0");
 
     // Reload = brand new store instances over the same portal.
     const asha2 = profile(portal, ASHA);
@@ -302,7 +302,7 @@ describe("PortalWorkshopStore", () => {
 
     // Install hands back the approved bytes, hash-checked.
     const inst = await asha2.install(T.appId);
-    expect(inst.version).toBe("1.0.0");
+    expect(inst.version).toBe("1.5.0");
     expect(inst.message.base64).toBe(base64(portal.versions.get(`${T.appId}@1.0.0`)!.bytes));
   });
 

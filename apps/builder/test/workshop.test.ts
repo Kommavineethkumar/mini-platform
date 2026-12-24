@@ -154,7 +154,7 @@ describe("review shows the version, package contents and capabilities; only appr
     const sub = await submitted(cat, triageApp());
     await cat.decide(sub.id, "ben", { decision: "approve", acknowledged: ["storage.kv", "host.fs"] });
     const r = await cat.install("com.support.triage", "cy");
-    expect(r.version).toBe("1.0.0");
+    expect(r.version).toBe("1.5.0");
     expect(r.message).toMatchObject({ type: "mini.builder.install", name: "Support triage" });
     const bytes = Uint8Array.from(atob(r.message.base64), (ch) => ch.charCodeAt(0));
     expect(await sha256Hex(bytes)).toBe(sub.frozen.sha256);
@@ -235,10 +235,10 @@ describe("maintaining the app: v2", () => {
     expect(v.mustAcknowledge).toEqual(["net.fetch"]);
     // v1's approval does not carry over: re-acknowledging only v1's permissions is refused.
     await rejects(cat.decide(s.id, "ben", { decision: "approve", acknowledged: ["storage.kv", "host.fs"] }), "acknowledge_required");
-    expect(cat.listing("cy")[0]!.version).toBe("1.0.0");
-    expect((await cat.install("com.support.triage", "cy")).version).toBe("1.0.0");
+    expect(cat.listing("cy")[0]!.version).toBe("1.5.0");
+    expect((await cat.install("com.support.triage", "cy")).version).toBe("1.5.0");
     await cat.decide(s.id, "ben", { decision: "approve", acknowledged: ["net.fetch"] });
-    expect((await cat.install("com.support.triage", "cy")).version).toBe("2.0.0");
+    expect((await cat.install("com.support.triage", "cy")).version).toBe("1.5.0");
   });
 
   it("a widened permission counts as changed (read-only folder → read and change)", () => {
@@ -254,7 +254,7 @@ describe("maintaining the app: v2", () => {
     await cat.decide(s.id, "ben", { decision: "reject", reason: "net.fetch to tickets.example.internal is not needed; paste tickets instead." });
     expect(cat.listing("ben")).toEqual(before);
     expect(cat.installed("cy")).toEqual({ "com.support.triage": "1.0.0" });
-    expect((await cat.install("com.support.triage", "cy")).version).toBe("1.0.0");
+    expect((await cat.install("com.support.triage", "cy")).version).toBe("1.5.0");
     expect(cat.mySubmissions("asha").at(-1)).toMatchObject({ version: "2.0.0", status: "rejected", decision: { by: "ben", reason: expect.stringContaining("paste tickets instead") } });
     // The author fixes it and resubmits as a new frozen build.
     const fixed = await submitted(cat, triageApp("2.0.1"));

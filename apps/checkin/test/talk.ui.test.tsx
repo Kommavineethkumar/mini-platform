@@ -1,39 +1,21 @@
 // @vitest-environment happy-dom
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { TalkEntry, TalkValue } from "../src/replies";
+import type { TalkValue } from "../src/replies";
 import { body, type cap, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, send, settle, SHARED, state } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
+import { joinRooms, makeRoom as makeSharedRoom } from "./roomHarness";
 
 const NOW = local(2026, 12, 10, 16), HOUR = 3_600_000;
 const people = [{ id: "u1", name: "Asha Rao", role: "member" }, { id: "me1", name: "Me", role: "owner" }];
 const one = body("- Demo", "", "- Waiting on API keys"), two = body("- Plan", "", "- Legal review\n- Budget");
 const list = [post("2", NOW - HOUR, one, { id: "u1", name: "Asha" }, "at_risk"), post("1", NOW - 48 * HOUR, two, { id: "me1", name: "Me" }, "at_risk")];
 
-/** A room as the page sees it: entries, who is asking, and a next write that can be made to fail. */
+/** The project's room of replies, with one line to put somebody's reply in it. */
 function makeRoom(o: { viewer?: boolean; label?: string } = {}) {
-  const entries = new Map<string, TalkEntry>(), on = new Map<string, Set<(e: unknown) => void>>();
-  const say = (type: string, e: unknown) => { for (const cb of [...(on.get(type) ?? [])]) cb(e); };
-  const can = { canRead: true, canWrite: !o.viewer, canArrange: !o.viewer, isPersonal: false };
-  const scope = { kind: "project", key: "j:acct/org1/portal/ws1/p1", account: "acct", orgId: "org1", workspaceId: "portal/ws1", projectId: "p1", label: { workspace: "W", project: o.label ?? "Launch" }, role: o.viewer ? "viewer" : "member", capabilities: can, self: { id: "me1", name: "Me" } };
-  let seq = 0;
-  const room = {
-    name: "replies", scope, capabilities: can, readOnly: !!o.viewer, status: "live", fail: null as Error | null, closed: 0,
-    get: (id: string) => entries.get(id), entries: () => [...entries.values()], arrangement: () => ({}), presence: () => [],
-    update: vi.fn(async (id: string, value: TalkValue, w?: { ifSeq?: number }) => {
-      if (room.fail) throw room.fail;
-      if (w?.ifSeq !== undefined && (entries.get(id)?.seq ?? 0) !== w.ifSeq) throw Object.assign(new Error("Changed"), { collabCode: "collab_conflict" });
-      return room.put(id, value, "me1", Date.now());
-    }),
-    remove: vi.fn(async (id: string) => { if (room.fail) throw room.fail; entries.delete(id); say("change", {}); }),
-    batch: vi.fn(async (ops: { id: string }[]) => { for (const x of ops) entries.delete(x.id); say("change", {}); }),
-    subscribe: (type: string, cb: (e: unknown) => void) => { const all = on.get(type) ?? new Set(); on.set(type, all.add(cb)); return () => { all.delete(cb); }; },
-    discardUnsent: async () => {}, close: () => { room.closed++; }, say,
-    put: (id: string, value: TalkValue, by: string, at: number) => { const e = { id, value, by, at, seq: ++seq }; entries.set(id, e); say("change", {}); return e; },
-    says: (id: string, checkin: string, text: string, by = "u1", at = NOW - HOUR / 2, name = "Kept name") => room.put(`r:${id}`, { kind: "reply", on: checkin, text, name }, by, at),
-  };
-  return room;
+  const room = makeSharedRoom<TalkValue>("replies", o);
+  return Object.assign(room, { says: (id: string, checkin: string, text: string, by = "u1", at = NOW - HOUR / 2, name = "Kept name") => room.put(`r:${id}`, { kind: "reply", on: checkin, text, name }, by, at) });
 }
 type Fake = ReturnType<typeof makeRoom>;
 let room: Fake, opens = 0;
@@ -43,7 +25,7 @@ const mini = fake as unknown as Record<string, unknown>, was = { cap: fake.cap, 
 let offered = true;
 const join = (r: Fake) => {
   room = r; opens = 0;
-  mini.collab = { scope: () => state.context === SHARED ? r.scope : { kind: "personal", key: "p:one", workspaceId: "local:one" }, onScope: () => () => {}, room: async () => { opens++; return r; } };
+  joinRooms([r], () => { opens++; });
 };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
