@@ -26,7 +26,7 @@ impl ActionGateway for Only {
     }
 }
 
-const ALL: [&str; 7] = ["platform.team.recap.v1", "platform.team.people.v1", "platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.item.handover.v1", "platform.team.search.v1", "platform.team.discussion.decide.v1"];
+const ALL: [&str; 8] = ["platform.team.recap.v1", "platform.team.people.v1", "platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.item.handover.v1", "platform.team.search.v1", "platform.team.discussion.decide.v1", "platform.team.status.set.v1"];
 
 async fn rpc(s: &McpServer, method: &str, params: Value) -> Value {
     let actor = Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() };
@@ -46,7 +46,7 @@ async fn text(s: &McpServer, name: &str, arguments: Value) -> String {
 async fn offers_only_what_the_agent_may_do() {
     let s = McpServer::new(Arc::new(Only(ALL.to_vec())));
     assert_eq!(rpc(&s, "initialize", json!({})).await["result"]["capabilities"]["prompts"], json!({}));
-    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "with_teammate", "my_update", "hand_over"]);
+    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "with_teammate", "my_update", "hand_over", "set_status"]);
     let r = rpc(&s, "prompts/list", json!({})).await;
     assert_eq!(r["result"]["prompts"][5]["arguments"][0], json!({"name": "person", "title": "Who", "description": "A teammate's name or email address.", "required": true}));
     assert_eq!(r["result"]["prompts"][7]["arguments"][0]["required"], true);
@@ -69,8 +69,8 @@ async fn names_the_tools_as_the_agent_calls_them_and_never_calls_one() {
     let t = text(&compact, "who_is_here", json!({})).await;
     assert!(t.contains("Call mini_call with action platform.team.people.v1."), "{t}");
     for name in names(&full).await {
-        let t = text(&full, &name, json!({"item": "Launch board", "to": "Ben", "person": "Ben", "about": "launch"})).await;
-        assert!(!t.contains("{about}") && !t.contains("{person}") && !t.contains("{0}") && !t.contains("{1}") && !t.contains("{since}") && !t.contains("{note}") && !t.contains("{decision}") && !t.contains("{item}"), "{t}");
+        let t = text(&full, &name, json!({"item": "Launch board", "to": "Ben", "person": "Ben", "about": "launch", "decision": "Friday", "say": "Out today"})).await;
+        assert!(!t.contains("{about}") && !t.contains("{person}") && !t.contains("{0}") && !t.contains("{1}") && !t.contains("{since}") && !t.contains("{note}") && !t.contains("{decision}") && !t.contains("{item}") && !t.contains("{say}") && !t.contains("{until}"), "{t}");
     }
 }
 

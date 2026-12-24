@@ -1,5 +1,6 @@
-// An import on the personal board: the tasks and the record of them are written together, in one change of the board's one value,
+// An import on the personal board: the tasks and the record of them are written together, in one change of the board,
 // so an import is there in full or not at all. Taking it back removes the tasks nobody touched since. Pure on the board's state.
+import { BOARD_ROOM, bytesOf } from "./boardParts";
 import { type NewCard, type Plan, planOf, type TakenBack } from "./bringPlan";
 import type { Left } from "./bringBasket";
 import { bare } from "./core";
@@ -9,22 +10,10 @@ import { type PersonalImport, type PersonalState, makeTask, taskId } from "./per
 export const IMPORT_WRITER = "external:Imported file";
 /** The same on a shared board: the portal is told that Board made it and not the person's own hand. */
 export const IMPORT_VIA = "dev.mini.teamboard";
-/** A value in storage holds 1 MB, and the whole board is one. An import leaves room to go on working. */
-export const BOARD_BYTES = 900_000;
-export const BOARD_TASKS = 2_000;
+/** What an import may fill a board up to (boardParts.ts): it leaves room to go on working. */
+export const BOARD_BYTES = BOARD_ROOM - 200_000;
+export const BOARD_TASKS = 4_000;
 const IMPORTS_KEPT = 10;
-
-/** Bytes of a text in UTF-8, counted without an encoder: the worker has none. */
-export function bytesOf(text: string): number {
-  let n = text.length;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c < 0x80) continue;
-    // A pair of halves is two units and four bytes.
-    n += c < 0x800 || (c >= 0xd800 && c <= 0xdfff) ? 1 : 2;
-  }
-  return n;
-}
 
 /** What is on the board of a file already: tasks an earlier import made, and for Board's own file the very tasks it was made of. */
 export function knownOn(tasks: readonly { id: string; brought?: { key: string } }[]): (card: Pick<NewCard, "key">) => boolean {

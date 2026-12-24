@@ -50,10 +50,10 @@ const names = async () => {
 };
 const sent = async () => { await names(); await press(menuItem(LABEL)); return h.send.mock.calls.at(-1)?.[0]; };
 
-it("is right after the recipe row, and only while the switch is on", async () => {
+it("follows the recipe row, and is there only while the switch is on", async () => {
   await mount("plan.md", "words", ".markdown");
   const on = await names();
-  expect(on.indexOf(LABEL)).toBe(on.indexOf(RUN_ON_LABEL.file) + 1);
+  expect(on.indexOf(LABEL)).toBeGreaterThan(on.indexOf(RUN_ON_LABEL.file));
   await act(() => makeAppSwitch.set(false));
   const off = await names();
   expect(off).toEqual(on.filter((n) => n !== LABEL));

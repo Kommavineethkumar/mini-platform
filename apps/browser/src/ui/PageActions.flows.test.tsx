@@ -165,9 +165,11 @@ it("offers the two copies that keep the source with a selection only, and with R
     act(() => { render(null, root); render(h(PageActions, { tabId: "a", onDone: vi.fn() }), root); });
     expect(labels()).toContain("Save page to Notes");
     expect(labels()).not.toContain("Copy with source");
+    expect(root.querySelector(".sec-title")).toBeNull();
     document.getSelection()?.selectAllChildren(reader.querySelector("p") as Element);
     act(() => { render(null, root); render(h(PageActions, { tabId: "a", onDone: vi.fn() }), root); });
     expect(labels()).toContain("Copy with source");
+    expect(root.querySelector(".sec-title")?.textContent).toBe("Text you selected");
   } finally { reader.remove(); document.getSelection()?.removeAllRanges(); }
 });
 

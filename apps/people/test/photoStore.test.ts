@@ -186,6 +186,8 @@ describe("photos nobody needs any more", () => {
 
   it("are looked for in the cards only when there is one", async () => {
     const h = keeping(Array.from({ length: 1200 }, (_, i) => contact(id(i), `P${i}`)));
+    // Whom the widget reads is known already (glance.ts): the first change after a long list came to be reads the cards for that, once.
+    h.store.set("glance", { starred: [], lately: [] });
     for (let i = 0; i < 11; i++) { tick(); await h.run("people.save.v1", { contact: { ...draft(`Q${i}`), id: id(5) } }); }
     expect(h.host.calls.filter((c) => c.op === "getMany" && (c.args as { keys: string[] }).keys.length > 100)).toEqual([]);
   });
