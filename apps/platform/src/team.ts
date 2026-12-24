@@ -98,6 +98,8 @@ export const orgPath = (at: Place, rest: string): string => `orgs/${enc(at.org)}
 export const roomPath = (at: Place, room: CoreRoom): string => orgPath(at, `collab/${at.kind}/${enc(at.id)}/${CORE_APP}/${room}`);
 export const readRoom = async (ctx: WorkerCtx, at: Place, room: CoreRoom): Promise<CoreDoc> => parseCoreDoc(await portal(ctx, "GET", roomPath(at, room)));
 
+/** The app a task opens in; its key there is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`). */
+export const BOARD = "dev.mini.teamboard";
 /** The link that opens an item in Mini, for an answer to point to it. It names the item by its key and never by its title. */
 export function linkTo(at: Place, e: { app: string; key: string; view?: string }): { link?: string } {
   const link = itemLink({ app: e.app, key: e.key, ...(e.view ? { view: e.view } : {}), workspace: at.workspace, ...(at.kind === "project" ? { project: at.id } : {}) });
@@ -126,6 +128,21 @@ export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Prom
 /** The person a question is about: a teammate, or "me" for the one the agent works for. Null when it is about everyone. */
 export const askedPerson = async (ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor | null> =>
   who === undefined ? null : typeof who === "string" && who.trim().toLowerCase() === "me" ? at.me : personNamed(ctx, at, who);
+
+/** The most people a question is narrowed to: a meeting of more is not between them and the person any more. */
+export const PEOPLE_MAX = 12;
+/** The teammates several names mean, as an event names whoever is on it. A guest is not in the team, and two can have one name: those are told, and the others still found. */
+export async function peopleNamed(ctx: WorkerCtx, at: Place, who: unknown): Promise<{ people: Actor[]; notHere: string[]; unsure: string[] }> {
+  if (!Array.isArray(who) || !who.length || who.length > PEOPLE_MAX || !who.every((n) => typeof n === "string" && n.trim() && n.trim().length <= 200)) throw coded("invalid_input", `people must be 1 to ${PEOPLE_MAX} teammates' names or email addresses.`);
+  const people = new Map<string, Actor>(), notHere: string[] = [], unsure: string[] = [];
+  const found = await Promise.all([...new Set(who.map((n: string) => n.trim()))].map((n) => askedPerson(ctx, at, n).catch((e: Failed) => {
+    if (e.code !== "not_found" && e.code !== "invalid_input") throw e;
+    if (e.code === "not_found") notHere.push(n); else unsure.push(e.message);
+    return null;
+  })));
+  for (const p of found) if (p && p.id !== at.me.id) people.set(p.id, p);
+  return { people: [...people.values()], notHere, unsure };
+}
 
 export const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
 

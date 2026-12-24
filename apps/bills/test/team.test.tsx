@@ -275,6 +275,51 @@ describe("when the price changes", () => {
   });
 });
 
+describe("how many seats are paid for", () => {
+  it("is typed once, stands beside who uses it, and goes and comes back with the subscription", async () => {
+    team.put("u1", "s:1", { ...hosting, name: "Design tool" }); team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Design tool");
+    await press("More for Design tool");
+    await press("Change what Studio sees…");
+    await type("Seats paid for", "2.5");
+    await press("Save changes");
+    expect(text()).toContain("Type a whole number, 1 or more.");
+    await type("Seats paid for", "10");
+    expect(text()).toContain("The amount is for all 10.");
+    await press("Save changes");
+    expect(values()["n:1"]).toEqual({ kind: "seats", count: 10 });
+    expect(group("Decide soon")).toContain("10 seats, 1 uses it");
+    expect(text()).toContain("10, ₹1,800 a year each");
+    expect(text()).toContain("As far as people have said, 9 of the 10 seats are not used.");
+    expect(shell.did).toEqual(["Design tool: changed how many seats there are"]);
+    await press("Undo");
+    expect(values()["n:1"]).toBeUndefined();
+    await does(() => { team.put("u1", "n:1", { kind: "seats", count: 4 }); });
+    await press("More for Design tool");
+    await press("Take it off Studio's list");
+    expect(values()["n:1"]).toBeUndefined();
+    await press("Undo");
+    expect(values()["n:1"]).toEqual({ kind: "seats", count: 4 });
+  });
+  it("is told with a new one, and with one that was asked for", async () => {
+    team.put("u1", "s:9", { kind: "wish", name: "Figma", amount: 1500, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" });
+    await mount();
+    await press("Studio");
+    await press("Figma");
+    await press("We pay for it now");
+    await type("Renews next", "2027-01-20");
+    await type("Seats paid for", "5");
+    await press("Add it");
+    expect(values()["n:9"]).toEqual({ kind: "seats", count: 5 });
+    expect(values()["s:9"]).toMatchObject({ kind: "sub", owner: me });
+    await press("Undo");
+    expect(Object.keys(values())).toEqual(["s:9"]);
+    expect(values()["s:9"]).toMatchObject({ kind: "wish" });
+  });
+});
+
 it("finds one in a long list, also among those that are over", async () => {
   for (let i = 1; i <= 7; i++) team.put("u1", `s:${i}`, { ...mail, name: `Tool ${i}` });
   await mount();
@@ -311,6 +356,25 @@ describe("a teammate's link", () => {
     await mount(team.scope("owner", "personal"));
     await does(() => shell.open?.("s:1"));
     expect(text()).toContain("Switch to that workspace");
+  });
+});
+
+describe("the team's list with the keyboard alone", () => {
+  it("is one stop for Tab, and the keyboard stays in it when a row goes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    for (const [i, name] of ["Hosting", "Mailbox", "Phones", "Tickets"].entries()) team.put("u1", `s:${i}aaa`, { ...hosting, name, start: "2027-03-01" });
+    await mount();
+    await press("Studio");
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".bi-card button")], stops = () => rows().filter((b) => b.tabIndex === 0);
+    expect(rows().length).toBe(4);
+    expect(stops()).toHaveLength(1);
+    rows()[0]?.focus();
+    await does(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+    expect(nameOf(document.activeElement ?? root)).toMatch(/^Tickets/);
+    expect(stops()).toEqual([document.activeElement]);
+    await does(() => { team.drop("s:3aaa"); });
+    expect(nameOf(document.activeElement ?? root)).toMatch(/^Phones/);
+    vi.restoreAllMocks();
   });
 });
 
@@ -389,5 +453,43 @@ describe("told at once", () => {
     shell.settings = { tellAtOnce: false };
     await does(() => { team.put("u1", "s:3", { ...WISH, name: "Zoom" }); });
     expect(shell.toasts).toHaveLength(1);
+  });
+});
+describe("asking everyone whether they use it", () => {
+  it("asks from the page, says what came of it, and can be taken back", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting");
+    await press("Ask everyone if they use it");
+    expect(values()["q:1"]).toEqual({ kind: "question", by: me, on: "2026-12-24" });
+    expect(shell.did).toEqual(["Hosting: asked who uses it"]);
+    expect(text()).toContain("You asked everyone today. Nobody has answered yet.");
+    expect(has("Ask everyone if they use it")).toBe(false);
+    await does(() => { team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true }); });
+    expect(text()).toContain("You asked everyone today. 1 has answered.");
+    await press("Stop asking");
+    expect(values()["q:1"]).toBeUndefined();
+    const undo = buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes("No longer asked"));
+    await does(() => undo?.click());
+    expect(values()["q:1"]).toMatchObject({ by: me });
+  });
+  it("stands on top for who is asked, and goes back to its place with the answer", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
+    await mount();
+    expect(nameOf(button("Studio"))).toContain("1 for you");
+    await press("Studio");
+    expect(group("Do you use this?")).toContain("Asha asks");
+    expect(group("Running")).toBe("");
+    await press("I don't need Mailbox");
+    expect(values()["u:2~me"]).toEqual({ kind: "use", name: "Ben", uses: false });
+    expect(text()).not.toContain("Do you use this?");
+    expect(group("Running")).toContain("1 does not need it");
+  });
+  it("asks nothing of who may only look", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect([text().includes("Do you use this?"), has("I use Mailbox")]).toEqual([false, false]);
+    expect(group("Running")).toContain("Mailbox");
   });
 });

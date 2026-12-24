@@ -23,6 +23,7 @@ import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireAlone } from "../state/teamSize";
 import { wireStatus } from "../state/teamStatus";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
@@ -50,6 +51,7 @@ import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet, and a file dropped on an empty pane
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
+import { ContactPickMount } from "./ContactPick";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
@@ -113,7 +115,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAlone(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
@@ -171,6 +173,7 @@ export function Overlays() {
       {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />
+      <ContactPickMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />

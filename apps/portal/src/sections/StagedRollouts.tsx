@@ -15,7 +15,7 @@ const STAGE: Record<string, string> = {
 
 const PORTAL_WORKFLOW = new Map([
   ["canvasWorkshopPublicationV1", "Canvas workshop publishing"],
-  ["browserPacketRevisionsV1", "Browser research packet revision history"],
+  ["browserPacketRevisionsV1", "Browser research packet version history"],
 ]);
 
 const usableCheck = (check: unknown): check is PromotionCheck => {

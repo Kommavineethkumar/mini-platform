@@ -18,7 +18,7 @@ export const OWN_WORD_TITLE = "Your own word";
 export const WORD_HELP = `One short word, at most ${LAUNCHER_ALIAS_MAX} letters. Type it in the launcher and this comes first. Leave it empty to take it off.`;
 const NOT_A_WORD = `Use one word with no spaces, at most ${LAUNCHER_ALIAS_MAX} letters.`;
 
-const HITS: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
+const HITS: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
 /** The found thing a row stands for, a view that is open and shows it included. */
 export const hitOfRow = (it: PaletteItem | undefined): CrossHit | undefined => {
   const f = foundOf(it);

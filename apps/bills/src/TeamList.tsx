@@ -1,12 +1,13 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { moveRows } from "./BillList";
+import { asksFirst } from "./asking";
+import { Rows } from "./BillList";
 import { dateText, rhythmText, spokenDates, whenText } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
-import { byText, changeText, countText, holds, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, usersText, yearly } from "./teamSubs";
+import { byText, changeText, countText, holds, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, useText, yearly } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
 import { type WishRow, wishText, wouldText } from "./wishes";
 
@@ -17,6 +18,7 @@ export interface TeamActs {
   onOpen: (key: string) => void; onAdd: () => void; onKeep: (row: Row) => void; onPlan: (row: Row) => void; onCancelled: (row: Row) => void;
   /** I would use what somebody asks for. */
   onWould: (row: WishRow) => void;
+  onUse: (row: Row, uses: boolean) => void;
 }
 
 /** One sentence in place of the list, or above it, about what cannot be done now. */
@@ -46,15 +48,16 @@ export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () 
   );
 }
 
-export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, onCancelled, onWould }: TeamActs & { subs: TeamSubs; today: string; openKey: string | null }) {
+export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, onCancelled, onWould, onUse }: TeamActs & { subs: TeamSubs; today: string; openKey: string | null }) {
   const { rows, wishes, me, can, state, team } = subs, list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(""), looking = !!query.trim(), shown = useMemo(() => search(rows, query), [rows, query]);
   const wanted = useMemo(() => wishes.filter(({ wish, users }) => holds(query, [wish.name, wish.about, wish.by.name, ...users.map((u) => u.name)])), [wishes, query]);
-  useKeepFocus(list);
-  const of = (where: Row["where"]) => shown.filter((r) => r.where === where);
+  // What I am asked stands apart until I have said it: the answer is one press, and nothing else on the list is mine to do.
+  const asked = can ? shown.filter((r) => asksFirst(r, me, today)) : [];
+  const of = (where: Row["where"]) => shown.filter((r) => r.where === where && !asked.includes(r));
   const decide = of("decide"), cancel = of("cancel"), running = of("running"), over = of("over");
   // A subscription is seen to go where it was sent. Those that are over may be folded away, so there it is another row.
-  useListMotion(list, [["decide", decide], ["cancel", cancel], ["wanted", wanted], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as { key: string }[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { view: query, ready: state === "ready" });
+  useListMotion(list, [["asked", asked], ["decide", decide], ["cancel", cancel], ["wanted", wanted], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as { key: string }[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { view: query, ready: state === "ready" });
   if (state === "opening") return <div class="bi-team" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
   if (state !== "ready") return <TeamNote subs={subs} />;
 
@@ -70,7 +73,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const line = (words: readonly string[]) => words.filter(Boolean).map((w, i) => <span key={i} class="bi-fact">{i ? w : capital(w)}</span>).flatMap((w, i) => (i ? [" · ", w] : [w]));
 
   const plain = (r: Row) => {
-    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r.sub, me), usersText(r.users)];
+    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r.sub, me), useText(r)];
     return (
       <li key={r.key} data-id={r.key} data-flip-key={r.where === "over" ? `over ${r.key}` : r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} title={r.sub.name} data-col="open" aria-label={spokenDates([r.sub.name, spoken(r), ...words].filter(Boolean).join(", "))} onClick={() => onOpen(r.key)} sub={line(words)} actions={price(r)} />
@@ -80,7 +83,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const asks = (r: Row) => {
     const mine = can && looksAfter(r.sub, me), { name } = r.sub;
     const what = r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`;
-    const words = [`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), usersText(r.users)];
+    const words = [`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
@@ -88,6 +91,15 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
         {mine && <span class="bi-decide-acts" data-col="act">{r.where === "cancel" ? <Button size="sm" label={`${name} is cancelled`} onClick={() => onCancelled(r)}>It is cancelled</Button> : <>
           <Button size="sm" label={`Keep ${name}`} onClick={() => onKeep(r)}>Keep it</Button>
           <Button size="sm" label={`Plan to cancel ${name}`} onClick={() => onPlan(r)}>Plan to cancel</Button></>}</span>}
+      </li>
+    );
+  };
+  const uses = (r: Row) => {
+    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}`, useText(r)];
+    return (
+      <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
+        <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)} title={name} aria-label={spokenDates([`Do you use ${name}`, ...words].filter(Boolean).join(", "))} sub={line(words)} />
+        <span class="bi-decide-acts" data-col="act"><Button size="sm" label={`I use ${name}`} onClick={() => onUse(r, true)}>I use it</Button><Button size="sm" label={`I don't need ${name}`} onClick={() => onUse(r, false)}>I don't need it</Button></span>
       </li>
     );
   };
@@ -112,8 +124,8 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
       <TeamNote subs={subs} />
       {(rows.length >= SEARCH_FROM || looking) && <Field ariaLabel={`Search what ${team} pays for`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
       {shown.length === 0 && wanted.length === 0 && <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all subscriptions", onClick: () => setQuery("") }} />}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
-      <div ref={list} class="bi-groups" onKeyDown={moveRows}>
+      <Rows box={list}>
+        {group("asked", asked.length === 1 ? "Do you use this?" : "Do you use these?", asked, uses, true)}
         {group("decide", "Decide soon", decide, asks, true)}
         {group("cancel", "To be cancelled", cancel, asks, true)}
         {group("wanted", "Asked for", wanted, wants)}
@@ -121,7 +133,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
         {looking ? group("over", "Cancelled", over, plain) : over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="bi-card" role="list">{over.map(plain)}</ul></Disclosure>}
-      </div>
+      </Rows>
     </div>
   );
 }

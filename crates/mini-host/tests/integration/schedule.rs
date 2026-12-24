@@ -315,3 +315,38 @@ async fn rules_apply_and_uninstall_drops_schedules() {
     assert_eq!(t.host.run_schedules(mini_contract::now_ms() + 240_000).await, 0);
     let _ = t.host.stop().await;
 }
+
+/// Revoking `schedule` stops what the app set before, not only new asks; allowing it again starts it again, with nothing
+/// set up a second time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_schedule_taken_back_does_not_run_and_runs_again_once_allowed() {
+    let t = start().await;
+    t.install(A).await;
+    let tok = t.app_token(A).await;
+    let (st, r) = t.sched(&tok, "set", json!({ "id": "r", "every": 1, "action": TICK, "label": "Evening reminder", "pauseAfterFailures": 1 })).await;
+    assert_eq!(st, 200, "{r}");
+    let next = r["schedule"]["nextAt"].as_i64().unwrap();
+    assert_eq!(t.host.run_schedules(next).await, 1);
+    let (_, grants) = t.get(&format!("/api/v1/grants?app={A}"), &t.shell).await;
+    let id = grants.as_array().unwrap().iter().find(|g| g["capability"] == "schedule").unwrap()["id"].as_str().unwrap().to_string();
+    let (st, r) = call("DELETE", format!("{}/api/v1/grants/{id}", t.host.url()), &t.shell, None).await;
+    assert_eq!(st, 200, "{r}");
+
+    for n in 1..=3 {
+        t.host.run_schedules(next + n * 60_000).await;
+    }
+    let runs = t.activity("schedule.run").await;
+    assert_eq!(runs.iter().filter(|r| r["result"] == "ok").count(), 1, "only the run before the revoke: {runs:?}");
+    assert_eq!(runs.len(), 1, "a run the person stopped is not news: {runs:?}");
+    let (st, e) = t.sched(&tok, "list", json!({})).await;
+    assert_eq!((st, e["error"]["code"].as_str()), (403, Some("capability_not_granted")), "{e}");
+
+    let (st, r) = t.post(&format!("/api/v1/apps/{A}/grants"), &t.shell, json!({ "capability": "schedule" })).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, l) = t.sched(&tok, "list", json!({})).await;
+    assert_eq!(l["schedules"][0]["enabled"], true, "not paused for runs the person stopped: {l}");
+    t.host.run_schedules(next + 5 * 60_000).await;
+    let runs = t.activity("schedule.run").await;
+    assert_eq!(runs.iter().filter(|r| r["result"] == "ok").count(), 2, "it runs again: {runs:?}");
+    let _ = t.host.stop().await;
+}

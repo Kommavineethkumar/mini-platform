@@ -58,7 +58,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
 
   const data = load.data;
   if (load.unavailable) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Remote access can only be changed on the computer Mini runs on, not from this device.</div></SettingGroup><RelayFollowHostApps /></>;
-  if (!data) return load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your devices and settings were not changed." /> : <Loading />;
+  if (!data) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." />{load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your devices and settings were not changed." /> : <Loading />}</>;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
   const active = status.state === "running" || status.state === "starting";
@@ -108,7 +108,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const on = status.state === "running";
   // Nothing can connect while it is off, so the ways in and what is connected wait until there is something to show.
   const devicesNow = (status.sessions ?? 0) > 0 && <Setting id="relay-protocol" title="Devices now" sub={pairedSessionsText(status.sessions ?? 0)} />;
-  const pairing = <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && on && !!status.url} toast={props.toast} />;
+  const pairing = <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && on && !!status.url} sessions={status.sessions ?? 0} toast={props.toast} />;
   return <>
     <SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Show in Settings" : "Open on its own page"}</Button>} />
@@ -151,7 +151,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
                   <span aria-hidden="true" style={{ color, marginTop: "var(--sp-05)", flex: "none" }}><Icon name={icon} size={12} /></span>
                   <div style={{ minWidth: 0 }}>
                     {/* The icon and its colour show the step's state to the eye; these words say it to a screen reader. */}
-                    <div style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", overflowWrap: "anywhere" }}><span class="sr-only">{STEP_STATE[step.state]}: </span>{step.label}</div>
+                    <div style={{ fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", overflowWrap: "anywhere" }}><span class="sr-only">{STEP_STATE[step.state]}: </span>{step.label}</div>
                     <div style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", overflowWrap: "anywhere" }}>{step.detail}</div>
                   </div>
                 </div>

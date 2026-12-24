@@ -11,7 +11,7 @@ import { fitLine, fits, fixAsk, readFit, SIZES, sizesScale, type Fit, type SizeI
 /** Space between the copies, in CSS pixels of the stage (not of the scaled apps). */
 const GAP = 12; // the gap of .bd-sizes-row in styles.css
 /** Room kept under each copy for its caption and fit line. */
-const CAPTION = 52;
+const CAPTION = 78;
 
 const channelOf = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 

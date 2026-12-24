@@ -132,6 +132,14 @@ export function changeAppParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
 }
 
+/** The intent that an app with shared records sends when the person wants something changed in it (sdk/js/src/teamBar.ts). */
+export const SUGGEST_INTENT = "builder.suggest";
+/** The app that sent it, in the word of Mini, which delivers it: what the app itself wrote is not read. */
+export function suggestParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && p.intent === SUGGEST_INTENT && typeof p.from === "string" && INSTALLED.test(p.from) ? p.from : null;
+}
+
 /** `{ start: true }` in the view params: a new view of Builder that opens on Start. */
 export const startParam = (params: unknown): boolean => { const p = rec(params); return !!p && !(HANDOFF_KEY in p) && p.start === true; };
 

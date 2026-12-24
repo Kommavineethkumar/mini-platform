@@ -329,6 +329,9 @@
   :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
+/* A code field too: at 12 px iOS zoomed into it. */
+@media (pointer: coarse) { :root:not([data-pointer="fine"]) { --field-mono-fs: var(--field-fs); } }
+:root[data-pointer="coarse"] { --field-mono-fs: var(--field-fs); }
 /* Compact (Settings › Appearance › Density, html[data-density], also sent to apps): a mouse's targets and rows a clear
    step tighter (28 → 24 px rows and buttons, 30 → 26 px fields), never under the kit's 24 px floor. Fine pointer only:
    a finger keeps the 40-48 px targets above whatever is chosen. */
@@ -340,6 +343,8 @@ body, .mini-root {
   font-kerning: normal; font-feature-settings: var(--font-features);
 }
 body { background: var(--ground); }
+/* The browser draws these at 700, a step heavier than every other strong word in Mini. Any rule of an app still wins. */
+:where(b, strong, h1, h2, h3, h4) { font-weight: var(--fw-semibold); }
 h1, h2, h3, h4 { font-family: var(--font-display); }
 h1 { letter-spacing: var(--track-head); }
 h2, h3 { letter-spacing: var(--track-title); }
@@ -347,6 +352,8 @@ h2, h3 { letter-spacing: var(--track-title); }
    running text avoids a lone last word. Browsers without text-wrap simply ignore it. */
 h1, h2, h3, h4, h5, h6, .t-head, .t-title { text-wrap: balance; }
 p, li, dd, figcaption, blockquote { text-wrap: pretty; }
+/* WebKit cuts a clamped text that wraps "pretty" without its "…", so text cut after some lines wraps plainly. Give a new clamp the same line. */
+:is(.mini-toast :is(.tt, .tl), .mi > .t, .mini-hovercard-title, .wg-chip-t, .wv-headline, .wv-pdetail .wv-sub, .wv-md p) { text-wrap: wrap; }
 button, input, textarea, select {
   font: inherit; color: inherit; letter-spacing: inherit; word-spacing: inherit;
   text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features);
@@ -354,10 +361,10 @@ button, input, textarea, select {
 .mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; font-feature-settings: var(--mono-features); }
 .num, time, .tbl td, .kbd, progress, [role="progressbar"] { font-variant-numeric: tabular-nums; }
 .num { letter-spacing: -.01em; }
-.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted)}
+.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.01em;font-weight:var(--c-label-wt, 600);color:var(--muted)}
 .muted{color:var(--muted)}
 .faint{color:var(--faint)}
-.t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:650;letter-spacing:var(--track-head);line-height:var(--lh-tight)}
+.t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:var(--fw-semibold);letter-spacing:var(--track-head);line-height:var(--lh-tight)}
 .t-title{font-size:var(--fs-lead);font-weight:600;letter-spacing:var(--track-title);line-height:var(--lh-tight)}
 .t-meta{font-size:var(--fs-meta);color:var(--muted)}
 .ell{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -430,13 +437,13 @@ button, input, textarea, select {
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
-.phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
+.phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:var(--fs-sm)}
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
-.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
+.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:var(--fs-body);border-radius:var(--c-btn-r, var(--r-md))}
 .btn:disabled{opacity: var(--op-disabled)}
 /* A filled button that is off gives up its fill: white on a dimmed accent measured 1.9:1. The grey fill with ink text, dimmed like every
    other control, keeps 4.5:1 and still reads as off (disabledRead.test.ts). */
@@ -450,6 +457,8 @@ button, input, textarea, select {
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
+/* An unbroken run in a hint, an error or a card (a path, an address) wraps instead of running past the edge. */
+.hint, .card { overflow-wrap: break-word; }
 .card{background:var(--c-card-c, var(--raised));border-radius:var(--c-card-r, var(--r-xl));box-shadow:var(--c-card-sh, var(--card-shadow))}
 .tbl-fit{display:contents}
 .tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
@@ -458,8 +467,10 @@ button, input, textarea, select {
 .tbl-fit[data-more-x="both"]{-webkit-mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent)}
 :root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
-.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair-0);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-sm)}
+/* A label or a column head written in lower case in its source still starts with a capital. */
+.cap::first-letter,.tbl th::first-letter{text-transform:uppercase}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.01em;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair-0);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tbody tr td { transition: background-color var(--dur-fast) var(--ease); }
 .tbl tr:last-child td{border-bottom-color:transparent}
@@ -735,6 +746,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
   border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A finger has no tooltip to read a cut label with, so there it takes a second line. */
+:root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+/* Nor has it keys to press: the shortcut leaves its room to the label (a time or a count at the end stays). */
+:root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"] { display: none; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
 .mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
 /* A sub that is a sentence ("Hide private details while you share your screen") sits on its own line under the title, whole:
@@ -769,6 +784,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-listbox { display: flex; align-items: center; gap: 7px; text-align: left; cursor: default; }
 .mini-listbox:disabled { opacity: var(--op-disabled); }
 .mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The words shown before anything is chosen are as quiet as a text field's placeholder. */
+.mini-listbox .t[data-placeholder] { color: var(--muted); }
 .mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
 .mini-opt-lead { display: flex; flex: none; }
 .mi.mini-opt { padding-top: 4px; padding-bottom: 4px; }
@@ -778,15 +795,18 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
-/* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
+/* --dlg-top: the dialog's top edge (100% is the pane, which can be shorter than the window: its buttons must not end below it); its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
-  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--c-dlg-r, var(--r-2xl));
+  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)), calc(100% - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--c-dlg-r, var(--r-2xl));
   background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
   animation: mini-pop var(--dur-layout) var(--ease); }
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
-.mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
-.mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: 2px; }
+.mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; }
+/* The close button is level with the title's first line, at every text size and target size: its box is taller than the line, so it sat 3 px
+   lower with a mouse and 9 px lower under a finger. */
+:is(.mini-dialog, .mini-sheet) > .dh > .mini-ib { margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px)); }
 /* One unbroken word (a path, an address, a name without spaces) wraps instead of running under the edge. */
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
@@ -797,7 +817,21 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
+/* A mask cuts off what is drawn outside its box, a fixed dialog too: while one is open from inside the sheet, the edges do not fade. */
+.mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet) { -webkit-mask-image: none; mask-image: none; }
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
+
+/* A dialog that says it all in its title and the line under it has no body to leave room for. */
+.mini-dialog > .db:empty { display: none; }
+.mini-dialog > .dh:has(+ .db:empty) { padding-bottom: var(--sp-4); }
+/* Only the body scrolls. A hidden overflow can still be scrolled by focus or by script, and then the whole sheet slid up by its head's height and
+   left a white band under its buttons; a clipped one cannot. */
+.mini-dialog, .mini-sheet { overflow: clip; }
+/* A tab strip and a wide table scroll sideways, so a full body squeezed them to a line: they keep their height and the body scrolls. */
+:is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]) { flex: none; }
+/* A dialog opened from inside a body leaves the fade: a mask clips what is inside it, fixed boxes too, so on a phone the dialog lost its
+   title and its close button. */
+:is(.mini-dialog, .mini-sheet) > .db.db.db:has(.mini-dialog, .mini-sheet) { -webkit-mask-image: none; mask-image: none; }
 
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
 .mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); box-shadow: inset 0 1px 2px rgba(0,0,0,.05), inset 0 0 0 .5px var(--hair-0); flex: none; isolation: isolate; }
@@ -935,6 +969,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-toast .ta { display: flex; flex-wrap: wrap; gap: 6px; flex: none; align-items: center; max-width: 100%; }
 .mini-toast.acts { flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
 .mini-toast.acts .tt { flex-basis: calc(100% - 60px); -webkit-line-clamp: 3; }
+/* The icon, two gaps and the close button beside it: under a finger the button is 40 px, which left no room and dropped it to a line of its own. */
+.mini-toast.acts .tt { flex-basis: calc(100% - 36px - var(--hit-sm)); }
 .mini-toast.acts .ta { order: 3; width: 100%; justify-content: flex-end; padding-right: 0; }
 .mini-toast .tx { width: var(--hit-sm); height: var(--hit-sm); }
 .mini-toast.dragging { transition: none !important; animation: none; }
@@ -1026,6 +1062,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-pointer="coarse"] .mini-switch::before { content: ""; position: absolute; inset: -13px -8px; }
 :root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { min-height: var(--hit-sm); align-items: center !important; }
 :root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { width: 20px !important; height: 20px !important; margin-top: 0 !important; }
+/* The box is level with the first line of a long label, not with the middle of the block; a label of one line is centred in its target as before. */
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { align-items: flex-start !important; padding-block: max(0px, (var(--hit-sm) - 1lh) / 2); box-sizing: border-box; }
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { margin-top: round((1lh - 20px) / 2, 1px) !important; }
 
 /* ---------------------------------------------------------------- small screens and the keyboard: dialogs and sheets never clip
    Phones and narrow windows: a dialog keeps a 12 px margin and fits the visible height above the notch, the home indicator
@@ -1034,10 +1073,12 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-dialog .df, .mini-sheet .df { flex-wrap: wrap; }
 /* A label longer than its row: the button takes the row and the label wraps inside it, so no button is pushed out of view. */
 :is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: center; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
+/* The same in an EmptyPanel, whose small buttons keep their height. */
+.mini-empty-panel-actions > .btn:not(.mini-linkbtn) { max-width: 100%; white-space: normal; overflow-wrap: break-word; padding-block: var(--sp-1); line-height: var(--lh-tight); }
 @media (max-width: 560px) {
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)), var(--traffic-clear)); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
-    max-height: calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)); animation-name: mini-pop-c; }
+    max-height: min(calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)), calc(100% - var(--dlg-top) - 12px - var(--bottom-inset))); animation-name: mini-pop-c; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - max(var(--safe-top), var(--traffic-clear)) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); animation-name: mini-sheet-up; }
   .mini-sheet .dh { padding-left: calc(18px + var(--safe-left)); padding-right: calc(14px + var(--safe-right)); }
@@ -1234,6 +1275,8 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .live-people > li[data-me="true"] { background: var(--sel); }
 .live-person-name { flex: 1 1 48px; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-person-focus { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+/* Under the name, not under the chip. */
+.live-person-focus { padding-inline-start: calc(40px + var(--sp-2)); }
 .live-person-react { font-size: var(--fs-lead); line-height: 1; }
 :root[data-motion="reduced"] .live-burst { animation: none; }
 
@@ -1305,6 +1348,14 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
 .mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
 .mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
+/* One of Mini's bot icons, or an icon drawn for this bot: its own outline with nothing behind it and no ring; the badge says the state at
+   every size. Someone who chose the Classic icons keeps the orb and its ring for a bot that has no drawing of its own. */
+.mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art { background: none; border-radius: 0; overflow: visible; transform: none; }
+.mini-bot-icon { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon { display: none; }
+:root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { display: none; }
+/* The orb's hue is not the icon's, so a mark at work is plain ink beside one. */
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { color: var(--ink2); }
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }

@@ -72,7 +72,7 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
   return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
 }
 
-const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 /**
  * What the call would send, a line for each field, under the card. Round two hundred and eighteen: a field that is a card or
@@ -230,7 +230,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith("Deny & steer")) ?? messageBox(),
-    { only: ".ask-text, .req" });
+    { only: ".ask-text, .req", whenBack: true });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
     const field = steerField.current;
@@ -291,7 +291,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
   const whatCell: ApprovalCell = card ? card.what.text : sameAsTitle(stepTitle, title) ? words || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
-    <div ref={root} class="req-thread req-card">
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+    <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
@@ -310,7 +311,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         </>}
         actions={canSteer && !said ? <>
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
-          {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
+          {canBlock && <Button size="sm" kind="ghost" label={`Block in this chat: ${what}`} onClick={() => void block()}>Block in this chat</Button>}
         </> : undefined} />
       {heldByMini(runId ? c.state?.runs?.[runId] : undefined, riskClass) && (
         <div class="muted" role="note" style={{ fontSize: "var(--fs-meta)" }}>
@@ -349,7 +350,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Deny and send</Button>
         </form>
       )}
-      {said && <div role="status" class="muted ask-note">{said}</div>}
+      <div role="status" class={said ? "muted ask-note" : "visually-hidden"}>{said}</div>
     </div>
   );
 }
@@ -436,7 +437,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
                   {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>Recommended</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{numbersMasked(ch.description)}</span>}
                 </span>
               </button>
@@ -506,7 +507,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
   const canEdit = () => current() && !submitted.current;
   // An answered question has nothing left to press: the keyboard goes on in the message box.
   const root = useRef<HTMLDivElement>(null);
-  useKeepFocus(root, messageBox);
+  useKeepFocus(root, messageBox, { whenBack: true });
   const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ ...begun, composing: false });
   /** What is written so far waits for the card to come back; words that look like a key or password are not held on to. */
   const keep = () => {
@@ -618,7 +619,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
   const [head, ...more] = prompt?.split(/\n\s*\n/) ?? [];
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
+    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`} tabIndex={-1} data-waits={step.id}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>

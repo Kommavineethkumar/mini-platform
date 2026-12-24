@@ -1,5 +1,5 @@
 // "Add to…" on a message: a small form that puts it on a board, in the reader's own Schedule or in their own Notes, each with the
-// way back to the message. It says who will see it, and adds nothing until its button is pressed.
+// way back to the message, or pins it to the top of its conversation. It says who will see it, and adds nothing until its button is pressed.
 import { useId, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, DateField, Icon, Popover, Segmented, Select, TimeField } from "@mini/kit";
 import { TITLE_MAX } from "@mini/briefs";
@@ -12,6 +12,7 @@ import { toast } from "../kitx";
 import { isoDay } from "../projects";
 import type { Session } from "../session";
 import { openBoard } from "./Projects";
+import { StatusSays } from "./StatusSays";
 
 const WIDTH = 340;
 export interface PlaceOption { value: string; label: string }
@@ -20,6 +21,8 @@ export interface AddTools {
   conv: Conversation; me: Address; names: Names; boards: PlaceOption[];
   /** Puts a line in the conversation, or absent where this person cannot write or a reader's own portal has no such board. */
   say?: (body: string) => Promise<unknown>;
+  /** What is pinned here, where this person may change that. */
+  pinned?: { has: (message: string) => boolean; set: (message: string, on: boolean) => Promise<void> };
 }
 type Sent = { note: string; open?: () => void } | { error: string };
 const WAITS = "It waits for your approval in Mini.";
@@ -35,7 +38,7 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
   };
   return <>
     <button type="button" class="msg-add" data-add="add" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
-      aria-label={`Add to an app: the message from ${whoText(m.from, tools.names, tools.me)}`} title="Make a task, an event or a note from this message, or from the words you selected in it" onClick={press}>Add to…</button>
+      aria-label={`Add to an app: the message from ${whoText(m.from, tools.names, tools.me)}`} title="Make a task, an event or a note from this message, or from the words you selected in it, or pin it" onClick={press}>Add to…</button>
     {at && <Popover x={at.x} y={at.y} width={WIDTH} role="dialog" label="Add this message to an app" modal onClose={() => setAt(null)}>
       <AddForm m={m} tools={tools} draft={at.draft} onDone={() => setAt(null)} />
     </Popover>}
@@ -55,8 +58,9 @@ const VERB: Record<AddAs, string> = { task: "Add task", event: "Add event", note
 const ASKS: Record<AddAs, string> = { task: "What needs doing", event: "What it is", note: "What to keep" };
 
 function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; draft: Draft; onDone: () => void }) {
-  const { s, conv, names, me, boards, say } = tools;
-  const [as, setAs] = useState<AddAs>(boards.length ? "task" : "event");
+  const { s, conv, names, me, boards, say, pinned } = tools;
+  const [as, setAs] = useState<AddAs | "pin">(boards.length ? "task" : "event");
+  const up = pinned?.has(m.id) === true;
   const [d, setD] = useState(draft);
   const [board, setBoard] = useState(() => usualBoard(conv, mini.context?.workspace ?? "", boards));
   const [who, setWho] = useState("");
@@ -77,7 +81,11 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     const shown = !(show && say) || await say(withItems("", [{ kind: "task", id: t.id, ...here }])).then((r) => r !== "failed", () => false);
     return { note: `Task added to ${place}.${shown ? "" : " It could not be shown here."}`, open: () => openBoard(s, { workspaceId: here.workspace, projectId: here.project ?? null, task: t.id }) };
   };
-  const addOwn = async (): Promise<Sent> => {
+  const pin = async (): Promise<Sent> => {
+    await pinned?.set(m.id, !up);
+    return { note: up ? "Unpinned for everyone here" : "Pinned for everyone here" };
+  };
+  const addOwn = async (as: "event" | "note"): Promise<Sent> => {
     const link = here && messageLink(conv.id, m.id, here);
     const r = as === "event"
       ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(link ? { notes: backLine(link) } : {}) })
@@ -93,35 +101,37 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   };
   const add = async () => {
     if (running.current) return;
-    const problem = addProblem(as, d);
+    const problem = as === "pin" ? "" : addProblem(as, d);
     if (problem) { setError(problem); return; }
     running.current = true; setBusy(true); setError("");
     let got: Sent;
-    try { got = await (as === "task" ? addTask() : addOwn()); }
-    catch (e) { got = { error: toPortalError(e).message || `The ${as} was not added. Try again.` }; }
+    try { got = await (as === "pin" ? pin() : as === "task" ? addTask() : addOwn(as)); }
+    catch (e) { got = { error: toPortalError(e).message || (as === "pin" ? "That did not go through. Try again." : `The ${as} was not added. Try again.`) }; }
     running.current = false; setBusy(false);
     if ("error" in got) { setError(got.error); return; }
     toast(got.note, "ok", got.open && { label: "Open", run: got.open });
     onDone();
   };
-  const seen: Record<AddAs, string> = {
+  const seen: Record<AddAs | "pin", string> = {
     task: `Everyone on ${place || "the board"} can see it. It links back to this message, which opens only for people in this conversation.`,
     event: "Goes in your Schedule for 30 minutes. Only you see it.",
     note: "Goes in your Notes with the message and who wrote it. Only you see it.",
+    pin: up ? "This message is pinned to the top of this conversation. Unpinning takes it off for everyone in it." : "The message stays at the top of this conversation for everyone in it.",
   };
   return (
     <form class="brief-keep" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-      <Segmented<AddAs> kind="choice" label="Add to" value={as} onChange={(next) => { setError(""); setAs(next); }}
-        items={[...(boards.length ? [{ value: "task" as const, label: "Board" }] : []), { value: "event", label: "Schedule" }, { value: "note", label: "Notes" }]} />
-      <textarea class="inp" autofocus rows={2} maxLength={as === "event" ? TITLE_MAX.event : TITLE_MAX.task} aria-label={ASKS[as]} aria-describedby={id} value={as === "event" ? d.title.slice(0, TITLE_MAX.event) : d.title}
+      <Segmented<AddAs | "pin"> kind="choice" label="Add to" value={as} onChange={(next) => { setError(""); setAs(next); }}
+        items={[...(boards.length ? [{ value: "task" as const, label: "Board" }] : []), { value: "event", label: "Schedule" }, { value: "note", label: "Notes" }, ...(pinned ? [{ value: "pin" as const, label: "Pinned" }] : [])]} />
+      {as !== "pin" && <textarea class="inp" autofocus rows={2} maxLength={as === "event" ? TITLE_MAX.event : TITLE_MAX.task} aria-label={ASKS[as]} aria-describedby={id} value={as === "event" ? d.title.slice(0, TITLE_MAX.event) : d.title}
         onInput={(e) => change({ title: e.currentTarget.value })}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void add(); } }} />
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void add(); } }} />}
       {as === "task" && <>
         {boards.length > 1 && <Select label="On" value={board} options={boards} onChange={(v) => { setError(""); setBoard(v); }} />}
         <div class="brief-keep-when">
           <Select label="For" value={who} options={[{ value: "", label: "No one yet" }, ...people.map((a) => ({ value: a as string, label: whoText(a, names, me) }))]} onChange={(v) => { setError(""); setWho(v); }} />
           <DateField label="Due (optional)" value={d.day} min={isoDay()} onInput={(day) => change({ day })} />
         </div>
+        {who && who !== me && <StatusSays s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} place={here?.workspace} />}
         {say && <Checkbox checked={show} onChange={setShow} label="Show the task in this conversation" />}
       </>}
       {as === "event" && <div class="brief-keep-when">
@@ -132,7 +142,7 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
       {error && <p class="brief-keep-error" role="alert"><Icon name="warn" size={12} /> {error}</p>}
       <div class="brief-box-acts">
         <Button size="sm" onClick={onDone}>Cancel</Button>
-        <Button size="sm" type="submit" kind="primary" disabled={busy}>{busy ? "Adding…" : VERB[as]}</Button>
+        <Button size="sm" type="submit" kind="primary" disabled={busy}>{as === "pin" ? (up ? "Unpin message" : "Pin message") : busy ? "Adding…" : VERB[as]}</Button>
       </div>
     </form>
   );
