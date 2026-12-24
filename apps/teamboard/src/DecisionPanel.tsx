@@ -476,7 +476,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
               <li key={w.decision.taskId}>
                 <b>{w.decision.title}</b> <Pill kind={s ? (s.applies ? "ok" : "warn") : "neutral"}>{s ? (s.applies ? "Applies" : "Changed") : "Last confirmed"}</Pill>
                 <div class="muted">{s?.text ?? `Reviewed under version ${w.reviewedUnder.version}`} · reviewed {ago(w.reviewedAt)}</div>
-                <details>
+                <details class="set-disc">
                   <summary>Version that applied when reviewed</summary>
                   <VersionBody v={w.reviewedUnder} />
                 </details>

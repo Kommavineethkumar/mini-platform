@@ -963,3 +963,30 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 .due-words { margin: var(--sp-1) 0 0; padding: 0 var(--sp-05); font-size: var(--fs-sm); color: var(--ink2); }
 @media (max-width: 640px) { .due-strip { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
 @media (forced-colors: active) { button.due-day[aria-pressed] { border: 1px solid ButtonText; } button.due-day[aria-pressed="true"] { border-color: Highlight; } }
+
+/* Handing a review to a teammate (ReviewCoverage.tsx): words on their own lines, buttons side by side under them. */
+.decision-panel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.decision-panel > :not(.btn) { flex: 1 1 100%; min-width: 0; margin: 0; }
+.decision-panel > label > select { display: block; margin-top: var(--sp-1); }
+
+/* Plain markup in a sheet or dialog (Agent plans, goal proposals, comparing edits): bare headings, paragraphs and lists wore the
+   browser's own margins and indents, and neighbouring buttons touched. They take Mini's sizes and an 8px rhythm. All in :where(),
+   so any class or inline style wins, but for the paragraphs of a bare section, which must also space .gate-p. */
+:where(.mini-sheet, .mini-dialog) :where(p) { margin: var(--sp-2) 0; }
+:where(.mini-sheet, .mini-dialog) :where(h3, h4, h5) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+:where(.mini-sheet, .mini-dialog) :where(h3) { font-size: var(--fs-title); }
+:where(.mini-sheet, .mini-dialog) :where(h5) { font-size: var(--fs-sm); }
+:where(.mini-sheet, .mini-dialog, .collab-disclosure) :where(ul, ol):where(:not([class], [style])) { margin: var(--sp-2) 0; padding-inline-start: var(--sp-5); overflow-wrap: anywhere; }
+:where(.mini-sheet, .mini-dialog) :where(section):where(:not([class], [style])) { margin: var(--sp-3) 0; }
+:where(.mini-sheet, .mini-dialog) :where(p, h3, h4, h5, section):where(:first-child) { margin-top: 0; }
+:where(.mini-sheet, .mini-dialog) :where(p, ul, ol, section):where(:last-child) { margin-bottom: 0; }
+/* A column that already has a gap spaces its own children. */
+:where(.mini-sheet > .db, .mini-dialog > .db, .sheet-body, .gate, .pf-goal, .dr, .dr-work, .blockers, .bs-sec, .tb-share, .decision-panel) > :where(p, h3, h4, h5, ul, ol, section) { margin-block: 0; }
+:where(.mini-sheet, .mini-dialog) section:where(:not([class], [style])) > p:not(:first-child) { margin-top: var(--sp-2); }
+:where(.mini-sheet, .mini-dialog) section:where(:not([class], [style])) > p:not(:last-child) { margin-bottom: var(--sp-2); }
+:where(.mini-sheet, .mini-dialog) :where(section, li) > :where(label):where(:not([class], [style])) { display: block; margin: var(--sp-2) 0; }
+:where(.mini-sheet, .mini-dialog) :where(label) > :where(textarea) { display: block; margin-top: var(--sp-1); }
+:where(.mini-sheet, .mini-dialog) :where(section, li, div, p):where(:not([class], [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
+/* Why a blocker waits: a line of its own under the blocker, not a column squeezed in beside its name. */
+.dep-list li:has(> .dep-status) { flex-wrap: wrap; }
+.dep-list .dep-status { order: 1; flex: 1 1 100%; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
