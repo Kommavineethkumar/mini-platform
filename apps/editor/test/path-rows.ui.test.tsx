@@ -59,11 +59,11 @@ it("shows the open file in Files, and opens a terminal in its folder, from the M
 it("copies the path with the line, and with both ends of a selection", async () => {
   const v = EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement);
   await act(async () => { v?.dispatch({ selection: { anchor: 5 } }); });
-  await more(); await pressRow("Copy line or name…"); await pressRow("Copy path with line");
+  await more(); await pressRow("Copy path or name…"); await pressRow("Copy path with line");
   expect(writeText).toHaveBeenLastCalledWith("src/util.ts:2");
   expect(mocks.toast).toHaveBeenLastCalledWith("Copied src/util.ts:2");
   await act(async () => { v?.dispatch({ selection: { anchor: 5, head: 10 } }); });
-  await more(); await pressRow("Copy line or name…"); await pressRow("Copy path with line");
+  await more(); await pressRow("Copy path or name…"); await pressRow("Copy path with line");
   expect(writeText).toHaveBeenLastCalledWith("src/util.ts:2-3");
 });
 
@@ -72,7 +72,7 @@ it("leaves out an app that is not installed or is turned off", async () => {
   await more(); await flush();
   expect(names()).not.toContain("Show in Files");
   expect(names()).not.toContain("Open a terminal here");
-  expect(names()).toContain("Copy path");
+  expect(names()).toContain("Copy path or name…");
 });
 
 it("a right-click on a file, a folder and a tab offers the same", async () => {

@@ -317,6 +317,15 @@ describe("a live round", () => {
     await go("asha"); await meet(); await press("Next card"); expect(round().n).toBe(1);
     await key("Escape"); expect(title()).toBe("Make your first deck"); expect(team.entries(RR)).toEqual([]); expect(has("Join")).toBe(false);
   });
+  it("can be named by Mini while it is open, so a teammate who is asked in comes straight to it", async () => {
+    await add("Mine", ["x"]); ashasRound(); await open(); expect(h.shown).toBeNull();
+    await act(async () => { h.open(RR); }); await settle(); expect(text()).toContain("Asha starts the round.");
+    expect(h.shown).toEqual({ key: RR, title: "Live round of Spanish" });
+    await press("Leave the round"); expect(h.shown).toBeNull(); expect(title()).toBe("Flashcards");
+    // Too late: it says so, and shows where the deck is.
+    await change(() => team.drop("decks", `r:${S}`)); await act(async () => { h.open(RR); }); await settle();
+    expect(text()).toContain("That live round is over."); expect(nameOf(document.activeElement as Element)).toBe("Add Spanish to my decks");
+  });
   it("keeps the end on screen when the others have cleared it away, and goes along to another one", async () => {
     ashasRound({ n: 3 }); await open(); await press("Join the live round of Spanish"); await key("4");
     await act(async () => team.put(RR, "round", { ...round(), over: true })); await settle(); expect(title()).toContain("You had 1 of 1");
