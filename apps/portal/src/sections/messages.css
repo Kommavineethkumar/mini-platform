@@ -58,6 +58,10 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-more { display: flex; justify-content: center; padding: var(--sp-15) 0 var(--sp-05); }
 .msg-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .msg-item { padding: var(--sp-15) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); border-left: 2px solid transparent; }
+/* What a message sent to a teammate points at: Open, and who has it. */
+.msg-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.msg-sent[data-mine] { justify-content: flex-end; }
+.msg-sent-has { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink); overflow-wrap: anywhere; }
 .msg-item:focus-visible, .msg-notice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-item[data-highlight] { background: var(--progress-wash); border-left-color: var(--progress); }
 .msg-item[data-pending] .msg-body { color: var(--muted); }
@@ -210,3 +214,14 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-root[data-brief][data-narrow] .msg-compose-row { flex-direction: row; align-items: flex-end; }
 .msg-root[data-brief] .msg-thread-head:has(+ .brief-facts) { border-bottom: 0; padding-bottom: 0; }
 .msg-root[data-brief] .brief-days + .msg-compose { border-top: 0; padding-top: var(--sp-1); }
+
+/* "Add to…" on a message (FromMessage.tsx): quiet until the message is under the pointer or Tab is on it. It keeps its room, so nothing moves when it shows. */
+.msg-add { position: relative; margin: 0; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; line-height: inherit; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.msg-add::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-15)) 0; }
+.msg-item:hover .msg-add, .msg-item:focus-within .msg-add, .msg-add[aria-expanded="true"] { opacity: 1; }
+.msg-add:hover, .msg-add[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.msg-add:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (hover: none), (pointer: coarse) { .msg-add { opacity: 1; } .msg-add::after { inset: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-1)); } }
+:root[data-pointer="coarse"] .msg-add { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .msg-add { transition: none; } }
+:root[data-motion="reduced"] .msg-add, :root[data-motion-off] .msg-add { transition: none; }

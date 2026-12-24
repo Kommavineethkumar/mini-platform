@@ -38,7 +38,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   const [onlyNews, setOnlyNews] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
-  const ways = useWays(team, data?.deck);
+  const ways = useWays(team, data?.deck.team);
   useKeepFocus(root);
   useRowStops(root);
 

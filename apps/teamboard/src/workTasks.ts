@@ -1,11 +1,16 @@
-// Linked work through the Board's actions. The way back: which tasks a note, a canvas, a session or one of its cards is on
-// (`teamboard.work.tasks.v1`), so the app that has it open can say so. The way in: the item a new task is made from
-// (`teamboard.task.create.v1` `work`), kept as its link in the same step. Pure: the worker reads and writes the room and the board,
-// each as the person asking.
+// Linked work through the Board's actions. The way back: which tasks a thing is on (`teamboard.work.tasks.v1`), so the app that has
+// it open can say so. A note, a canvas, a session or one of its cards is asked about by name (`from`); without a name, an app asks
+// about a thing of its own, and which app that is comes from Mini alone. The way in: the item a new task is made from
+// (`teamboard.task.create.v1` `work`), kept as its link in the same step. Pure: the worker reads and writes the links and the
+// board, each as the person asking.
 import { assigneeKind } from "./core";
 import type { BoardData } from "./core";
-import { WORK_APPS, WORK_PER_BOARD, isSameWork, linkOf, linksByTask, readBack, readWork, stored } from "./linkedWork";
-import type { Work, WorkApp } from "./linkedWork";
+import type { Actor } from "@mini/sdk/worker";
+import { NO_LINKS, WORK_APPS, WORK_PER_BOARD, isAddWorkApp, isSameWork, linkOf, linksByTask, readBack, readWork, stored } from "./linkedWork";
+import type { Work } from "./linkedWork";
+import { allLinks, isPrivate, privateThing } from "./privateWork";
+import type { AnyLink, AnyLinksByTask, PrivateLink, PrivateWork } from "./privateWork";
+import { thingIn } from "./taskLinks";
 import { isDone } from "./widgets";
 
 /** The most tasks one answer lists; `total` says how many there are. */
@@ -13,13 +18,26 @@ export const WORK_TASKS_MAX = 20;
 export interface WorkTask { id: string; title: string; /** The column's name. */ column: string; done: boolean; /** Who has it, by name. */ assignee?: string }
 export interface WorkTasks { tasks: WorkTask[]; total: number }
 
-/** The thing asked about, read as strictly as one that arrives. */
-export function workAsked(input: unknown): Pick<Work, "from" | "back"> {
+/** What is asked about: something the board shares, or something only this person has. */
+export type Asked = Pick<Work, "from" | "back"> | Pick<PrivateWork, "app" | "back">;
+const refuse = (message: string, code = "invalid_input") => Object.assign(new Error(message), { code });
+
+/**
+ * The thing asked about, read as strictly as one that arrives. Without `from` it is the calling app's own: nobody else, an agent
+ * included, can ask what a person linked from another app.
+ */
+export function workAsked(input: unknown, caller: { actor: Actor; task?: unknown }): Asked {
   const { from, back } = (input ?? {}) as { from?: unknown; back?: unknown };
-  const app = typeof from === "string" && Object.hasOwn(WORK_APPS, from) ? (from as WorkApp) : null;
-  const read = app && readBack(app, back);
-  if (!app || !read) throw Object.assign(new Error('"from" must be notes, canvas or creative, and "back" the view params that open the item there.'), { code: "invalid_input" });
-  return { from: app, back: read };
+  if (from === undefined && back !== undefined) {
+    const { actor } = caller;
+    if (actor.kind !== "app" || caller.task) throw refuse('Only an app can ask about its own things. Say "from" for a note, a canvas or a Creative session.', "forbidden");
+    const thing = thingIn(actor.appId, back);
+    if (!thing) throw refuse('"back" must be {view, params}, as your app sent it with Add to a task.');
+    return thing;
+  }
+  const read = isAddWorkApp(from) ? readBack(from, back) : null;
+  if (!isAddWorkApp(from) || !read) throw refuse('"from" must be notes, canvas or creative, and "back" the view params that open the item there.');
+  return { from, back: read };
 }
 
 /**
@@ -30,7 +48,7 @@ export function workGiven(input: unknown, app?: string): Work | undefined {
   if (input === undefined) return undefined;
   const keys = typeof input === "object" && input !== null ? Object.keys(input) : [];
   const work = keys.length === 3 ? readWork(input) : null;
-  if (!work) throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there.'), { code: "invalid_input" });
+  if (!work || !isAddWorkApp(work.from)) throw Object.assign(new Error('"work" must be {from, title, back}: from notes, canvas or creative, a title of one line, and the view params that open the item there.'), { code: "invalid_input" });
   if (app !== undefined && WORK_APPS[work.from].id !== app) throw Object.assign(new Error('"work" must be an item of the app that asks.'), { code: "forbidden" });
   return work;
 }
@@ -53,11 +71,18 @@ export async function keepWork(store: LinkStore, task: string, work: Work, at: n
 export const roomEntries = (rows: Iterable<readonly [string, unknown]>): { id: string; value: unknown }[] =>
   [...rows].flatMap(([id, row]) => (row && typeof row === "object" && "value" in row && !("tomb" in row) ? [{ id, value: row.value }] : []));
 
+const isSame = (l: AnyLink, asked: Asked): boolean => {
+  if ("app" in asked) return isPrivate(l) && privateThing(l) === privateThing(asked);
+  return !isPrivate(l) && l.from === asked.from && isSameWork(l, asked);
+};
+export const sharedLinks = (entries: readonly { id: string; value: unknown }[]): AnyLinksByTask => linksByTask(entries);
+export const privateLinks = (links: readonly PrivateLink[]): AnyLinksByTask => allLinks(NO_LINKS, links);
+
 /** Its tasks, open ones first, else as they were linked. A task that is gone is left out; the board is read only when there is a link. */
-export async function tasksOfWork(work: Pick<Work, "from" | "back">, entries: readonly { id: string; value: unknown }[], board: () => Promise<BoardData | null>): Promise<WorkTasks> {
+export async function tasksOfWork(asked: Asked, links: AnyLinksByTask, board: () => Promise<BoardData | null>): Promise<WorkTasks> {
   const at = new Map<string, number>();
-  for (const [task, links] of linksByTask(entries)) {
-    const link = links.find((l) => l.from === work.from && isSameWork(l, work));
+  for (const [task, list] of links) {
+    const link = list.find((l) => isSame(l, asked));
     if (link) at.set(task, link.at);
   }
   const data = at.size ? await board() : null;

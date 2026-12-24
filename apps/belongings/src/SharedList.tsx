@@ -72,7 +72,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   const list = (all: readonly Row[], section: "waiting" | "mine" | "all") => <ul ref={section === "waiting" ? waits : undefined} class="bl-card">{all.map((r) => (
     <li key={r.key} data-flip-key={`${section}:${r.key}`} data-id={section === "all" ? r.key : undefined}>
       <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={(e) => onOpen(r, keyboard(e))} title={r.item.name} sub={lineOf(r, section).replaceAll(" · ", "\u00a0· ")}
-        lead={<span class="bl-thumb" data-out={r.item.holder ? "" : undefined} aria-hidden="true">{[...r.item.name][0]?.toUpperCase()}</span>} actions={act(r, section)} />
+        lead={<span class="bl-thumb" data-out={r.item.holder ? "" : undefined} aria-hidden="true">{r.picture ? <img src={r.picture} alt="" /> : [...r.item.name][0]?.toUpperCase()}</span>} actions={act(r, section)} />
     </li>))}</ul>;
 
   return <>

@@ -46,7 +46,7 @@ describe("action preview: on the catalog type", () => {
   it("Notes declares valid previews on append, create, import, meeting, search, update, its two to-do actions and its two undos that change only Notes, and they survive JSON", () => {
     const m = JSON.parse(readFileSync(new URL("../../../apps/notes/manifest.json", import.meta.url), "utf8")) as { actions: ActionDef[] };
     const withPreview = m.actions.filter((a) => a.preview !== undefined);
-    expect(withPreview.map((a) => a.id).sort()).toEqual(["notes.append.v1", "notes.create.v1", "notes.import.v1", "notes.meeting.start.v1", "notes.restore.v1", "notes.revisions.restore.v1", "notes.search.v1", "notes.todo.add.v1", "notes.todo.set.v1", "notes.update.v1"]);
+    expect(withPreview.map((a) => a.id).sort()).toEqual(["notes.append.v1", "notes.create.v1", "notes.import.add.v1", "notes.import.undo.v1", "notes.import.v1", "notes.meeting.start.v1", "notes.restore.v1", "notes.revisions.restore.v1", "notes.search.v1", "notes.todo.add.v1", "notes.todo.set.v1", "notes.update.v1"]);
     for (const a of withPreview) expect(checkActionPreview(a.preview, a.input)).toMatchObject({ ok: true });
     const create = actionPreviewOf(m.actions.find((a) => a.id === "notes.create.v1")) as ActionPreview;
     expect(fillPreview(create, { text: "Groceries\nmilk, eggs" }).text).toBe("Creates a note titled “Groceries”");

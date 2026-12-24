@@ -5,7 +5,7 @@ import { dateText, daysBetween, fullDate } from "./days";
 import { plainMoney } from "./money";
 import { capital } from "./outlook";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
-import { byText, cashOf, countText, howOften, type Me, needsMe, type Row, rowsOf, stateText, type Value, yearly } from "./teamSubs";
+import { byText, cashOf, changeText, countText, howOften, type Me, needsMe, type Row, rowsOf, stateText, type Value, yearly } from "./teamSubs";
 
 const APP = "dev.mini.bills";
 export type TeamCopy = Copy<Value>;
@@ -19,7 +19,7 @@ const using = (row: Row, me: Me): string[] => row.users.filter((u) => u.uses).ma
 function item(row: Row, me: Me, today: string): LauncherItem {
   const { sub } = row, cost = price(sub.amount, sub.currency, sub.varies), names = using(row, me);
   const facts = [
-    ["Cost", `${cost} ${howOften(sub)}`], ["Now", stateText(row, today)], ["Looked after by", who(sub.owner, me)], ["Used by", names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ")],
+    ["Cost", `${cost} ${howOften(sub)}${changeText(row, price) && `, ${changeText(row, price)} on ${dateText(row.past[0]?.until ?? today, today)}`}`], ["Now", stateText(row, today)], ["Looked after by", who(sub.owner, me)], ["Used by", names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ")],
   ] as const;
   return {
     id: `team:${row.key}`, title: sub.name, subtitle: stateText(row, today), icon: needsMe(row, me) ? "bell" : "users", tags: [{ text: cost }],
@@ -44,7 +44,7 @@ export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string
 
 export interface TeamSub {
   key: string; name: string; now: string; cost: number; currency: string; howOften: string; costChanges: boolean; lookedAfterBy: string;
-  state: "running" | "to decide" | "to cancel" | "cancelled"; renewsOn?: string; cancelBy?: string; about?: string; usedBy?: string[]; notNeededBy?: string[];
+  state: "running" | "to decide" | "to cancel" | "cancelled"; renewsOn?: string; cancelBy?: string; about?: string; costBefore?: { cost: number; currency: string; until: string }[]; usedBy?: string[]; notNeededBy?: string[];
 }
 export interface TeamSubs { summary: string; place?: string; readOn?: string; subscriptions: TeamSub[]; count: number; untrusted?: typeof TEAM_WORDS }
 const STATE = { running: "running", decide: "to decide", cancel: "to cancel", over: "cancelled" } as const;
@@ -58,7 +58,7 @@ export function teamList(c: TeamCopy | "none" | null, today: string): TeamSubs {
     return {
       key: r.key, name: sub.name, now: stateText(r, today), cost: sub.amount / 10 ** cash.scale, currency: sub.currency, howOften: howOften(sub), costChanges: !!sub.varies, lookedAfterBy: who(sub.owner, me), state: STATE[where],
       ...(where === "over" ? {} : { renewsOn: where === "running" ? r.next : r.renewal, ...(where === "running" ? {} : { cancelBy: r.by }) }),
-      ...(sub.about ? { about: sub.about } : {}), ...(used.length ? { usedBy: used } : {}), ...(not.length ? { notNeededBy: not } : {}),
+      ...(sub.about ? { about: sub.about } : {}), ...(r.past.length ? { costBefore: r.past.map((p) => ({ cost: p.amount / 10 ** cashOf(p.currency).scale, currency: p.currency, until: p.until })) } : {}), ...(used.length ? { usedBy: used } : {}), ...(not.length ? { notNeededBy: not } : {}),
     };
   });
   const told = !rows.length ? `No subscriptions are shared in ${c.name} yet.` : `${countText(rows)}${sums.length ? `, ${sums.length > 1 ? `${sums.slice(0, -1).join(", ")} and ` : ""}${sums.at(-1)} a year` : ""}.${mine ? ` ${capital(mine === 1 ? "1 waits" : `${mine} wait`)} for the person to keep or cancel.` : ""}`;

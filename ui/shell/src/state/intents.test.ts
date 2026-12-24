@@ -93,6 +93,8 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(choiceNoun("share.url", { url: "https://a.example" })).toBe("links");
     expect(choiceNoun("recipe.run", { kind: "file" })).toBe("recipes");
     expect(intentVerb("recipe.run")).toBe("Run a recipe on this");
+    expect(intentVerb("task.link")).toBe("Add to a task");
+    expect(noAppWords("task.link", {})).toBe("No app here keeps links on tasks yet. Get one in the Library.");
   });
   it("uses the kind's choice first, then a choice made for every link before kinds", () => {
     const list = [h("dev.mini.browser/view:main"), h("dev.mini.preview/view:main")];
@@ -106,6 +108,10 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(opensDirectly("open.url", [h("dev.mini.browser/view:main")])).toBe(true);
     expect(opensDirectly("open.url", [h("a/x"), h("b/y")])).toBe(false);
     expect(opensDirectly("share.url", [h("a/x")])).toBe(false);
+    // A link for a task only asks which task: with one app for it there is nothing to choose first.
+    expect(opensDirectly("task.link", [h("a/view:main")])).toBe(true);
+    expect(opensDirectly("task.link", [h("a/x", { kind: "action" })])).toBe(false);
+    expect(opensDirectly("task.link", [h("a/view:main"), h("b/view:main")])).toBe(false);
   });
   it("lists the remembered link choices for Settings, kinds first", () => {
     expect(handlerApp("dev.mini.browser/view:main")).toBe("dev.mini.browser");
@@ -190,7 +196,7 @@ describe("an intent in words", () => {
     expect(choiceDoing("create.task", {})).toBe("adding a task");
   });
   it("one an app made up is this kind of request", () => {
-    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to", "this kind of request", "this kind of request"]);
+    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to…", "this kind of request", "this kind of request"]);
   });
   it("only one of Mini's own views is no choice", () => {
     expect(onlyView([h("dev.mini.agent/view:panel")])).toBe(true);

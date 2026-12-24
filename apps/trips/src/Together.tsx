@@ -53,13 +53,13 @@ export function ShareTrip({ trip, bookings, sharing, onDone, onClose }: { trip: 
   );
 }
 
-export function StopSharing({ trip, sharing, onDone, onClose }: { trip: TripRow; sharing: Sharing; onDone: () => void; onClose: () => void }) {
+export function StopSharing({ trip, suggested, sharing, onDone, onClose }: { trip: TripRow; /** Dates are suggested, and none are set. */ suggested: boolean; sharing: Sharing; onDone: () => void; onClose: () => void }) {
   const { busy, error, save } = useSaving(async () => { await sharing.stop(); onDone(); }), s = trip.shared;
   return (
     <Dialog title={`Stop sharing “${trip.name}”?`} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="danger" busy={busy} busyLabel="Stopping…" onClick={save}>Stop sharing</BusyButton></>}>
       <div class="tr-form">
         <p>{s && !s.mine ? `${s.by} shared this trip. You get it, with everything on its plan and its bookings, and nobody else in ${s.with} has it any more, ${s.by} included.` : `The trip is yours alone again, with everything on its plan and its bookings. It leaves everyone else in ${s?.with ?? sharing.place}.`}</p>
-        <p>What the others added themselves, and what they packed, stays with them.</p>
+        <p>What the others added themselves, and what they packed, stays with them.{suggested && " The suggested dates go away, so set the trip’s dates first if you know them."}</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>

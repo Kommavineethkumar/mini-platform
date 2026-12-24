@@ -121,6 +121,47 @@ describe("platform.team.recap", () => {
     expect(r.discussions).toHaveLength(1);
   });
 
+  it("says what one teammate did, and only that", async () => {
+    const ben = { id: "u_ben", name: "Ben" }, vic = { id: "u_vic", name: "Vic" }, me = { id: "u_asha", name: "Asha" };
+    const p = fakePortal({
+      items: [talk("both", { last: vic }), talk("vics", { last: vic }), talk("shut", { last: vic, lastAt: NEW - 2 }), talk("bens", { lastAt: NEW - 1 }), talk("gave", { lastAt: OLD, with: { to: vic, by: ben, at: NEW } })],
+      shelf: [onShelf("b"), onShelf("v", { by: vic })],
+      board: { tasks: [task("t1", { updatedAt: NEW }), task("t2", { createdBy: vic, createdAt: NEW, updatedAt: NEW })] },
+      events: [event("task.moved", "t1", "u_ben", { from: "To do", to: "Doing" }), event("task.updated", "t1", "u_vic", { fields: ["title"] }), event("task.created", "t2", "u_vic")],
+      notifications: [{ id: "n1", kind: "task_assigned", assignee: "user:u_asha", body: "x", title: "One", taskId: "t1", sender: "Ben", workspaceId: "w1", projectId: "p1", createdAt: NEW, readAt: null }, { id: "n2", kind: "task_assigned", assignee: "user:u_asha", body: "x", title: "Two", taskId: "t2", sender: "Vic", workspaceId: "w1", projectId: "p1", createdAt: NEW, readAt: null }],
+    });
+    for (const key of ["both", "vics"]) {
+      const c = p.channel(discussionTitle(APP, key), ["u_asha"]);
+      if (key === "both") p.say(c, "u_ben", "Mine", { at: NEW - 5 });
+      p.say(c, "u_vic", "Not his", { at: NEW });
+    }
+    const r = await run(p, { person: "ben" });
+    expect(r.person).toBe("Ben");
+    expect(r.discussions.map((d: Out) => [d.key, d.notOpened ?? false, (d.messages ?? []).map((m: Out) => m.text)])).toEqual([["both", false, ["Mine"]], ["bens", true, []], ["gave", true, []]]);
+    expect(r.discussions[2].handedOver).toMatchObject({ to: "Vic", from: "Ben" });
+    expect(r.shelf.map((s: Out) => s.key)).toEqual(["b"]);
+    expect(r.tasks.map((t: Out) => [t.id, t.did.map((d: Out) => `${d.who} ${d.what}`)])).toEqual([["t1", ["Ben moved it from To do to Doing"]]]);
+    expect(r.forYou.map((n: Out) => n.title)).toEqual(["One"]);
+    // Vic wrote last in one Asha never opened: Ben may have written there before him, and nobody can say.
+    expect(r.gaps).toEqual([expect.stringMatching(/^One more discussion has new messages this person has not opened.*whether Ben wrote there too is not known/)]);
+    expect(p.sent, "looking changes nothing").toEqual([]);
+    expect((await failed(run(p, { person: "Sam" }))).message).toMatch(/2 people here are called Sam: sam@acme\.test, sam2@acme\.test/);
+    expect((await failed(run(p, { person: "Zed" }))).code).toBe("not_found");
+    expect((await run(p, { person: "sam@acme.test" })).gaps).toContainEqual(expect.stringMatching(/More than one person here is called Sam/));
+    const mine = await run(fakePortal({ items: [talk("a", { last: me })], shelf: [onShelf("m", { by: me }), onShelf("b")], events: [event("task.commented", "t1", "u_asha"), event("task.commented", "t1", "u_ben")], board: { tasks: [task("t1", { updatedAt: NEW })] } }), { person: "me" });
+    expect(mine).toMatchObject({ person: "You", forYou: [], discussions: [{ key: "a", lastBy: "You" }], shelf: [{ key: "m", keptBy: "You" }], tasks: [{ id: "t1", did: [{ who: "You", what: "commented on it" }] }] });
+  });
+
+  it("looks further for one person than it lists, and says where it stopped", async () => {
+    const vic = { id: "u_vic", name: "Vic" }, keys = Array.from({ length: 33 }, (_, i) => `k${i}`);
+    // Ben wrote in the older ones only: past the ten that everyone's recap reads.
+    const p = fakePortal({ items: keys.map((k, i) => talk(k, { lastAt: NEW - i, ...(i < 15 ? { last: vic } : {}) })) });
+    keys.forEach((k, i) => { p.say(p.channel(discussionTitle(APP, k), ["u_asha"]), i < 15 ? "u_vic" : "u_ben", "Hi", { at: NEW - i }); });
+    const r = await run(p, { person: "Ben" });
+    expect([r.discussions.length, r.discussions[0].key, r.more]).toEqual([10, "k15", { discussions: 5 }]);
+    expect(r.gaps).toEqual(["Only the 30 newest discussions were looked through; 3 more changed since then."]);
+  });
+
   it("gives the rest when one part cannot be read, and fails when none can", async () => {
     const no = { status: 503, code: "upstream_error", message: "Try later." };
     const r = await run(fakePortal({ shelf: [onShelf("a")], refuse: { "projects/p1/board": no, "orgs/o1/events": no } }));

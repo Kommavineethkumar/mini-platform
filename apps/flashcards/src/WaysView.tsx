@@ -1,7 +1,9 @@
 // Ways to remember a card of a shared deck: under its answer, and the dialog to leave one.
+import { Button } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { Ask } from "./dialogs";
 import { SideField, Words } from "./parts";
+import type { Seen } from "./round";
 import type { Ways } from "./useWays";
 import { tidyWay, type Way, WAY_MAX } from "./ways";
 
@@ -14,6 +16,25 @@ export function WayList({ ways, me, max = SHOWN }: { ways: readonly Way[]; me: s
     <ul class="ways" aria-label="Ways to remember it">
       {ways.slice(0, max).map((w) => <li key={w.by}><Words>{w.text}</Words> <span class="muted by"><Words>{w.by === me ? "You" : w.who}</Words></span></li>)}
       {ways.length > max && <li class="muted">{`And ${ways.length - max} more.`}</li>}
+    </ul>
+  );
+}
+
+/** Cards after a live round: what people left to remember each by, and the place to leave one. `ask`: also where nobody has yet. */
+export function WayCards({ label, cards, ways, ask, onLeave }: { label: string; cards: readonly Seen[]; ways: Ways | undefined; ask?: boolean; onLeave: (card: Seen) => void }) {
+  return (
+    <ul class="pairs" aria-label={label}>
+      {cards.map((c) => {
+        const left = c.card && ways ? ways.of(c.card) : [], own = left.some((w) => w.by === ways?.me);
+        const word = own ? "Change yours" : "Add yours";
+        return (
+          <li key={c.front}>
+            <Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words>
+            {c.card && ways?.mayWrite && (ask || left.length > 0) && <Button kind="ghost" size="sm" label={`${word} to remember ${c.front}`} onClick={() => onLeave(c)}>{word}</Button>}
+            <WayList ways={left} me={ways?.me ?? ""} />
+          </li>
+        );
+      })}
     </ul>
   );
 }

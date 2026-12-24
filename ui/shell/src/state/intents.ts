@@ -4,6 +4,7 @@
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
+import { type PreviewLine, readText } from "./intentPreview";
 import { clockTime } from "./offlineModel";
 
 export const DEFAULTS_KEY = "intents.defaults";
@@ -106,7 +107,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -117,10 +118,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places", "task.link"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal, the files that changed and the places a text names, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names and a link for a task, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -139,10 +140,19 @@ export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.lengt
 /**
  * Nobody else to choose: the one app that takes this opens a view of Mini's own ("Ask the Agent" fills the Agent's message box),
  * which shows the person what came before anything is done with it. The chooser still shows for the only handler when it is an
- * action, since that runs unseen and an app may send without a press, so the choice is what the person agrees to; and for
+ * action, since that runs unseen and an app may send without a press, so the choice is what the person agrees to (`pressedAction` is the exception); and for
  * someone else's app, since the choice is what lets the sender's words into it.
  */
 export const onlyView = (handlers: readonly IntentHandler[]) => pinnedView(handlers) && isMiniAppId(handlers[0]?.appId ?? "");
+/**
+ * The same for an action, once the person pressed for it in the sending app (`pressedIn`, frame/IntentChooser.tsx): one of Mini's own that
+ * only changes something on this device ("Start a focus block" starts it, and the notice offers Undo). One that sends something out of
+ * Mini or deletes, that does not say what it does, or that is someone else's app, is still the person's choice.
+ */
+export const pressedAction = (handlers: readonly IntentHandler[]): boolean => {
+  const h = handlers.length === 1 ? handlers[0] : undefined;
+  return h?.kind === "action" && (h.sideEffect === "local" || h.sideEffect === "none") && isMiniAppId(h.appId);
+};
 
 // ---------------------------------------------------------------- an answer to a hand-off
 // An app may send an intent back to the one that handed it something (`replyTo`, the host-stamped `from`): "it still fails", to the
@@ -178,12 +188,14 @@ export function linkChoices(defaults: unknown): LinkChoice[] {
   return out;
 }
 
+/** What the row that opens the chooser says in every app, so the window that follows says the same. */
+const SEND_TO = "Send to…";
 /** An intent in words: the chooser's title, what is sent ("No app here takes {noun} yet"), one of them ("Sent {one} to Board"), and what is being done ("Always use this for {doing}"). */
 interface IntentWords { verb: string; noun: string; one: string; doing: string }
 const LABELS: Readonly<Record<string, IntentWords>> = {
-  "share.text": { verb: "Share text", noun: "text", one: "text", doing: "sharing text" },
-  "share.url": { verb: "Share link", noun: "links", one: "a link", doing: "sharing links" },
-  "share.file": { verb: "Share file", noun: "files", one: "a file", doing: "sharing files" },
+  "share.text": { verb: SEND_TO, noun: "text", one: "text", doing: "sharing text" },
+  "share.url": { verb: SEND_TO, noun: "links", one: "a link", doing: "sharing links" },
+  "share.file": { verb: SEND_TO, noun: "files", one: "a file", doing: "sharing files" },
   "open.url": { verb: "Open with", noun: "links", one: "a link", doing: "opening links" },
   "open.file": { verb: "Open with", noun: "files", one: "a file", doing: "opening files" },
   "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
@@ -200,11 +212,15 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },
+  // "Add to a task…" in any app (`@mini/sdk/taskLink`)
+  "task.link": { verb: "Add to a task", noun: "links to tasks", one: "a link for a task", doing: "adding links to tasks" },
 };
 /** An intent an app made up itself: its name is for apps, so a person never reads it. */
-const UNKNOWN: IntentWords = { verb: "Send to", noun: "this kind of request", one: "something", doing: "this kind of request" };
+const UNKNOWN: IntentWords = { verb: SEND_TO, noun: "this kind of request", one: "something", doing: "this kind of request" };
 const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) ? LABELS[intent] : undefined) ?? UNKNOWN;
 export const intentVerb = (intent: string) => wordsOf(intent).verb;
+/** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
+export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
 /** The words on the chooser's button. */
 export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
@@ -254,19 +270,6 @@ export function linkAddress(intent: string, data: Record<string, unknown>): stri
 
 // ---------------------------------------------------------------- what is being sent, and to which app
 
-const MAX_SHOWN_LINES = 3, MAX_SHOWN_CHARS = 240;
-/** The marks at the start of a Markdown line, and the stars around words: what is sent keeps them, what is shown reads without them. */
-const unmarked = (line: string) => line.replace(/^(?:#{1,6}|>|[-*+](?: \[[ xX]\])?) /, "").replace(/\*\*(.+?)\*\*/g, "$1");
-/** The first lines of a text that say something (not `head` again), cut so a long text never fills the chooser. */
-function firstLines(text: string, head = ""): string {
-  const lines = text.slice(0, 4000).split("\n").map((l) => unmarked(l.replace(/\s+/g, " ").trim())).filter(Boolean);
-  if (head && lines.length > 1 && lines[0] === head) lines.shift();
-  const shown = lines.slice(0, MAX_SHOWN_LINES).join("\n");
-  return shown.length > MAX_SHOWN_CHARS ? `${shown.slice(0, MAX_SHOWN_CHARS - 1).trimEnd()}…` : shown;
-}
-const long = (text: string) => text.length > MAX_SHOWN_CHARS || text.trim().split("\n").length > MAX_SHOWN_LINES;
-const chars = (text: string) => `${text.length.toLocaleString("en-US")} characters`;
-
 /** A moment as an event shows it. A date with no time ("2026-12-28") is a whole day here, not midnight somewhere else. */
 function moment(v: unknown): { at: Date; allDay: boolean } | null {
   const day = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
@@ -286,13 +289,14 @@ export function eventWhen(start: unknown, end: unknown): string {
 }
 
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
-export interface SentPreview { title?: string; address?: string; lines?: string; also?: string }
+export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; also?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
   const raw = (v: unknown) => (typeof v === "string" ? v : "");
   const title = clip(str(data.title), 120);
   const words = (text: string, head: string): SentPreview => {
-    const lines = firstLines(text, head);
-    return { ...(head && head !== lines ? { title: head } : {}), ...(lines ? { lines } : {}), ...(long(text) ? { also: chars(text) } : {}) };
+    const { lines, size } = readText(text, head);
+    const same = lines.length === 1 && lines[0]?.text === head;
+    return { ...(head && !same ? { title: head } : {}), ...(lines.length ? { lines } : {}), ...(size ? { also: size } : {}) };
   };
   switch (intent) {
     case "share.url": case "open.url": {
@@ -301,7 +305,7 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       let address = url;
       try { if (web) address = new URL(url).href; } catch { /* as it came */ }
       // A file or mail link is named in full beside the sender already (`summarize`).
-      return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
+      return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: "With words from the page" } : {}) };
     }
     case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
@@ -329,10 +333,17 @@ export function filterHandlers(handlers: readonly IntentHandler[], q: string): I
   return handlers.filter((h) => { const hay = `${h.title} ${h.appName}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
 }
 
-/** The handler used last for this kind of thing leads; the others keep the host's order. */
-export function lastFirst(handlers: readonly IntentHandler[], last: string | undefined): IntentHandler[] {
-  const lead = last ? handlers.find((h) => h.id === last) : undefined;
-  return lead ? [lead, ...handlers.filter((h) => h !== lead)] : [...handlers];
+/** How often a handler must have been picked for this kind of thing to stand with the ones used often. */
+const OFTEN = 2;
+/**
+ * The order the apps are offered in: the one used last for this kind of thing, then the ones used often for it on this device, then the
+ * others in the host's order (by name). `known`: how many of them lead for having been used.
+ */
+export function ranked(handlers: readonly IntentHandler[], last: string | undefined, used: Readonly<Record<string, number>> = {}): { handlers: IntentHandler[]; known: number } {
+  const uses = (h: IntentHandler) => (Object.hasOwn(used, h.id) ? used[h.id] ?? 0 : 0);
+  const lead = handlers.filter((h) => h.id === last);
+  const often = handlers.filter((h) => h.id !== last && uses(h) >= OFTEN).sort((a, b) => uses(b) - uses(a));
+  return { handlers: [...lead, ...often, ...handlers.filter((h) => !lead.includes(h) && !often.includes(h))], known: lead.length + often.length };
 }
 
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */

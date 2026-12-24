@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -98,7 +98,7 @@
   "intents": [{ "intent": "show.file", "title": "Show in Files", "view": "main" }],
   "widgets": [
     { "id": "recent-files", "title": "Recent files", "description": "The files you opened last, with the folder each is in", "action": "files.widget.recent.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Recent files", "updatedAt": 1794400000000, "value": 12, "subtitle": "files", "glance": { "text": "12 recent files", "icon": "file" }, "items": [{ "id": "notes/plan.md", "title": "plan.md", "subtitle": "notes · 3.1 KB", "icon": "doc", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "notes/plan.md" } } }, { "id": "src/core/grid.ts", "title": "grid.ts", "subtitle": "src/core · 11.2 KB", "icon": "code", "time": 1794397600000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "src/core/grid.ts" } } }, { "id": "images/cover.png", "title": "cover.png", "subtitle": "images · 240.5 KB", "icon": "image", "time": 1794389200000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "images/cover.png" } } }, { "id": "README.md", "title": "README.md", "subtitle": "2.4 KB", "icon": "doc", "time": 1794310000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "README.md" } } }] } },
-    { "id": "checkpoints", "title": "Checkpoints", "description": "Kept versions of your files, and a button to keep the one you worked on last", "action": "files.widget.checkpoints.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Checkpoints", "updatedAt": 1794400000000, "value": 6, "subtitle": "checkpoints", "glance": { "text": "6 checkpoints", "icon": "history" }, "items": [{ "id": "a", "title": "grid.ts", "subtitle": "Before agent edit · src/core", "icon": "history", "time": 1794399280000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "src/core/grid.ts" } } }, { "id": "b", "title": "README.md", "subtitle": "Manual checkpoint", "icon": "history", "time": 1794388000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "README.md" } } }, { "id": "c", "title": "plan.md", "subtitle": "Before write · notes", "icon": "history", "time": 1794304000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "notes/plan.md" } } }], "actions": [{ "id": "files.checkpoint.create.v1", "label": "Keep plan.md", "icon": "history", "input": { "path": "notes/plan.md", "label": "Manual checkpoint" }, "done": "Checkpoint kept" }] } }
+    { "id": "checkpoints", "title": "Checkpoints", "description": "Kept versions of your files, and a button to keep the one you worked on last", "action": "files.widget.checkpoints.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Checkpoints", "updatedAt": 1794400000000, "value": 6, "subtitle": "kept", "glance": { "text": "6 checkpoints", "icon": "history" }, "items": [{ "id": "a", "title": "grid.ts", "subtitle": "Before agent edit · src/core", "icon": "history", "time": 1794399280000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "src/core/grid.ts" } } }, { "id": "b", "title": "README.md", "subtitle": "Manual checkpoint", "icon": "history", "time": 1794388000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "README.md" } } }, { "id": "c", "title": "plan.md", "subtitle": "Before write · notes", "icon": "history", "time": 1794304000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true, "path": "notes/plan.md" } } }], "actions": [{ "id": "files.checkpoint.create.v1", "label": "Keep plan.md", "icon": "history", "input": { "path": "notes/plan.md", "label": "Manual checkpoint" }, "done": "Checkpoint kept" }] } }
   ],
   "topbar": { "actions": [{ "id": "find", "title": "Find file", "icon": "search", "action": "files.find.open.v1" }, { "id": "new-checkpoint", "title": "New checkpoint", "icon": "plus", "action": "files.checkpoint.create.open.v1" }, { "id": "checkpoints", "title": "Checkpoints", "icon": "history", "action": "files.checkpoint.open.v1" }],
     "activities": [
@@ -108,7 +108,7 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "host.git", "roots": ["${workspace}"], "mode": "r", "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git" },
-    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from and which files Files wrote together, on this device" },
+    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together and that it has offered to tidy every week, on this device" },
     {
       "id": "actions.invoke",
       "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
@@ -193,7 +193,7 @@
       "key": "labsShelf",
       "type": "boolean",
       "title": "Labs: Shared files",
-      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. You can also ask teammates for a file, and share several picked files at once. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. When you update one you can say what changed; teammates see the difference and can bring the copy they saved up to date. You can also ask teammates for a file, and share several picked files at once. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

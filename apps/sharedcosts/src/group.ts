@@ -38,7 +38,11 @@ export interface Cost {
   spent?: { amount: number; date: string; what: string };
 }
 /** Money one person gave another to settle, in the group's currency. */
-export interface Payment { id: string; date: string; at: number; from: string; to: string; amount: number; note?: string; by?: Teammate }
+export interface Payment {
+  id: string; date: string; at: number; from: string; to: string; amount: number; note?: string; by?: Teammate;
+  /** Who said that the money came, by their id in the workspace: whoever got it, and nobody for them. */
+  got?: string;
+}
 export type Entry = Cost | Payment;
 export const isPayment = (e: Entry): e is Payment => "from" in e;
 
@@ -72,8 +76,12 @@ export interface Team {
   /** Heard of, and its costs not read yet: nothing can be said about who owes what. */
   unread?: true;
 }
-export interface Sums { entries: number; costs: number; total: number; mine: number; payments: number }
-export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0 };
+export interface Sums {
+  entries: number; costs: number; total: number; mine: number; payments: number;
+  /** Payments to me that I have not confirmed, in a group a team shares. */
+  unsure: number;
+}
+export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0, unsure: 0 };
 
 export const GROUP_NAME_MAX = 60;
 export const NAME_MAX = 40;
@@ -113,7 +121,7 @@ export function readGroup(v: unknown): Group | null {
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
     ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}),
-    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments) },
+    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure) },
     ...(team ? { team } : {}),
   };
 }
@@ -145,7 +153,7 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   const base = { id: text(v.id), date: v.date, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, amount: v.amount, ...(text(v.note) ? { note: text(v.note) } : {}), ...(by ? { by } : {}) };
   if ("from" in v) {
     const known = (id: unknown): boolean => people.some((p) => p.id === id);
-    return known(v.from) && known(v.to) && v.from !== v.to ? { ...base, from: text(v.from), to: text(v.to) } : null;
+    return known(v.from) && known(v.to) && v.from !== v.to ? { ...base, from: text(v.from), to: text(v.to), ...(text(v.got) ? { got: text(v.got) } : {}) } : null;
   }
   const paid = readShares(v.paid, people), of = readShares(v.of, people);
   const split = SPLITS.find((s) => s === v.split);
@@ -219,8 +227,18 @@ export const balancesOf = (group: Pick<Group, "people" | "currency">, entries: r
 
 export function sumsOf(group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): Sums {
   const { balances, total, costs } = tally(group, entries);
-  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length };
+  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries) };
 }
+
+/** Whether whoever got a payment has said so. Null where nobody can: they are not a teammate anyone knows of. */
+export function confirmed(p: Payment, people: readonly Person[]): boolean | null {
+  const user = people.find((x) => x.id === p.to)?.user;
+  return user ? p.got === user : null;
+}
+const toConfirm = (people: readonly Person[], entries: readonly Entry[]): number => {
+  const me = people.find((p) => p.me);
+  return me ? entries.filter((e) => isPayment(e) && e.to === me.id && confirmed(e, people) === false).length : 0;
+};
 
 // ------------------------------------------------------------------ names
 

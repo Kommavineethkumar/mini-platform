@@ -40,6 +40,14 @@ it("stand under my own in the launcher, with whose turn each is, and open in Cho
   expect(all[1]?.items[1]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Whose turn", value: "Asha" }, { label: "Last done", value: "22 Dec by you" }, { label: "Away", value: "Vic, back 4 Jan" }]));
   for (const a of all.flatMap((s) => s.items).flatMap((i): LauncherAction[] => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
 });
+it("are found by the launcher's own search beside mine, and Return opens either", async () => {
+  await run("chores.add.v1", HERE, { name: "Water the lawn", rhythm: "1 month" });
+  const s = await run<{ sections: { title: string; items: LauncherItem[] }[] }>("chores.launcher.find.v1", HERE, { query: "water" });
+  expect(checkLauncherScreen(s)).toBeNull();
+  expect(s.sections.map((x) => [x.title, x.items.map((i) => [i.title, i.actions?.[0]?.do])])).toEqual([
+    ["Your chores", [["Water the lawn", "open"]]], ["Shared in Studio, as of 23 Dec", [["Water the plants", "open"], ["Take out the bins", "open"]]],
+  ]);
+});
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toMatchObject({
     summary: "1 due. 1 waits for the person, whose turn it is. This is the list as it was read here on 23 December 2026.", place: "Studio", readOn: "2026-12-23", count: 2, untrusted: { source: "teammates" },

@@ -6,7 +6,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -72,6 +72,7 @@ const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => 
 
 function Menu({ children, onClose, opener, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; opener: RefObject<HTMLButtonElement>; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false }); // Tab goes round in it: past its end the menu stayed open behind the page
   // Keep the whole menu inside the pane: the trigger can sit near either edge of a narrow window.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -255,6 +256,8 @@ const POP_EDGE = 12;
 /** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
 function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Tab goes round in it. Past its end it left the pane, with the popover still open and Escape no longer heard.
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   // It opens at its button and moves left as far as it must to stay in the pane: in a side panel the button is near the middle.
   useLayoutEffect(() => {
     const el = ref.current;

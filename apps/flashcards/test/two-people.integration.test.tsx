@@ -2,6 +2,7 @@
 // Two people who fill a deck together and one who may only look, and then three in a live round, with a real Portal and a real Mini each: what each does in
 // Flashcards, and what the others then have. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { PhonePad } from "@mini/types/phonePad";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
 import type { Actions } from "../src/worker";
@@ -109,12 +110,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 90_000);
 
+/** This person's phone: what the page puts on it, and a press there. */
+function phoneOf(mini: Mini) {
+  let pad: PhonePad | null = null, hear: (id: string) => void = () => {};
+  vi.spyOn(mini.phone, "show").mockImplementation((p) => { pad = p; });
+  vi.spyOn(mini.phone, "onPress").mockImplementation((fn) => { hear = fn; return () => {}; });
+  return { pad: () => pad, press: (label: string) => { const b = pad?.buttons?.find((x) => x.label === label); if (!b) throw new Error(`No ${label} on the phone: ${JSON.stringify(pad)}`); hear(b.id); } };
+}
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, and see how many had each, not who", async () => {
   const t = await team({ people: ["Asha", "Ben", "Cy"], apps: [APP] });
   try {
     const words = ["uno", "dos", "tres", "cuatro", "cinco"], cards = words.map((w) => ({ front: w, back: `${w} back` }));
     await t.of("Asha").action("flashcards.cards.add.v1", { deck: "Spanish", cards });
-    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openCards(mini)) }; };
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), phone = phoneOf(mini); return { mini, phone, ...(await openCards(mini)) }; };
     const asha = await open("Asha"), ben = await open("Ben"), cy = await open("Cy"), all = [asha, ben, cy];
     await asha.press("Spanish"); await asha.press("More"); await asha.menu("Share with "); await asha.confirm("Share deck"); await asha.says("Shared with");
     const known = async () => ((await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" })) as Actions["flashcards.deck.get.v1"]["output"]).cards.map((c) => [c.front, c.plan]);
@@ -135,11 +144,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
       // Cy never knows, the others always do.
       choices(asha)[right]?.click(); choices(cy)[(right + 1) % 4]?.click();
       await ben.says("2 of 3 have chosen."); expect(ben.root.querySelector("[data-right]")).toBeNull();
-      choices(ben)[right]?.click();
+      // Ben answers from the phone, which has the same card, and nothing to go on with: Asha leads.
+      expect([ben.phone.pad()?.line, ben.phone.pad()?.buttons?.length]).toEqual([asked(ben), 4]);
+      ben.phone.press(`${asked(ben)} back`);
       await ben.says("You had it. 2 of 3 had it."); await cy.says("Not this time. 2 of 3 had it.");
-      await asha.press(n < words.length ? "Next card" : "Finish");
+      if (n % 2) asha.phone.press(n < words.length ? "Next card" : "Finish"); else await asha.press("Next card");
     }
     await ben.says("You had 5 of 5"); await cy.says("You had 0 of 5"); await cy.says("uno back");
+    expect(all.map((p) => p.phone.pad())).toEqual([null, null, null]);
     for (const p of all) await p.press("Done");
     const list = await ben.mini.collab.room("decks", { presenceMs: 0 }), deck = await until("the deck in the list", () => list.entries().find((e) => e.id.startsWith("d:"))?.id.slice(2));
     const room = await ben.mini.collab.room(`round-${deck}`, { presenceMs: 0 });

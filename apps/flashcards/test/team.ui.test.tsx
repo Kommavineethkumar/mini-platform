@@ -336,6 +336,24 @@ describe("a live round", () => {
   const entryOf = <T,>(id: string) => team.entries("decks").find((e) => e.id === id)?.value as T;
   const withDeck = async () => { ashas(words); await open(); await press("Add Spanish to my decks"); await heard(); };
 
+  it("ends with how others remember the cards a person missed, and asks for theirs where few had one", async () => {
+    const WAYS = `ways-${S}`, list = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent ?? "";
+    ashasRound({ n: 3 }); for (let n = 0; n < 4; n++) team.put(RR, `q:${n}`, { ...entry<object>(`q:${n}`), card: `card0${n}` });
+    team.put(WAYS, "w:card00:asha", { text: "One finger up.", who: "Asha" });
+    for (const [n, who, pick] of [[0, "me1", 1], [1, "me1", 1], [1, "asha", 0], [1, "cy", 0], [2, "me1", 2], [2, "asha", 2], [2, "cy", 0]] as const) team.put(RR, `a:${n}:${who}`, { tag: "tag000001", pick }, who);
+    await open(); await press("Join the live round of Spanish"); await act(async () => team.put(RR, "round", { ...round(), over: true })); await settle();
+    // uno was missed: Asha's way is with it. dos was had by nobody else, and tres by most.
+    expect(list("Cards to look at again")).toContain("One finger up. Asha"); expect(list("Cards few others had")).toContain("dos"); expect(list("Cards few others had")).not.toContain("tres");
+    expect(names()).toContain("Add yours to remember uno"); await press("Add yours to remember dos"); await inDialog("Cancel"); expect(team.entries(WAYS)).toHaveLength(1);
+    await press("Add yours to remember dos"); await write("Yours", "Two eyes."); await inDialog("Save");
+    expect(team.entries(WAYS).find((e) => e.id === "w:card01:me1")?.value).toEqual({ text: "Two eyes.", who: "Ben" }); expect(list("Cards few others had")).toContain("Two eyes. You"); expect(names()).toContain("Change yours to remember dos");
+  });
+  it("shows who may only look what others left, and offers nothing to write", async () => {
+    team.state.scope = team.team({ role: "viewer" }); ashasRound({ n: 3, over: true }); team.put(RR, "q:0", { ...entry<object>("q:0"), card: "card00" }); team.put(RR, "a:0:me1", { tag: "tag000001", pick: 1 }, "me1");
+    team.put(`ways-${S}`, "w:card00:asha", { text: "One finger up.", who: "Asha" }); await open(); await press("Watch the live round of Spanish");
+    expect(text()).toContain("One finger up."); expect(names().filter((n) => n.includes("to remember"))).toEqual([]);
+  });
+
   it("is started from a shared deck, goes card by card, and leaves everyone's reviews as they were", async () => {
     await withDeck(); const plans = JSON.stringify(await deck("Spanish"));
     await press("More"); await press("Start a live round");

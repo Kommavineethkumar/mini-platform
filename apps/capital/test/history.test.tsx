@@ -88,4 +88,15 @@ describe("HistoryList", () => {
     await act(() => { toggles[0]?.click(); });
     expect(toggles[0]?.getAttribute("aria-expanded")).toBe("false");
   });
+
+  it("draws the first days of a year, and only the hours of a day that is open", async () => {
+    const year: Row[] = Array.from({ length: 365 * 4 }, (_, i) => ({ id: `y${i}`, date: new Date(Date.UTC(2026, 11, 17) - Math.floor(i / 4) * 864e5).toISOString().slice(0, 10), startTime: `1${i % 4}:00`, intention: `Hour ${i}`, category: "Learning", status: "completed" }));
+    await act(() => render(<HistoryList hours={year} today={today} />, host));
+    expect(host.querySelectorAll("h3").length).toBeLessThanOrEqual(40);
+    expect(host.querySelectorAll("article")).toHaveLength(4);
+    const second = host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")[1];
+    await act(() => { second?.click(); });
+    expect(second?.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelectorAll("article")).toHaveLength(8);
+  });
 });

@@ -34,8 +34,9 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
   useListMotion(page, [...others.map((a) => a.key), ...days.map(dayKey), ...past.map(hadKey)]);
   return (
     <div ref={page} class="bl-page">
-      <p class="bl-state" data-first>{stateText(item, me, today)}</p>
-      {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}
+      <div class="bl-top" data-first>{row.picture && <span class="bl-picked"><img src={row.picture} alt={item.name} /></span>}
+        <div><p class="bl-state" data-first>{stateText(item, me, today)}</p>
+          {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}</div></div>
       {row.mine?.no ? <p class="bl-state">{`${row.mine.no} said not now. You can ask again.`}</p>
         : asked && !mayTake(item, me, today) && <p class="bl-state">{`You asked for it. ${whom.id === me.id ? "" : `${whom.name} sees that here.`}`}</p>}
       {can && <div class="bl-acts">

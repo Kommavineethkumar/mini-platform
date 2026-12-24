@@ -66,6 +66,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-aside { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .tr-part > .tr-card { margin-top: var(--sp-1); }
 .tr-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); user-select: text; -webkit-user-select: text; }
+.trips .tr-best { padding: var(--sp-2) var(--sp-1) 0; }
 .tr-tip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .tr-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; min-width: 0; }
 .tr-add > .tr-grow { flex-basis: 160px; }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, QuietSelect, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, run, copyText, toast, useBusy, useResource, PageHead } from "../kitx";
 import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
@@ -17,6 +17,7 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
+import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
 
 type Tab = "snapshots" | "partners" | "skills";
@@ -261,16 +262,32 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   const close = () => { closing.current = true; onClose(); };
 
   const [sharing, setSharing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = snap ? { kind: "shared" as const, id: snap.id, title: snap.title, workspaceId: snap.workspaceId, projectId: snap.projectId } : undefined;
+  const maySendIt = !!item && maySend(s, item);
+  const bodyText = typeof snap?.body === "string" ? snap.body : JSON.stringify(snap?.body, null, 2);
+  const copyContents = async () => {
+    const ok = await copyText(bodyText);
+    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
+  };
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
+        {/* With somebody to send it to, that is the main thing here, and the rarer two sit under More. */}
+        {maySendIt && <MoreMenu label={`More for ${snap.title}`} up items={[
+          ...(canShare ? [{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }] : []),
+          { label: "Copy contents", icon: "copy", onClick: () => void copyContents() },
+        ]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
-        {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
-        <CopyButton text={typeof snap.body === "string" ? snap.body : JSON.stringify(snap.body, null, 2)} label="Copy contents" />
+        {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button> : <>
+          {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+          <CopyButton text={bodyText} label="Copy contents" />
+        </>}
+        {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       </> : undefined}>
       {res.error && !snap ? <div ref={readError}
         onClickCapture={event => { retryClick.current = event; }}>

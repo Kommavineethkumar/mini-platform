@@ -1,5 +1,4 @@
 // What people left on the cards of the shared deck on screen (ways.ts), followed while it is.
-import type { DeckRow } from "./decks";
 import { useTeamRoom } from "./teamRoom";
 import type { TeamDecks } from "./useTeamDecks";
 import { tidyWay, type Way, wayEntry, wayProblem, waysOf, waysRoom, type WayValue } from "./ways";
@@ -13,9 +12,9 @@ export interface Ways {
   leave: (card: string, text: string) => Promise<void>;
 }
 
-/** Undefined for a deck that is not shared where the person is, and until its room has answered. */
-export function useWays(team: TeamDecks | undefined, deck: DeckRow | undefined): Ways | undefined {
-  const link = team && deck?.team?.place === team.key ? deck.team : undefined;
+/** `shared`: the deck in its workspace. Undefined for one that is not shared where the person is, and until its room has answered. */
+export function useWays(team: TeamDecks | undefined, shared: { id: string; place: string } | undefined): Ways | undefined {
+  const link = team && shared?.place === team.key ? shared : undefined;
   const { room, rs } = useTeamRoom<WayValue>(waysRoom(link?.id ?? ""), link?.place, wayProblem);
   if (!team || !link || !room || room.scope.key !== link.place || rs.status === "access-removed") return undefined;
   const { me, who, place } = team;

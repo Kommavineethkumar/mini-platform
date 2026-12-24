@@ -13,9 +13,10 @@ import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
@@ -30,6 +31,7 @@ import { takeLayoutUndo } from "./layoutUndoFirst";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
+import { protection, showsLock } from "./lock";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -173,7 +175,9 @@ export const paletteSeed = signal("");
 export const paletteRow = signal<string | null>(null);
 /** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
 export const palettePress = signal<string | null>(null);
-paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; } });
+/** A list an app or an agent sent for the person to pick from (`launcher.show`), until the palette has taken it (frame/picker/shown.ts). */
+export const paletteList = signal<MiniEvent | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; paletteList.value = null; } });
 /** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
 export function pressLauncherRow(row: string): void {
   batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
@@ -1104,7 +1108,7 @@ export function deliverParams(itemId: string, params: unknown) {
   handoffTaken(itemId, params);
 }
 
-/** The frame of `itemId` has `params`: a question handed to the Agent in them leaves the pane (state/agentHandoff.ts). */
+/** The frame of `itemId` has `params`: a question handed to the Agent in them, or something sent to the phone, leaves the pane (state/agentHandoff.ts). */
 export function handoffTaken(itemId: string, params: unknown) {
   const l = layout.peek();
   const it = findItem(l, itemId);
@@ -2313,6 +2317,13 @@ export function handleEvent(ev: MiniEvent) {
       batch(() => { openWorkspaceSearch(s(ev.query) ?? ""); paletteRow.value = s(ev.row) ?? null; });
       break;
     }
+    // A list to pick from, in the same window. What the launcher shows already stays under it. Nothing comes up while Mini is locked.
+    case "launcher.show": {
+      if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main") || showsLock(protection.peek())) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+      batch(() => { if (!paletteOpen.peek()) openWorkspaceSearch(); paletteList.value = ev; });
+      break;
+    }
     case "badge": {
       const appId = s(ev.appId);
       if (appId) { const n = Number(ev.count) || 0; const b = { ...badges.value }; if (n > 0) b[appId] = n; else delete b[appId]; badges.value = b; }
@@ -2519,21 +2530,31 @@ export async function init() {
     return;
   }
 
-  createEventClient({
+  /** The host came back as a new process: the open apps need new tokens before they hear they are connected again. */
+  let newSession = false;
+  const events = createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
     onEvent: handleEvent,
     onBinary: forwardHostBinary,
     topics: shellTopics,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
-      broadcastEventsStatus(online);
+      if (!online) void renewSession().then((renewed) => { if (renewed) { newSession = true; events.retryNow(); } });
+      if (online && newSession) {
+        newSession = false;
+        void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
+      } else broadcastEventsStatus(online);
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },
   });
 
+  // Someone is here, or the network is back: ask at once rather than when the wait between two tries is over (up to 15 seconds).
+  const retryNow = () => events.retryNow();
+  window.addEventListener("online", retryNow);
+  window.addEventListener("focus", retryNow);
   window.addEventListener("pagehide", flushSave);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); else retryNow(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
   // islands from this window, so a finished one must still go on time.
   setInterval(() => sweepIslands(), 4000);

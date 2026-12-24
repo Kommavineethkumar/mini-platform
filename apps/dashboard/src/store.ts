@@ -1,7 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
-import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
@@ -21,6 +21,7 @@ import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
 import { DATES_HIDDEN_KEY } from "./core/dates";
+import { GOALS_HIDDEN_KEY } from "./core/goals";
 import { TEAM_HIDDEN_KEY } from "./core/teamToday";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
@@ -183,7 +184,7 @@ export class Store {
     if (workspace !== this.loadedWorkspace) this.history.value = NO_HISTORY;
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
-    this.teamHidden.value = null; this.datesHidden.value = null;
+    this.teamHidden.value = null; this.datesHidden.value = null; this.goalsHidden.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
@@ -331,7 +332,9 @@ export class Store {
       const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
       const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
-      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
+      // In the order they were asked for: the keys end in random letters.
+      const at = (entry: unknown) => { const n = (entry as { at?: unknown }).at; return typeof n === "number" ? n : 0; };
+      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id)).sort((a, b) => at(a.entry) - at(b.entry));
       const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)], this.decls.value);
       const { added, consumed } = result;
       for (const index of consumed) {
@@ -941,10 +944,10 @@ export class Store {
     return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
   }
 
-  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. `asked`: it waits for their yes. */
-  changeOther(action: string, input: unknown, asked?: () => void): Promise<unknown> {
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
+  changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
-    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, asked);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, o);
   }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
@@ -1049,16 +1052,18 @@ export class Store {
     void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
   }
 
-  /** Team today (ui/TeamToday.tsx) and the team's dates (ui/TeamDates.tsx): whether this person hid the card in this workspace. Null until it is read. */
+  /** Team today (ui/TeamToday.tsx), the team's dates (ui/TeamDates.tsx) and its goals (ui/Goals.tsx): whether this person hid the card in this workspace. Null until it is read. */
   readonly teamHidden = signal<boolean | null>(null);
   readonly datesHidden = signal<boolean | null>(null);
+  readonly goalsHidden = signal<boolean | null>(null);
   async loadTeam(): Promise<void> {
     const ws = this.workspace(), epoch = this.epoch;
-    const [team, dates] = await Promise.all([TEAM_HIDDEN_KEY, DATES_HIDDEN_KEY].map((key) => this.kvSafe(() => this.kv.get(key, ws))));
-    if (epoch === this.epoch) batch(() => { this.teamHidden.value = team === true; this.datesHidden.value = dates === true; });
+    const [team, dates, goals] = await Promise.all([TEAM_HIDDEN_KEY, DATES_HIDDEN_KEY, GOALS_HIDDEN_KEY].map((key) => this.kvSafe(() => this.kv.get(key, ws))));
+    if (epoch === this.epoch) batch(() => { this.teamHidden.value = team === true; this.datesHidden.value = dates === true; this.goalsHidden.value = goals === true; });
   }
   showTeam(on: boolean): void { this.teamHidden.value = !on; this.keepHidden(TEAM_HIDDEN_KEY, !on); }
   showDates(on: boolean): void { this.datesHidden.value = !on; this.keepHidden(DATES_HIDDEN_KEY, !on); }
+  showGoals(on: boolean): void { this.goalsHidden.value = !on; this.keepHidden(GOALS_HIDDEN_KEY, !on); }
   private keepHidden(key: string, hidden: boolean): void {
     void this.kv.set(key, hidden, this.workspace()).catch((e) => this.say(`Couldn't save that: ${asDashError(e).message}`, "warn"));
   }

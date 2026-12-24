@@ -1264,6 +1264,16 @@ it("shows how many days in a row someone has checked in", async () => {
   expect(host.querySelector(".streak")?.textContent).toBe("3 days in a row");
 });
 
+it("draws the first of a long history, and searches and counts all of it", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), Array.from({ length: 200 }, (_, n) => ({ id: `l${n}`, body: `Entry number ${n}.`, health: n === 180 ? "at_risk" : "on_track", createdAt: 10_000 - n })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelectorAll("article.entry")).toHaveLength(20));
+  const chip = must([...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("On track")), "health chip");
+  expect(chip.textContent).toContain("199");
+  const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Search check-ins"]'), "search box");
+  await act(() => { input.value = "number 180."; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([...host.querySelectorAll("article.entry")].map(a => a.getAttribute("data-row"))).toEqual(["l180"]);
+});
 it("searches past check-ins, with / to jump to the search box", async () => {
   mocks.store.set(key({ workspace: "local:one" }, "updates"), ["Shipped login", "Fixed search", "Wrote docs", "Planned launch"].map((body, n) => ({ id: `s${n}`, body, health: "on_track", createdAt: 100 + n })));
   await act(async () => { render(<App />, host); });

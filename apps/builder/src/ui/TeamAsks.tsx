@@ -80,7 +80,8 @@ function AskBox({ team, onSend, onClose }: { team: string; onSend: (text: string
     void onSend(text).then((went) => { if (went) onClose(); else setBusy(false); });
   };
   const box = useEnterSend(send);
-  useEffect(() => { box.current?.querySelector("textarea")?.focus(); }, [box]);
+  // Last on the page: the whole box comes into view, not only the line being typed in.
+  useEffect(() => { box.current?.querySelector("textarea")?.focus({ preventScroll: true }); box.current?.scrollIntoView?.({ block: "nearest" }); }, [box]);
   return (
     <div class="bd-say-reply" ref={box}>
       <TextArea label="What should the app do?" rows={2} maxLength={MAX_ASK} value={text} onInput={setText} placeholder="For example: a list of who has which key, that everyone can change" hint={`Everyone in ${team} can read this.`} />

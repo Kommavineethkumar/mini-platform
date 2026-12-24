@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { NO_LAUNCHER_SETTINGS, type LauncherOwnCommand } from "@mini/types/launcherSettings";
 import { schemaToFields } from "../../state/schema";
-import { aliasMatch, appCommandRows, argumentFields, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows, withScreenUse } from "./rows";
+import { aliasMatch, appCommandRows, argumentFields, doubled, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows, withScreenUse } from "./rows";
+import { needsNoHeading } from "./kind";
 import { moveBy } from "./keys";
 import { commandPlace, ownId } from "./customize";
 
@@ -31,6 +32,26 @@ describe("command rows", () => {
 
   it("a screen's action is not also listed as a bare action", () => {
     expect([...screenActions([app()])]).toEqual(["action:books.find.v1"]);
+  });
+
+  it("an action a command already is, by the same name, is listed once, and its use counts for the command", () => {
+    const bare = (title: string) => ({ id: "action:books.add.v1", kind: "action" as const, title });
+    const rows = appCommandRows([app()]);
+    const twice = doubled([...rows, bare("Add a  Book")], []);
+    expect([...twice]).toEqual([["action:books.add.v1", "launch:dev.t.books/add"]]);
+    expect(withScreenUse(new Map([["action:books.add.v1", 3]]), rows, twice).get("launch:dev.t.books/add")).toBe(3);
+    // Another name says something else; one with an alias, a pin or a key is the person's; and one with something filled in does less.
+    expect(doubled([...rows, bare("Add")], []).size).toBe(0);
+    expect(doubled([...rows, bare("Add a book")], ["action:books.add.v1"]).size).toBe(0);
+    const filled = appCommandRows([app({ launcher: { commands: [{ id: "add", title: "Add a book", mode: "run", action: "books.add.v1", input: { kind: "p" } }] } })]);
+    expect(filled).toHaveLength(1);
+    expect(doubled([...filled, bare("Add a book")], []).size).toBe(0);
+    expect(doubled([bare("Add a book")], []).size).toBe(0);
+  });
+
+  it("a short group of one kind has no heading while something is typed", () => {
+    const g = (n: number, extra = {}) => ({ kind: "note" as const, title: "Notes", items: Array.from({ length: n }, (_, i) => ({ id: `n${i}`, kind: "note" as const, title: "x" })), ...extra });
+    expect([needsNoHeading(g(2), true), needsNoHeading(g(3), true), needsNoHeading(g(2), false), needsNoHeading(g(1, { key: "k" }), true), needsNoHeading(g(1, { key: "note:named" }), true), needsNoHeading(g(1, { title: "Found by words" }), true)]).toEqual([true, false, false, false, true, false]);
   });
 
   it("counts a screen's use as its command's, and leaves a run command's to the action", () => {

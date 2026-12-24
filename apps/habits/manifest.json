@@ -1012,9 +1012,39 @@
       "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "habits.launcher.find.v1",
+      "title": "Find a habit in the launcher",
+      "description": "The habits as a screen of Mini's launcher, opened first and ticked second. To read them, use habits.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "habits.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "tick",
@@ -1055,8 +1085,8 @@
         "progress": {"value": 2, "max": 4, "label": "2 left today"},
         "glance": {"text": "2 of 4", "icon": "check"},
         "items": [
-          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Tick", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}},
-          {"title": "Drink water", "subtitle": "5 of 8 glasses", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}},
+          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Mark done", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "piano", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "piano", "skip": false}}}]},
+          {"title": "Drink water", "subtitle": "5 of 8 glasses", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}, "more": [{"id": "habits.skip.v1", "label": "Skip today", "icon": "right", "input": {"id": "water", "skip": true}, "done": "Skipped today", "undo": {"id": "habits.skip.v1", "input": {"id": "water", "skip": false}}}]},
           {"title": "Walk", "subtitle": "5 days in a row", "badge": "Done", "tint": "ok"},
           {"title": "Read", "badge": "Done", "tint": "ok"}
         ]

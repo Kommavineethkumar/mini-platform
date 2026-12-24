@@ -235,7 +235,7 @@ describe("a first look", () => {
   });
   it("offers the same once it can listen, and steps back when something was said", async () => {
     const el = await mount({});
-    expect(el.querySelector(".lead")?.textContent).toContain("your words go to the Agent");
+    expect(el.querySelector(".lead")?.textContent).toContain("It goes to the Agent");
     expect(el.querySelectorAll(".starter")).toHaveLength(2);
     await act(() => render(null, el)); el.remove();
     const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });

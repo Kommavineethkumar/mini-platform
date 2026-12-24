@@ -135,7 +135,10 @@ describe("apps shown to the team", () => {
   it("says in words why the team did not get it", async () => {
     const { asha, team } = await two();
     for (const [code, words] of [["collab_forbidden", "not add to them"], ["collab_too_large", "as many apps as fit"], ["x", "Check your connection"]]) { team.state.refuse = code; await expect(asha.show(app())).rejects.toThrow(words); }
-    team.state.refuse = undefined; team.state.status = "offline"; await expect(asha.show(app())).rejects.toThrow("You're offline");
+    team.state.refuse = undefined; await asha.show(app()); const mine = asha.list()[0], pieces = team.of("team-app-0f0f-aa").size;
+    team.state.status = "offline"; await expect(asha.show(app())).rejects.toThrow("You're offline");
+    // Taking it back half would leave the page with the team and no card to take it back from.
+    await expect(asha.takeBack(mine.key)).rejects.toThrow("You're offline"); expect(asha.list()).toHaveLength(1); expect(team.of("team-app-0f0f-aa").size).toBe(pieces);
   });
 });
 

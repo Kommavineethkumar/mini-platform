@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.remote",
   "name": "Remote",
-  "version": "1.7.0",
+  "version": "1.8.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
   "icon": "icon.svg",
@@ -100,6 +100,8 @@
       "preview": {
         "kind": "list",
         "title": "Remote shortcuts",
+        "value": 3,
+        "unit": "shortcuts",
         "items": [
           { "title": "New note", "subtitle": "Notes", "icon": "star" },
           { "title": "New tab", "subtitle": "Terminal", "icon": "star" },
@@ -107,6 +109,10 @@
         ]
       }
     }
+  ],
+  "intents": [
+    { "intent": "share.url", "title": "Send to my phone", "view": "main" },
+    { "intent": "share.text", "title": "Send to my phone", "view": "main" }
   ],
   "surfaces": [
     {

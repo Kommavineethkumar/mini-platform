@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -165,7 +165,7 @@
                 },
                 "photos": {
                   "type": "integer",
-                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                  "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
                 }
               },
               "required": [
@@ -310,7 +310,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -602,7 +602,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -819,7 +819,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -994,7 +994,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1157,7 +1157,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1316,7 +1316,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1656,7 +1656,7 @@
                 },
                 "photos": {
                   "type": "integer",
-                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                  "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
                 }
               },
               "required": [
@@ -1814,7 +1814,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1977,7 +1977,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -2135,7 +2135,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -2677,6 +2677,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "belongings.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
@@ -2752,7 +2755,7 @@
       "preview": {
         "kind": "list",
         "title": "Belongings",
-        "subtitle": "2 coming up, 1 lent out",
+        "value": 2, "subtitle": "coming up",
         "glance": {
           "icon": "box",
           "text": "2 coming up"

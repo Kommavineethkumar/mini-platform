@@ -84,11 +84,12 @@ body {
 .from-line svg { flex: none; }
 .from-line .from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
 
-/* Architectural 204px SVG ring */
+/* Architectural 204px SVG ring, larger with larger text so the time stays inside it */
 .dial {
   position: relative;
-  width: 204px;
-  height: 204px;
+  width: min(calc(204px * max(1, var(--text-scale, 1))), 100%);
+  aspect-ratio: 1;
+  container-type: inline-size;
 }
 .dial svg {
   display: block;
@@ -131,7 +132,7 @@ body {
 .time {
   margin: 0;
   font-family: var(--mono);
-  font-size: calc(48px * var(--text-scale));
+  font-size: min(calc(48px * var(--text-scale)), 23.6cqi);
   font-weight: var(--fw-regular);
   letter-spacing: -0.03em;
   line-height: 1;
@@ -666,6 +667,11 @@ body {
 .planned-row .mini-linkbtn { flex: none; }
 
 /* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
+/* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
+.block-todos { width: min(100%, 420px); text-align: start; }
+.block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
+.block-todos .ticked .planned-t { color: var(--muted); }
+.block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }
 .planned-later { margin-inline: calc(-1 * var(--sp-2)); }
 /* What can be done with a finished block's task stands on one line where the pane has room. */
 .task-after { max-width: 100%; }

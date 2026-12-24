@@ -41,6 +41,7 @@ import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS } from "./widgetGlanceCommands";
+import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
@@ -76,6 +77,7 @@ import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView, focusHome } from "./focusReturn";
 import { madeNotice, readQuickMade, type QuickMade } from "./palette/quickAddMade";
+import { showForAction } from "./showForAction";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
@@ -530,6 +532,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...discussionPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
+    // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
+    ...widgetSetPaletteCommands(),
     // Taking a starter set out again (frame/starterCommands.ts).
     ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
@@ -608,6 +612,8 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  // Sets of sidebar widgets (frame/widgetSetCommands.ts).
+  if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
@@ -711,6 +717,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
     return;
   }
+  // A command of the person's own that does several things (picker/steps.ts).
+  if (kind === "steps") { void import("./picker/stepsRun").then((m) => m.runStepsPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).
@@ -734,6 +742,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
  */
 export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean; made?: QuickMade | null } = {}): Promise<InvokeResponse | null> {
   let r: InvokeResponse;
+  const owner = apps.peek().find((x) => x.manifest.actions?.some((a) => a.id === actionId));
+  if (owner) showForAction({ appId: owner.id, id: actionId });
   try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);

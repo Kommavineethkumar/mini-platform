@@ -29,7 +29,12 @@ import { useFold } from "../fold";
 import { aboutWords, named, openItem, openLinked, titleRefusal, useItemDiscussions, type About, type ItemNames } from "../itemDiscussions";
 import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
+import { asRead, GOT_IT } from "../sendTo";
+import { tellRead } from "../waiting";
+import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
+import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
+import { newestOf } from "../fromMessage";
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
 const explain = (e: unknown): string => {
@@ -329,6 +334,7 @@ export function Messages() {
     const through = Math.max(confirmedReads.get(id) ?? 0, seq);
     confirmedReads.set(id, through);
     setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
+    tellRead(s, id, through);
   }, [me, confirmedReads]);
 
   const [kind, setKind] = useState<KindFilter>("all");
@@ -940,9 +946,13 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   // A brief reads words, so a task or project in a message is said in them there; its card stands under the message.
   const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items).map(m => {
     const { text, items: cards } = splitItems(m.body);
-    return cards.length ? { ...m, body: text || itemsWords(cards) } : m;
+    return cards.length ? { ...m, body: text || itemsWords(cards) } : asRead(m);
   }), [items, later.held]);
   const carried = useMemo(() => new Map(items.flatMap(m => (m.pending ? [] : [[m.id, splitItems(m.body).items] as const]))), [items]);
+  // A shared item or project sent to a teammate: its Open button, and "Got it" for whoever it was sent to.
+  const asSent = useMemo(() => new Map(brief ? items.map(m => [rowKey(m), m] as const) : []), [brief, items]);
+  const sentCard = (m: ChatMessage) => <SentCard m={m} items={items} conv={conv} me={me} names={names}
+    onGotIt={async (to) => { const h = handle.current; return !!h && deliver(h, { body: GOT_IT, replyTo: to }); }} />;
   const b = useBriefThread({ on: brief && status === "ready", items: shownItems, names, log, readSeq: summary ? readSeqOf(summary, me) : readSeq, ready: status === "ready" });
   // Opened by pressing a question, or by a link to one message: it opens there.
   const landed = useRef(!land);
@@ -1004,6 +1014,9 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const place = status === "ready" && conv && placeReceipt.current?.owner === contextOwner &&
     placeReceipt.current.key === conversationFocusKey(conv) ? conversationPlace(conv, s) : undefined;
   const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory, me), [conv?.members, names, directory, me]);
+  const addTools = useMemo((): AddTools | undefined => (conv ? { s, conv, me, names, boards: scopeOptions(s),
+    ...(member && conv.kind !== "mail" && !outsideHosts(conv.members).length ? { say: (body: string) => send(body) } : {}) } : undefined), [s, conv, me, names, member]);
+  const newest = useMemo(() => newestOf(items), [items]);
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
   return (
@@ -1044,11 +1057,11 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
-          extra={m => <><MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
+          extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items" onKeyDown={moveBetweenAdds}>
           {items.map(m => {
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
-              highlight={!m.pending && m.id === highlight} onDm={onDm}
+              highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
           })}
         </ol>}
@@ -1087,9 +1100,9 @@ function MessageTime({ at }: { at: number }) {
 /** How old an own message may be to still be the one just sent. */
 const JUST_SENT_MS = 10_000;
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onShowOriginal }: {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, onShowOriginal }: {
   m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
-  onDm: (a: Address) => void; onShowOriginal?: (event: MouseEvent) => void;
+  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log; one that comes in by itself does not move.
   const item = useRef<HTMLLIElement>(null);
@@ -1119,10 +1132,12 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onSh
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : <MessageTime at={m.at} />}
+        {!m.pending && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      {(text || !cards.length) && <p class="msg-body"><Words text={text} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>}
+      {(text || !cards.length) && <p class="msg-body"><Words text={cards.length ? text : asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>}
       <MessageCards items={cards} />
+      {sent}
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
     </li>

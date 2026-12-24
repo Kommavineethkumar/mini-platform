@@ -24,31 +24,48 @@ export interface Handover {
   stands: string;
   /** What comes next, in the giver's words. */
   next: string;
+  /** What everyone who was handed something at the same time should know, in the giver's words. */
+  know?: string;
   at: number;
 }
 export type HandoverAnswer = "waiting" | "taken" | "returned";
 export interface HandoverState { handover?: Handover; answer: HandoverAnswer; answeredAt?: number; /** Why it came back. */ why?: string }
 
 const GAVE = /^Handed over to @\{(?:user:)?([^{}:\s]+)\}\.?$/;
-const STANDS = "Where it stands: ", NEXT = "What is next: ";
+const STANDS = "Where it stands: ", NEXT = "What is next: ", KNOW = "Good to know: ";
 const TOOK = /^I have this\.(?:\s|$)/;
 const BACK = /^Giving this back\.(?:\s|$)/;
 const FINISHED = /^Finished\.(?:\s|$)/;
+const READY = /^Ready for review\.(?:\s|$)/;
+const ASKED = /^Asked for approval\.(?:\s|$)/;
+const SENT_BACK = /^Sent back\.(?:\s|$)/;
+const WANTED = /^Can I have this back\?(?:\s|$)/;
 
 const mention = (id: string) => `@{${id}}`;
 /** One line of what a person typed: a line break would read as the next field. */
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 const rest = (body: string) => body.split("\n").slice(1).join("\n").trim();
+const noteOf = (kind: RegExp, c: HandoverComment) => !c.from && kind.test(c.body) ? rest(c.body) : undefined;
 
-export function handoverBody(to: string, words: { stands?: string; next?: string }): string {
-  const stands = line(words.stands ?? ""), next = line(words.next ?? "");
-  return [`Handed over to ${mention(to)}.`, stands && STANDS + stands, next && NEXT + next].filter(Boolean).join("\n");
+export function handoverBody(to: string, words: { stands?: string; next?: string; know?: string }): string {
+  const stands = line(words.stands ?? ""), next = line(words.next ?? ""), know = line(words.know ?? "");
+  return [`Handed over to ${mention(to)}.`, stands && STANDS + stands, next && NEXT + next, know && KNOW + know].filter(Boolean).join("\n");
 }
 export const takeBody = (giver?: string) => giver ? `I have this. ${mention(giver)}` : "I have this.";
 export const giveBackBody = (giver: string, why = "") => [`Giving this back. ${mention(giver)}`, line(why)].filter(Boolean).join("\n");
+/** The giver asks whoever has the task to give it back. The task stays where it is until they do. */
+export const askBackBody = (holder: string) => `Can I have this back? ${mention(holder)}`;
+/** The giver took back a task that nobody had answered. */
+export const takeBackBody = (holder: string) => `Taking this back. ${mention(holder)}`;
 /** What was done, told to the people who wait on it. */
 export const finishedBody = (tell: readonly string[], what = "") =>
   [["Finished.", ...new Set(tell)].map((id, i) => i ? mention(id) : id).join(" "), what.trim()].filter(Boolean).join("\n");
+/** Work that waits for somebody's look, with what to look at. */
+export const readyBody = (reviewer: string, look = "") => [`Ready for review. ${mention(reviewer)}`, look.trim()].filter(Boolean).join("\n");
+/** What an approver should check. It names nobody: Portal itself tells the people who may approve. */
+export const askedBody = (check: string) => `Asked for approval.\n${check.trim()}`;
+/** Why a task was not approved, told to whoever asked. */
+export const sentBackBody = (to: string | undefined, why: string) => `Sent back.${to ? ` ${mention(to)}` : ""}\n${why.trim()}`;
 
 export function handoverOf(c: HandoverComment): Handover | undefined {
   if (c.from) return undefined;
@@ -56,12 +73,29 @@ export function handoverOf(c: HandoverComment): Handover | undefined {
   const to = GAVE.exec(first.trim())?.[1];
   if (!to || to === c.author.id) return undefined;
   const say = (label: string) => more.find(l => l.startsWith(label))?.slice(label.length).trim() ?? "";
-  return { id: c.id, by: c.author, to, stands: say(STANDS), next: say(NEXT), at: c.createdAt };
+  const know = say(KNOW);
+  return { id: c.id, by: c.author, to, stands: say(STANDS), next: say(NEXT), ...(know ? { know } : {}), at: c.createdAt };
 }
 /** Is this comment's text a hand-over note? For a list that has the text but not who wrote it. */
 export const isHandoverNote = (body: string): boolean => GAVE.test(body.split("\n")[0].trim());
+/** Does this comment ask for a task back? */
+export const wantsBack = (c: HandoverComment): boolean => !c.from && WANTED.test(c.body);
 /** The words of a "Finished" note, or undefined when the comment is not one. */
-export const finishedNote = (c: HandoverComment): string | undefined => !c.from && FINISHED.test(c.body) ? rest(c.body) : undefined;
+export const finishedNote = (c: HandoverComment): string | undefined => noteOf(FINISHED, c);
+/** What to look at in a "Ready for review" note, what to check in a request for approval, and why a task was sent back: the same way. */
+export const readyNote = (c: HandoverComment): string | undefined => noteOf(READY, c);
+export const askedNote = (c: HandoverComment): string | undefined => noteOf(ASKED, c);
+export const sentBackNote = (c: HandoverComment): string | undefined => noteOf(SENT_BACK, c);
+
+/**
+ * The words of the request that waits (`pending`), or of the decision that sent the task back (`rejected`). Only the newest of
+ * both kinds counts: a line from an earlier round says nothing about this one.
+ */
+export function approvalSaid(comments: readonly HandoverComment[], status: string | null | undefined): { words: string; by: string } | undefined {
+  const last = comments.filter(c => askedNote(c) !== undefined || sentBackNote(c) !== undefined).sort((a, b) => a.createdAt - b.createdAt).at(-1);
+  const words = last && (status === "pending" ? askedNote(last) : status === "rejected" ? sentBackNote(last) : undefined);
+  return last && words ? { words, by: last.author.name } : undefined;
+}
 
 /**
  * What came of a task somebody handed over: its holder has it, gave it back (with why), or finished it (with what was done).

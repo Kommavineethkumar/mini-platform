@@ -770,7 +770,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-agent-id[data-outside] { color: var(--warn-ink); }
 .pt-queue-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); margin: 0; list-style: none; }
-.pt-queue-list > li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--c-row-r, var(--r-md)); }
+.pt-queue-list > li { border-radius: var(--r-md); }
+.pt-queue-list > li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pt-queue-detail { padding: var(--pt-page-y) var(--pt-page-x); display: flex; flex-direction: column; gap: var(--sp-4); }
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }

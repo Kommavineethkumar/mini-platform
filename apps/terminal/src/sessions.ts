@@ -158,7 +158,8 @@ export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { age
   return {
     kind: "list", title, updatedAt: now, ...(waits ? { value: waits, subtitle: waits === 1 ? "needs you" : "need you" } : busy ? { value: busy, subtitle: "running" } : { value: open, subtitle: "open" }),
     items: rows.slice(0, 8).map(({ v, state }) => ({
-      id: v.id, title: v.title, subtitle: [state.words, v.cwd].filter(Boolean).join(" · "), icon: v.agent ? "agent" : "term",
+      // A shell that names itself after its prompt ("me@host: ~/work") goes by its folder: the start of the prompt fills a small card.
+      id: v.id, title: /^[^\s@]+@[^\s:]+:/.test(v.title) && v.cwd ? basename(v.cwd) || v.title : v.title, subtitle: [state.words, v.cwd].filter(Boolean).join(" · "), icon: v.agent ? "agent" : "term",
       ...(state.badge ? { badge: state.badge } : {}), ...(state.tint ? { tint: state.tint } : {}),
       open: { app: "dev.mini.terminal", view: "main", params: { sessionId: v.id } },
     })),

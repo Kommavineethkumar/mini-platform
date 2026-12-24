@@ -3,6 +3,7 @@ import { Button, Disclosure, IconButton, ListRow, MenuItem, MenuSep, Pill, Popov
 import { useEffect, useRef, useState } from "preact/hooks";
 import { plural } from "./core";
 import { addDays, dateText, dayTitle } from "./days";
+import { DatesPart } from "./DatesPart";
 import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
 import { AddedBy, AddSection, dots, TypeIcon, type Ticks } from "./parts";
@@ -93,7 +94,8 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
   return (
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
-      {!days.length && !fixed && <p class="tr-tip">Add the dates to plan day by day. <Button size="sm" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>}
+      {trip.shared && !trip.from && <DatesPart data={data} desk={desk} onDates={onDates} />}
+      {!trip.shared && !days.length && !fixed && <p class="tr-tip">Add the dates to plan day by day. <Button size="sm" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>}
       {!fixed && days.length > 0 && !ideas.length && !outside.length && days.every((d) => !d.entries.length) && <p class="tr-tip">Press Add beside a day and type what you do, with its time if it has one.</p>}
       {before.length > 0 && <Disclosure title={plural(before.length, "earlier day")}><div class="tr-parts">{before.map(part)}</div></Disclosure>}
       {days.filter((d) => !before.includes(d)).map(part)}

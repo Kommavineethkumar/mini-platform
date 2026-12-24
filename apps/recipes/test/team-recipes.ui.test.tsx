@@ -98,7 +98,7 @@ it("in a personal workspace nothing is new, and no room is opened", async () => 
   expect(buttons(root).some((b) => b.textContent?.startsWith("Shared"))).toBe(false);
   await card("Digest");
   await press("More for this recipe");
-  expect(menu()).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
+  expect(menu()).toEqual(["Edit", "Then do…", "Keep in Notes", "Copy steps"]);
   await press("More for this recipe");
   expect(words(sheet())).not.toMatch(/shared|team/i);
   expect(net.members.size).toBe(0);
@@ -219,7 +219,7 @@ it("a viewer can look and add a copy, and is offered nothing that would share", 
   await open(teamScope("usr_lee", "Lee", "viewer"));
   await card("Own");
   await press("More for this recipe");
-  expect(menu()).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
+  expect(menu()).toEqual(["Edit", "Then do…", "Keep in Notes", "Copy steps"]);
   await press("More for this recipe");
   await press("Close", sheet());
   await tab();

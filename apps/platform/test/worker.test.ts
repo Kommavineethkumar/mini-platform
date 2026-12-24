@@ -192,10 +192,13 @@ describe("platform worker", () => {
     const changes = [{ do: "alias", row: "app:x", alias: "x" }];
     expect(await run("platform.launcher.update.v1", { changes }, c)).toEqual({ settings });
     expect(await run("platform.launcher.open.v1", { row: "app:x" }, c)).toEqual({ shown: true });
+    const items = [{ title: "Plan it", command: { do: "ask", prompt: "Plan" } }];
+    expect(await run("platform.launcher.show.v1", { title: "Ways", items }, c)).toEqual({ shown: true });
     expect(calls).toEqual([
       { capability: "shell.launcher", op: "get", args: {} },
       { capability: "shell.launcher", op: "update", args: { changes } },
       { capability: "shell.launcher", op: "open", args: { row: "app:x", query: undefined } },
+      { capability: "shell.launcher", op: "show", args: { title: "Ways", note: undefined, items } },
     ]);
   });
 
@@ -229,6 +232,13 @@ describe("platform worker", () => {
     beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
     afterEach(() => { vi.useRealTimers(); });
 
+    it("a timer is asked for in minutes from now, never beside another time", async () => {
+      const { c, calls } = ctx();
+      expect(await run("platform.reminder.set.v1", { id: "tea", text: "Tea", inMinutes: 10 }, c)).toEqual({ id: "tea", text: "Tea", when: "Once", nextAt: NOW + 600_000 });
+      expect(calls[0]).toMatchObject({ op: "set", args: { key: "reminder:tea", value: { text: "Tea", at: NOW + 600_000 } } });
+      await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, at: "2026-12-24T22:30+05:30" }, c));
+      await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, every: "1h" }, c));
+    });
     it("waits as long as it is until then, and says when that is", async () => {
       const { c, calls } = ctx();
       expect(await run("platform.reminder.set.v1", { id: "mum", text: "Call mum", at: "2026-12-24T22:30+05:30" }, c)).toEqual({ id: "mum", text: "Call mum", when: "Once", nextAt: AT });

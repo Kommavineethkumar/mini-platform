@@ -3,7 +3,9 @@
 import { ago, Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
+import { tablesOf } from "../core/app/records";
 import { names } from "../core/teamAsks";
+import { MAX_HAND_NOTE, type TeamHand } from "../core/teamHand";
 import { otherVersions, pickLines, type TeamPick } from "../core/teamPicks";
 import { askedSince, openComments } from "../core/teamTodo";
 import type { AppDraft } from "../core/types";
@@ -32,6 +34,12 @@ export interface TeamDialogProps {
   suggested: readonly TeamApp[];
   /** This app is a copy of a teammate's, which is shown here: it can be suggested for that one. `note` is what was asked for since; `behind` the version of it that this copy has, when the teammate shows a newer one. */
   origin?: { app: TeamApp; note: string; behind?: number };
+  /** Where the app stands, once the person hands it over; and the app that this one carries on from: who made that, and their note. */
+  hand?: TeamHand;
+  carries?: { by: string; note: string };
+  /** Say that someone else can carry on with it, with a note for them; and take that back. */
+  onHand?: (note: string) => Promise<void>;
+  onKeep?: () => Promise<void>;
   /** The teammates who asked for this app and wait for it (core/teamAsks.ts). */
   waiting?: readonly string[];
   /** False for someone who may only look: everything can be read and nothing changed. */
@@ -44,8 +52,8 @@ export interface TeamDialogProps {
   /** Goes to the version that this turn made. */
   onGoTo?: (turn: number) => void;
   onTry: (a: TeamApp) => void;
-  /** Shows the app as the team has it, with the comments marked on it. */
-  onSee?: () => void;
+  /** Shows the app as the team has it, with the comments marked on it; `together`: to try it with them, on the same records. */
+  onSee?: (together?: boolean) => void;
   /** Hands the app to one teammate, in Mini. Absent where Mini has no way to. */
   onTell?: () => void;
   onStop: () => Promise<void>;
@@ -56,7 +64,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, hand, carries, onHand, onKeep, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -78,13 +86,13 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
   const show = () => run(() => onShow(question, forApp, changed, ticked, beside?.index), () => { setNews(undefined); setTicks({}); setPair(undefined); setView("read"); });
   const [busy, setBusy] = useState(false);
   // What is on screen once the app is shown: what they said, or one thing to do about it.
-  const [view, setView] = useState<"read" | "version" | "question" | "stop">("read");
+  const [view, setView] = useState<"read" | "version" | "question" | "hand" | "stop">("read"), [word, setWord] = useState("");
   const at = useRef<HTMLDivElement>(null), seen = useRef(view);
   useEffect(() => {
     if (seen.current === view) return;
     seen.current = view; setError(undefined);
     // The button that was pressed is gone: the keyboard goes to what there is to write, or to the window itself, which says its name.
-    const to = view === "version" || view === "question" ? at.current?.querySelector<HTMLElement>("textarea, input") : null;
+    const to = view === "version" || view === "question" || view === "hand" ? at.current?.querySelector<HTMLElement>("textarea, input") : null;
     (to ?? at.current?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]'))?.focus({ preventScroll: true });
   }, [view]);
   const [error, setError] = useState<string>();
@@ -106,6 +114,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
   const newer = origin?.behind !== undefined && (
     <div class="bd-team-newer"><p class="muted small">{maker} shows version {origin.app.number} of {origin.app.name}. Your copy has version {origin.behind}.</p><Button size="sm" onClick={() => onTry(origin.app)}>See version {origin.app.number}</Button></div>
   );
+  const carried = carries && <p>You carry on with the app that {carries.by === "You" ? "you" : carries.by} made.{carries.note && <> <b>{carries.by === "You" ? "You" : carries.by} wrote</b> {carries.note}</>}</p>;
   const problem = error && <Banner tone="warn" role="alert" title={error} />;
   if (!shown) {
     return (
@@ -114,6 +123,8 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
         <div class="bd-team-dialog">
           {problem}
           {newer}
+          {carried}
+          {carried && <p class="muted small">Yours takes the place of theirs in the list, and the comments that are still open come along.</p>}
           {waiting.length > 0 && !forApp && <p>{names(waiting)} asked for this app. {waiting.length === 1 ? "They find" : "They all find"} it with what they asked for.</p>}
           {origin && (
             <div class="bd-team-how" role="radiogroup" aria-label="How the team gets it">
@@ -134,6 +145,19 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       <Dialog title={`Stop showing ${name}?`} alert width={420} onClose={() => setView("read")} sub={`${comments.length ? "The app and everything the team said about it go from here." : "The team can't open it any more."} Your own app stays as it is.${suggested.length ? " Versions that teammates suggested stay in the team's list." : ""}`}
         footer={<><Button onClick={() => setView("read")}>Keep showing it</Button><Button kind="danger" disabled={busy} onClick={() => void run(onStop, onClose)}>Stop showing it</Button></>}>
         <div class="bd-team-dialog" ref={at}>{problem}</div>
+      </Dialog>
+    );
+  }
+  if (view === "hand") {
+    return (
+      <Dialog title={`Hand ${name} over`} width={460} onClose={() => setView("read")} sub={`Everyone in ${team} is asked whether they can carry on with it. The first who does makes it from version ${shown.number}, which the team has, with the comments that are open.`}
+        footer={<><Button onClick={() => setView("read")}>Back</Button><Button kind="primary" disabled={busy} onClick={() => void run(async () => { await onHand?.(word); }, () => setView("read"))}>Ask the team</Button></>}>
+        <div class="bd-team-dialog" ref={at}>
+          {problem}
+          <TextArea label="What should they know? (optional)" value={word} rows={3} maxLength={MAX_HAND_NOTE} onInput={setWord} placeholder="For example: the export is half done, and Chen waits for it" />
+          {behind && <p class="muted small">You are on version {number}. They don't get that one unless you show it first.</p>}
+          <p class="muted small">Your own app and your chat with Builder stay with you.{app && tablesOf(app.html).length > 0 ? " If the team shares records in this app, the next one opens the same ones." : ""}</p>
+        </div>
       </Dialog>
     );
   }
@@ -159,6 +183,8 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       </Dialog>
     );
   }
+  const next = hand?.next;
+  const together = Boolean(onSee && app);
   const placed = open.some((c) => c.part && c.version === shown.version);
   // Most of them prefer the version that is not the one here.
   const best = pickLines(picks)[0], back = best && best.version === shown.other?.version ? had : undefined;
@@ -168,7 +194,8 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       footer={(
         <>
           {canWrite && <Button kind="ghost" onClick={() => setView("stop")}>Stop showing it…</Button>}
-          {canWrite && behind
+          {canWrite && !forApp && onHand && !hand && <Button kind="ghost" onClick={() => setView("hand")}>Hand it over…</Button>}
+          {canWrite && behind && !next?.app
             ? <Button kind="primary" disabled={busy || making} onClick={() => setView("version")}>{forApp ? "Suggest" : "Show"} version {number}…</Button>
             : <Button onClick={onClose}>Close</Button>}
         </>
@@ -176,6 +203,16 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
       <div class="bd-team-dialog" ref={at}>
         {problem}
         {newer}
+        {carried}
+        {next ? (
+          <div class="bd-team-newer"><p>{next.by} carries on with this app.{next.app ? " The team finds theirs in the place of yours." : ""}</p>{next.app && <Button size="sm" onClick={() => next.app && onTry(next.app)}>See theirs</Button>}</div>
+        ) : hand && (
+          <div class="bd-team-newer">
+            <p>Someone else can carry on with it. Nobody has said yes yet.</p>
+            {onTell && <Button size="sm" onClick={onTell}>Ask a teammate</Button>}
+            {canWrite && onKeep && <Button size="sm" disabled={busy} onClick={() => void run(onKeep)}>Keep it yourself</Button>}
+          </div>
+        )}
         {shown.used && <p>{maker} used it as version {shown.used.number} of {origin?.app.name ?? "their app"}.</p>}
         {(has || (canWrite && !behind)) && (
           <div class="bd-team-newer">
@@ -187,7 +224,13 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
             {canWrite && !behind && <Button size="sm" onClick={() => setView("question")}>{has ? "Change" : "Add"} {has ? "the" : "a"} {asks}</Button>}
           </div>
         )}
-        {onTell && !behind && <div class="bd-team-newer"><p class="muted small">Teammates see it when they open Builder. To have someone look now, ask them.</p><Button size="sm" onClick={onTell}>Ask a teammate to try it</Button></div>}
+        {!hand && ((onTell && !behind) || together) && (
+          <div class="bd-team-newer">
+            <p class="muted small">{onTell && !behind ? "Teammates see it when they open Builder. To have someone look now, ask them." : "See what each of you adds to it and selects in it."}</p>
+            {together && <Button size="sm" title="Live: you see what each other adds to it, and which part each other selects" onClick={() => onSee?.(true)}>Try it together</Button>}
+            {onTell && !behind && <Button size="sm" onClick={onTell}>Ask a teammate to try it</Button>}
+          </div>
+        )}
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamPicked picks={picks} />
         {back && onGoTo && <div class="bd-team-newer"><p class="muted small">Your app is at version {number}.</p><Button size="sm" disabled={making} onClick={() => onGoTo(back.index)}>Go to version {back.number}</Button></div>}
@@ -195,7 +238,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
         {((onSee && placed) || (canWrite && open.length > 1)) && (
           <div class="bd-team-newer">
             <p class="muted small">{open.length === 1 ? "1 comment is open." : `${open.length} comments are open.`}</p>
-            {onSee && placed && <Button size="sm" onClick={onSee}>See {open.length === 1 ? "it" : "them"} on the app</Button>}
+            {onSee && placed && <Button size="sm" onClick={() => onSee()}>See {open.length === 1 ? "it" : "them"} on the app</Button>}
             {canWrite && open.length > 1 && <Button size="sm" title="Puts them in the box as one change, for you to read first" onClick={() => onChange(open)}>Change all {open.length}</Button>}
           </div>
         )}

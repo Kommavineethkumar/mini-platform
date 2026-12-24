@@ -1740,6 +1740,7 @@
       "preview": {
         "kind": "list",
         "title": "New to read",
+        "unit": "to read",
         "items": [
           {
             "id": "a",

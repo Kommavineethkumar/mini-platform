@@ -412,10 +412,10 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     /** Makes `dependsOnTaskId` a blocker of `id`. A loop is refused with `400 invalid_input` (`detail.reason: "dependency_cycle"`). */
     addDependency: (id: string, dependsOnTaskId: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/dependencies`, { dependsOnTaskId }).then((r) => r.task),
     removeDependency: (id: string, depId: string) => c.request<{ task: Task }>("DELETE", `/tasks/${enc(id)}/dependencies/${enc(depId)}`).then((r) => r.task),
-    /** Approval before an agent runs a high risk task. The portal answers with the task when it supports approvals. */
-    requestApproval: (id: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, {}).then(taskIn),
+    /** Approval before an agent runs a high risk task. A note stays in the activity log. The portal answers with the task when it supports approvals. */
+    requestApproval: (id: string, note?: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, { ...(note ? { note } : {}) }).then(taskIn),
     approveTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/approve`, { expectedUpdatedAt }).then(taskIn),
-    rejectTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt }).then(taskIn),
+    rejectTask: (id: string, expectedUpdatedAt?: number, note?: string) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt, ...(note ? { note } : {}) }).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
     previewDeletion: async (id: string): Promise<TaskDeletionReview> => {
       const preview = await c.request<TaskDeletionReview>("GET", `/tasks/${enc(id)}/deletion-review`);

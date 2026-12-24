@@ -59,6 +59,18 @@ Mini is used in many places and cultures. Words, icons and colours do not mean t
 6. **Defaults do the work.** Pick the safe, common choice so most people never open "Advanced". If a step in a flow can be
    skipped by most people, it is not a step: offer it at the end or in Settings.
 7. **Empty screens offer plain starters**, not commands. "Summarise my notes", not `/summarize-notes`.
+8. **One thing has one name and one place.** The same action reads the same in a button, a menu, the command bar and a
+   toast ("Open in new window", never also "Pop out", "Detach" and "Pop pane out"). Draw it once on a screen: if the header
+   has it, the menu beside it does not. Two different things never share a name ("recipe" is a Recipes recipe, not a layout).
+9. **Say what it does for the person, then stop.** A helper line is one short sentence (about 15 words). Say what they get or
+   what changes, not how it works inside. If a control needs a paragraph, the control is wrong: split it, rename it or put it
+   under "Technical details". Do not write lines that praise Mini or explain why we built it.
+10. **Ask once.** A flow asks only what it cannot work out, on as few screens as it can: a person alone on their computer is
+    not asked "Who is this for?", and a screen that only says what the next screen will say goes. A question for permission
+    leads with what will happen in plain words, offers one yes and one no, and keeps the wider yeses under "More ways to
+    allow". Never fold away a risk: anything that sends, pays, deletes or reaches further than before stays in sight.
+11. **Nothing typed, little shown.** A search or command bar with an empty box shows what this person used last and a few
+    good places to start, not everything it can find.
 
 ## How to do it in this repo
 
@@ -66,9 +78,10 @@ Use what is already here before inventing a pattern.
 
 | You want to | Use |
 | --- | --- |
-| Hide extra rows in a settings page | `<details class="set-disc">` with a `<summary>` that names what is inside ("More privacy options"), as in `pages/relay/index.tsx`. Rows inside stay in the DOM, so search jumps still find them. |
-| Hide extra Settings sections | The `MORE_SECTIONS` set in `ui/shell/src/pages/settings/index.tsx`: they show under a "More settings" toggle and whenever one of them is open. Keep `GROUPS` as it is so links and tests still hold. |
-| Extra rows in a shell menu | A "More…" row inside the same `<Popover>` that flips a `useState` flag and shows the rows in place (the kit has no submenu, and `frame/popups.audit.test.ts` refuses hand-made menus). |
+| Hide extra rows in a settings page | `<MoreOptions summary="More privacy options">` from `pages/settings/SettingsUi.tsx`. Its rows stay in the DOM, so search jumps still find them. Pass `open` when what it hides has a value or needs attention. |
+| Add a Settings section | A tab under one of the ten items of `SETTINGS_NAV` (`ui/shell/src/pages/settings/nav.ts`), with everyday `keywords`; `advanced: true` draws it last. The side list stays at ten, so do not add an item. |
+| A long list in a card | `LongList` (six rows, then "Show all"), or the shared list it already uses. |
+| Extra rows in a shell menu | `MoreFold` (`frame/MoreFold.tsx`, rules in `frame/menuFold.ts`): a "More…" row that shows the rest in place (the kit has no submenu, and `frame/popups.audit.test.ts` refuses hand-made menus). |
 | Extra rows in a sidebar list | The shared `EarlierFold` row in `frame/sidebar/rows.tsx`. Chats, tasks and sessions keep about five rows in sight: every row that is open, working, waiting on you, unread or badged stays, however many there are, and the most recent from this part of the day fill what is left of the five (`splitEarlierNodes` / `splitEarlierEntries` in `state/sidebarModel.ts`); the rest sit in an "Earlier today" / "Earlier" row that opens in place and remembers being opened on this device. |
 | An overflow menu in an app | The kit's `Popover` + `MenuItem` (+ `MenuSep`) opened by an `IconButton icon="more" label="More"` with `haspopup`. |
 | A technical detail | A muted secondary line, a `title`, or `<details><summary>Technical details</summary>`. |
@@ -103,6 +116,25 @@ These are names we use while building. Show the plain words instead; the old wor
 | Reflow | Text only |
 | Tokens (context) | Conversation memory |
 | Run desk / Joint runs | Agent runs / Runs with partners |
+| Trust ledger, a yes, strike a yes | What you've allowed, permission, remove |
+| Runtime (a window) | Window |
+| Detach, pop out, pop pane out | Open in new window |
+| Environment (where Mini runs) | Computer |
+| Tunnel, quick tunnel, named tunnel | Temporary address, your own address |
+| Pair, paired session | Connect, connected device |
+| Connect a portal | Join an organisation |
+| Provider (models) | AI service |
+| Skin, chrome, strip | Look, window bars, sidebar |
+| Sunk, stones, stain, receipt, seam, molt | Say the thing itself: "Tabs in Later", "What Mini keeps on this device" |
+
+## Before and after
+
+| Before | After | Why |
+| --- | --- | --- |
+| "Quick tunnel. It does not carry Server-Sent Events (SSE)." | "Temporary address (easiest)" | Say what they get; the rest is a technical detail. |
+| "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time." | "What the agent may do without asking. Remove one and it asks again." | Everyday words, two short sentences. |
+| "Who is this for?", "Install Notes?", "Review install", "Notes is ready" | One screen: what Notes can reach, and Install | A person alone has one answer to the first two. |
+| 18 controls in the layout menu | 1, 2 or 3 panes, saved layouts, "More layouts…" | Most people want one of three things. |
 
 ## Before you open a pull request
 
@@ -110,6 +142,9 @@ These are names we use while building. Show the plain words instead; the old wor
 - [ ] Toolbars, navs, tabs, menus and cards are inside the budgets above, or the PR says why not.
 - [ ] Nothing that needs a selection, a setup or a non-zero count is shown before it applies.
 - [ ] No codenames, ids, JSON, setting keys or command syntax in visible labels.
+- [ ] The action has one name everywhere, and is drawn once on the screen.
+- [ ] Helper lines are one short sentence. Read them aloud to somebody who has never seen Mini.
+- [ ] Anything that sends, pays, deletes or reaches further is still in sight, not folded away.
 - [ ] Everything that moved is still reachable: by its "More" toggle, by search, by its route, by its shortcut.
 - [ ] Tests that matched the old labels are updated, and one test shows the moved thing can still be reached.
 - [ ] You looked at it in light and dark, narrow and wide, and with the keyboard (CONTRIBUTING).

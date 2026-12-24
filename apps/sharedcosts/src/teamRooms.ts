@@ -4,6 +4,7 @@
 // first and into the copy after it.
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { didWords } from "./did";
 import { freeName, type Teammate } from "./group";
 import { allGroups, dropCopy, keepCopy, open, putInPlace, refuse, type TeamWriter } from "./store";
 import { changesFrom, fromRoom, groupProblem, LIST_ROOM, listedFrom, listProblem, type Listed, peopleIn, readListed, reads, roomOf, rowsFor, same, TEAM_ENTRIES_MAX, toOwn, toShare, unreadCopy, type Whole } from "./team";
@@ -33,6 +34,8 @@ export interface TeamDeps {
   changed: () => void;
   /** Something went wrong that no press is waiting for. */
   tell: (text: string) => void;
+  /** The person changed a shared group, and the team has it: `words` go on from their name (did.ts). */
+  did: (id: string, words: string) => void;
 }
 
 const nameOf = (s: CollabScope): string => (s.kind === "project" ? `the project ${s.label.project ?? ""}`.trim() : s.label.workspace);
@@ -338,6 +341,9 @@ export class TeamGroups {
       await this.send(r, ops);
       for (const c of changes) this.wrote.set(key(c), reads(c.id, r.get(c.id)?.value));
       if (changes.some((c) => c.id === "g")) await this.rename(after.group);
+      const words = didWords(before, after, changes, made.undo);
+      // What waits for a connection may still be refused, so it is not told.
+      if (words && r.status === "live") this.deps.did(id, words);
       await this.mirror(id);
       return true;
     });
@@ -369,6 +375,7 @@ export class TeamGroups {
         if (!done) throw refuse(`“${name}” changed while it was being shared. Try again.`, "conflict");
         this.copies.add(id);
         this.readAt.set(id, Date.now());
+        this.deps.did(id, "shared it");
       } finally { if (!done) { if (list.get(id)) await list.remove(id).catch(() => {}); await this.clear(r); } }
     });
     this.deps.changed();

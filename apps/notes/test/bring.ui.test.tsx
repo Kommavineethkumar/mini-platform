@@ -172,9 +172,10 @@ describe("exporting all notes", () => {
 });
 
 describe("a library longer than the list", () => {
-  it("says that the list holds the latest notes and search the others", async () => {
-    await worker["notes.import.add.v1"]({ from: "files", notes: Array.from({ length: 200 }, (_, i) => ({ text: `# Note ${i}` })) }, fake.ctx);
+  it("says how many there are after an import, and offers the rest", async () => {
+    for (const from of [0, 125]) await worker["notes.import.add.v1"]({ from: "files", notes: Array.from({ length: 125 }, (_, i) => ({ text: `# Note ${from + i}` })) }, fake.ctx);
     await mount();
-    expect(host.querySelector(".list")?.textContent).toContain("These are your latest 200 notes. Search finds the others.");
+    await vi.waitFor(() => expect(host.querySelector(".list")?.textContent).toContain("Showing 200 of 250 notes. Search looks through all of them."));
+    expect(host.querySelector(".list-more button")?.textContent).toBe("Show more notes");
   });
 });

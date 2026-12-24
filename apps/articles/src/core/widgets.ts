@@ -21,7 +21,7 @@ export function newWidget(fresh: Record<string, FreshSite>, following: boolean, 
   const base = { title: "New to read", updatedAt: now, private: true };
   if (!rows.length) return { ...base, kind: "empty", empty: { text: following ? "Nothing new. New posts show here when a site you follow has one." : "Follow a site in Articles, and its new posts show here." }, footer: { text: "Open Articles", open: OPEN }, glance: { text: "Nothing new", icon: "reader" } };
   return {
-    ...base, kind: "list",
+    ...base, kind: "list", unit: rows.some(({ post }) => post.plays) ? "new" : "to read",
     items: rows.map(({ site, post }) => ({ id: `${post.siteId}.${post.id}`, title: post.title, subtitle: [site, ...(post.plays ? [playsText(post.plays)] : []), ...(post.watched ? [`You watch for: ${post.watched.join(", ")}`] : [])].join(" · "), icon: post.plays ? ICON[post.plays.kind] : "reader", time: post.at, open: { ...OPEN, params: openPost(post.siteId, post.id) }, private: true })),
     footer: { text: "Open Articles", open: OPEN }, glance: { text: "New posts to read", icon: "reader" },
   };

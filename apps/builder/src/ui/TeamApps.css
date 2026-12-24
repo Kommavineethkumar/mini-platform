@@ -21,8 +21,8 @@
 /* Drawn at the size of the app, under it and unseen: a frame that is not laid out has no parts to compare. */
 .bd-team-frame > .bd-team-unseen { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .bd-team-frame > iframe:not(.bd-team-unseen) { position: relative; }
-.bd-team-under { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.bd-team-under > p { margin: 0; flex: 1; min-width: 0; }
+.bd-team-under { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
+.bd-team-under > p { margin: 0; flex: 1 1 220px; min-width: 0; }
 .bd-team-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-team-question { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--wash); overflow-wrap: anywhere; }
 .bd-team-newer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
@@ -60,7 +60,7 @@ button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
-.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); }
+.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); scroll-margin-block: var(--sp-4); }
 .bd-say-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 .bd-team-dialog { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-team-dialog > p { margin: 0; }

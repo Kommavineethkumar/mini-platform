@@ -64,12 +64,13 @@ function Tile({ label, value, caption, spark, title }: { label: string; value: s
 function SeriesTable({ times, series, format, label }: { label: string; times: number[]; series: Series[]; format: (v: number) => string }) {
   const rows = times.map((t, i) => ({ t, i })).slice(-20).reverse();
   return (
-    <div class="tbl-wrap">
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than its pane scrolls sideways here, and must be reachable to scroll from the keyboard
+    <section class="tbl-wrap" tabIndex={0} aria-label={label}>
       <table class="tbl" aria-label={label}>
         <thead><tr><th scope="col">Time</th>{series.map((s) => <th scope="col" key={s.id} class="r">{s.name}</th>)}</tr></thead>
         <tbody>{rows.map(({ t, i }) => <tr key={t}><td class="num">{clock(t)}</td>{series.map((s) => <td key={s.id} class="r num">{s.values[i] === null || s.values[i] === undefined ? "–" : format(s.values[i]!)}</td>)}</tr>)}</tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
@@ -315,8 +316,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           A held-back add-on note loses nothing: its rows still say "add-on in …" in Processes. */}
       {live.taken ? <TakenNote live={live} openLibrary={openLibrary} />
         : live.error ? <Banner tone="warn" role="alert">{live.error}</Banner>
-        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => setFocus(null)} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
-      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={busyNote.close} />}
+        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); copyButton.current?.focus(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
+      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); copyButton.current?.focus(); }} />}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <div class="card-h">
@@ -390,8 +391,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           ))}
         </ChipGroup>
         {procGroups.length === 0 ? (
-          <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => setProcQ("") }} />
-        ) : <div class="tbl-wrap">
+          <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => { setProcQ(""); filterBox.current?.querySelector("input")?.focus(); } }} />
+        ) :
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: as for the charts' tables
+        <section class="tbl-wrap" tabIndex={0} aria-label="All processes">
           <table class="tbl" aria-label="Processes">
             <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
             <tbody ref={procRows}>
@@ -401,7 +404,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
               ])}
             </tbody>
           </table>
-        </div>}
+        </section>}
         {procQ.trim() && procGroups.length > 0 && <p class="muted note" role="status">Showing {plural(procGroups.length, "part")} of Mini that match. Press <Kbd>esc</Kbd> in the filter to clear it.</p>}
         {snap.notes.map((n) => <p class="muted note" key={n}>{n}</p>)}
       </section>

@@ -120,6 +120,15 @@ describe("nextWidget", () => {
   const figure = (now: number, ...events: Stored[]) => { const w = nextWidget(events, now); return `${w.value} ${w.subtitle}`; };
   const talk = (id: string, start: number, end: number) => stored(id, { start, end });
 
+  it("gives Mini the time the figure counts down to, to the start and then to the end, while that is in minutes", () => {
+    const end = (now: number, ...events: Stored[]) => nextWidget(events, now).endsAt;
+    const a = talk("a", at(5, 10), at(5, 11));
+    expect(end(at(5, 9, 35), a)).toBe(at(5, 10));
+    expect(end(at(5, 10, 40), a)).toBe(at(5, 11));
+    expect(end(at(5, 7), a)).toBeUndefined();
+    expect(checkWidgetData(nextWidget([a], at(5, 9, 35)))).toBeNull();
+  });
+
   it("says how long until the next one, or how much is left of the one that is on", () => {
     expect(figure(at(5, 9, 35), talk("a", at(5, 10), at(5, 11)))).toBe("25 min to go");
     expect(figure(at(5, 8, 1), talk("a", at(5, 10), at(5, 11)))).toBe("119 min to go");

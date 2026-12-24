@@ -796,6 +796,15 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
+/* A segmented control wider than its place scrolls sideways by itself, with no bar across its words, and its cut edge fades as the tabs' does. */
+.mini-seg { max-width: 100%; }
+.mini-seg[data-more-x] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.mini-seg[data-more-x]::-webkit-scrollbar { display: none; }
+@media (forced-colors: none) {
+  :root:not([data-contrast="more"]) .mini-seg[data-more-x] { --fade-s: 0px; --fade-e: 0px; -webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent); }
+  :root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]) { --fade-s: 28px; }
+  :root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]) { --fade-e: 28px; }
+}
 .mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
 /* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */

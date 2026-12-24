@@ -2,11 +2,11 @@
 //
 // Changes are made only while the Portal answers. Who has the drill is a promise to other people: one made offline could reach them
 // hours later, over what they agreed in the meantime.
-import type { CollabScope } from "@mini/sdk";
+import type { CollabOp, CollabRoom, CollabScope } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
-import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
+import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { problem } from "./thing";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
@@ -57,6 +57,26 @@ export interface Equipment {
   unask: (row: Row) => Promise<Back>;
   /** Said to the one who asks. They may ask again. */
   notNow: (who: AskRow) => Promise<void>;
+}
+
+type Room = CollabRoom<Value, never>;
+type Op = Exclude<CollabOp<Value, never>, { op: "arr" }>;
+/** What puts the picture beside its thing, or takes it away. */
+function showing(r: Room, item: string, url: string): Op[] {
+  const id = pictureKey(item), had = r.get(id)?.value;
+  if ((had?.kind === "picture" ? had.url : "") === url) return [];
+  return [url ? { op: "set", id, value: { kind: "picture", url } } : { op: "del", id }];
+}
+/** Sends the thing and its picture together. Answers with the thing's new number. */
+async function both(r: Room, item: Op, picture: Op[]): Promise<number> {
+  let seq = 0;
+  await r.batch([item, ...picture], { onApplied: (i, n) => { if (i === 0) seq = n; } });
+  return seq;
+}
+/** The thing first: when somebody changed it meanwhile it stays, with its picture. */
+async function gone(r: Room, key: string, ifSeq: number): Promise<void> {
+  await r.remove(key, { ifSeq });
+  if (r.get(pictureKey(key))) await r.remove(pictureKey(key)).catch(() => { /* whoever put it there clears it away */ });
 }
 
 /** `onLost`: a change that was on its way when the connection dropped, and was then refused. */
@@ -124,11 +144,18 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     share: (told, thing) => run(async (r) => {
       if (entries.length >= COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
       const key = itemKey(thing ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told);
-      const { seq } = await r.update(key, value, { ifSeq: r.get(key)?.seq ?? 0 });
-      return { key, back: () => run((q) => q.remove(key, { ifSeq: seq })) };
+      const seq = await both(r, { op: "set", id: key, value, ifSeq: r.get(key)?.seq ?? 0 }, showing(r, key, told.picture));
+      return { key, back: () => run((q) => gone(q, key, seq)) };
     }),
     // Someone may have taken the thing while its words were being typed: that is no reason to type them again.
-    change: (row, told) => { const n = now(row); return put(sameWords(n.item, row.item) ? n : row, (item) => tell(item, told)); },
+    change: (row, told) => {
+      const n = now(row), from = sameWords(n.item, row.item) ? n : row;
+      if (told.picture === (row.picture ?? "")) return put(from, (item) => tell(item, told));
+      return run(async (r) => {
+        const seq = await both(r, { op: "set", id: row.key, value: tell(from.item, told), ifSeq: seqOf(r, from) }, showing(r, row.key, told.picture));
+        return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: from.item, ifSeq: seq }, showing(q, row.key, row.picture ?? "")); });
+      });
+    },
     take: (row) => put(row, (item) => handTo(item, me, today)),
     hand: (row, to) => put(row, (item) => handTo(item, to, today)),
     returned: async (row) => {
@@ -149,8 +176,8 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     broken: (row, note) => put(now(row), (item) => broken(item, me, note, today)),
     works: (row) => put(now(row), works),
     stop: (row) => run(async (r) => {
-      await r.remove(row.key, { ifSeq: seqOf(r, row) });
-      return () => run(async (q) => { await q.update(row.key, row.item, { ifSeq: q.get(row.key)?.seq ?? 0 }); });
+      await gone(r, row.key, seqOf(r, row));
+      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, showing(q, row.key, row.picture ?? "")); });
     }),
     ask: (row, note) => run(async (r) => {
       const { id, value } = askOf(row, me, note);

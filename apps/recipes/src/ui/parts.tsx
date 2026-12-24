@@ -5,9 +5,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isRetired, knownEvent } from "../events";
+import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
 import { focusFell } from "./focus";
 import type { Discuss } from "./sharedItem";
+import { namesOf } from "../runDid";
 import { RunDid } from "./RunDid";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
@@ -157,19 +159,21 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
   );
 }
 
-export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true }: {
-  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number; /** False where words say that it uses the Agent. */ agent?: boolean;
+export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true, max = Infinity }: {
+  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number; /** False where words say that it uses the Agent. */ agent?: boolean; /** At most this many places; the last then says how many more. */ max?: number;
 }) {
   const tileTitle = (name: string, app: string) => catalogue === "unavailable" ? `${name} — Couldn’t check the action list` :
     catalogue === "pending" ? `${name} — Checking the action list…` : !installed?.has(app) ? `${name} — No actions listed here` : name;
   const apps = recipe.apps.filter((a) => a !== AGENT_APP);
+  const few = apps.length > max ? max - 1 : apps.length;
   return (
     <span class="rc-tiles">
-      {apps.map((a) => {
+      {apps.slice(0, few).map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
         return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
       })}
+      {apps.length > few && <span class="rc-tile-n" title={apps.slice(few).map((a) => appInfo(a).name).join(", ")}>+{apps.length - few}</span>}
       {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
     </span>
   );
@@ -208,7 +212,7 @@ function stepLine(s: StepResult) {
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
-      <span class="rc-mono">{s.ms} ms</span>
+      {s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
     </div>
   );
 }
@@ -219,12 +223,13 @@ export function RunResult({ run, actions = [], onUndone, share }: { run: RunReco
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+      <div class="rc-result-h">
         <StatusPill status={run.status} />
-        <span style={{ flex: 1 }}>{run.summary}</span>
+        <span class="sum">{did ? resultLine(run) : run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
-      {run.steps.map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
       {(run.text?.trim() || share) && <div class="rs-acts">{run.text?.trim() && <Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button>}{share}</div>}
       {run.status === "handoff" && run.prompt && (

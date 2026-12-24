@@ -29,6 +29,7 @@ const PLATFORM: ActionInfo[] = [
   platform("platform.launcher.get.v1"),
   platform("platform.launcher.update.v1", "local"),
   platform("platform.launcher.open.v1"),
+  platform("platform.launcher.show.v1"),
 ];
 const APPS: ActionInfo[] = [action("notes.search.v1"), action("notes.create.v1", "local"), action("browser.navigate.v1", "external"), action("files.read.v1")];
 
@@ -73,8 +74,9 @@ describe("platform capabilities in the system prompt", () => {
 
   it("teaches the launcher when it may change it, and that a new command asks first", () => {
     const text = platformCapabilitiesBlock(PLATFORM, "ask").join("\n");
-    expect(text).toMatch(/^- Launcher: .*add a command.* Tools: platform__launcher__get__v1, platform__launcher__update__v1, platform__launcher__open__v1\.$/m);
+    expect(text).toMatch(/^- Launcher: .*add a command.* Tools: platform__launcher__get__v1, platform__launcher__update__v1, platform__launcher__open__v1, platform__launcher__show__v1\.$/m);
     expect(text).toMatch(/^- The launcher is the box Mod\+K opens\..*\{input\}.*asks them the first time.*runs nothing\.$/m);
+    expect(text).toMatch(/^- When the person asks for options to act on .*platform__launcher__show__v1 .*Nothing runs until they press a row/m);
     const reads = platformCapabilitiesBlock(PLATFORM, "read").join("\n");
     expect(reads).toContain("platform__launcher__open__v1");
     expect(reads).not.toContain("platform__launcher__update__v1");

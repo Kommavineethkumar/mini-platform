@@ -31,7 +31,7 @@ export interface TeamItem {
   shelf?: { keptBy: string; via?: string; at: string; note?: string };
   discussion?: { messages: number; lastBy: string; lastAt: string; resolved: boolean; resolvedBy?: string; with?: { to: string; from: string; via?: string; at: string; me: boolean } };
 }
-export interface TeamItems { place: { kind: Place["kind"]; name: string }; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
+export interface TeamItems { place: { kind: Place["kind"]; name: string }; /** Whose items these are, when one person was asked about. */ person?: string; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
 
 export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true }
 export interface TeamDiscussion { app: string; key: string; title?: string; link?: string; messages: TeamMessage[]; /** Pass as `before` for the ones before these. */ before?: number; resolved: boolean; with?: string; untrusted: Untrusted }
@@ -79,12 +79,51 @@ export function linkTo(at: Place, e: { app: string; key: string; view?: string }
   return link ? { link } : {};
 }
 
+// ---------------------------------------------------------------- people
+
+interface Found { id: string; name: string; email?: string }
+/** The one teammate a name or an email address means. Two with one name are told apart by address, never guessed. */
+export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor> {
+  const asked = typeof who === "string" ? who.trim() : "";
+  if (!asked || asked.length > 200) throw coded("invalid_input", "Say who: a teammate's name or email address.");
+  const r = await portal<{ people?: unknown[] }>(ctx, "GET", orgPath(at, `people?limit=50&q=${enc(asked)}`));
+  const people = (Array.isArray(r?.people) ? r.people : []).flatMap((p): Found[] => {
+    const v = p as { userId?: unknown; name?: unknown; email?: unknown } | null;
+    return typeof v?.userId === "string" && userAddress(v.userId) ? [{ id: v.userId, name: typeof v.name === "string" && v.name ? v.name : String(v.email ?? v.userId), ...(typeof v.email === "string" ? { email: v.email } : {}) }] : [];
+  });
+  const same = (a: string | undefined) => a?.toLowerCase() === asked.toLowerCase();
+  const found = people.filter((p) => same(p.email)).length ? people.filter((p) => same(p.email)) : people.filter((p) => same(p.name));
+  if (found.length > 1) throw coded("invalid_input", `${found.length} people here are called ${asked}: ${found.map((p) => p.email ?? p.id).join(", ")}. Ask again with an email address.`);
+  if (!found.length) throw coded("not_found", `Nobody here is called ${asked}.${people.length ? ` Did you mean ${people.slice(0, 5).map((p) => p.name).join(", ")}?` : ""}`);
+  return { id: found[0].id, name: found[0].name };
+}
+
+/** The person a question is about: a teammate, or "me" for the one the agent works for. Null when it is about everyone. */
+export const askedPerson = async (ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor | null> =>
+  who === undefined ? null : typeof who === "string" && who.trim().toLowerCase() === "me" ? at.me : personNamed(ctx, at, who);
+
 const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
 
 // ---------------------------------------------------------------- what the team has here
 
 /** One row per item, whether it is on the shelf, discussed or both: what is with the person first, then the shelf's order, then the newest talk. */
-export function teamItems(shelf: readonly ShelfEntry[], talks: readonly DiscussionEntry[], at: Place, show: Exclude<(typeof SHOW)[number], "on_screen">): TeamItem[] {
+/** The items one person has to do with: with them first, then what they handed over, kept or wrote in last. */
+function about(id: string, shelf: readonly ShelfEntry[], talks: readonly DiscussionEntry[]): { rank: Map<string, number>; shelf: ShelfEntry[]; talks: DiscussionEntry[] } {
+  const rank = new Map<string, number>();
+  for (const e of talks) {
+    // What is resolved waits for nobody any more.
+    const n = !e.resolved && e.with?.to.id === id ? 0 : !e.resolved && e.with?.by.id === id ? 1 : e.last.id === id || e.resolved?.by.id === id ? 2 : -1;
+    if (n >= 0) rank.set(e.id, n);
+  }
+  for (const e of shelf) if (e.by.id === id && !rank.has(e.id)) rank.set(e.id, 2);
+  return { rank, shelf: shelf.filter((e) => rank.has(e.id)), talks: talks.filter((e) => rank.has(e.id)) };
+}
+
+export function teamItems(shelf: readonly ShelfEntry[], talks: readonly DiscussionEntry[], at: Place, show: Exclude<(typeof SHOW)[number], "on_screen">, person?: Actor | null): TeamItem[] {
+  if (person) {
+    const own = about(person.id, shelf, talks), rank = (r: TeamItem) => own.rank.get(discussionEntryId(r.app, r.key)) ?? 2;
+    return teamItems(own.shelf, own.talks, at, show).sort((a, b) => rank(a) - rank(b));
+  }
   const me = at.me.id;
   const rows = new Map<string, TeamItem>();
   const row = (e: ShelfEntry | DiscussionEntry): TeamItem => {
@@ -130,14 +169,15 @@ async function onScreen(ctx: WorkerCtx, at: Place, known: readonly TeamItem[]): 
   return { items, note: r?.known === true ? `Nothing on screen is an item of this ${at.kind} that teammates can open.` : "Mini's window is closed or has not said what it shows, so ask which item they mean." };
 }
 
-export async function listItems(ctx: WorkerCtx, input: { show?: unknown; limit?: unknown }): Promise<TeamItems> {
+export async function listItems(ctx: WorkerCtx, input: { show?: unknown; person?: unknown; limit?: unknown }): Promise<TeamItems> {
   const show = (input.show ?? "all") as (typeof SHOW)[number];
   if (!SHOW.includes(show)) throw coded("invalid_input", `show must be one of ${SHOW.join(", ")}.`);
-  const at = await placeOf(ctx);
+  if (input.person !== undefined && (show === "with_me" || show === "on_screen")) throw coded("invalid_input", `${show} is about the person you work for. Leave show out to see what is with someone else.`);
+  const at = await placeOf(ctx), person = await askedPerson(ctx, at, input.person);
   const [shelf, talks] = await Promise.all([readRoom(ctx, at, "shelf"), readRoom(ctx, at, "items")]);
-  const known = teamItems(kept(shelf, parseShelfEntry), kept(talks, parseEntry), at, show === "on_screen" ? "all" : show);
+  const known = teamItems(kept(shelf, parseShelfEntry), kept(talks, parseEntry), at, show === "on_screen" ? "all" : show, person);
   const { items: all, note } = show === "on_screen" ? await onScreen(ctx, at, known) : { items: known, note: undefined };
-  return { place: { kind: at.kind, name: at.name }, items: all.slice(0, bounded(input.limit, 50, 1, 200)), total: all.length, ...(note ? { note } : {}), untrusted: TEAM_WORDS };
+  return { place: { kind: at.kind, name: at.name }, ...(person ? { person: person.id === at.me.id ? "You" : person.name } : {}), items: all.slice(0, bounded(input.limit, 50, 1, 200)), total: all.length, ...(note ? { note } : {}), untrusted: TEAM_WORDS };
 }
 
 // ---------------------------------------------------------------- one item's discussion

@@ -314,6 +314,9 @@ importers:
 
   apps/checkin:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../../ui/briefs
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit

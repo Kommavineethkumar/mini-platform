@@ -218,7 +218,7 @@
         "kind": "list",
         "title": "Drafts",
         "value": 3,
-        "subtitle": "drafts",
+        "subtitle": "apps started",
         "private": true,
         "glance": {
           "text": "3 drafts",

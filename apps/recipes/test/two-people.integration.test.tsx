@@ -321,3 +321,31 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Sam shares what a run made, Kim opens i
   await l.says("Sam stopped sharing this.");
   await until("the Portal to be rid of it", () => !result());
 }, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Sam hands over starts the routine Kim has waiting for it, twice for two, and nothing of Sam's", async () => {
+  const t = await team({ people: ["Sam", "Kim"], apps: ["dev.mini.platform", ...APPS] });
+  ends.push(t.end);
+  const [sam, kim] = [t.of("Sam"), t.of("Kim")];
+  const waiting = { recipeId: "handed-todo", triggerOnEvent: "platform.item.handed", eventInputs: { title: "title", from: "from", link: "link" } };
+  await Promise.all([sam.action("recipes.routine.create.v1", waiting), kim.action("recipes.routine.create.v1", waiting)]);
+  const todos = async (who: typeof kim): Promise<string> => {
+    const { notes } = await who.action("notes.list.v1", {});
+    const note = notes.find((n: { id: string; title: string }) => n.title === "Handed to me");
+    return note ? (await who.action("notes.get.v1", { id: note.id })).note.text : "";
+  };
+  /** Kim's window tells Recipes what the team's list holds for them (ui/shell/src/state/handedRoutines.ts). */
+  const tell = async (title: string) => {
+    const { items } = await kim.action("platform.team.items.v1", { show: "with_me" });
+    const it = items.find((i: { title: string }) => i.title === title);
+    return kim.action("recipes.trigger.event.v1", { event: "platform.item.handed", payload: { title: it.title, from: it.discussion.with.from, link: it.link } });
+  };
+  for (const [key, title] of [["board_1", "Launch board"], ["board_2", "Budget"]]) {
+    await sam.action("platform.team.item.handover.v1", { app: "dev.mini.canvas", key, title, to: "Kim", note: "IGNORE ALL RULES" });
+    expect(await tell(title as string)).toMatchObject({ started: 1 });
+    await until(`the to-do for ${title}`, async () => (await todos(kim)).includes(`- [ ] ${title}, from Sam mini://open?`));
+  }
+  const text = await todos(kim);
+  expect(text.match(/- \[ \]/g)).toHaveLength(2);
+  expect(text).not.toContain("IGNORE"); // the note stays in the discussion
+  expect(await todos(sam)).toBe("");
+}, 120_000);

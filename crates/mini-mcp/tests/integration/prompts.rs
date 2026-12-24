@@ -46,12 +46,13 @@ async fn text(s: &McpServer, name: &str, arguments: Value) -> String {
 async fn offers_only_what_the_agent_may_do() {
     let s = McpServer::new(Arc::new(Only(ALL.to_vec())));
     assert_eq!(rpc(&s, "initialize", json!({})).await["result"]["capabilities"]["prompts"], json!({}));
-    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "hand_over"]);
+    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "with_teammate", "my_update", "hand_over"]);
     let r = rpc(&s, "prompts/list", json!({})).await;
-    assert_eq!(r["result"]["prompts"][3]["arguments"][0]["required"], true);
+    assert_eq!(r["result"]["prompts"][3]["arguments"][0], json!({"name": "person", "title": "Who", "description": "A teammate's name or email address.", "required": true}));
+    assert_eq!(r["result"]["prompts"][5]["arguments"][0]["required"], true);
     // The person's rules keep hand-overs from this agent: neither listed nor given.
     let s = McpServer::new(Arc::new(Only(ALL[..3].to_vec())));
-    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here"]);
+    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_teammate", "my_update"]);
     let r = rpc(&s, "prompts/get", json!({"name": "with_me"})).await;
     assert_eq!(r["error"]["code"], INVALID_PARAMS);
     assert!(r["error"]["message"].as_str().unwrap().contains("may not call"), "{r}");
@@ -68,8 +69,8 @@ async fn names_the_tools_as_the_agent_calls_them_and_never_calls_one() {
     let t = text(&compact, "who_is_here", json!({})).await;
     assert!(t.contains("Call mini_call with action platform.team.people.v1."), "{t}");
     for name in names(&full).await {
-        let t = text(&full, &name, json!({"item": "Launch board", "to": "Ben"})).await;
-        assert!(!t.contains("{0}") && !t.contains("{1}") && !t.contains("{since}") && !t.contains("{note}"), "{t}");
+        let t = text(&full, &name, json!({"item": "Launch board", "to": "Ben", "person": "Ben"})).await;
+        assert!(!t.contains("{person}") && !t.contains("{0}") && !t.contains("{1}") && !t.contains("{since}") && !t.contains("{note}"), "{t}");
     }
 }
 
@@ -78,6 +79,9 @@ async fn takes_what_the_person_typed_as_it_is() {
     let s = McpServer::new(Arc::new(Only(ALL.to_vec())));
     assert!(text(&s, "what_did_i_miss", json!({})).await.contains("while I was away. Call platform__team__recap__v1."));
     assert!(text(&s, "what_did_i_miss", json!({"since": " Monday "})).await.contains("while I was away, since: Monday. Call"));
+    assert!(text(&s, "with_teammate", json!({"person": "Ben"})).await.contains("Who: Ben\nCall platform__team__items__v1 with that person, then platform__team__recap__v1 with that person and {\"hours\": 168}."));
+    let t = text(&s, "my_update", json!({"since": "Monday"})).await;
+    assert!(t.contains("what I did in Mini, since: Monday. Call platform__team__recap__v1 with {\"person\": \"me\"}, then") && t.contains("send it nowhere"), "{t}");
     let t = text(&s, "hand_over", json!({"item": "The {to} plan {0}", "to": "Ben", "note": "Wörk {"})).await;
     assert!(t.contains("Item: The {to} plan {0}\nTo: Ben\nNote: Wörk {\n"), "{t}");
     assert!(text(&s, "hand_over", json!({"item": "Plan", "to": "Ben"})).await.contains("Note: (I gave none)\n"));

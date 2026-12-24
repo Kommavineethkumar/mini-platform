@@ -96,7 +96,7 @@ function stepText(s: WorldStep): string {
   return bits.join(" · ");
 }
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 /** The disk does not hold what the runs left. */
 const DIFFERS: ReadonlySet<DiskRead["state"]> = new Set(["changed", "missing", "back"]);
 

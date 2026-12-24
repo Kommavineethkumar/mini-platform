@@ -15,6 +15,8 @@
 .sf-p { margin: 0; font-size: var(--fs-body); }
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sf-toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-end; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
+/* A field keeps room for its words; the buttons after it go to the next line first. */
+.sf-toolbar > .sf-grow:has(input) { flex-basis: 10em; }
 .sf-switch { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .sf-error { display: flex; gap: var(--sp-15); align-items: center; margin: var(--sp-1) 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--danger-wash); color: var(--danger-ink); }
 .sf-error-text { color: var(--danger-ink); font-size: var(--fs-meta); margin: var(--sp-05) 0; }
@@ -90,9 +92,12 @@
 .sf-ex-list li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .sf-back { padding: var(--sp-2) var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; border-top: 1px solid var(--hair); }
 .sf-back h4 { margin: 0 var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
+/* The notebook is a surface itself, and a box is never asked about its own width: the box around it is. */
+.mo-fill:has(> .sf-nb) { container-type: inline-size; }
 @container (max-width: 640px) {
   .sf-nb, .sf-tools, .sf-files, .sf-outline { grid-template-columns: minmax(0, 1fr); }
-  .sf-pages { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 40%; }
+  .sf-nb { grid-template-rows: auto minmax(0, 1fr); }
+  .sf-pages { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 40vh; }
 }
 
 /* examples */

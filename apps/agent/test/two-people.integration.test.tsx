@@ -134,3 +134,62 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     list.close();
   } finally { await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a question the agent asked is put to the team, answered there, and closed when its owner answers", async () => {
+  await preloadLazyModules();
+  const parent = Object.getOwnPropertyDescriptor(window, "parent"), posted: { type?: string }[] = [];
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP))) as [Mini, Mini, Mini];
+    const store = new Controller(ma as never, { settings: {}, token: "t", hostUrl: "http://invalid", app: { id: APP, version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: ma.context } as never).store;
+    await store.saveRun(run as unknown as Run);
+    await store.saveConversation({ ...conv, items: [...conv.items, { kind: "run", id: "i9", runId: "r9", at: AT }] } as unknown as Conversation);
+    const step = { id: "st1", kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title: "Which day?", status: "waiting", request: "req_1", startedAt: AT, ask: { prompt: "Which day suits the launch?", choices: [{ id: "tue", label: "Tuesday" }, { id: "wed", label: "Wednesday" }], allowText: true } };
+    const waits = (s: object = {}, r: object = {}) => ({ ...run, id: "r9", status: "waiting", endedAt: undefined, steps: [{ ...step, ...s }], segments: [{ type: "step", stepId: "st1" }], ...r });
+    await store.saveRun(waits() as unknown as Run);
+    // The card takes an answer only inside Mini's window, which this page is not in; what it would tell the window is kept here.
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string }) => { posted.push(m); } } });
+    const waiting = async () => { const asha = await openAgent(ma, "c1"); const set = (r: object) => (asha.c as unknown as { set(p: object): void }).set({ runs: { ...asha.c.state.runs, r9: r } }); set(waits()); return { ...asha, set }; };
+    const asks = await mb.collab.room("chat-asks", { presenceMs: 0 });
+
+    let asha = await waiting();
+    (await until("the way to the team", () => all(".ask-card button").find((b) => /^Ask .+…$/.test(b.textContent ?? "")))).click();
+    (await until("the form", () => (all(".mini-dialog button") as HTMLButtonElement[]).find((b) => b.textContent === "Ask" && !b.disabled))).click();
+    await until("it at Ben", () => asks.entries().length === 1);
+    expect(JSON.stringify(asks.entries())).not.toMatch(/Launch plan|req_1|st1|c1"/);
+    await asha.close();
+
+    const ben = await openAgent(mb);
+    await ben.pick("Shared chats");
+    (await until("the question", () => all(".tc-row")[0])).click();
+    (await until("the choices", () => document.querySelectorAll<HTMLInputElement>(".tc-pane input[type=radio]")[1])).click();
+    const area = await until("room for words", () => document.querySelector<HTMLTextAreaElement>(".tc-pane textarea"));
+    area.value = "Mornings only";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    await press("Send answer");
+    await until("his answer", () => all(".tc-pane .tc-tip").some((e) => e.textContent?.includes("Wednesday. Mornings only")));
+    await ben.close();
+
+    // Someone who may only look reads both and has nothing to answer with.
+    const vic = await openAgent(mv);
+    await vic.pick("Shared chats");
+    (await until("the question", () => all(".tc-row")[0])).click();
+    await until("Ben's answer", () => all(".tc-pane .tc-tip").some((e) => e.textContent?.includes("Mornings only")));
+    expect(document.querySelector(".tc-pane form")).toBeNull();
+    await vic.close();
+
+    // On her card it only fills in the box. Once she has answered, the question is closed for everyone.
+    asha = await waiting();
+    await press("Use the answer from Ben");
+    await until("it in her box", () => document.querySelector<HTMLInputElement>(".ask-card input")?.value === "Wednesday. Mornings only");
+    expect(posted.filter((m) => m.type?.startsWith("question.answer"))).toEqual([]);
+    asha.set(waits({ status: "ok" }, { status: "running" }));
+    await until("closed at Ben", () => asks.entries().some((e) => (e.value as { closed?: number }).closed));
+    expect(asks.entries().every((e) => (e.value as { by: { id: string } }).by.id === e.by)).toBe(true);
+    asks.close();
+    await asha.close();
+  } finally {
+    if (parent) Object.defineProperty(window, "parent", parent);
+    await t.end();
+  }
+}, 90_000);

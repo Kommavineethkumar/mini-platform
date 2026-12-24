@@ -4,7 +4,9 @@
 //
 //   Intent (CONTRACT § 3.8, the host fills in `from`):
 //     { intent: "share.url",  data: { url, title?, excerpt? }, from }
-//     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page? }, from }
+//     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page?, back? }, from }
+//   (`back`, the way to open it again in the app that sent it: the text is then that app's own thing, a task or an answer, and is
+//   kept as the text it is, not as a quote.)
 //   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
 //     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, into?, path?, page?, picture? }, kinFrom?, kinPage? }
 //   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page; `quoted: true` says
@@ -71,7 +73,10 @@ export interface Capture {
   into?: "existing";
   /** The sender's own entry it came from (an Agent chat), as Mini stamped it: the new note cites it. Never the Browser's. */
   cites?: NoteSource;
+  /** The view params that open it again in `fromApp`, when it gave them. Used on the sheet, never kept in the note. */
+  back?: CaptureBack;
 }
+export interface CaptureBack { view: string; params: Record<string, unknown> }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 /** Text as it may be kept: a string, line ends made `\n`, control characters (but tab and newline) dropped, cut to `max`. */
@@ -87,11 +92,14 @@ const appId = (v: unknown): string | undefined => (typeof v === "string" && /^[A
 
 export const hostOf = (url: string | undefined): string => (url ? (url.replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0] ?? "").replace(/^www\./i, "") : "");
 
-/** Read a capture from view params (or a later `view.params` command). Null when there is nothing to save. Never throws. */
-export function parseCapture(params: unknown): Capture | null {
+/**
+ * Read a capture from view params (or a later `view.params` command). Null when there is nothing to save. Never throws.
+ * `readBack` is the SDK's `parseIntentBack`, handed in because the worker shares this file.
+ */
+export function parseCapture(params: unknown, readBack?: (value: unknown) => CaptureBack | null): Capture | null {
   const p = rec(params);
   if (!p) return null;
-  let url: string | undefined, title = "", selection = "", pageText = "", pageCut = false, app = "", fromApp: string | undefined, prefer: unknown, page: unknown, quoted = false, asked: unknown;
+  let url: string | undefined, title = "", selection = "", pageText = "", pageCut = false, app = "", fromApp: string | undefined, prefer: unknown, page: unknown, quoted = false, asked: unknown, back: CaptureBack | null = null;
   const data = rec(p.data), flat = rec(p.capture);
   if (typeof p.intent === "string" && data) {
     url = webUrl(data.url);
@@ -106,7 +114,9 @@ export function parseCapture(params: unknown): Capture | null {
     } else {
       // `share.text` (and anything else that carries `text`): the text is what the person chose.
       title = oneLine(data.sourceTitle, MAX_TITLE) || oneLine(data.title, MAX_TITLE);
-      selection = text(data.text, MAX_SELECTION);
+      back = fromApp && !url ? readBack?.(data.back) ?? null : null;
+      if (back) { pageText = text(data.text, MAX_PAGE_TEXT); pageCut = typeof data.text === "string" && data.text.length > MAX_PAGE_TEXT; }
+      else selection = text(data.text, MAX_SELECTION);
     }
   } else if (flat) {
     url = webUrl(flat.url);
@@ -140,7 +150,7 @@ export function parseCapture(params: unknown): Capture | null {
   const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
   const c: Capture = {
     title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}), ...(doc ? { doc } : {}),
-    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...(flat?.into === "existing" ? { into: "existing" as const } : {}),
+    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...(flat?.into === "existing" ? { into: "existing" as const } : {}), ...(back ? { back } : {}),
   };
   const modes = captureModes(c);
   return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;
@@ -179,6 +189,8 @@ export function kindFor(c: Capture, mode: CaptureMode): NoteKind {
 
 const KNOWN_APPS: Record<string, string> = {
   "dev.mini.browser": "the Browser", "dev.mini.reader": "the Reader", "dev.mini.editor": "the Editor", "dev.mini.agent": "the Agent", "dev.mini.terminal": "the Terminal", "dev.mini.voice": "Voice",
+  "dev.mini.canvas": "Canvas", "dev.mini.capital": "Capital", "dev.mini.checkin": "Check-ins", "dev.mini.creative": "Creative", "dev.mini.dashboard": "Dashboard", "dev.mini.files": "Files",
+  "dev.mini.focus": "Focus", "dev.mini.moldable": "Moldable", "dev.mini.recipes": "Recipes", "dev.mini.schedule": "Schedule", "dev.mini.teamboard": "Board",
 };
 /** The app as the citation names it ("via Browser"). */
 export const appLabel = (c: Capture): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp]?.replace(/^the /, "")) || "";

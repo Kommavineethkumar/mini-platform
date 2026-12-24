@@ -14,7 +14,7 @@ import type {
   CollabRole, CollabRoomPolicy, CollabScope, MiniEvent, WireLocal, WireOp, WirePresence,
 } from "@mini/types";
 import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, collabScopeKey, narrowCapabilities, personalCollabScope } from "@mini/types";
-import type { CapCaller, Kv } from "./caps";
+import { isUnknownOp, type CapCaller, type Kv } from "./caps";
 import { collabOutbox, hasUnsettledCollabWrites, readKvPrefix, type Draft } from "./collabOutbox";
 import { createCollabScopeState } from "./collabScope";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
@@ -356,6 +356,7 @@ function applyOp(doc: CollabDoc<unknown, unknown>, op: WireOp, fallbackBy = ""):
 
 /** A doc kept in kv with one key per entry: `<prefix>/meta`, `<prefix>/e/<id>`, `<prefix>/a/<key>`. Every call is workspace-guarded. */
 function kvDocStore(kv: Kv, prefix: string, ws: string) {
+  let noMany = false;
   return {
     async load(room: string): Promise<{ doc: CollabDoc<unknown, unknown>; meta?: Record<string, unknown> }> {
       // Entries and arrangement are read by prefix, not the whole room prefix, which also holds the outbox and caches.
@@ -373,6 +374,12 @@ function kvDocStore(kv: Kv, prefix: string, ws: string) {
       return { doc, meta };
     },
     put: (ns: "e" | "a", key: string, rec: unknown) => kv.set(`${prefix}/${ns}/${key}`, rec, ws),
+    /** Records and where the room is up to in one write, all or none of it. False: this host cannot, and nothing was written. */
+    async putMany(recs: { ns: "e" | "a"; key: string; rec: unknown }[], m: Record<string, unknown>): Promise<boolean> {
+      if (!kv.setMany || noMany) return false;
+      try { await kv.setMany({ ...Object.fromEntries(recs.map((r) => [`${prefix}/${r.ns}/${r.key}`, r.rec])), [`${prefix}/meta`]: m }, ws); return true; }
+      catch (e) { if (!isUnknownOp(e)) throw e; noMany = true; return false; }
+    },
     drop: (ns: "e" | "a", key: string) => kv.delete(`${prefix}/${ns}/${key}`, ws),
     setMeta: (m: Record<string, unknown>) => kv.set(`${prefix}/meta`, m, ws),
   };
@@ -403,7 +410,7 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
     origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
     return (doc = r.doc);
   };
-  const meta = (d: CollabDoc<unknown, unknown>) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
+  const meta = (d: Pick<CollabDoc<unknown, unknown>, "head">) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
   const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
 
   const off = host.onLocal?.((m) => {
@@ -422,29 +429,44 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       const d = await ensure();
       const res: CollabSendResult = { head: d.head, applied: [], rejected: [] };
       const done: WireOp[] = [];
+      // Changes of different entries go to storage together, in one write with where the room is up to.
+      let waiting: { i: number; op: WireOp; seq: number; ns: "e" | "a"; key: string; rec: unknown }[] = [];
+      const write = async () => {
+        const now = waiting, last = now.at(-1);
+        waiting = [];
+        if (!last) return;
+        const together = await store.putMany(now, meta({ head: last.seq }));
+        for (const w of now) {
+          // Storage first: a guarded failure (the workspace changed under us) must not leave the write half-applied in memory.
+          if (!together) await store.put(w.ns, w.key, w.rec);
+          applyOp(d, w.op);
+          res.applied.push({ i: w.i, seq: w.seq });
+          done.push(w.op);
+        }
+        if (!together) await store.setMeta(meta(d));
+      };
       for (let i = 0; i < ops.length; i++) {
         const op = ops[i];
         if (!op) continue;
+        const ns = op.op === "arr" ? "a" : "e", key = op.op === "arr" ? op.key : op.id;
+        // A second write of the same entry reads what the first one left.
+        if (waiting.some((w) => w.ns === ns && w.key === key)) await write();
         if (op.op !== "arr" && op.ifSeq !== undefined && op.ifSeq !== liveSeq(d.entries[op.id])) {
           const cur = d.entries[op.id];
           res.rejected.push({ i, code: "conflict", ...(cur ? { current: clone(cur) } : {}) });
           continue;
         }
-        const seq = d.head + 1;
+        const seq = d.head + waiting.length + 1;
         const numbered: WireOp = op.op === "arr" ? { op: "arr", key: op.key, value: op.value, seq, by: op.by ?? by }
           : op.op === "set" ? { op: "set", id: op.id, value: op.value, seq, by: op.by ?? by, at: op.at ?? Date.now() }
           : { op: "del", id: op.id, seq, by: op.by ?? by, at: op.at ?? Date.now() };
-        // Storage first: a guarded failure (the workspace changed under us) must not leave the write half-applied in memory.
         const scratch = emptyDoc(ctx.room);
         applyOp(scratch, numbered);
-        if (numbered.op === "arr") await store.put("a", numbered.key, scratch.arrangement[numbered.key]);
-        else await store.put("e", numbered.id, scratch.entries[numbered.id]);
-        applyOp(d, numbered);
-        res.applied.push({ i, seq });
-        done.push(numbered);
+        waiting.push({ i, op: numbered, seq, ns, key, rec: numbered.op === "arr" ? scratch.arrangement[numbered.key] : scratch.entries[numbered.id] });
       }
+      await write();
       res.head = d.head;
-      if (done.length) { await store.setMeta(meta(d)); relay({ k: "ops", head: d.head, session: ctx.session, ops: done }); }
+      if (done.length) relay({ k: "ops", head: d.head, session: ctx.session, ops: done });
       return res;
     },
     listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },

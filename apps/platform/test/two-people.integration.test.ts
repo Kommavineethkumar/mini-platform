@@ -176,6 +176,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says what the team did while i
     // Ben's own doings are not news to him, except what Asha did.
     const b = (await ben.asAgent("Claude", "platform.team.recap.v1", { since: away })).output;
     expect([b.shelf, b.discussions, b.tasks.map((x: { title: string }) => x.title)]).toEqual([[], [], ["Asha's own"]]);
+    // By person: Asha asks what Ben did, Ben what he did himself, and Asha what she did.
+    const by = async (p: Person, person: string) => (await p.asAgent("Claude", "platform.team.recap.v1", { since: away, person })).output;
+    const his = await by(asha, "Ben"), own = await by(ben, "me"), hersOwn = await by(asha, "me");
+    expect([his.person, own.person]).toEqual(["Ben", "You"]);
+    for (const x of [his, own]) expect([x.shelf.length, x.tasks.map((t: { title: string }) => t.title).sort()]).toEqual([1, ["Asha's own", "Write the notes"]]);
+    expect(own.discussions[0].messages.at(-1).mine).toBe(true);
+    expect([hersOwn.shelf, hersOwn.discussions, hersOwn.tasks.map((t: { title: string }) => t.title)]).toEqual([[], [], ["Asha's own"]]);
+    expect((await asha.asAgent("Claude", "platform.team.items.v1", { person: "Ben" })).output.items).toHaveLength(1);
   } finally { await t.end(); }
 }, 120_000);
 
