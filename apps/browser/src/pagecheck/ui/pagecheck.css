@@ -5,6 +5,9 @@
 .pc-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: 42px; margin: 0 calc(-1 * var(--bw-heavy)); padding: var(--sp-1) var(--sp-3); background: color-mix(in srgb, var(--danger) 6%, var(--raised)); border-bottom: var(--bw) solid color-mix(in srgb, var(--danger) 30%, var(--hair)); font-size: var(--fs-sm); }
 .pc-rec { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semibold); color: var(--danger-ink); }
 .pc-dot { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--danger); }
+.pc-bar[data-wait], .br-card:has(> .pc-bar[data-wait]) { background: var(--raised); border-bottom-color: var(--hair); }
+.br-card:has(> .pc-bar[data-wait])::after { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.pc-bar[data-wait] .pc-rec { color: var(--ink); }
 .pc-now { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
 .pc-count { flex: none; color: var(--muted); }
 .pc-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -84,6 +87,9 @@
 .pc-past { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
 .pc-past > .pc-mark { width: 12px; justify-content: center; }
 .pc-past > span:last-child { margin-left: var(--sp-15); }
+
+.pc-calls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.pc-add { padding-top: var(--sp-2); }
 
 .pc-choices { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 520px; margin: 0; padding: 0; border: 0; }
 .pc-choices legend { padding: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

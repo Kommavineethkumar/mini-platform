@@ -84,7 +84,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
           </ul>
           {changed.length > 0 && (
             <div class="ag-rewind-conflict" role="alert">
-              <Icon name="warn" size={13} />
+              <Icon name="warn" size={14} />
               <span>{changed.length} {thing(changed.length)} {changed.length === 1 ? "was" : "were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}

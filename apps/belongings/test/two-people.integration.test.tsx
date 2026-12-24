@@ -151,7 +151,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("it works for everyone", () => !words(vic.root).includes("Does not work") && !words(ben.root).includes("Does not work"));
 
     // Asha asks everyone to look for what they have. Ben has it since yesterday, so he is the one asked; Vic only reads it.
-    await asha.press("Check what is where");
+    await asha.press("More");
+    await asha.anywhere("Check what is where");
     await asha.anywhere("Ask everyone");
     for (const p of [ben, vic]) await p.says("Asha asks everyone to look");
     await until("the notice for Ben", () => ben.told().includes("Asha asks you to look for Projector"));
@@ -161,6 +162,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.press("Done");
     await until("the check over for everyone", () => [asha, ben, vic].every((p) => !words(p.root).includes("to look for what they have")));
 
+    // Asha can not look after it any more. Ben is asked and does it from now on; Vic, who may only look, is asked nothing.
+    await asha.press("More for Projector");
+    await asha.anywhere("Find someone to look after it");
+    for (const p of [ben, vic]) await p.says("Asha can't look after it any more.");
+    expect(vic.find("I'll look after it")).toBeUndefined();
+    await ben.press("I'll look after it");
+    for (const p of [asha, vic]) await until("who looks after it now", () => !words(p.root).includes("look after it any more") && /Looked after by\s*Ben/.test(words(p.root)));
+    expect(things()[0]?.value).toMatchObject({ owner: { id: id("Ben"), name: "Ben" } });
     // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");
     await asha.anywhere("Stop sharing");

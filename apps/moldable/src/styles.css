@@ -52,7 +52,7 @@
 .mo-coach li.done { color: var(--ok-ink); }
 .mo-coach li > span { flex: 1; }
 /* A step still to do is an open ring, as in Finish setting up: a play mark on every line looked like three more buttons. */
-.mo-coach li > .mo-todo { flex: none; box-sizing: border-box; width: 13px; height: 13px; border: 1.5px solid var(--hair3); border-radius: var(--r-round); }
+.mo-coach li > .mo-todo { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--hair3); border-radius: var(--r-round); }
 .mo-result, .mo-debugger { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .mo-done { display: flex; align-items: center; gap: var(--sp-15); color: var(--ok-ink); }
 .mo-error { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
@@ -152,11 +152,9 @@
 .mo-cellbar-fill { display: block; block-size: 100%; background: var(--accent); }
 .mo-cellbar-n { font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
-.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
+.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .mo-sort:hover, th[aria-sort] .mo-sort { color: var(--ink); }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-th[aria-sort="ascending"] .mo-sort::after { content: " \25B2"; }
-th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
 .mo-code { margin: 0; padding: var(--sp-15) 0; font: var(--fs-sm)/1.6 var(--mono); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); overflow: auto; counter-reset: ln; }
 .mo-line { display: block; padding-right: var(--sp-25); white-space: pre; }
 .mo-line[aria-current] { background: var(--danger-wash); }

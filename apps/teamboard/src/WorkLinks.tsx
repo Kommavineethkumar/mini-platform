@@ -79,7 +79,7 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
             <li key={l.key}>
               <WorkIcon face={face} />
               <span class="work-t"><span title={l.title}>{l.title}</span> <span class="work-meta">{faceWords(face)}</span></span>
-              {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={11} />Only you</span>}
+              {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={12} />Only you</span>}
               <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${l.title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>
               {mayChange(l) && <IconButton icon="x" size={12} label={`Remove ${l.title} from this task`} onClick={() => void remove(l)} />}
             </li>

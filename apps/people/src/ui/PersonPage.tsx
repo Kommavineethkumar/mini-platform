@@ -176,9 +176,9 @@ function CopyRow({ label, sub, value, links = [], num }: { label: string; sub?: 
       <button type="button" class="pp-fact" onClick={() => void copy()} aria-label={`Copy ${label.toLowerCase()}${sub ? `, ${sub}` : ""}: ${value}`}>
         <span class="pp-label">{label}{sub && <> <span class="pp-label-sub"><bdi>{sub}</bdi></span></>}</span>
         <bdi class={`pp-value${num ? " num" : ""}`}>{value}</bdi>
-        <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={13} />}{said}</> : <Icon name="copy" size={13} />}</span>
+        <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={14} />}{said}</> : <Icon name="copy" size={14} />}</span>
       </button>
-      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={15} /></a>)}
+      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={16} /></a>)}
       <span class="sr-only" role="status">{said}</span>
     </li>
   );

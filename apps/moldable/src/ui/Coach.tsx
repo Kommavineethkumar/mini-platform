@@ -50,7 +50,7 @@ export function Coach({ services: { session, store }, ran, running, onAddView, o
       <ol>
         {steps.map(([text, action], i) => (
           <li hidden={!done[i] && i !== now} aria-current={now === i ? "step" : undefined} class={done[i] ? "done" : undefined}>
-            {done[i] ? <Icon name="check" size={13} /> : <span class="mo-todo" aria-hidden="true" />}
+            {done[i] ? <Icon name="check" size={14} /> : <span class="mo-todo" aria-hidden="true" />}
             <span>{text}{done[i] && <span class="mo-sr"> (done)</span>}</span>
             {action && !done[i] && <Button size="sm" onClick={onAddView}>{action}</Button>}
           </li>

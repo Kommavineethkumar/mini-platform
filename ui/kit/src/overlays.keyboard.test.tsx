@@ -47,6 +47,24 @@ describe("where a sheet starts", () => {
   });
 });
 
+describe("Escape in a dialog", () => {
+  it("closes with what was typed last, and asks the last drawn whether it may", () => {
+    const closed = vi.fn();
+    const Draft = ({ held }: { held: boolean }) => {
+      const [text, setText] = useState("");
+      return <Dialog title="T" canEscape={() => !held} onClose={() => closed(text)}><input id="t" value={text} onInput={(e) => setText(e.currentTarget.value)} /></Dialog>;
+    };
+    draw(<Draft held={false} />);
+    act(() => { el<HTMLInputElement>("#t").value = "Friday"; el("#t").dispatchEvent(new Event("input", { bubbles: true })); });
+    draw(<Draft held />);
+    press("Escape");
+    expect(closed).not.toHaveBeenCalled();
+    draw(<Draft held={false} />);
+    press("Escape");
+    expect(closed.mock.calls).toEqual([["Friday"]]);
+  });
+});
+
 describe("Tab inside a dialog", () => {
   it("wraps on Linux's unnamed Shift+Tab", () => {
     draw(<Dialog title="T" onClose={() => {}} footer={<button type="button" id="ok">OK</button>}>a</Dialog>);
