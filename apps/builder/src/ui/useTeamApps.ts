@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import type { MiniShared } from "@mini/sdk";
 import { TEAM_KEY } from "../core/teamBase";
 import type { TeamAnswer, TeamApp, TeamApps, TeamComment } from "../core/teamApps";
+import type { TeamPick } from "../core/teamPicks";
 
 export interface TeamHost {
   /** The apps shown in the workspace or project that Builder is open in; null in a person's own copy. */
@@ -12,19 +13,21 @@ export interface TeamHost {
   /** When the person last read what was said about each of their apps, by its key, kept on this device. */
   teamSeen?: { get(): Promise<unknown>; set(v: Record<string, number>): Promise<void> };
   /** `mini.shared`. Absent outside Mini. */
-  shared?: Pick<MiniShared, "show" | "onOpen">;
+  shared?: Pick<MiniShared, "show" | "onOpen"> & Partial<Pick<MiniShared, "handOver" | "onInfo">>;
 }
 
 const readSeen = (v: unknown): Record<string, number> =>
   v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number")) : {};
 
 /** What is new for the maker, in one line: a version to try first, then comments, since each may need something done; undefined when nothing is. */
-export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0, suggested: readonly TeamApp[] = [], usedBy?: string): string | undefined {
+export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0, suggested: readonly TeamApp[] = [], usedBy?: string, picks: readonly TeamPick[] = []): string | undefined {
   const versions = suggested.filter((a) => !a.mine && !a.used && a.at > since);
   if (versions.length) return versions.length === 1 ? `${versions[0].by} suggests a version of this app.` : `Your team suggests ${versions.length} versions of this app.`;
   if (usedBy) return `${usedBy} used the version you suggested.`;
   const said = newComments(comments, since), latest = answers.filter((a) => !a.mine && a.at > since).at(-1);
   if (said) return said === 1 ? "There is a new comment on this app from your team." : `There are ${said} new comments on this app from your team.`;
+  const pick = picks.filter((p) => !p.mine && p.at > since).at(-1);
+  if (pick && !(latest && latest.at > pick.at)) return `${pick.by} prefers version ${pick.number}.`;
   return latest && (latest.good ? `${latest.by} says version ${latest.number} looks good.` : `${latest.by} wants changes in version ${latest.number}.`);
 }
 
@@ -46,6 +49,8 @@ export interface TeamAppsUi {
   card?: TeamApp;
   comments: TeamComment[];
   answers: TeamAnswer[];
+  /** Which of two versions they prefer, where the maker asked. */
+  picks: TeamPick[];
   /** The versions of it that teammates suggest. */
   suggested: TeamApp[];
   /** What is new about the open app since the maker last read, in one line. */
@@ -54,14 +59,19 @@ export interface TeamAppsUi {
   fresh: (key: string) => number;
   /** What happened to a teammate's app since the person last opened it: answers to their comments, and another version. */
   since: (key: string) => Since;
+  /** The person has not opened this version of a teammate's app on this device. */
+  unopened: (app: TeamApp) => boolean;
   read: (key: string) => void;
+  /** Opens Mini's own way to hand the open app to a teammate, who then hears of it. Absent where Mini has none for it. */
+  tell?: () => void;
 }
 
 /**
  * `open` is the app on the working screen, and `viewing` the one that is looked at as a teammate sees it. `onOwn` opens the person's
  * own project that `is` names, with what the team said, and answers false when that project is not on this device.
+ * `looking` is an app of their own that they asked to see as the team does, with the comments on it.
  */
-export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>): TeamAppsUi {
+export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>, looking: string | null = null): TeamAppsUi {
   const [team, setTeam] = useState<TeamApps | null>(null);
   const [, redraw] = useState(0);
   const [seen, setSeen] = useState<Record<string, number>>({});
@@ -83,19 +93,21 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
 
   const key = team && open ? team.keyOf(open) : undefined;
   const card = team && key ? team.list().find((a) => a.key === key) : undefined;
-  const comments = team && card ? team.comments(card.key) : [], answers = team && card ? team.answers(card.key) : [];
+  const comments = team && card ? team.comments(card.key) : [], answers = team && card ? team.answers(card.key) : [], picks = team && card ? team.picks(card.key) : [];
   const suggested = team && card ? team.suggested(card.key) : [];
   const usedNow = card?.used && card.used.at > (seen[card.key] ?? 0) ? (team?.list().find((a) => a.key === card.of?.app)?.by ?? "The maker") : undefined;
-  const news = card && teamNews(comments, answers, seen[card.key], suggested, usedNow);
+  const news = card && teamNews(comments, answers, seen[card.key], suggested, usedNow, picks);
 
   // Only an app that the team has is named to them.
   const item = viewing ? team?.list().find((a) => a.key === viewing) : card;
   const itemKey = item?.key, title = item?.name;
   useEffect(() => { host.shared?.show(itemKey && title ? { key: itemKey, title } : null); }, [host, itemKey, title]);
+  const [canTell, setCanTell] = useState(false);
+  useEffect(() => host.shared?.onInfo?.((i) => setCanTell(i.available)), [host]);
   // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
   useEffect(() => host.shared?.onOpen((k) => { if (TEAM_KEY.test(k)) view(k); }), [host]);
   // One's own app is opened to be worked on, not to be looked at, wherever it was pressed.
-  const mine = Boolean(viewing && item?.mine);
+  const mine = Boolean(viewing && viewing !== looking && item?.mine);
   useEffect(() => {
     if (!mine || !team || !viewing) return;
     let gone = false;
@@ -110,11 +122,11 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   }, [team, seen]);
   const read = useCallback((k: string) => {
     const app = team?.list().find((a) => a.key === k);
-    const last = Math.max(app?.at ?? 0, app?.used?.at ?? 0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.suggested(k)] : []).map((c) => c.at));
+    const last = Math.max(app?.at ?? 0, app?.used?.at ?? 0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.picks(k), ...team.suggested(k)] : []).map((c) => c.at));
     if (!last || last <= (seen[k] ?? 0)) return;
     const next = { ...seen, [k]: last };
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, read };
+  return { team, ...(card ? { card } : {}), comments, answers, picks, suggested, ...(news ? { news } : {}), fresh, since, unopened: (a) => a.at > (seen[a.key] ?? 0), read, ...(canTell && card && host.shared?.handOver ? { tell: () => host.shared?.handOver?.() } : {}) };
 }

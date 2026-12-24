@@ -57,6 +57,8 @@ export interface Group {
   last?: string;
   /** My shares are written into Spending, for costs from this day on. */
   spend?: string;
+  /** The trip in Trips whose costs these are, by its id alone: what it is called stays there. */
+  trip?: string;
   /** Kept with every change, so a list of groups is read without their costs. */
   sums: Sums;
   /** Shared with a team. The team's rooms have the group, and what is kept here is this person's copy of it (team.ts). */
@@ -81,6 +83,13 @@ export const NOTE_MAX = 500;
 /** The most entries a group holds: far more than a flat share writes in ten years, and its sums stay exact. */
 export const ENTRIES_MAX = 5000;
 export const ME = "Me";
+/** An id as Trips makes them, whoever hands it over. */
+export const isTripId = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
+/** The group that keeps a trip's costs: the one a team shares before one's own, and never one that is put away. */
+export const groupOfTrip = <G extends { trip?: string; archived?: boolean; shared?: unknown }>(groups: readonly G[], trip: string): G | undefined => {
+  const its = groups.filter((g) => g.trip === trip && !g.archived);
+  return its.find((g) => g.shared) ?? its[0];
+};
 
 // ------------------------------------------------------------------ reading what was stored
 
@@ -103,7 +112,7 @@ export function readGroup(v: unknown): Group | null {
   const sums = isObj(v.sums) ? v.sums : {};
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
-    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}),
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}),
     sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments) },
     ...(team ? { team } : {}),
   };
@@ -126,6 +135,9 @@ function readShares(v: unknown, people: readonly Person[]): Share[] | null {
 
 export const readSpent = (s: unknown): Cost["spent"] | null => (isObj(s) && isAmount(s.amount) && isDay(s.date) ? { amount: s.amount, date: s.date, what: text(s.what) } : null);
 
+/** A rate given as a number may have three decimals. Typed like that it could be thousands, so it is written with a zero more. */
+const clear = (rate: string): string => (/^[1-9]\d{0,2}\.\d{3}$/.test(rate) ? `${rate}0` : rate);
+
 /** One entry as kept, or null when it is not one, or names someone who is not in the group. */
 export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   if (!isObj(v) || !text(v.id) || !isDay(v.date) || !isAmount(v.amount)) return null;
@@ -142,7 +154,7 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
   return {
     ...base, what: text(v.what), paid, split, of,
-    ...(isObj(o) ? { other: { currency: text(o.currency), rate: text(o.rate), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
+    ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
     ...(spent ? { spent } : {}),
   };
 }

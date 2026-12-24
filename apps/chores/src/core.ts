@@ -102,6 +102,14 @@ export function putOffTo(c: { due?: string; months?: number[] }, by: PutOffBy, t
   return inSeason(by === "month" ? addMonths(from, 1) : addDays(from, by === "week" ? 7 : 3), c.months);
 }
 
+/** A day to put it off to: after today, and not before the date it has of its own. */
+export function parseLater(c: Chore, v: unknown, today: string): string {
+  if (!isDay(v) || v <= today) throw problem("Give a day after today to put it off to.");
+  const { putOff: _was, ...rest } = c, own = nextDue(rest, today);
+  if (own && v < own) throw problem(`“${c.name}” is not due before ${dateText(own, today)}. Pick a day after that.`);
+  return v;
+}
+
 // ---------------------------------------------------------------- when it is due
 
 /** `day`, or the first day of the next month it may be done in. */
@@ -134,10 +142,10 @@ export function nextDue(c: Chore, today: string): string | null {
   return from[1] ?? null;
 }
 
-/** How many days ahead a chore shows under Soon: none for one done every few days, a day for a weekly one, three weeks for a yearly one. */
+/** How many days ahead a chore shows under Soon: none for a daily one, a day for one done every few days or every week, three weeks for a yearly one. */
 export function soonDays(every: number, unit: Unit): number {
   const days = every * { day: 1, week: 7, month: 30, year: 365 }[unit];
-  return days < 7 ? 0 : days < 14 ? 1 : days < 28 ? 2 : days < 60 ? 4 : days < 180 ? 7 : days < 360 ? 14 : 21;
+  return days < 2 ? 0 : days < 14 ? 1 : days < 28 ? 2 : days < 60 ? 4 : days < 180 ? 7 : days < 360 ? 14 : 21;
 }
 
 export type Status = "due" | "soon" | "later" | "paused";
@@ -211,10 +219,12 @@ export function summaryText(rows: readonly ChoreRow[], today: string): string {
   const next = nextRow(rows);
   return next?.due ? `Nothing due. Next: ${next.name}, ${onOr(aheadText(next.due, today))}` : "Nothing due.";
 }
-/** The morning reminder, for whatever is due or late. It can be seen by others, so it names nothing. */
-export function reminderText(rows: readonly ChoreRow[]): string | null {
-  const due = rows.filter((r) => r.status === "due").length;
-  return due ? `${due === 1 ? "1 chore is" : `${due} chores are`} due today` : null;
+/** The morning reminder, for whatever is due or late. It can be seen by others, so it names nothing. `turns`: the shared ones that are
+ *  due and wait for this person. */
+export function reminderText(rows: readonly ChoreRow[], turns = 0): string | null {
+  const due = rows.filter((r) => r.status === "due").length, own = due ? `${due === 1 ? "1 chore is" : `${due} chores are`} due today` : "";
+  const shared = turns === 1 ? "1 shared chore" : `${turns} shared chores`;
+  return !turns ? own || null : own ? `${own}, and it is your turn on ${shared}` : `It is your turn on ${shared} due today`;
 }
 /** "in 9 days" and "tomorrow" stand by themselves; a date takes "on". */
 const onOr = (when: string): string => (/^\d/.test(when) ? `on ${when}` : when);

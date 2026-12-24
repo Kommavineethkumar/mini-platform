@@ -48,7 +48,7 @@ const asha = { id: "asha", name: "Asha" };
 const thing = (name: string, more = {}) => ({ name, group: "veg", at: 1, parts: [{ text: name.toLowerCase(), who: asha }], ...more });
 const put = async (id: string, value: unknown, by = "asha"): Promise<void> => { await act(async () => { team.put("shopping", by, id, value); }); await settle(); };
 const ids = (): string[] => team.all("shopping").map((e) => e.id).sort();
-async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("Shopping"); if (side === "Shared") await press("Shared"); }
+async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("Shopping"); if (side === "Shared") await press("Flat 4"); }
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
@@ -62,7 +62,7 @@ describe("whose list", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("cookbook.shopping.add.v1", { text: "milk" });
     await open("Yours");
-    expect(has("Shared")).toBe(false);
+    expect(has("Flat 4")).toBe(false);
     await press("More");
     expect(has("Move to the shared list")).toBe(false);
     expect(team.state.opened).toEqual([]);
@@ -109,7 +109,7 @@ describe("shopping together", () => {
     expect(items()).toEqual(["Leeks", "Limes"]);
     await put(gotKey("a1"), { name: "Asha" });
     expect(items()).toEqual(["Limes", "x Leeks, Asha got it"]);
-    expect(find("Shared").textContent).toBe("Shared1 to buy");
+    expect(find("Flat 4").textContent).toBe("Flat 41 to buy");
     await press("What Limes is for, and changes");
     expect(text()).toContain("limes, added by Asha");
   });
@@ -153,7 +153,7 @@ describe("shopping together", () => {
   });
   it("tries again when two people add to the same thing at once, and says so if it cannot", async () => {
     await open();
-    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "collab_conflict" });
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "x", collabCode: "collab_conflict" });
     await write("Add something to buy", "milk");
     await press("Add");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");

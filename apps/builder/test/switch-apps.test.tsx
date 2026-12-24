@@ -160,6 +160,28 @@ describe("while a change runs", () => {
     await until(async () => (await store.project(ids.a)).name === "My tally" && (await store.project(ids.a)).app?.turns.length === 3, "both kept");
   });
 
+  it("pins another app and asks for its name from its row, and stays on the app that is open", async () => {
+    let kept: unknown, send: (p: unknown) => void = () => {};
+    const openView = vi.fn();
+    const { ids, host } = await two({
+      openView, startPrefs: { get: async () => kept, set: async (p) => { kept = p; } }, onViewParams: ((fn: (p: unknown) => void) => { send = fn; return () => {}; }) as never,
+    });
+    const on: Record<string, (x: never) => unknown> = {};
+    const upserts: { id: string; actions?: { id: string }[] }[] = [];
+    Object.assign(host.side!.api, { on: (n: string, fn: (x: never) => unknown) => { on[n] = fn; return () => {}; }, upsert: async (e: typeof upserts) => { upserts.push(...e); return 0; } });
+    // The rows are listened to again on a side of their own.
+    await act(async () => { render(h(App, { initial: await host.store.project(ids.a), host: { ...host, side: { ...host.side! } } }), root); });
+    await act(async () => { on.action?.({ id: `app:${ids.b}`, action: "pin" } as never); });
+    await until(() => (kept as { pins?: string[] } | undefined)?.pins?.includes(ids.b) === true, "the pin");
+    await until(() => upserts.some((r) => r.id === `app:${ids.b}` && r.actions?.[0]?.id === "unpin"), "the row's pin");
+    await act(async () => { on.action?.({ id: `app:${ids.b}`, action: "name" } as never); });
+    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.builder", view: "main", params: { nameProject: ids.b } });
+    await act(async () => { send(openView.mock.calls[0]![0].params); });
+    await until(() => !!document.querySelector('[role="dialog"]'), "the dialog");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Beta");
+    expect(name()).toBe("Alpha");
+  });
+
   it("opens a hand-off in another view, so the change goes on", async () => {
     const model = gated([reply("Alpha", "Alpha two")]);
     const another = vi.fn();

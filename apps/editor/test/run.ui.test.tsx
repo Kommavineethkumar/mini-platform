@@ -80,7 +80,7 @@ it("a run that fails marks the lines, F8 goes through both files, and one that p
   await mount(); await open("a.js");
   expect(status()).toBe("Run…");
   await run();
-  expect(asked("task.run")[0]?.input).toEqual({ command: "npm test", cwd: WORKSPACE });
+  expect(asked("task.run")[0]?.input).toEqual({ command: "npm run test", cwd: WORKSPACE });
   expect(status()).toMatch(/^Running “test”, \d s$/);
   await say("task.follow", ended(1, FAILED));
   expect(status()).toBe("Failed: 2 errors");
@@ -149,9 +149,9 @@ it("asks the agent with the lines, the place it stands at now and what was said"
   await vi.waitFor(() => expect(mocks.sent).toHaveBeenCalled(), slow);
   const sent = mocks.sent.mock.calls[0]?.[0] as { intent: string; data: { prompt: string; attachments: { title: string; text: string }[] } };
   expect(sent.intent).toBe("ask.agent");
-  expect(sent.data.prompt).toMatch(/^Fix the error that `npm test` reports at line 3 of `a.js`\./);
+  expect(sent.data.prompt).toMatch(/^Fix the error that `npm run test` reports at line 3 of `a.js`\./);
   expect(sent.data.attachments[0]?.text).toContain("// new\nconst a = 1;");
-  expect(sent.data.attachments[1]).toMatchObject({ title: "What npm test said", text: expect.stringContaining("wrong name") });
+  expect(sent.data.attachments[1]).toMatchObject({ title: "What npm run test said", text: expect.stringContaining("wrong name") });
 }, 20_000);
 
 it("saves the open files first; one that changed on disk is asked about and never written over", async () => {

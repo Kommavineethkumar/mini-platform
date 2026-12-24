@@ -62,6 +62,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       expect(document.body.textContent).not.toContain("Keep this to myself");
       expect(all(".tc-stood").map((e) => e.textContent).join()).toContain("Blocked: Waits for Finance");
       expect(all("button").some((b) => /Stop sharing|Update…|Hand over…/.test(b.textContent ?? "")), String(may)).toBe(false);
+      expect(all("button").some((b) => b.textContent === "Suggest a message…")).toBe(may);
+      if (may) {
+        await press("Suggest a message…");
+        const area = await until("the box", () => document.querySelector<HTMLTextAreaElement>(".mini-dialog textarea"));
+        area.value = "Is Wednesday cheaper?";
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+        await press("Suggest");
+        await until("his suggestion", () => all(".tc-tip").some((e) => e.textContent?.includes("Is Wednesday cheaper?")));
+      }
       // Going on with it is a chat of their own: a chip there, and nothing sent.
       await press("Continue in my own chat");
       expect(page.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
@@ -72,9 +81,45 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
     }
 
+    // She shares a prompt. Ben finds it by typing "/", and Enter puts it in his box and sends nothing.
     asha = await openAgent(ma, "c1");
+    await asha.pick("Team prompts");
+    await press("Share a prompt");
+    const words = async (q: string, v: string) => { const e = await until(q, () => document.querySelector<HTMLInputElement>(`.mini-dialog ${q}`)); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    await words("input", "Weekly update");
+    await words("textarea", "Write our weekly update.");
+    await press("Share prompt");
+    await until("it in the list", () => all(".tc-tip").some((e) => e.textContent?.includes("Write our weekly update.")));
+    await asha.close();
+    const his = await openAgent(mb);
+    const box = await until("his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input"));
+    box.value = "/week";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await until("Asha's prompt", () => all("[role=option]").some((e) => e.textContent?.includes("Asha: Write our weekly update.")));
+    document.querySelector("#ag-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until("its words in his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Write our weekly update.");
+    expect(his.c.state.conv).toBeUndefined();
+    await his.close();
+
+    // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
+    asha = await openAgent(ma, "c1");
+    await until("the suggestion", () => all(".tc-tipline").some((e) => e.textContent?.includes("Ben suggests: Is Wednesday cheaper?")));
+    await press("Use");
+    await until("it in her box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Is Wednesday cheaper?");
+    await until("nothing waiting", () => !all(".tc-tipline").length);
+    expect((await asha.c.store.getConversation("c1"))?.items).toEqual(conv.items);
     await asha.pick("Shared chats");
     (await until("the row", () => all(".tc-row")[0])).click();
+    // She lets the team see when her agent works. Ben sees that it does, and nothing else about it.
+    const now = await mb.collab.room("chat-now", { presenceMs: 0 });
+    const works = (running: boolean) => { const { sessions } = asha.c.state; (asha.c as unknown as { set(p: object): void }).set({ sessions: { ...sessions, c1: { ...(sessions.c1 ?? { queue: [] }), running } } }); };
+    (await until("the switch", () => (all(".tc-pane [role=switch]") as HTMLButtonElement[]).find((b) => !b.disabled))).click();
+    await until("it is on", () => all(".tc-pane [role=switch]")[0]?.getAttribute("aria-checked") === "true");
+    works(true);
+    await until("working, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "working");
+    expect(now.entries()[0]?.by).toBe(t.of("Asha").id);
+    works(false);
+    await until("finished, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "finished");
     await press("Update…");
     (await until("what she kept back, still unticked", () => { const ticks = document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]"); return ticks.length === 3 && !ticks[2]?.checked ? ticks[0] : undefined; })).click();
     await press("Update shared chat");
@@ -83,6 +128,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await press("Stop sharing…");
     await press("Stop sharing");
     await until("gone for everyone", () => list.entries().length === 0);
+    await until("nothing said of it", () => now.entries().length === 0);
+    now.close();
     await asha.close();
     list.close();
   } finally { await t.end(); }
