@@ -47,7 +47,7 @@ export function MapPage(props: PageProps) {
             <PageHead icon="map" title="Map" sub="Every workspace at once. Click one to open it." />
             {frames.length === 0 ? <Empty icon="layers" title="No workspaces" sub="Create a workspace in Settings, Workspaces." /> : groups.map((g) => (
               <div>
-                <div class="cap" style={{ marginBottom: "var(--sp-2)" }}>{g}</div>
+                <h2 class="cap" style={{ margin: "0 0 var(--sp-2)" }}>{g}</h2>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-4)", alignItems: "flex-start" }}>
                   {frames.filter((f) => f.group === g).map((f) => {
                     const tiles = tilesOf(layouts.data?.[f.id], names);
@@ -62,7 +62,7 @@ export function MapPage(props: PageProps) {
           <aside aria-label="Selected workspace" style={{ width: 290, flex: "none", borderLeft: "1px solid var(--hair)", padding: "var(--sp-5) 18px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", overflow: "auto", background: "var(--ground)" }}>
             <div>
               <div class="cap">Selected workspace</div>
-              <div style={{ fontSize: "var(--fs-head)", fontWeight: 650, marginTop: "var(--sp-1)" }}>{current.name}</div>
+              <h2 style={{ fontSize: "var(--fs-head)", fontWeight: 650, margin: "var(--sp-1) 0 0" }}>{current.name}</h2>
               <div class="muted" style={{ fontSize: textPx(12.5) }}>{current.group}</div>
             </div>
             <div style={{ display: "flex", gap: 22 }}>
@@ -71,12 +71,12 @@ export function MapPage(props: PageProps) {
               <Stat size={26} n={current.projects.length} label={current.projects.length === 1 ? "project" : "projects"} />
             </div>
             <div>
-              <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Layout</div>
+              <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Layout</h3>
               <div style={{ fontSize: textPx(12.5) }}>{layouts.loading && !layouts.data ? "Loading…" : layoutSummary(layouts.data?.[current.id], curTiles)}</div>
             </div>
             {current.projects.length > 0 && (
               <div>
-                <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Projects</div>
+                <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Projects</h3>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{current.projects.map((p) => <Chip onClick={() => void open(current, p.id)}>{p.name}</Chip>)}</div>
               </div>
             )}
@@ -90,8 +90,11 @@ export function MapPage(props: PageProps) {
 }
 
 function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Frame; tiles: ReturnType<typeof tilesOf>; selected: boolean; loading: boolean; onOpen: (project?: string) => void }) {
+  // The card is one button, so only its name is read: it says what the card draws, which workspace this is and what is in it.
+  const inside = loading ? "" : tiles.length ? `. ${plural(tiles.length, "view")}: ${tiles.map((t) => (t.title && t.title !== t.app ? `${t.app}, ${t.title}` : t.app)).join("; ")}` : ". Empty workspace";
+  const projects = frame.projects.length ? `. ${plural(frame.projects.length, "project")}: ${frame.projects.map((p) => p.name).join(", ")}` : "";
   return (
-    <div role="button" tabIndex={0} aria-label={frame.active ? `Show ${frame.name}` : `Open ${frame.name}`} aria-current={frame.active ? "true" : undefined}
+    <div role="button" tabIndex={0} aria-label={`${frame.active ? `Show ${frame.name}, open now` : `Open ${frame.name}`}${inside}${projects}`} aria-current={frame.active ? "true" : undefined}
       onClick={() => onOpen()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
       style={{ width: 360, maxWidth: "100%", borderRadius: "var(--r-2xl)", background: "var(--ground)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", boxShadow: frame.active ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : selected ? "0 0 0 1.5px var(--hair3), var(--card-shadow)" : "var(--card-shadow)", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)" }}>
