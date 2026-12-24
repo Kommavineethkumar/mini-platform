@@ -6,6 +6,7 @@ import { appCommand } from "../frame/appCommand";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
+import { TIMER_OWNER } from "./reminderTimersModel";
 import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature } from "./remoteSyncModel";
 import { SAYLAND_VIEW } from "../../../../apps/remote/src/sayland";
 import { sayDigest, takeFromPhone, wireSayLand } from "./saylandStore";
@@ -13,6 +14,8 @@ import { REMOTEHAND_VIEW } from "../../../../apps/remote/src/remotehand";
 import { endHand, handDigest, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
 import { RUNCARD_VIEW } from "../../../../apps/remote/src/runcard";
 import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore";
+import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
+import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { statusView, wireStatus } from "./status";
 import { CORE } from "./layout";
 import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
@@ -88,11 +91,13 @@ export function wireRemoteSync(): void {
     const payload = buildRemoteState({
       items: layout.value.items, focused: focused.value, focusedItemId: focusedId.value,
       titles: titles.value,
-      activities: buildPresented(withoutShellActivities(activityState.value), Object.values(islands.value), nameOf, activityNow.value, audience.value),
+      // A timer is for whoever left the computer, so a paired phone counts it down too. A phone paired with chosen apps only is not
+      // sent it: the host drops what no chosen app owns.
+      activities: buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER]), Object.values(islands.value), (id) => (id === TIMER_OWNER ? "Timer" : nameOf(id)), activityNow.value, audience.value),
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -129,6 +134,11 @@ export function wireRemoteSync(): void {
         // nothing, and only what the host took from a paired phone counts (never the Remote pane on this Mac, nor a relay session).
         if (cmd.appId === CORE && cmd.viewId === RUNCARD_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeRunCardFromPhone(cmd.params);
+          break;
+        }
+        // A pad an app put on the phone (`mini.phone`): the button that was pressed, on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === PHONEPAD_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takePadFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;

@@ -152,7 +152,7 @@ export function teamRows(i: TeamInput): TeamRow[] {
     at.delete(ref);
     // Handing over writes one message, at that moment. Anything said since is the newer news.
     const w = entry.with, handed = !!w && w.to.id === i.me && w.by.id !== i.me && w.at === entry.lastAt;
-    const what = handed ? `${w.by.name} handed this to you` : n === 1 ? `New message from ${entry.last.name}` : `${n} new messages, the last from ${entry.last.name}`;
+    const what = handed ? `${w.by.name} handed this to you` : n === 1 ? `New comment from ${entry.last.name}` : `${n} new comments, the last from ${entry.last.name}`;
     talks.push({ ...row, kind: "talk", entry, title: entry.title, there, handed, sub: `${what} · ${there.length ? `${namesOf(there)} ${there.length === 1 ? "is" : "are"} there now` : i.ago(when)}` });
   }
   talks.sort((a, b) => Number(b.handed) - Number(a.handed) || newest(a, b));
@@ -174,6 +174,17 @@ export function teamRows(i: TeamInput): TeamRow[] {
   const last = i.look?.seen[LAYOUT_KEY]?.[0];
   const layout: TeamRow[] = i.layout && last && last !== i.layout.rev ? [{ kind: "layout", key: LAYOUT_KEY, stamp: i.layout.rev, at: i.now, title: teamLine(i.layout.name, "Team layout") }] : [];
   return [...here.slice(0, HERE_FIRST), ...talks.map(({ handed: _h, ...r }): TeamRow => r), ...notes, ...layout, ...here.slice(HERE_FIRST)];
+}
+
+/** Things of the team shelf on the page at once; the sheet has the rest. */
+export const SHELF_SHOWN = 3;
+/**
+ * What the page shows of the team shelf (state/teamShelf.ts), in the shelf's order: what opens here and is not on the page
+ * already. `more`: the shelf has something else.
+ */
+export function shelfShown<T extends { blocked?: string }>(rows: readonly T[], covered: (r: T) => boolean): { rows: T[]; more: boolean } {
+  const shown = rows.filter((r) => !r.blocked && !covered(r)).slice(0, SHELF_SHOWN);
+  return { rows: shown, more: rows.length > shown.length };
 }
 
 /** The same thing in two lists: its app's row for it, by the id the app gave both, else by its name in that app. */

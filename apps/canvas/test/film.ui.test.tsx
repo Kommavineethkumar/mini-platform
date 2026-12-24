@@ -153,7 +153,7 @@ describe("the film", () => {
     await until("the film shows", () => !!$(".board-dock"));
     await type("why 8?");
     await until("the answer shows", () => bubble() === "Because of the shop.");
-    expect(asked).toEqual([["agent.ask.v1", { prompt: 'To the board, while it showed "The goal": why 8?', conversationId: CHAT }]]);
+    expect(asked.filter((x) => (x as unknown[])[0] !== "agent.run.get.v1")).toEqual([["agent.ask.v1", { prompt: 'To the board, while it showed "The goal": why 8?', conversationId: CHAT }]]);
     // Two in a row wait for each other, and both are answered.
     let open = 0;
     mocks.call = async (_a, input) => { if (open++) throw new Error("chat_busy"); await new Promise((r) => setTimeout(r, 300)); open = 0; return { text: `On ${(input as { prompt: string }).prompt.slice(-6)}`, status: "done" }; };

@@ -4,7 +4,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { useRowMotion } from "../common/hooks";
 import { LongList } from "./LongList";
-import { hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
+import { openUrl } from "../../state/openUrl";
+import { expandQuicklink, hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
 export interface QuicklinksProps { value: unknown; save: (key: string, value: unknown) => Promise<void> }
 
@@ -22,6 +23,11 @@ export function completeUrl(url: string): string {
   const u = url.trim();
   return BARE_SITE.test(u) ? `https://${u}` : u;
 }
+
+/** What Try it searches for. */
+export const SAMPLE_WORD = "hello";
+/** The address Try it opens: as it is typed now, saved or not, with the sample word where the search goes. */
+export const tryUrl = (url: string): string => expandQuicklink(completeUrl(url), SAMPLE_WORD);
 
 const notYet = (n: number) => `${n} ${n === 1 ? "is" : "are"} not finished, so not saved yet.`;
 
@@ -112,7 +118,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
   useLayoutEffect(() => {
     const i = nextRemove.current;
     nextRemove.current = undefined;
-    if (i !== undefined) box.current?.querySelectorAll<HTMLElement>(".ql-row:not([data-exit]) button")[i]?.focus();
+    if (i !== undefined) box.current?.querySelectorAll<HTMLElement>(".ql-row:not([data-exit]) button:not(.ql-try)")[i]?.focus();
   }, [rows]);
   /** A row that is not finished stays in sight, whatever the list below is narrowed or folded to. */
   const unfinished = (d: Held) => typing === d.key || (!d.title.trim() && !d.url.trim()) || !!quicklinkError({ ...d, url: completeUrl(d.url) }, rows);
@@ -133,7 +139,10 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
               onInput={(e) => edit(i, { url: (e.target as HTMLInputElement).value })} onBlur={(e) => blur(d, e)} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) done(d); }} />
             <IconButton icon="trash" label={`Remove ${d.title || "quicklink"}`} onClick={(e) => remove(i, e)} />
             {err ? <div class="hint ql-err" id={`ql-err-${i}`} role="alert">{err}</div>
-              : !wrong && d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</div>}
+              : !wrong && d.url && <div class="hint ql-hint">
+                <span>{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</span>
+                <Button class="ql-try" size="sm" kind="ghost" label={`${hasQuery(d.url) ? `Try it with “${SAMPLE_WORD}”` : "Try it"}: ${d.title}`} onClick={() => openUrl(tryUrl(d.url))}>{hasQuery(d.url) ? `Try it with “${SAMPLE_WORD}”` : "Try it"}</Button>
+              </div>}
           </div>
         );
       }}</LongList>

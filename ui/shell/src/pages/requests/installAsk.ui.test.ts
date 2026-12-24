@@ -52,7 +52,7 @@ describe("an install request for a bundled app on the Requests page", () => {
     expect(more.open).toBe(false);
     expect(must(more.querySelector("summary")).textContent).toBe("5 more permissions");
     const rest = [...more.querySelectorAll("li.req-perm")];
-    expect(rest.map((li) => must(li.querySelector("span")).nextElementSibling?.firstElementChild?.textContent)).toEqual(["Notifications", "Its own storage", "AI models", "Schedule", "Shorten text"]);
+    expect(rest.map((li) => must(li.querySelector("span")).nextElementSibling?.firstElementChild?.textContent)).toEqual(["Notifications", "Its own storage", "AI models", "Schedule", "Shorten or translate text"]);
     expect(rest.some((li) => li.hasAttribute("data-sensitive") || /Sensitive/.test(li.textContent ?? ""))).toBe(false);
 
     // No raw rows or codes in sight: the checksum and ids sit under Technical details, and the reason code is nowhere.

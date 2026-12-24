@@ -182,8 +182,8 @@ function readWaiting(raw: unknown): WaitingRun | null {
 /** What the steps after `w` can use, as `runSteps` holds it. */
 export const resultsOf = (w: Pick<RunState, "steps" | "gave">): { output?: unknown; error?: string }[] => w.steps.map((s, i) => w.gave[i] ?? (s.status === "ok" ? { output: s.output } : { error: s.passedOver ? "failed" : "skipped" }));
 
-/** The person's answer, or their Stop. `out`: the run as it is now, and `went`: it went on (and has to be kept and told as a run is). */
-export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: Partial<RunAnswerInput> | undefined, d: AnswerDeps): Promise<{ out: RunOutput; went: boolean }> {
+/** The person's answer, or their Stop. `out`: the run as it is now; `went`: it went on (and has to be kept and told as a run is); `values`: the answers it began with. */
+export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: Partial<RunAnswerInput> | undefined, d: AnswerDeps): Promise<{ out: RunOutput; went: boolean; values: Record<string, string> }> {
   checkAnswerCaller(ctx.actor, ctx.task);
   const runId = typeof input?.runId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(input.runId) ? input.runId : "";
   if (!runId) throw fail("invalid_input", '"runId" is required.');
@@ -192,6 +192,7 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
   const read = async () => { const w = readWaiting(await d.get(KEY.waitingRun + runId)); if (!w) throw fail("not_found", NOT_WAITING); return w; };
   const check = (w: WaitingRun) => { if (input?.step !== w.asked.step) throw fail("conflict", "That question was answered already."); };
   let w = await read();
+  let event: string | undefined; // what started it, which only its record says
   check(w);
   const stepAt = w.recipe.steps[w.asked.step] as Recipe["steps"][number];
   const t0 = Date.now();
@@ -204,10 +205,11 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     check(w);
     const key = keyOf({ recipeId: w.recipe.id, ...w.opts });
     const record = (await d.get<RunRecord[]>(key))?.find((r) => r.id === runId) ?? waitingOutput(w, w.recipe.id);
+    event = record.event;
     if (answer === null) {
       await letGo(d, runId);
       await d.set(key, replaceRun(await d.get<RunRecord[]>(key), endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length)));
-      return { out: endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length), went: false };
+      return { out: endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length), went: false, values: w.values };
     }
     const today = await d.recipe(w.recipe.id);
     if (!today || runDigest(today) !== w.digest) {
@@ -219,7 +221,7 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     await endRecord(d, key, runId, ENDED.cut); // what the history says if this call never comes back
   } finally { await d.del(LOCK + runId).catch(() => undefined); }
   const out = await d.goOn({ ...w, steps: [...w.steps, answeredStep(w.asked, answer, Math.max(0, Date.now() - t0))] });
-  return { out, went: true };
+  return { out: event ? { ...out, event } : out, went: true, values: w.values };
 }
 
 /** A list of runs with this one in the place it had, or first. */

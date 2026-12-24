@@ -34,14 +34,14 @@
 .pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
 .pt-lead { font-size: var(--pt-fs-lead); line-height: 1.45; }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
-.portal-page .btn:not(.sm):not(.lg) {
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn) {
   min-height: var(--hit-lg);
   padding: 0 var(--sp-35);
   border: var(--bw) solid var(--hair2);
   border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
-.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
+.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm, .lg, .mini-linkbtn) { border-color: transparent; }
 .portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
 .portal-page .tbl th { font-family: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); text-transform: none; letter-spacing: 0; height: auto; padding: var(--sp-2) var(--sp-25); }
@@ -63,6 +63,11 @@
 .pt-need-dot { color: var(--accent); font-size: var(--fs-micro); }
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
+
+/* Home › Your workspaces and projects: a workspace's projects under its name, on its own left edge. */
+.portal-projectlinks { display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0; padding: 0 0 0 calc(var(--sp-8) + var(--sp-1)); list-style: none; min-width: 0; }
+.portal-projectlinks > li { max-width: 100%; min-width: 0; }
+.portal-projectlinks-old { padding-left: calc(var(--sp-8) + var(--sp-3)); font-size: var(--fs-sm); }
 
 /* List on the left, detail on the right; stacks in narrow panes. */
 .portal-split {
@@ -107,6 +112,18 @@
   min-width: 0;
 }
 
+/* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
+.portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
+.portal-sentence > span { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
+.portal-sentence > button { margin-left: var(--sp-1); }
+.portal-quiet { position: relative; display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink2); vertical-align: middle; transition: background-color var(--dur-fast) var(--ease); }
+.portal-quiet > [aria-hidden]:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portal-quiet > svg { flex: none; color: var(--muted); }
+.portal-quiet.set { color: var(--ink); font-weight: var(--fw-semibold); }
+.portal-quiet:hover { background: var(--hover); color: var(--ink); }
+.portal-quiet:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.portal-quiet > select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: default; }
+
 .portal-list {
   list-style: none;
   margin: 0;
@@ -115,6 +132,7 @@
   flex-direction: column;
 }
 
+.portal-since { margin: 0; font-size: var(--pt-fs-sm); }
 .portal-list.gap { gap: var(--sp-15); }
 /* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
@@ -211,6 +229,27 @@
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* An organisation page: the note as it reads, one even gap between its parts. */
+.portal-words { display: flow-root; }
+.portal-words > * + *, .portal-words blockquote > * + * { margin-top: var(--sp-25); }
+.portal-words :is(p, h3, h4, h5, ul, ol, blockquote) { margin-bottom: 0; }
+.portal-words > :first-child, .portal-words blockquote > :first-child { margin-top: 0; }
+.portal-words > :is(h3, h4, h5):not(:first-child) { margin-top: var(--sp-4); }
+.portal-words h3 { font-size: var(--fs-lg); }
+.portal-words :is(h4, h5) { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.portal-words :is(ul, ol) { padding-left: var(--sp-5); white-space: normal; }
+.portal-words li { white-space: pre-wrap; }
+.portal-words ul { list-style: disc; }
+.portal-words ol { list-style: decimal; }
+.portal-words li + li, .portal-words li > :is(ul, ol) { margin-top: var(--sp-1); }
+.portal-words blockquote { margin-inline: 0; padding-left: var(--sp-3); box-shadow: inset 2px 0 0 var(--hair2); color: var(--ink2); }
+.portal-words hr { border: 0; height: 1px; background: var(--hair); margin-block: var(--sp-4); }
+.portal-words code { font-family: var(--mono); font-size: var(--fs-sm); }
+.portal-words a { text-decoration: underline; text-underline-offset: 2px; }
+.portal-words-table { overflow-x: auto; }
+.portal-words-table table { border-collapse: collapse; font-size: var(--fs-sm); }
+.portal-words-table :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
 
 /* Tables scroll inside their own box rather than widening the page. */
 .portal-table {
@@ -361,7 +400,6 @@
 
 @container (max-width: 600px) {
   .portal-home-columns { grid-template-columns: minmax(0, 1fr); }
-  .portal-audit .tbl th:nth-child(4), .portal-audit .tbl td:nth-child(4) { display: none; }
 }
 
 /* AI Gateway, Team bots and Organisation access: one fluid layout that collapses with the pane (container query). */
@@ -446,17 +484,12 @@
 /* No card inside a card: an inner card is a plain group, set apart from its neighbours by a gap, not a second box. */
 .portal-page .card .card { background: transparent; box-shadow: none; border-radius: 0; padding: 0; }
 .portal-page .card .card + .card { margin-top: var(--sp-3); }
-.portal-stats .num {
-  font-family: var(--mono);
-  font-feature-settings: var(--mono-features);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-tight, -.02em);
-}
 
 @container (max-width: 760px) {
   .portal-split { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 520px) {
+  .pt-queue-keys { display: none; }
   .portal-page { padding: var(--sp-4) var(--sp-4) var(--sp-8); gap: var(--sp-35); }
   .portal-hide-narrow { display: none; }
   .portal-provider { grid-template-columns: minmax(0, 1fr); }
@@ -473,6 +506,7 @@
   .portal-choice { min-height: 44px; padding: 0 var(--sp-2); }
   .portal-page .mini-seg > button, .portal-page [role="tab"] { min-height: 40px; }
   .portal-row { padding: var(--sp-1) 0; }
+  .portal-quiet { min-height: 44px; }
 }
 
 /* The remove button on an email chip in the invite dialog. */
@@ -737,6 +771,9 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
+.pt-queue-keys { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
+.pt-queue-key { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+@media (pointer: coarse) { .pt-queue-keys { display: none; } }
 .pt-queue-hint { font-size: var(--fs-sm); margin-right: auto; }
 .pt-facts-card { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .pt-facts-small { font-size: var(--pt-facts-small-size); }
@@ -771,6 +808,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-touch-legend { display: flex; gap: var(--sp-25); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
 .pt-touch-key { display: inline-block; width: 9px; height: 9px; margin-right: var(--sp-1); border-radius: var(--r-sm); background: var(--fill2); vertical-align: -1px; }
 .pt-touch-key[data-k="lit"] { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.dark .pt-touch-key[data-k="lit"] { background: color-mix(in srgb, var(--accent) 75%, transparent); } /* at 40% it was lost on the dark page */
 .pt-touch-key[data-k="amber"] { background: var(--warn-ink); }
 .pt-touch-key[data-k="new"] { background: var(--accent); }
 .pt-touch-summary, .pt-touch-compare, .pt-touch-foot { margin: 0; font-size: var(--pt-facts-small-size); overflow-wrap: anywhere; }
@@ -847,6 +885,15 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-policy-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .portal-policy-main { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .portal-policy-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.portal-policy-affects { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.portal-policy-change { margin-top: var(--sp-05); color: var(--ink); }
+.portal-policy-changes { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--wash); }
+.portal-policy-changes > p { margin: 0; font-size: var(--fs-sm); }
+.portal-policy-changes > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.portal-policy-delta { gap: var(--sp-1); font-size: var(--fs-sm); }
+.portal-policy-delta > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
+.portal-policy-delta-what { flex: 0 1 240px; font-weight: var(--fw-medium); }
+.portal-policy-delta-how { flex: 1 1 200px; min-width: 0; }
 .portal-policy-pick { display: none; }
 .portal-policy-pick select { width: 100%; }
 @container (max-width: 640px) {
@@ -955,6 +1002,8 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
    sits in :where(), so any class or inline style wins; only the two dialog rules carry weight, to follow `.mini-dialog p` above. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(p) { margin: var(--sp-2) 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(h3, h4, h5) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+/* A section's name shares its line with a note and a button: those give way in a narrow window, and no word is cut in two. */
+.portal-page section > div:first-child > h3 { overflow-wrap: break-word; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(h3) { font-size: var(--fs-title); }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(h5) { font-size: var(--fs-sm); }
 :where(.portal-page) > :where(h2:not([class], [style])) { margin: 0; font-size: var(--pt-fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
@@ -978,12 +1027,27 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { display: block; margin: var(--sp-2) 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type]), select):where(:not([style])) { display: block; margin-top: var(--sp-1); }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type])):where(:not([style])) { width: 100%; }
+/* Its words read like the kit's field labels, and what is typed keeps its own weight. A bare tick box is the kit's size, a step before its words. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+:is(.portal-page, .mini-sheet, .mini-dialog) label:not([class]) > :is(input, select, textarea) { font-weight: var(--fw-regular); } /* with weight of its own: the kit has fields inherit their font */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input[type="checkbox"], input[type="radio"]):where(:not([style])) { width: 16px; height: 16px; margin: var(--sp-05) var(--sp-1) var(--sp-05) 0; vertical-align: -3px; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(select) { max-width: 100%; }
 /* A row, a column or a grid spaces its own children: a margin there doubles the gap, or lifts a line off its button's middle. */
 :where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-policy-nav, .portal-policy-main, .portal-fold-stack, .pt-touch-areas, .adm-list-detail, .pt-bundle, .pt-bundle-last, .pt-queue-detail, .msg-note, .msg-more, .msg-list-head) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label) { margin-block: 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where([style*="display: flex"], [style*="display: grid"]) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label, input, select, textarea) { margin-block: 0; }
 /* A lone button in a column is as wide as its words, not a bar across the page or the dialog. */
 :where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, .msg-members-add, :is(.portal-page, .adm-queue-main, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.btn) { align-self: flex-start; }
+/* So is a switch between two views: stretched, its grey track ran on past the last choice. */
+:where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, :is(.portal-page, .adm-queue-list, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.mini-seg) { align-self: flex-start; }
+/* A status line with nothing to say yet takes no gap in its dialog. */
+:where(.mini-sheet > .db, .mini-dialog > .db) > :where([role="status"]:empty) { position: absolute; }
+/* A section's title keeps its line; the longer words beside it are the ones that wrap. */
+:where(.portal-page) section > div > h3:has(+ .muted) { flex: 0 0 auto; max-width: 60%; }
+/* The button after a row's words stands a step away from them. */
+.portal-list > li > strong ~ .btn { margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); }
+.portal-row:empty { display: none; }
+/* Keyboard focus on the page itself draws inside its edges, where the pane would cut all but one side of the ring. */
+.portal-pane > main:focus-visible { outline-offset: -2px; }
 /* Buttons in running markup keep a gap between them, and between their lines when they wrap. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
 

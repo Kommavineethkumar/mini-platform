@@ -18,7 +18,7 @@ import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
-import { sameThing } from "../state/homeTeam";
+import { sameThing, shelfShown, type Thing } from "../state/homeTeam";
 import { columns, CORE } from "../state/layout";
 import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
@@ -26,14 +26,20 @@ import { waitText } from "../state/requestSnooze";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
+import { shelfRows } from "../state/teamShelf";
+import { askSentence } from "../state/askWords";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
+import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { FirstDayCard } from "./FirstDayCard";
+import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
+import { StarterCard } from "./StarterCard";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryIcon, EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -128,8 +134,8 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   if (row.kind === "request") {
     const r = row.request;
     const from = r.actor.kind === "agent" || r.actor.kind === "app" ? r.actor.appId : null;
-    const who = from ? appName(from) : askerName(r.actor);
-    const seen = glanceRequest({ summary: r.summary, actor: who, kindLabel: "Request" }, glanceAudience.value);
+    const who = r.actor.kind === "agent" ? appName(r.actor.appId) : askerName(r.actor);
+    const seen = glanceRequest({ summary: askSentence(r), actor: who, kindLabel: "Request" }, glanceAudience.value);
     return (
       <li>
         <button type="button" class="home-row" data-state="needs" onClick={() => review(r)}>
@@ -279,10 +285,13 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const quiet = lockedNow.value || audienceContext.value.presenting;
   const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
   const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
-  const news = useTeamNews(!quiet, (thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) })), t, page);
-  // One thing, one row: what "With your team" shows is not in "Pick up" as well.
-  const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => news.things.some((thing) => thing.key === key || sameThing(thing, row));
-  const covers = live && news.things.length ? new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && withTeam(e)).map(keyOf)]) : live?.covers;
+  const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
+  const news = useTeamNews(!quiet, working, t, page);
+  // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well.
+  const shelf = shelfShown(quiet ? [] : shelfRows.value, (r) => working(r) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
+  const things: readonly Thing[] = [...news.things, ...shelf.rows];
+  const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
+  const covers = live && things.length ? new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && withTeam(e)).map(keyOf)]) : live?.covers;
   const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   const [menu, setMenu] = useState<MenuAt | null>(null);
@@ -301,14 +310,18 @@ export function Home({ column, note }: { column: number; /** A line about this p
         </header>
         {note}
         <AskLine column={column} />
+        <NewHereCard quiet={quiet === true} />
+        <FirstDayCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />
+        <StarterCard />
         {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
         <div class="home-main">
           <div class="home-side">
             {live && <RightNow rows={live.rows} onMenu={setMenu} />}
             <WithTeam news={news} />
+            <HomeShelf {...shelf} />
             {desk && <DeskToday column={column} />}
           </div>
           <Recent rows={recent} column={column} onMenu={setMenu} />

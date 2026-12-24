@@ -2,3 +2,12 @@
 .tab-drop-zone { flex: 1; min-width: 0; display: grid; place-items: center; padding: var(--sp-3); border: 1px solid var(--progress); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ground) 88%, var(--progress)); color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-align: center; pointer-events: auto; }
 .tab-drop-zone.hot { background: color-mix(in srgb, var(--ground) 65%, var(--progress)); box-shadow: inset 0 0 0 2px var(--progress); }
 .tab-drop-spacer { flex: 2; }
+/* "Add to this note" and its like (state/pageTakers.ts): what the pane shows takes the page. Same paper as the edges, so the three
+   read as one row of choices. */
+.take-words { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; text-wrap: balance; }
+.take-words svg { flex: none; }
+.tab-drop-zone.take { flex: 2; }
+/* A row dragged out of the sidebar can also take the pane's place: "Replace" keeps the middle and the lower part, this is above it. */
+.zone.xz.take { z-index: 46; /* style-ok: over the edge zones of the pane it takes, under the dock (48) */ align-self: start; height: 38%; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
+.zone.xz.take.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
+.zone.xz.under-take { align-self: end; height: calc(62% - var(--sp-2)); }

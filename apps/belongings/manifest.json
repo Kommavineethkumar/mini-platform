@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it.",
+  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share, who has it and who booked it.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -2346,6 +2346,284 @@
       }
     },
     {
+      "id": "belongings.kept.list.v1",
+      "title": "List belongings for Notes",
+      "description": "For Notes' shelf: the person's things as rows that open in Belongings. Answers only Notes acting for the person, and never a serial number or a price. To find a thing, use “Search belongings” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "private": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "view"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title",
+                "open"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.remind.v1",
+      "title": "Morning reminder",
+      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "description": "What was said."
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is due today, if anything is"
+      }
+    },
+    {
+      "id": "belongings.shared.v1",
+      "title": "See what the team shares",
+      "description": "Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, where it is kept, who looks after it, who booked it for which days and who asked for it. Use this when the person asks who has something at work, whether it is free, or what they borrowed. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: taking, booking and handing over are done in Belongings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words from the name, place, note, who has it or who looks after it. Leave out for everything"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares them"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day the list was last read on this computer, YYYY-MM-DD"
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "now": {
+                  "type": "string",
+                  "description": "Like “Priya has it since 18 Dec, back by 5 Jan”"
+                },
+                "hasIt": {
+                  "type": "string",
+                  "description": "Who has it, “You” for the person"
+                },
+                "since": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "backBy": {
+                  "type": "string",
+                  "description": "The day they said it is back, YYYY-MM-DD"
+                },
+                "keptIn": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "lookedAfterBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "askFirst": {
+                  "type": "boolean",
+                  "description": "Whoever looks after it hands it out"
+                },
+                "booked": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "by": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The last day, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "from",
+                      "to"
+                    ]
+                  }
+                },
+                "askedForBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "now",
+                "lookedAfterBy",
+                "askFirst"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit, also when fewer are given"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "things",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "belongings.widget.coming.v1",
       "title": "Coming up widget",
       "description": "What the “Coming up” widget shows.",
@@ -2399,7 +2677,7 @@
       {
         "id": "find",
         "title": "Find a belonging",
-        "subtitle": "Where it is, its warranty and serial number",
+        "subtitle": "Where it is or who has it, its warranty and serial number",
         "icon": "search",
         "keywords": [
           "belongings",
@@ -2409,7 +2687,8 @@
           "where is",
           "lent",
           "borrowed",
-          "inventory"
+          "who has",
+          "shared"
         ],
         "mode": "screen",
         "action": "belongings.launcher.find.v1"
@@ -2449,7 +2728,7 @@
     {
       "id": "coming",
       "title": "Coming up",
-      "description": "Returns and warranties that end soon, and what is lent out",
+      "description": "Returns, warranties and shared things due soon, and what is lent out",
       "action": "belongings.widget.coming.v1",
       "sizes": [
         "s",
@@ -2488,7 +2767,24 @@
           {
             "title": "Cordless drill",
             "subtitle": "Lent to Ana since 3 Nov",
-            "icon": "users"
+            "icon": "users",
+            "action": {
+              "id": "belongings.returned.v1",
+              "label": "It's back",
+              "icon": "check",
+              "input": {
+                "id": "drill"
+              },
+              "done": "Marked as back",
+              "undo": {
+                "id": "belongings.lend.v1",
+                "input": {
+                  "id": "drill",
+                  "to": "Ana",
+                  "since": "2026-11-03"
+                }
+              }
+            }
           }
         ]
       }
@@ -2498,6 +2794,39 @@
     {
       "id": "storage.kv",
       "reason": "Keep what you write down about your things, and their photos, on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when something is due"
+    },
+    {
+      "id": "notify",
+      "reason": "Show that reminder"
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Only while Mini is open. After a change here, open Belongings once.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "Hours and minutes, like 09:00.",
+      "default": "09:00"
     }
   ],
   "roles": [

@@ -74,6 +74,7 @@ Delivery re-resolves the recipient's roles for **every event and every recipient
 | `type` | from audit action | audience (all of them must be active members of the org) |
 | --- | --- | --- |
 | `policy.published` | `policy.publish` | any org member |
+| `org.updated` (its name, address, colour, logo or bot sharing; no details, a client re-reads `/me`) | `org.update` | any org member |
 | `skill.published`, `skill.retracted` | `skill.publish`, `skill.retract` | any org member |
 | `listing.decided` (`decision`: approve, reject, block, withdraw) | `listing.*` | scope `org`: any member · `workspace`: who can see the workspace · `project`: who can see the project. User and public listings are not part of an org stream. |
 | `task.created`, `task.updated`, `task.moved`, `task.deleted`, `task.commented` | `task.create/update/move/delete/comment` | project task: who can see the project · workspace task: who can see the workspace |

@@ -72,7 +72,10 @@ describe("dishes", () => {
     expect(readLink("https://example.com/dal?x=1")).toBe("https://example.com/dal?x=1");
     expect(readLink(" http://example.com ")).toBe("http://example.com/");
     expect(readLink("example.com/dal")).toBe("https://example.com/dal");
-    for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://a.b", "https://user:pw@example.com", "https://localhost", "my aunt", "https://a b.com", "", "mailto:a@b.co", "//example.com"]) expect(readLink(bad), bad).toBeNull();
+    expect(readLink("HTTPS://Example.com:8080?x=1#Steps")).toBe("https://example.com:8080/?x=1#Steps");
+    expect(readLink("https://ça-va.example/crêpe/%C3%A9(1)")).toBe("https://ça-va.example/crêpe/%C3%A9(1)");
+    for (const good of ["https://example.com/dal?x=1", "http://a.b:80/#x", "https://ça-va.example/crêpe"]) { const once = readLink(good) ?? ""; expect(readLink(once)).toBe(once); }
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://a.b", "https://user:pw@example.com", "https://localhost", "my aunt", "https://a b.com", "", "mailto:a@b.co", "//example.com", "https://.com", "https://a..b", "https://example.com/\"><b>", "https://example.com\\x"]) expect(readLink(bad), bad).toBeNull();
     expect(readDish({ ...dish(), source: "javascript:alert(1)" })?.source).toBeUndefined();
   });
   it("tidies fields and says what is wrong with them", () => {
@@ -145,6 +148,7 @@ describe("a whole recipe, pasted", () => {
   });
   it("gives something for any text", () => {
     for (const t of ["", "\n\n", "one line", "1", "Ingredients", "Method\nIngredients", "🍅".repeat(50), "a\n".repeat(3000)]) expect(Array.isArray(readWhole(t).steps), t.slice(0, 20)).toBe(true);
+    expect(readWhole("Dal\nIngredients\n1 cup dal\nMethod\nBoil it.\nNutrition Facts\nCalories: 200\nNotes\nGood cold.\n3 comments\nAna: lovely")).toMatchObject({ steps: ["Boil it."], notes: "Good cold." });
     expect(readWhole("")).toEqual({ name: "", ingredients: [], steps: [], tags: [] });
   });
 });
@@ -165,9 +169,19 @@ describe("shopping", () => {
   it("takes typed lists with commas, and leaves a comma inside one thing alone", () => {
     const s = empty();
     type(s, "milk, bread, 6 eggs\npaneer, cubed\nbirthday card, blue");
-    expect(texts(s)).toEqual(["Milk", "Bread", "Eggs, 6", "Paneer", "Birthday card"]);
+    expect(texts(s)).toEqual(["Milk", "Bread", "Eggs, 6", "Paneer", "Birthday card, blue"]);
     expect(type(s, "milk").already.map((l) => l.name)).toEqual(["Milk"]);
     expect(type(s, "2 l milk").lines.map(lineText)).toEqual(["Milk, 2 l"]);
+  });
+  it("takes things joined by “and”, things it does not know, and says what was typed about one", () => {
+    const read = (text: string): string[] => typedNeeds(text, {}).map((x) => lineText({ id: "", name: x.name, group: x.group, parts: [x], at: 0 }));
+    expect(read("milk, bread and 6 eggs")).toEqual(["Milk", "Bread", "Eggs, 6"]);
+    expect(read("bin bags and 6 eggs")).toEqual(["Bin bags", "Eggs, 6"]);
+    expect(read("2 onions and 3 carrots")).toEqual(["Onions, 2", "Carrots, 3"]);
+    expect(read("dishwasher tabs, bin bags, sponge")).toEqual(["Dishwasher tabs", "Bin bags", "Sponge"]);
+    expect(read("milk, seaweed snacks")).toEqual(["Milk", "Seaweed snacks"]);
+    expect(read("6 x eggs\nmac and cheese\nsalt and vinegar crisps\n1,500 g flour\n1 and 1/2 cups rice")).toEqual(["Eggs, 6", "Mac and cheese", "Salt and vinegar crisps", "Flour, 1.5 kg", "Rice, 1½ cups"]);
+    expect(read("milk (2%)\nyogurt, the blue one\nbutter, softened\n1 large onion, finely diced\n2 boneless, skinless chicken breasts")).toEqual(["Milk, 2%", "Yogurt, the blue one", "Butter", "Onion, 1", "Chicken breasts, 2"]);
   });
   it("starts a new line for more of what was already bought", () => {
     const s = empty();

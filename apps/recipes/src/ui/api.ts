@@ -9,6 +9,7 @@ import {
   type BotInfo,
   botsFromConversations,
   botsFromList,
+  hostOn,
   hostSchedule as planHost,
   FIRE_ACTION,
   KEY,
@@ -99,6 +100,11 @@ export const api = {
     return resumed;
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
+  /** Save over one of your recipes. `back` puts the version it replaced there again; Mini keeps that one for a while. */
+  replace: async (recipe: Recipe): Promise<{ recipe: Recipe; back?: () => Promise<unknown> }> => {
+    const { recipe: saved, undo } = await recipes.call("recipes.save.v1", { recipe });
+    return { recipe: saved, ...(undo ? { back: () => mini.call(undo.action, undo.input) } : {}) };
+  },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
@@ -113,6 +119,8 @@ export const api = {
   },
   /** A run stopped to ask after its sheet was closed: say so, with the way back to it. */
   tellWaiting: (run: RunRecord, name = "A recipe") => { void tellWaiting(mini, "toast", run, name); },
+  /** Stop a run that is going, from its entry in the island: the step under way still ends. */
+  stopRun: (runId: string) => recipes.call("recipes.run.stop.v1", { runId }),
   /** "Undo this run" (../runUndo.ts), on the person's press. `confirmed`: the steps whose undo deletes something, said yes to. */
   undoRun: (run: RunRecord, steps: number[], confirmed: number[]) =>
     recipes.call("recipes.run.undo.v1", { runId: run.id, ...(run.routineId ? { routineId: run.routineId } : { recipeId: run.recipeId }), steps, confirmed }),
@@ -257,7 +265,7 @@ function hostSchedule(r: Routine) {
     action: FIRE_ACTION,
     input: { routineId: r.id },
     label: r.label,
-    enabled: r.enabled,
+    enabled: hostOn(r),
     pauseAfterFailures: PAUSE_AFTER_FAILURES,
   };
 }

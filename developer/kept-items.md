@@ -2,7 +2,7 @@
 
 Notes is the one place where a person sees and finds what every app keeps: their notes and clips, and also the Agent's memory and skills, the Browser's bookmarks, and whatever your app keeps. Your app keeps **owning and storing** its things. Notes only asks, shows rows, and opens a row in **your** app's own view. It never stores, indexes or copies them, and never hands them on.
 
-Apps that provide today: the Agent (Memory, private; Skills), the Browser (Bookmarks; Highlights), Portal (org, team and project documents, as the person may see them), the Reader (Recent PDFs, private; with Labs' Study on, Excerpts, private), Recipes (Recipes) and Moldable (Notebook pages). The Vault never provides.
+Apps that provide today: the Agent (Memory, private; Skills), the Browser (Bookmarks; Highlights), Portal (org, team and project documents, as the person may see them), the Reader (Recent PDFs, private; with Labs' Study on, Excerpts, private), Recipes (Recipes), Moldable (Notebook pages), Cookbook (Dishes), Flashcards (Flashcard decks), Belongings (Belongings, private) and Trips (Trips, private). The Vault never provides.
 
 `kept.items` v1 is an interface between apps (the rules in [Integrating with Mini](integrating.md) and the repository's `docs/INTEGRATION.md` apply). Unlike a frame link such as `voice.session`, it is **action-based**: you answer two read-only worker actions, and Notes calls them through Mini's dispatcher. Your app does not need to be open: the worker answers headlessly.
 
@@ -101,6 +101,8 @@ Notes checks every answer at the boundary with `parseKeptList` and `parseKeptAbo
 Text is cleaned of control characters and of invisible direction marks (bidi overrides and isolates, zero-width characters), and white space is folded to single spaces. Markup is kept as text and drawn as text.
 
 Every row is labelled with the app Notes **asked**, never an app named in the answer, and opens with `openView({ app: <the app asked>, view, params })`.
+
+**Your sources, beside a note.** Notes also lists your rows next to the text a person is writing, and a press quotes one there. A row can be quoted when its `open.params` name a place: `{ url, quote? }` for a page or `{ path, page?, quote? }` for a PDF, with the words themselves as its `title` or its `snippet`. A row without `quote` is added as a link to the page or PDF. A row that names no place is offered only from a `private` source that answers `<ns>.kept.item.v1`. Notes asks that action for the full words when the row shows them cut with "…", so answer it if your passages can be longer than a row.
 
 ## How Notes finds you, and what the person allows
 

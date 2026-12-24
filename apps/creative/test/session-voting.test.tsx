@@ -99,7 +99,7 @@ describe("card labels in the model", () => {
   it("names labels in the summary and the recap", () => {
     const entries = [card("a", { text: "Ship it", label: "action" }), card("b", { text: "Too slow?", label: "question", at: T0 + 1 }), vote("a")];
     const board = boardOf(entries, "brainstorm", "u1");
-    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Ideas\n\n- Action: Ship it (1 vote)\n- Question: Too slow?");
+    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Ideas\n\n- [ ] Ship it (1 vote)\n- Question: Too slow?");
     const r = recapOf(board);
     expect(r.top).toEqual([{ id: "a", text: "Ship it", lane: "Ideas", votes: 1, label: "action" }]);
     expect(must(r.groups[0], "group").cards.map((c) => [c.text, c.label, c.votes])).toEqual([["Ship it", "action", 1], ["Too slow?", "question", 0]]);
@@ -315,12 +315,13 @@ describe("Save as file", () => {
       await open([card("a", { text: "Ship it", label: "action" })]);
       await click(root.querySelector(".recap-toggle"));
       const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].map((b) => b.textContent?.trim());
-      expect(buttons).toEqual(["Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Save as file", "Copy summary"]);
-      expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("Copy summary");
-      await click([...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "Save as file"));
+      expect(buttons).toEqual(["Copy summary", "What next"]);
+      expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("What next");
+      await click(root.querySelector(".recap-foot .btn.primary"));
+      await click([...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Save as file"));
       expect(created).toHaveLength(1);
       expect(must(created[0], "blob").type).toContain("text/markdown");
-      expect(await must(created[0], "blob").text()).toContain("- Action: Ship it");
+      expect(await must(created[0], "blob").text()).toContain("- [ ] Ship it");
       expect(root.querySelector(".recap [role=status]")?.textContent).toBe("Sent to your downloads");
     } finally {
       if (url) Object.defineProperty(URL, "createObjectURL", url);

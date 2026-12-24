@@ -1,10 +1,12 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, TimeField, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain, saveFile } from "./api";
 import { CURRENCIES } from "./currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
+import { isTime, type Morning } from "./reminder";
+import { enterSaves } from "./ThingForm";
 import type { ThingRow } from "./rows";
 import { sayMoney } from "./viewMoney";
 import type { Actions, Deleted } from "./worker";
@@ -23,7 +25,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
   return (
     <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
-      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <Field label="Who has it" value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
         <div class="bl-pair">
           <DateField label="Since" value={since} max={today} onInput={setSince} />
@@ -37,7 +39,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
 
 type InsuranceOut = Actions["belongings.insurance.v1"]["output"];
 
-export function InsuranceDialog({ today, onClose }: { today: string; onClose: () => void }) {
+export function InsuranceDialog({ today, onSaved, onClose }: { today: string; onSaved: (words: string) => void; onClose: () => void }) {
   const [list, setList] = useState<InsuranceOut | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -47,7 +49,7 @@ export function InsuranceDialog({ today, onClose }: { today: string; onClose: ()
   const copy = async (text: string) => { const ok = await copyText(text); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
   return (
     <Dialog title="For insurance" sub="What your things cost when you bought them, by place" width={560} onClose={onClose}
-      footer={list && list.count > 0 ? <><Button onClick={() => saveFile(`Belongings ${today}.csv`, `\ufeff${list.csv}`, "text/csv;charset=utf-8")}>Save as a spreadsheet file</Button><Button kind="primary" icon={copied ? "check" : "copy"} onClick={() => void copy(list.text)}>{copied ? "Copied" : "Copy list"}</Button></> : <Button onClick={onClose}>Close</Button>}>
+      footer={list && list.count > 0 ? <><Button onClick={() => onSaved(saveFile(`Belongings ${today}.csv`, `\ufeff${list.csv}`, "text/csv;charset=utf-8"))}>Save as a spreadsheet file</Button><Button kind="primary" icon={copied ? "check" : "copy"} onClick={() => void copy(list.text)}>{copied ? "Copied" : "Copy list"}</Button></> : <Button onClick={onClose}>Close</Button>}>
       <ErrorNote error={error} />
       <span class="sr-only" role="status">{copied ? "List copied" : ""}</span>
       {!list ? !error && <Skeleton height={80} /> : !list.count ? <p class="muted">Nothing to list yet. Add the things you own first, with what they cost.</p> : (
@@ -85,6 +87,29 @@ export function CurrencyDialog({ currency, onSave, onClose }: { currency: string
           options={[...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: label(c) }))} />
         <ErrorNote error={error} />
       </div>
+    </Dialog>
+  );
+}
+
+export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; onSave: (m: Morning) => Promise<void>; onClose: () => void }) {
+  const [on, setOn] = useState(morning.on);
+  const [at, setAt] = useState(morning.at);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (busy) return;
+    if (on && !isTime(at)) { setError("Give the time, like 09:00."); return; }
+    setBusy(true); setError("");
+    try { await onSave({ on, at: isTime(at) ? at : morning.at }); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title="Remind me in the morning" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing." />
+        <TimeField label="At" value={at} disabled={!on} onInput={setAt} hint="Only while Mini is open." />
+        <ErrorNote error={error} />
+        <button type="submit" hidden>Save</button>
+      </form>
     </Dialog>
   );
 }

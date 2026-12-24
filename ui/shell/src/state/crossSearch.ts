@@ -168,6 +168,17 @@ export function hitsFromRecipes(out: unknown, q: string, appId: string, max = PE
   }));
 }
 
+/**
+ * `recipes.find.v1` → `{ recipes: [{ id, title, description, match, runsAsIs }] }`, best first. Recipes searched with other words for
+ * the same thing, so nothing is filtered again; one that holds only some of the words is for an agent to weigh, not a row here.
+ */
+export function hitsFromFoundRecipes(out: unknown, _q: string, appId: string, max = PER_KIND): CrossHit[] {
+  return arr((out as { recipes?: unknown })?.recipes).filter((r) => str(r.id) && r.match === "all").slice(0, max).map((r) => ({
+    id: `recipe:${appId}:${str(r.id)}`, kind: "recipe" as const, title: str(r.title) || str(r.id), sub: clip(str(r.description)) || "Recipe", appId, ref: str(r.id),
+    ...(r.runsAsIs === true ? { facts: { runs: true as const } } : {}),
+  }));
+}
+
 /** `agent.bots.list.v1` → `{ bots: [{ id, title, role, tagline, look, mode, enabled, paused, circuitState, deadLetterCount }] }`. */
 export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   return arr((out as { bots?: unknown })?.bots).filter((b) => str(b.id) && matches(q, b.title, b.tagline, b.role, b.mode)).slice(0, max).map((b) => {
@@ -269,7 +280,8 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     call(want("note", read("notes.search.v1")), { query, limit: Math.max(8, perKind) }, hitsFromNotes),
     call(want("file", read("files.search.v1")), { query, path: "", maxDepth: 4, byteBudget: 500000 }, hitsFromFiles),
     call(want("task", read("teamboard.tasks.list.v1")), { query, limit: Math.max(8, perKind) }, hitsFromTasks),
-    call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
+    // An older Recipes has no search of its own: its whole list is filtered here.
+    read("recipes.find.v1") ? call(want("recipe", read("recipes.find.v1")), { want: query, limit: Math.min(10, perKind) }, hitsFromFoundRecipes) : call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: Math.max(8, perKind) }, hitsFromBots),
     ...moreSources({ query, now: Date.now(), ...(perKind > PER_KIND ? { max: perKind } : {}), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
   ];

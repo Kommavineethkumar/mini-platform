@@ -66,7 +66,7 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
             <h3 class="day-head" data-flip-key={d.date}><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all"><RollingTally key={decimals} value={money.column(d.total, decimals)} /></span></h3>
             <ul>
               {rows.map((e) => {
-                const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? ""].filter(Boolean).join(" · ");
+                const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? "", e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(" · ");
                 return (
                   <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                     <ListRow tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
@@ -89,7 +89,7 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
         <Popover label={`More for ${nameOf(menu.entry)}`} x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); desk.edit(menu.entry); }}>Edit</MenuItem>
           <MenuItem icon="copy" onClick={() => { setMenu(null); desk.again(menu.entry); }}>Add the same today</MenuItem>
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); desk.remove(menu.entry); }}>Delete</MenuItem>
+          <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); desk.remove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}
     </div>

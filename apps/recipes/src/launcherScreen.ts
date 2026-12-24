@@ -2,7 +2,7 @@
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAnswer, LauncherItem } from "@mini/types";
 import { answerParams, isQuestion, waitingIn } from "./question";
-import { CATEGORIES, describeSchedule, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import { CATEGORIES, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_ROWS = 150;
@@ -42,7 +42,7 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
   const waits = waitingIn(r.history, now);
   const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
   return {
-    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
+    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [
       ...(waits ? [{ text: "Waiting for your answer", tone: "warn" as const }] : []),
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
