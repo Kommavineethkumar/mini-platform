@@ -186,7 +186,9 @@ export type LauncherTone = "neutral" | "ok" | "warn" | "danger" | "agent";
 export const LAUNCHER_TONES: readonly LauncherTone[] = ["neutral", "ok", "warn", "danger", "agent"];
 
 /** The limits of one screen. Longer text is refused, never cut, so an app sees it in its tests. */
-export const LAUNCHER_SCREEN = { items: 200, sections: 20, actions: 12, tags: 3, facts: 20, title: 200, subtitle: 300, text: 20_000, copy: 100_000, url: 2048, bytes: 512 * 1024 } as const;
+export const LAUNCHER_SCREEN = { items: 200, sections: 20, actions: 12, tags: 3, facts: 20, title: 200, subtitle: 300, text: 20_000, copy: 100_000, url: 2048, bytes: 512 * 1024, filterOptions: 20, picture: 100 * 1024, pictureSide: 1024, refreshMin: 5, refreshMax: 300 } as const;
+/** Opens the filter of a list that has one. An action cannot have it there. */
+export const LAUNCHER_FILTER_KEY = "Mod+P";
 
 interface ActionBase {
   title: string;
@@ -215,8 +217,17 @@ export type LauncherAction = ActionBase & (
 
 export interface LauncherTag { text: string; tone?: LauncherTone; icon?: string }
 export interface LauncherFact { label: string; value: string }
-/** Beside the list for the selected row, or a screen of its own. Text is text: line breaks are kept, nothing is markup. */
-export interface LauncherDetail { text?: string; facts?: LauncherFact[] }
+/** Beside the list for the selected row, or a screen of its own. */
+export interface LauncherDetail {
+  /** A picture over the words, as for an item. It needs `alt`: what it shows, for a person who cannot see it. */
+  image?: string;
+  alt?: string;
+  /** Text is text: line breaks are kept, nothing is markup. */
+  text?: string;
+  /** Text with headings, lists, to-dos, quotes, code, tables, bold and italic. Words only: a link says its address, a picture its description. */
+  markdown?: string;
+  facts?: LauncherFact[];
+}
 
 export interface LauncherItem {
   id: string;
@@ -227,12 +238,19 @@ export interface LauncherItem {
   mark?: string;
   /** Drawn in place of the icon: a colour, `#rrggbb`. */
   color?: string;
+  /** Drawn in place of the icon: a PNG, JPEG, WebP or GIF as a `data:` address, at most 100 KB and 1024 pixels a side. */
+  image?: string;
   keywords?: string[];
   tags?: LauncherTag[];
   detail?: LauncherDetail;
   actions?: LauncherAction[];
 }
 export interface LauncherSection { title?: string; items: LauncherItem[] }
+
+/** One choice beside the field, such as which folder. `value` is the one in use now. */
+export interface LauncherFilter { title: string; options: LauncherOption[]; value: string }
+/** Shown when there is nothing to list. `action` is a button, and what Return does. */
+export interface LauncherEmpty { title: string; text?: string; icon?: string; action?: LauncherAction }
 
 export interface LauncherListScreen {
   screen: "list";
@@ -242,17 +260,22 @@ export interface LauncherListScreen {
   placeholder?: string;
   /** Who filters: Mini (default), or the app, asked again with `query` as the person types. */
   search?: "mini" | "app";
+  /** Choosing one asks the app again with its `value` as `filter`. An answer without a filter keeps the last one. */
+  filter?: LauncherFilter;
   sections: LauncherSection[];
-  /** Shown when there is nothing to list. */
-  empty?: { title: string; text?: string };
-  /** There is more: asked for with `cursor` when the person reaches the end. */
+  empty?: LauncherEmpty;
+  /** There is more: asked for with `cursor` when the person reaches the end. That answer only adds rows. */
   next?: string;
+  /** Asked again every so many seconds (5 to 300) while it is in front of the person. */
+  refreshEvery?: number;
 }
 export interface LauncherDetailScreen extends LauncherDetail {
   screen: "detail";
   title?: string;
   heading?: string;
   actions?: LauncherAction[];
+  /** Asked again every so many seconds (5 to 300) while it is in front of the person. */
+  refreshEvery?: number;
 }
 export type LauncherScreen = LauncherListScreen | LauncherDetailScreen;
 
@@ -260,11 +283,33 @@ export type LauncherScreen = LauncherListScreen | LauncherDetailScreen;
 export type LauncherAnswer = LauncherDetailScreen | (Omit<LauncherListScreen, "sections"> & ({ sections: LauncherSection[] } | { items: LauncherItem[] }));
 
 /** What the shell adds to a screen action's input, beside the command's own input and arguments. */
-export interface LauncherAsk { query?: string; cursor?: string }
+export interface LauncherAsk { query?: string; filter?: string; cursor?: string }
 
 const KEY = /^(Mod|Ctrl|Alt|Shift)(\+(Mod|Ctrl|Alt|Shift))*\+[A-Z0-9]$/;
 const RESERVED_KEYS = /^Mod\+(K|[1-9])$/;
 const AFTERS: readonly unknown[] = ["close", "stay", "refresh", "back"];
+
+const PICTURE = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
+/** Width and height as a picture's own first bytes say them; null when they are no PNG, GIF, WebP or JPEG. */
+function pictureSize(b: Uint8Array): [number, number] | null {
+  const word = (at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
+  const big = (at: number, n: number) => b.subarray(at, at + n).reduce((v, x) => v * 256 + x, 0);
+  const little = (at: number, n: number) => b.subarray(at, at + n).reduceRight((v, x) => v * 256 + x, 0);
+  if (b.length < 30) return null;
+  if (word(1, 3) === "PNG" && word(12, 4) === "IHDR") return [big(16, 4), big(20, 4)];
+  if (word(0, 4) === "GIF8") return [little(6, 2), little(8, 2)];
+  if (word(0, 4) === "RIFF" && word(8, 4) === "WEBP") {
+    const kind = word(12, 4), bits = little(21, 4);
+    return kind === "VP8 " ? [little(26, 2) & 0x3fff, little(28, 2) & 0x3fff] : kind === "VP8L" ? [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1] : kind === "VP8X" ? [little(24, 3) + 1, little(27, 3) + 1] : null;
+  }
+  if (big(0, 2) !== 0xffd8) return null;
+  // A JPEG is a row of parts; the one that starts the picture holds its size.
+  for (let at = 2; at + 9 < b.length && b[at] === 0xff; at += 2 + big(at + 2, 2)) {
+    const part = b[at + 1] ?? 0;
+    if (part >= 0xc0 && part <= 0xcf && part !== 0xc4 && part !== 0xc8 && part !== 0xcc) return [big(at + 7, 2), big(at + 5, 2)];
+  }
+  return null;
+}
 
 /** Collects what is wrong and says whether a value may be kept. */
 class Reader {
@@ -284,6 +329,22 @@ class Reader {
   icon(o: Json, at: string): string | undefined {
     if (o.icon === undefined || o.icon === null) return undefined;
     return typeof o.icon === "string" && ICON.test(o.icon) ? o.icon : this.no(`${at}.icon must be a kit icon name such as note`);
+  }
+  /** A picture carried in the answer. Its size in pixels counts too: a few bytes can unpack to more than a window can hold. */
+  picture(o: Json, at: string): string | undefined {
+    if (o.image === undefined || o.image === null) return undefined;
+    const data = typeof o.image === "string" && o.image.length <= LAUNCHER_SCREEN.picture * 1.4 ? PICTURE.exec(o.image)?.[1] : undefined;
+    let size: [number, number] | null = null;
+    try { if (data && data.length * 0.75 <= LAUNCHER_SCREEN.picture + 2) size = pictureSize(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); } catch { /* not whole */ }
+    return size && size.every((n) => n > 0 && n <= LAUNCHER_SCREEN.pictureSide) ? (o.image as string)
+      : this.no(`${at}.image must be a PNG, JPEG, WebP or GIF as data:image/…;base64, of at most ${LAUNCHER_SCREEN.picture / 1024} KB and ${LAUNCHER_SCREEN.pictureSide} pixels a side`);
+  }
+  every(o: Json): { refreshEvery?: number } {
+    const n = o.refreshEvery;
+    if (n === undefined || n === null) return {};
+    if (typeof n === "number" && n >= LAUNCHER_SCREEN.refreshMin && n <= LAUNCHER_SCREEN.refreshMax) return { refreshEvery: n };
+    this.no(`refreshEvery must be ${LAUNCHER_SCREEN.refreshMin} to ${LAUNCHER_SCREEN.refreshMax} seconds`);
+    return {};
   }
   object(o: Json, k: string, at: string): Json | undefined {
     const v = o[k];
@@ -344,9 +405,35 @@ class Reader {
     return lineOk(label, LAUNCHER_KEYWORD_MAX) && lineOk(value, LAUNCHER_SCREEN.subtitle) ? { label, value } : this.no(`${at} needs a label and a value, one line each`);
   };
   detail(o: Json, at: string): LauncherDetail {
-    const text = this.text(o, "text", LAUNCHER_SCREEN.text, at);
+    const text = this.text(o, "text", LAUNCHER_SCREEN.text, at), markdown = this.text(o, "markdown", LAUNCHER_SCREEN.text, at);
     const facts = this.many(o.facts, LAUNCHER_SCREEN.facts, `${at}.facts`, this.fact);
-    return { ...(text ? { text } : {}), ...(facts.length ? { facts } : {}) };
+    const image = this.picture(o, at), alt = this.line(o, "alt", LAUNCHER_SCREEN.subtitle, at);
+    if (image && !alt) this.no(`${at}.image needs alt: what the picture shows, in words`);
+    return { ...(image && alt ? { image, alt } : {}), ...(text ? { text } : {}), ...(markdown ? { markdown } : {}), ...(facts.length ? { facts } : {}) };
+  }
+  filter(v: Json): LauncherFilter | undefined {
+    const f = v.filter;
+    if (f === undefined || f === null) return undefined;
+    if (!isObj(f)) return this.no("filter must be an object");
+    const title = drawn(f.title), seen = new Set<string>();
+    const options = this.many(f.options, LAUNCHER_SCREEN.filterOptions, "filter.options", (o, at) => {
+      const name = isObj(o) ? drawn(o.title) : null;
+      if (!isObj(o) || !lineOk(o.value, LAUNCHER_SUBTITLE_MAX) || !lineOk(name, LAUNCHER_TITLE_MAX) || seen.has(o.value)) return this.no(`${at} needs its own value and a title, one line each`);
+      seen.add(o.value);
+      return { value: o.value, title: name };
+    });
+    if (!lineOk(title, LAUNCHER_KEYWORD_MAX)) return this.no(`filter.title must be one line of 1 to ${LAUNCHER_KEYWORD_MAX} visible characters`);
+    if (typeof f.value !== "string" || !seen.has(f.value)) return this.no("filter.value must be the value of one of its options");
+    return { title, options, value: f.value };
+  }
+  empty(v: Json): LauncherEmpty | undefined {
+    const e = v.empty;
+    if (e === undefined || e === null) return undefined;
+    const title = isObj(e) ? this.line(e, "title", LAUNCHER_SUBTITLE_MAX, "empty") : undefined;
+    if (!isObj(e) || !title) return this.no("empty needs a title");
+    const text = this.line(e, "text", LAUNCHER_SCREEN.subtitle, "empty"), icon = this.icon(e, "empty");
+    const action = e.action === undefined || e.action === null ? undefined : this.action(e.action, "empty.action");
+    return { title, ...(text ? { text } : {}), ...(icon ? { icon } : {}), ...(action ? { action } : {}) };
   }
   item = (v: unknown, at: string): LauncherItem | undefined => {
     if (!isObj(v)) return this.no(`${at} must be an object`);
@@ -357,13 +444,14 @@ class Reader {
     const subtitle = this.line(v, "subtitle", LAUNCHER_SCREEN.subtitle, at), icon = this.icon(v, at), mark = this.line(v, "mark", 16, at);
     const color = typeof v.color === "string" && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : undefined;
     if (v.color != null && !color) this.no(`${at}.color must look like #1a2b3c`);
+    const image = this.picture(v, at);
     const keywords = this.many(v.keywords, LAUNCHER_KEYWORDS_MAX, `${at}.keywords`, (x, here) => { const k = drawn(x); return lineOk(k, LAUNCHER_SUBTITLE_MAX) ? k : this.no(`${here} must be one line of text`); });
     const tags = this.many(v.tags, LAUNCHER_SCREEN.tags, `${at}.tags`, this.tag);
     const detail = isObj(v.detail) ? this.detail(v.detail, `${at}.detail`) : undefined;
     if (v.detail != null && !detail) this.no(`${at}.detail must be an object`);
     return {
-      id: v.id, title, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), ...(mark ? { mark } : {}), ...(color ? { color } : {}),
-      ...(keywords.length ? { keywords } : {}), ...(tags.length ? { tags } : {}), ...(detail && (detail.text || detail.facts) ? { detail } : {}), ...this.actions(v, at),
+      id: v.id, title, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), ...(mark ? { mark } : {}), ...(color ? { color } : {}), ...(image ? { image } : {}),
+      ...(keywords.length ? { keywords } : {}), ...(tags.length ? { tags } : {}), ...(detail && Object.keys(detail).length ? { detail } : {}), ...this.actions(v, at),
     };
   };
 
@@ -371,10 +459,14 @@ class Reader {
     const flat = v.sections === undefined || v.sections === null;
     let left: number = LAUNCHER_SCREEN.items;
     const seen = new Set<string>();
+    const filter = this.filter(v);
     const items = (x: unknown, at: string): LauncherItem[] => {
       const got = this.many(x, left, at, (it, here) => {
         const r = this.item(it, here);
         if (!r) return undefined;
+        for (const [i, a] of (filter ? r.actions ?? [] : []).entries()) {
+          if (a.key === LAUNCHER_FILTER_KEY) { this.no(`${here}.actions[${i}].key: ${LAUNCHER_FILTER_KEY} opens the filter of this list`); delete a.key; }
+        }
         if (seen.has(r.id)) return this.no(`${here}.id: \`${r.id}\` is used twice`);
         seen.add(r.id);
         return r;
@@ -393,13 +485,12 @@ class Reader {
     const title = this.line(v, "title", LAUNCHER_TITLE_MAX, "screen"), placeholder = this.line(v, "placeholder", LAUNCHER_TITLE_MAX, "screen");
     if (v.layout != null && v.layout !== "list" && v.layout !== "grid") this.no("layout must be list or grid");
     if (v.search != null && v.search !== "mini" && v.search !== "app") this.no("search must be mini or app");
-    const empty = isObj(v.empty) ? { title: this.line(v.empty, "title", LAUNCHER_SUBTITLE_MAX, "empty"), text: this.line(v.empty, "text", LAUNCHER_SCREEN.subtitle, "empty") } : null;
-    if (v.empty != null && !empty?.title) this.no("empty needs a title");
+    const empty = this.empty(v);
     const next = this.line(v, "next", LAUNCHER_SCREEN.url, "screen");
     return {
       screen: "list", ...(title ? { title } : {}), ...(v.layout === "grid" ? { layout: "grid" as const } : {}), ...(placeholder ? { placeholder } : {}),
-      ...(v.search === "app" ? { search: "app" as const } : {}), sections: sections.filter((s) => s.items.length),
-      ...(empty?.title ? { empty: { title: empty.title, ...(empty.text ? { text: empty.text } : {}) } } : {}), ...(next ? { next } : {}),
+      ...(v.search === "app" ? { search: "app" as const } : {}), ...(filter ? { filter } : {}), sections: sections.filter((s) => s.items.length),
+      ...(empty ? { empty } : {}), ...(next ? { next } : {}), ...this.every(v),
     };
   }
 }
@@ -417,7 +508,7 @@ export function readLauncherScreen(v: unknown): { screen: LauncherScreen | null;
   if (size > LAUNCHER_SCREEN.bytes) return { screen: null, problems: [`a screen may be at most ${LAUNCHER_SCREEN.bytes / 1024} KB`] };
   if (v.screen === "list") { const screen = r.list(v); return { screen, problems: r.problems }; }
   const title = r.line(v, "title", LAUNCHER_TITLE_MAX, "screen"), heading = r.line(v, "heading", LAUNCHER_SCREEN.title, "screen");
-  const screen: LauncherDetailScreen = { screen: "detail", ...(title ? { title } : {}), ...(heading ? { heading } : {}), ...r.detail(v, "screen"), ...r.actions(v, "screen") };
+  const screen: LauncherDetailScreen = { screen: "detail", ...(title ? { title } : {}), ...(heading ? { heading } : {}), ...r.detail(v, "screen"), ...r.actions(v, "screen"), ...r.every(v) };
   return { screen, problems: r.problems };
 }
 
