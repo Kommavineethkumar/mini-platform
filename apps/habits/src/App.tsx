@@ -206,7 +206,7 @@ export function App() {
   }
   async function goOn(group: Group) {
     const was = group.end;
-    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { await together?.setEnd(group, was); });
+    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { if (!(await together?.setEnd({ ...group, end: undefined }, was))) toast("The last day was not put back. Somebody may have set another one."); });
     else toast("It was not saved. Try again.");
   }
   async function say(group: Group, text: string) {
