@@ -124,7 +124,7 @@ describe("the line a yes made", () => {
     labTouch.value = true;
     expect(decidedLedgerAction("req_a", "allow_once")).toBeUndefined();
     expect(decidedLedgerAction("req_a", "deny")).toBeUndefined();
-    expect(decidedLedgerAction("req_a", "allow_always")?.action).toBe("Open the Trust ledger");
+    expect(decidedLedgerAction("req_a", "allow_always")?.action).toBe("See what you've allowed");
     expect(trust).not.toHaveBeenCalled();
   });
 
@@ -164,7 +164,7 @@ describe("the toast after a yes on the review dialog", () => {
     await act(async () => { button("Always allow").click(); });
     await flush();
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", expect.anything());
-    expect(last()).toMatchObject({ text: "Allowed for a while. You can take it back in Settings.", icon: "check", action: "Open the Trust ledger" });
+    expect(last()).toMatchObject({ text: "Allowed for a while. You can take it back in Settings.", icon: "check", action: "See what you've allowed" });
     expect(trust).not.toHaveBeenCalled();
     await act(async () => { last().onAction?.(); });
     await flush();
@@ -181,7 +181,7 @@ describe("the toast after a yes on the review dialog", () => {
     await guard();
     await act(async () => { button("Allow northwind.example for this task").click(); });
     await flush();
-    expect(last()).toMatchObject({ text: "Allowed.", action: "Open the Trust ledger" });
+    expect(last()).toMatchObject({ text: "Allowed.", action: "See what you've allowed" });
     await act(async () => { last().onAction?.(); });
     await flush();
     expect(settingsOpened()?.params).toMatchObject({ section: "agent", row: "trust", line: "req:req_a" });
