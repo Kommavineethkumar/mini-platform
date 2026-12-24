@@ -218,7 +218,7 @@ function cutLine(line: string, words: readonly string[]): string {
  * The part of a file around its matched line (the first lines when there is none), numbered as the file numbers them. An
  * app that only says the file holds the words leaves the line to be found here.
  */
-export function excerpt(text: string, o: { line?: number; query: string; most: number }): PeekBlock[] {
+export function excerpt(text: string, o: { line?: number; query: string; most: number; before?: number }): PeekBlock[] {
   const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
   const words = typedWords(o.query);
   const whole = o.query.trim().toLowerCase();
@@ -226,7 +226,7 @@ export function excerpt(text: string, o: { line?: number; query: string; most: n
   let hit = o.line && o.line <= lines.length ? o.line - 1 : -1;
   if (hit < 0 && whole) hit = find((l) => l.includes(whole));
   if (hit < 0 && words.length) hit = find((l) => words.every((w) => l.includes(w)));
-  const from = Math.max(0, Math.min(hit - BEFORE, lines.length - o.most));
+  const from = Math.max(0, Math.min(hit - (o.before ?? BEFORE), lines.length - o.most));
   const shown = lines.slice(from, from + o.most).map((l) => cutLine(l, words));
   return [
     { is: "code", lines: shown, from: from + 1, ...(hit >= 0 ? { hit: hit + 1 } : {}) },
