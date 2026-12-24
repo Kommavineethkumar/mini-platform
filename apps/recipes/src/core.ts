@@ -766,7 +766,11 @@ export function gateReason(side: SideEffect | undefined): string {
 
 /** What a step is called in a summary: its label, or the action without its app prefix and version. */
 export function stepName(s: Pick<StepResult, "action" | "label">): string {
-  return (s.label ?? s.action.replace(/\.v\d+$/, "").split(".").pop() ?? s.action).trim();
+  if (s.label?.trim()) return s.label.trim();
+  // An action's id is not for people: "notes.todo.add.v1" reads "Todo add (Notes)".
+  const [root = "", ...rest] = s.action.replace(/\.v\d+$/, "").split(".");
+  const words = (rest.length ? rest : [root]).join(" ").replace(/[-_]+/g, " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${rest.length ? ` (${appInfo(`dev.mini.${root}`).name})` : ""}`;
 }
 
 /** The prompt handed to the agent: the rendered template plus the recipe's limits and step results. */
@@ -1367,7 +1371,7 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
   const attachments = steps
     .filter((s) => s.status === "ok" && s.output !== undefined)
     .slice(0, 4)
-    .map((s) => ({ kind: "text", label: (s.label ?? s.action).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
+    .map((s) => ({ kind: "text", label: stepName(s).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
   return { app: AGENT_APP, view: "panel", params: { prompt, send: true, source: "recipes", recipe: recipe.id, mode: recipe.mode, attachments } };
 }
 
@@ -1568,7 +1572,7 @@ export function runFailure(rec?: RunRecord | null): RunFailure | null {
   const s = rec.steps[i];
   if (s) {
     const denied = s.status === "denied";
-    return { step: i + 1, label: s.label ?? s.action, action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
   }
   if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
   return null;

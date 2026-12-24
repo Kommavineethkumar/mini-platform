@@ -25,7 +25,7 @@ export type FixStep =
   /** Open the routine's sheet, to choose again what is gone. */
   | { kind: "edit"; label: string };
 
-const GONE = /\b(?:does not exist|not found|no longer exists|no such (?:file|folder)|is gone|was deleted)\b/i;
+const GONE = /\b(?:does not exist|not found|no longer exists|no such (?:file|folder)|is gone|was deleted|is in Trash)\b/i;
 const CHOICES: Partial<Record<Recipe["inputs"][number]["type"], string>> = { folder: "Choose the folder again", note: "Choose the note again", path: "Choose the file again" };
 
 /** The one step that puts it right, or null when running it again is all there is to try. */

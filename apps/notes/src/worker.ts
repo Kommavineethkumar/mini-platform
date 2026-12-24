@@ -936,6 +936,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const format = exportFormat(input?.format);
     const note = await kv.get(ctx, id);
     if (!note) throw new Error(`No note with id ${id}`);
+    if (isTrashed(note)) throw new Error("That note is in Trash, so it can't be saved as a file. Restore it first.");
     return exportNote(note, format);
   },
 

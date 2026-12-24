@@ -1,7 +1,7 @@
 // What a person never sees until it happens: two runs at the same moment, Mini closing in the middle of a chain, a clock put
 // back, and an emoji where a text is cut.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KEY, type RunRecord } from "../src/core";
+import { KEY, type RunRecord, stepName } from "../src/core";
 import { CUT_OFF, NOT_STARTED } from "../src/cutOff";
 import { EVENT_KEY } from "../src/eventStart";
 import { FINISHED } from "../src/events";
@@ -121,6 +121,10 @@ it("keeps no password or key in the history, though the next step gets it, and s
 it("says that the app is gone, not that it has no undo, when that is why a step stays", () => {
   const run = { id: "r", recipeId: "a", at: Date.now(), durationMs: 1, via: "manual", status: "ok", summary: "", steps: [{ action: "notes.append.v1", status: "ok", ms: 1, undo: { action: "notes.delete.v1", input: {} } }] } as unknown as RunRecord;
   expect(didOf(run, [{ id: "files.list.v1", appId: "dev.mini.files", sideEffect: "none" }] as never, Date.now())?.changed[0]?.stays).toBe("Notes is turned off or not installed");
+});
+
+it("names a step nobody named by what it does and its app, never by the action's id", () => {
+  expect([stepName({ action: "notes.todo.add.v1" }), stepName({ action: "bills.nothing.v1", label: " " }), stepName({ action: "notes.append.v1", label: "Write it" })]).toEqual(["Todo add (Notes)", "Nothing (Bills)", "Write it"]);
 });
 
 it("never hands the host half an emoji where a text is cut, or the run would not be kept", async () => {

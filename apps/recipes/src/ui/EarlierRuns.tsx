@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { type RunRecord, KEY, deviceTzOffset, formatWhen, runFailure, stepName } from "../core";
 import { type EarlierRun, earlierRuns } from "../earlierRuns";
 import { isLong, maskSecrets } from "../readable";
+import { plainWhy } from "../whyFailed";
 import { keptOutput } from "../runDiff";
 import type { ActionInfo, RoutineRow } from "./api";
 import { StatusPill, copyText } from "./parts";
@@ -57,7 +58,7 @@ function RunBody({ r: { run }, share }: { r: EarlierRun; share?: ComponentChildr
   const gave = text ? [] : run.steps.filter((s) => s.status === "ok" && s.output !== undefined && s.output !== null);
   return (
     <div class="er-body">
-      {failed && <div class="rc-err">{failed.label ? `${failed.label}: ` : ""}{maskSecrets(failed.reason)}</div>}
+      {failed && <div class="rc-err">{failed.label ? `${failed.label}: ` : ""}{plainWhy(maskSecrets(failed.reason))}</div>}
       {text && (isLong(text) ? <LongText text={text} /> : <span class="rv-text">{text}</span>)}
       {gave.map((s, i) => {
         const kept = keptOutput(s.output);
