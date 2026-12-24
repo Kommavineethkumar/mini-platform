@@ -12,11 +12,12 @@ import { eventTitle, type FreeEvent } from "./keepFree";
 import { KeepFreeLine, StillFree } from "./KeepFreeLine";
 import { clashWords } from "./nextEvent";
 import { timeInLine, useClash } from "./NextEventView";
-import { fitWords, keptWords } from "./planTimes";
+import { awayFrom, fitWords, keptWords } from "./planTimes";
 import { newsText, RepeatActs, RepeatNotes } from "./RepeatingPlanView";
 import type { Say } from "./repeatPlans";
 import { dayName, daysWords, EVERY_DAY, repeatFrom, WEEKDAYS, weekdayOf, wallAt, zoneHere, type Repeat } from "./repeating";
 import { UNDO_MS, type Care, type FocusTogether } from "./useFocusTogether";
+import { useComingAway } from "./useComingAway";
 import { useKeepFree, type FreeDone } from "./useKeepFree";
 import { usePlanTimes } from "./usePlanTimes";
 
@@ -85,7 +86,9 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
   const people = change?.row.series?.people ?? [], moving = change && !change.row.series ? change.row : undefined, to = people.find((p) => p.id === draft.to);
   const clash = useClash(start, (start ?? 0) + draft.minutes * 60_000, moving && { title: eventTitle(moving.words), start: moving.start });
   // For one time only: of a plan that repeats, a free day says nothing of the others.
-  const known = usePlanTimes(!days, draft.minutes, coming.filter((r) => r.me)), fit = change ? undefined : known?.fit, away = start === undefined ? null : known?.away(start);
+  const known = usePlanTimes(!days, draft.minutes, coming.filter((r) => r.me)), fit = change ? undefined : known?.fit;
+  // Of a plan that repeats, for its first time.
+  const first = useComingAway(!!days, days && start !== undefined ? [start] : []), away = start === undefined ? null : days ? first(start) : known?.away(start);
   const inKept = fit?.times.filter((t) => fit.kept?.includes(t)) ?? [];
   const timeChip = (t: number) => { const at = new Date(t), tomorrow = dayInLine(t, now) !== "today"; return <Chip key={t} size="sm" pressed={t === start} describedBy={inKept.includes(t) ? `${id}-f ${id}-k` : `${id}-f`} label={`Choose ${whenInLine(t, now, timeOfDay)}`}
     onClick={() => onChange({ time: [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":"), tomorrow })}>{whenWords(t, now, timeOfDay).replace("Tomorrow at", "Tomorrow")}</Chip>; };
@@ -163,6 +166,13 @@ function WhoIsIn({ row, offline, place }: { row: PlanRow; offline: boolean; plac
   return <><Names me={row.me} names={row.names} /> {row.me || row.names.length > 1 ? "are" : "is"} in</>;
 }
 
+/** Those in a plan who said in Schedule that they are away then. When that is half of them or more, whoever plans it can skip the day from here. */
+function WhoIsAway({ row, away, onSkip }: { row: PlanRow; away: ReturnType<typeof awayFrom>; onSkip?: () => void }) {
+  if (!away) return null;
+  const day = dayInLine(row.start, Date.now());
+  return <span class="coming-news"><Names me={away.me} names={away.names} /> {away.me || away.names.length > 1 ? "are" : "is"} away {day}{onSkip && away.most && away.names.length > 0 && <>. <LinkButton size="inline" onClick={onSkip}>Skip {day} for everyone</LinkButton></>}</span>;
+}
+
 export function ComingUp({ together, show, place, usual, lengths }: {
   together: FocusTogether;
   /** False while the person's block runs, and until that is known. What was being written is kept. */
@@ -183,6 +193,7 @@ export function ComingUp({ together, show, place, usual, lengths }: {
   /** What Schedule did not do, and the day to look at there. */
   const [stuck, setStuck] = useState<{ text: string; open?: number }>();
   const free = useKeepFree(together.rows.filter((r) => !r.series), !!together.here, show);
+  const away = useComingAway(show, coming.filter((r) => r.me || r.names.length).map((r) => r.start));
   const box = useRef<HTMLDivElement>(null), back = useRef<number | "propose" | "undo" | { plan: string; menu?: true }>();
   /** What the person just did to a plan that repeats, on its line. */
   const [told, setTold] = useState<{ id: string; text: string }>();
@@ -393,6 +404,7 @@ export function ComingUp({ together, show, place, usual, lengths }: {
             <span><span class="in-focus-who">{whenWords(r.start, now, timeInLine)}{r.series && `, ${daysWords(r.series.days)}`}</span>, <span class="in-focus-until">{r.minutes} min</span></span>
             {r.words && <bdi class="coming-words">{r.words}</bdi>}
             <span><WhoIsIn row={r} offline={offline} place={place} /></span>
+            <WhoIsAway row={r} away={awayFrom(r, away(r.start))} {...(mayWrite && r.first && r.series && !r.series.full ? { onSkip: () => void skip(r, r.series?.date ?? "", dayInLine(r.start, Date.now()), true) } : {})} />
             {r.moved && r.me && <span class="coming-news"><bdi>{r.moved.name}</bdi> {movedWords(r, r.moved, now, timeInLine)}.{mayWrite && <> <LinkButton size="inline" label={`Change mine too, and be in for ${whenInLine(r.moved.start, now, timeOfDay)}, ${r.moved.minutes} minutes`} onClick={() => void goAlong(r)}>Change mine too</LinkButton></>}</span>}
             {hasSeries(r) && <RepeatNotes row={r} told={told?.id === r.series.id ? told.text : undefined} mayWrite={mayWrite} onOk={() => void ok(r, i)} onPutBack={(date, day) => void skip(r, date, day, false)} />}
             <KeepFreeLine row={r} free={free} onKeep={() => void inSchedule(() => free.keep(r), `Kept free in your Schedule: ${when(r)}.`)} onMove={(from) => void inSchedule(() => free.move(r, from), `Your Schedule has it for ${when(r)} now.`)} onTakeOut={(e) => void takeOut(e)} />

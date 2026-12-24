@@ -5,6 +5,7 @@
 import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { handOn, type Invoke } from "./alongside";
 import { backWords, didWords } from "./did";
 import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
@@ -46,6 +47,8 @@ export interface TeamDeps {
   tell: (text: string) => void;
   /** The person changed a shared trip, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
+  /** The person's other apps. Left out: there are none. */
+  invoke?: Invoke;
 }
 
 const refuse = (message: string, code: Parameters<typeof problem>[1] = "conflict"): Error => problem(message, code);
@@ -330,7 +333,7 @@ export class TeamTrips {
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
           const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
-          if (own) left.push(own.name);
+          if (own) { left.push(own.name); void handOn(this.deps.invoke, t.id, own).catch(() => {}); }
           else if (t.id === shown) this.deps.tell(`“${t.name}” is not shared with ${this.place} any more.`);
           this.copies.delete(t.id);
           this.readAt.delete(t.id);

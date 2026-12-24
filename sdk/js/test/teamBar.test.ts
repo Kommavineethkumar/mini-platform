@@ -349,7 +349,7 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Nothing here has that in its name.");
     await type("acme"); await press("Acme");
     expect(bar()?.textContent).toContain("Comments on Acme");
-    expect(bar()?.textContent).toContain("Write @Ben and it stands first for Ben.");
+    expect(bar()?.textContent).toContain("Type @ to name someone, and it stands first for them.");
     expect(document.activeElement).toBe(box());
     await press("Comment");
     expect(bar()?.querySelector("[role=alert]")).toBeNull();
@@ -379,6 +379,24 @@ describe("comments on a record", () => {
     expect(box().value).toBe("I think");
   });
 
+  it("the app's page leads to those on one record, and the person goes on where they were", async () => {
+    const { team } = talkTeam({}, [ben("Who calls them?")]);
+    const own = document.createElement("button"); document.body.append(own); own.focus();
+    let talk: ((table: string, id: string) => void) | undefined;
+    off = mountTeamBar(team, document, undefined, { words, onTalk: (cb) => { talk = cb; } }); await tick();
+    talk?.("deals", "a"); await tick();
+    expect(rows()).toEqual(["Who calls them? | Ben"]);
+    expect(document.activeElement).toBe(box());
+    await press("Close"); await tick();
+    expect(document.activeElement).toBe(own);
+    // Without a press the app cannot open them.
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    try { talk?.("deals", "a"); await tick(); expect(document.activeElement).toBe(own); } finally { Reflect.deleteProperty(navigator, "userActivation"); }
+    // From the line's own list, the way back is that list.
+    await press("1 comment"); await press("Acme"); await press("Back");
+    expect(bar()?.textContent).toContain("Acme");
+  });
+
   it("one that was not sent stays in the box with the reason, and one's own can be taken back into it", async () => {
     const { team, comment, uncomment } = talkTeam({}, [ben("Mine <b>now</b>", { key: "m", mine: true }), ben("Theirs")]);
     off = mountTeamBar(team, document, undefined, { words }); await tick();
@@ -391,6 +409,41 @@ describe("comments on a record", () => {
     await press("Take back");
     expect(uncomment).toHaveBeenCalledWith("m");
     expect(box().value).toBe("Hello\nMine <b>now</b>");
+  });
+
+  it("\"@\" offers the teammates' names, and the keyboard never leaves the box", async () => {
+    const { team, comment } = talkTeam();
+    team.people = () => [{ id: "me", name: "Kim Park" }, { id: "b", name: "Ben Ode" }, { id: "c", name: "Asha Rao" }, { id: "d", name: "Ben Lee" }];
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("Comment"); await press("Acme");
+    const list = () => bar()?.querySelector<HTMLElement>("[role=listbox]"), names = () => [...(list()?.querySelectorAll("[role=option]") ?? [])].map((o) => (o.getAttribute("aria-selected") === "true" ? `>${o.textContent}` : o.textContent));
+    const write = async (text: string) => { box().value = text; box().setSelectionRange(text.length, text.length); box().dispatchEvent(new Event("input", { bubbles: true })); await tick(); };
+    expect(list()?.hidden).toBe(true);
+    await write("Can @");
+    expect(names()).toEqual([">Asha Rao", "Ben Lee", "Ben Ode"]);
+    expect(box().getAttribute("aria-activedescendant")).toBe(list()?.firstElementChild?.id);
+    await write("Can @be"); await key("ArrowDown");
+    expect(names()).toEqual(["Ben Lee", ">Ben Ode"]);
+    // Someone else changes something meanwhile: the list stands where it was.
+    (team as unknown as { dismiss(): void }).dismiss(); await tick();
+    expect(names()).toEqual(["Ben Lee", ">Ben Ode"]);
+    await key("Enter");
+    expect(box().value).toBe("Can @Ben Ode ");
+    expect(list()?.hidden).toBe(true);
+    expect(document.activeElement).toBe(box());
+    // Escape closes the list, and only the list.
+    await write("Can @Ben Ode or @a");
+    expect(names()).toEqual([">Asha Rao"]);
+    await key("Escape");
+    expect(list()?.hidden).toBe(true);
+    expect(bar()?.textContent).toContain("Comments on Acme");
+    await write("Can @Ben Ode or @as");
+    expect(list()?.hidden).toBe(true);
+    await write("Can @Ben Ode or @as "); await write("@as");
+    list()?.querySelector<HTMLElement>("[role=option]")?.click(); await tick();
+    expect(box().value).toBe("@Asha ");
+    await key("Enter", { ctrlKey: true });
+    expect(comment).toHaveBeenLastCalledWith("deals", "a", "@Asha ");
   });
 
   it("a script in the page cannot write in someone's name", async () => {
@@ -456,6 +509,12 @@ describe("comments on a record", () => {
     for (const t of ["@Kim can you?", "Ask @kim.", "(@KIM PARK)", "Kim Park has it"]) expect(saysMe(t, "Kim Park")).toBe(true);
     for (const t of ["Kimono", "@Kimmy", "mail@kim", "Kim has it", "Kim Parker has it", ""]) expect(saysMe(t, "Kim Park")).toBe(false);
     expect(saysMe("anything", "")).toBe(false);
+    // Two people share a first name: the whole one says which of them.
+    expect(saysMe("@Kim Lee can you?", "Kim Park", ["Kim Lee", "Ben Ode"])).toBe(false);
+    expect(saysMe("@Kim Lee and @Kim Park, can you?", "Kim Park", ["Kim Lee"])).toBe(true);
+    expect(saysMe("@Kim Park Jr can you?", "Kim Park", ["Kim Park Jr"])).toBe(false);
+    expect(saysMe("@Kim Park Jr can you?", "Kim Park Jr", ["Kim Park"])).toBe(true);
+    expect(saysMe("@Kim can you?", "Kim Park", ["Kim Lee"])).toBe(true);
   });
 });
 

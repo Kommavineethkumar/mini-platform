@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { saveMarkdown } from "@mini/bring/save";
 import { dayStamp } from "@mini/bring/text";
 import { mini } from "@mini/sdk";
-import { AutoChunkSentinel, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { AutoChunkSentinel, Avatar, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
@@ -89,7 +89,7 @@ const ENTRIES_FIRST = 20;
 /** How many of the newest check-ins say where they went. */
 const WENT_NEAR = 6;
 const BODY_MAX = 10_000;
-const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }, { value: "check", label: "Weekly check" }] as const;
+const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Milestones" }, { value: "check", label: "Weekly check" }] as const;
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
@@ -286,7 +286,7 @@ export function App() {
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     confirmedGatesRead.current = failed ? undefined : seq;
     setGatesLoaded(!failed);
-    setGatesReadError(failed ? explain(failed.reason) || "Release gates are unavailable." : null);
+    setGatesReadError(failed ? explain(failed.reason) || "Milestones are unavailable." : null);
   }, [client, ctx, mode]);
   const retryFeed = async () => {
     if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
@@ -459,7 +459,7 @@ export function App() {
         setNotice("Checklist changed in another Mini window. Review the latest items before trying again.");
         return;
       }
-      if (result.swapped !== true) throw new Error("Mini could not confirm this sign-off. Reopen Release gates before trying again.");
+      if (result.swapped !== true) throw new Error("Mini could not confirm this sign-off. Reopen Milestones before trying again.");
     } catch (error) {
       if (isCurrent()) throw error;
       return;
@@ -760,7 +760,7 @@ export function App() {
     void pullSources(true).finally(() => setDayAsk(ask => (ask === dayAsk ? null : ask)));
   }, [dayAsk, mode, busy, feed, feedError]);
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
+  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   const milestoneForm = (primary: boolean) => <div class="actions"><Field label="Name" placeholder="Spring release" value={newMilestone} onInput={setNewMilestone}
         onCompositionStart={() => { if (activeContext.current === ctx) composeMilestone(true); }}
@@ -792,7 +792,7 @@ export function App() {
       }}>Add milestone</Button></div>;
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={MODES.filter(m => m.value !== "check" || mode === "check" || !personal(ctx))} /></div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
@@ -891,7 +891,7 @@ export function App() {
       {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
       <div class="actions composer-foot">
       {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
-      <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="How is it going?" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
       <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
         if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
@@ -996,7 +996,7 @@ export function App() {
       {way.problem && !talk.problem && <div class="actions"><p class="muted">{way.problem}</p><Button size="sm" kind="ghost" onClick={() => { way.retry(); if (days.problem) days.retry(); if (asks.problem) asks.retry(); }}>Try again</Button></div>}
       {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={() => { days.retry(); if (asks.problem) asks.retry(); }}>Try again</Button></div>}
       {asks.problem && !!feed?.length && !talk.problem && !way.problem && !days.problem && <div class="actions"><p class="muted">{asks.problem}</p><Button size="sm" kind="ghost" onClick={asks.retry}>Try again</Button></div>}
-      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
+      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub="Your check-ins show up here once you post one." />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}
@@ -1005,7 +1005,7 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {deleted.place(rows, rows?.map((u, i) => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{personal(ctx) ? whenLine(u, true) : u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div>{!personal(ctx) && whenLine(u)}{catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
+      {deleted.place(rows, rows?.map((u, i) => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head">{personal(ctx) ? <strong>{whenLine(u, true)}</strong> : <span class="entry-by"><Avatar name={u.author?.name ?? "?"} size={22} /><span class="entry-by-words"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><span>{whenLine(u)}{catching.isNew(u.id) && <NewMark />}</span></span></span>}{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div>{personal(ctx) && catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
         : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}<EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
@@ -1014,14 +1014,14 @@ export function App() {
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />
         <Button disabled={checkingGates} onClick={() => {
           if (activeContext.current === ctx && signView.current.mode === "gates" && gatesReading.current?.ctx !== ctx) void reload();
-        }}>{checkingGates ? "Checking release gates…" : "Retry release gates"}</Button>
+        }}>{checkingGates ? "Checking milestones…" : "Retry milestones"}</Button>
       </div>}
       {!gatesReadError && !milestonesLoaded && <p role="status">Checking active milestones…</p>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => {
         wantedRelease.current = null;
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
-      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <Empty icon="flag" title="No active milestones" sub={personal(ctx) ? "A milestone is something to finish, like a release or an event. Add one to see what still stands in its way." : "Add one to this project or workspace first."} /> : null}
+      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <Empty icon="flag" title="No active milestones" sub={personal(ctx) ? "A milestone is something to finish, like a release or an event. Add one to see what still stands in its way." : "Add one on the Board, under More, to see here what still stands in its way."} /> : null}
       {gone?.kind === "milestone" && <GateGone gone={gone} busy={busy} onUndo={undoGone} />}
       {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked {ready.blocked === 1 ? "task" : "tasks"}</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue {ready.overdue === 1 ? "task" : "tasks"}</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk {ready.unapproved === 1 ? "task" : "tasks"}</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
@@ -1039,6 +1039,7 @@ export function App() {
           setLoadingSigns(true);
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
+        {!sharedSigns && signsLoaded && checklist.length === 0 && <p class="muted">Things to check off by hand before it counts as ready.</p>}
         {!sharedSigns && checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => dropSignoff(s)} /></div>)}
         {!sharedSigns && gone?.kind === "signoff" && gone.in === selected && <GateGone gone={gone} busy={busy} onUndo={undoGone} />}
         {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="Checked on a phone" onEnter={addSignoff}

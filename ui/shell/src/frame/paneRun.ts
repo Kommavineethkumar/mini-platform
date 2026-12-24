@@ -157,7 +157,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       noteStainBarRename(a, r.output, ws);
       const made = opts.made ? madeNotice(opts.made, r.output) : null;
       const said = typeof opts.said === "function" ? opts.said(r.output) : opts.said;
-      const msg = made ? made.text : said ?? (hasMessage(r.output) ? r.output.message : undoing ? `Taken back: ${undoing}.` : opts.what ? `${opts.what}.` : `${a.title} done.`);
+      const msg = made ? made.text : said ?? (hasMessage(r.output) ? r.output.message : undoing ? `Taken back: ${undoing}.` : opts.what ? `${opts.what}.` : `${a.title}: done.`);
       // A change the app can take back keeps its undo in this window's memory, for the toast and for "undo" typed in the
       // launcher (state/launcherUndo.ts); the bar (labs.bar) lists the newest for 10 minutes. Only the person's press runs it.
       // A way back that came with the press says better what it did, so the app's own stands in for it only in the bar.
@@ -166,11 +166,11 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       if (kept && labBar.peek()) barUndo.value = kept;
       const own = made ? made.line ?? made.text : opts.said !== undefined || hasMessage(r.output) ? msg : opts.what ?? a.title;
       if (kept && !wayBack) keepAppChange(own, kept);
-      const back = kept ? () => void undoFromToast(kept) : opts.back && (wayBack ? () => void opts.back?.() : takesBack(own, opts.back, { appId: a.appId }));
+      const back = kept ? () => void undoFromToast(kept) : opts.back && (wayBack ? () => void opts.back?.() : takesBack(own, opts.back, { appId: a.appId, workspace: ws }));
       const told = { icon: "check", ...(opts.said !== undefined || opts.what || made ? { private: true } : {}) };
       const open = made?.more.action && made.more.onAction && !made.more.undo ? { second: { label: made.more.action, run: () => void made.more.onAction?.() } } : {};
       if (back) toast(msg, { ...told, action: "Undo", undo: true, onAction: back, ...open });
-      else if (made?.more.undo && made.more.onAction) toast(msg, { ...made.more, onAction: takesBack(own, made.more.onAction, { appId: a.appId }) });
+      else if (made?.more.undo && made.more.onAction) toast(msg, { ...made.more, onAction: takesBack(own, made.more.onAction, { appId: a.appId, workspace: ws }) });
       else toast(msg, made ? { ...made.more, onAction: () => void made.more.onAction?.() } : told);
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});

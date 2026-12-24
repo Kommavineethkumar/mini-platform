@@ -119,7 +119,7 @@ export const KINDS: readonly Kind[] = [
     id: "tabs", label: "Tab manager",
     does: "groups, saves or puts to sleep the tabs you have open",
     words: ["tab manager", "tab", "tabs", "onetab", "one tab", "tab suspender", "the great suspender", "suspend tabs", "session buddy", "session manager", "toby", "workona", "tab wrangler", "tab groups"],
-    offers: [{ via: "builtin", name: "Snooze", how: "The Browser puts tabs you are not using to sleep on its own, and Snooze this tab in More puts one away until tonight, tomorrow or next week.", target: { kind: "menu", label: "Snooze this tab is in More." } }],
+    offers: [{ via: "builtin", name: "Snooze", how: "The Browser puts tabs you are not using to sleep on its own, and Snooze this tab in More puts one away until any time you pick, once or again and again.", target: { kind: "menu", label: "Snooze this tab is in More." } }],
   },
   {
     id: "reader", label: "Reader view",

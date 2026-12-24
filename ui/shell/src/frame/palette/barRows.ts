@@ -13,7 +13,7 @@ import { commandRisky } from "../../state/sayIt";
 // ---------------------------------------------------------------- the selection as an attachment (SRC-16)
 
 /** What was selected when the bar opened, and where. */
-export interface BarSelection { text: string; from: string; /** The app it was selected in; none for a page of Mini's own. */ appId?: string; /** It can be written over where it stands. */ editable?: boolean }
+export interface BarSelection { text: string; from: string; /** The app it was selected in; none for a page of Mini's own. */ appId?: string; /** It can be written over where it stands. */ editable?: boolean; /** Copied, and not selected (palette/copied.ts). */ copied?: true }
 
 /** The longest selection the bar takes along: the same limit the SDK's selection report has (CONTRACT § 5). */
 export const SELECTION_MAX = 4000;
@@ -39,7 +39,8 @@ export function shortSelection(text: string, max = 32): string {
 export function askWithSelection(question: string, sel: BarSelection): string {
   const q = question.trim();
   const quoted = sel.text.split("\n").map((l) => `> ${l}`).join("\n");
-  return q ? `${q}\n\nSelected in ${sel.from}:\n${quoted}` : `Selected in ${sel.from}:\n${quoted}`;
+  const from = `${sel.copied ? "Copied" : "Selected"} in ${sel.from}:`;
+  return q ? `${q}\n\n${from}\n${quoted}` : `${from}\n${quoted}`;
 }
 
 /**
@@ -118,8 +119,8 @@ export function selectionKey(a: Pick<ActionInfo, "sideEffect" | "input">, length
   return key;
 }
 
-/** Actions the selection already has its own row for (Ask, Save as a note, Add as a task). */
-const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1"]);
+/** Actions the selection already has its own row for: Ask, Save as a note, Add as a task, and Add to a note or task (addTo.ts), which asks which note. */
+const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1", "notes.append.v1"]);
 
 /**
  * What the selection can become, after `selectionItems`' rows: the focused pane's own actions that take it (`selectionKey`,

@@ -45,7 +45,7 @@ export function paletteClosedOnly(prev: string, next: string): boolean {
   return p[2] === "palette" && n[2] === "" && p.every((v, i) => i === 2 || v === n[i]);
 }
 
-export interface ShellHooks { nativeClick?: () => void; windowBlur?: () => void }
+export interface ShellHooks { nativeClick?: () => void; windowBlur?: () => void; windowFocus?: () => void }
 
 // A page press always reaches the shell. The separate menu/blur hook is rate-limited.
 const nativePagePressListeners = new Set<() => void>();
@@ -69,13 +69,25 @@ export function onNativeFocus(fn: (why: "native-click" | "blur") => void): () =>
   return () => { nativeFocusListeners.delete(fn); };
 }
 
+const windowFrontListeners = new Set<() => void>();
+/**
+ * Hear the desktop's `windowFocus()`: this window came to the front. When the keyboard was inside an app, the browser tells
+ * only that app's frame, so the shell's own `focus` and `blur` say nothing about leaving Mini and coming back.
+ */
+export function onWindowFront(fn: () => void): () => void {
+  windowFrontListeners.add(fn);
+  return () => { windowFrontListeners.delete(fn); };
+}
+
 /**
  * Add the hooks the desktop calls on `window.__MINI_SHELL__`: `nativeClick()` (a native page was clicked: the shell gets no DOM
- * event for that) and `windowBlur()` (the window lost the keyboard to a native view without a `blur` event). Returns the object.
+ * event for that), `windowBlur()` (the window lost the keyboard, with or without a `blur` event here) and `windowFocus()` (the
+ * window came to the front; menus stay as they are). Returns the object.
  */
 export function bindShellHooks(target: { __MINI_SHELL__?: ShellHooks & Record<string, unknown> }, close: CloseAll): ShellHooks {
   const tell = (why: "native-click" | "blur") => { for (const fn of [...nativeFocusListeners]) { try { fn(why); } catch { /* one listener must not stop the others */ } } };
-  const hooks: ShellHooks = { nativeClick: () => { close("native-click"); tell("native-click"); }, windowBlur: () => { close("blur"); tell("blur"); } };
+  const hooks: ShellHooks = { nativeClick: () => { close("native-click"); tell("native-click"); }, windowBlur: () => { close("blur"); tell("blur"); },
+    windowFocus: () => { for (const fn of [...windowFrontListeners]) { try { fn(); } catch { /* one listener must not stop the others */ } } } };
   target.__MINI_SHELL__ = Object.assign(target.__MINI_SHELL__ ?? {}, hooks);
   return hooks;
 }

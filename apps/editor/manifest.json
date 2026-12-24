@@ -238,6 +238,103 @@
       "handler": "worker"
     },
     {
+      "id": "editor.words.change.v1",
+      "title": "Change words on a page in its code",
+      "description": "Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. Writes nothing when no file has them or it is not sure which one does.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "was": { "type": "string", "maxLength": 2000, "description": "The words as the page shows them" },
+          "now": { "type": "string", "maxLength": 2000, "description": "The words to put there" },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["was", "now"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "places": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "line": { "type": "integer" } } } }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.look.change.v1",
+      "title": "Change how part of a page looks in its style sheet",
+      "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. Writes nothing when no sheet has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": { "type": "string", "maxLength": 1000, "description": "The rule's selector as the page has it" },
+          "media": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "The conditions of the @media rules round it" },
+          "set": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "prop": { "type": "string", "enum": ["color", "background-color", "font-size", "font-weight", "padding", "border-radius", "gap", "opacity", "text-align"] },
+                "value": { "type": ["string", "null"], "description": "Null takes the declaration out" }
+              },
+              "required": ["prop", "value"]
+            }
+          },
+          "file": { "type": "string", "maxLength": 1000, "description": "The style sheet the page names, when it names one" },
+          "exact": { "type": "boolean", "description": "Only in that file" }
+        },
+        "required": ["selector", "set"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "was": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.classes.change.v1",
+      "title": "Change the classes of part of a page in its code",
+      "description": "Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. For looks made with Tailwind and the like. Writes nothing when no file has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "all": { "type": "string", "maxLength": 4000, "description": "The element's class list as the page has it" },
+          "swap": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "from": { "type": "string" }, "to": { "type": "string" } }, "required": ["from", "to"] } },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["all", "swap"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "editor.files.recent.v1",
       "title": "List the files open in the editor",
       "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",
@@ -984,6 +1081,13 @@
       "default": false
     },
     {
+      "key": "labsYourPage",
+      "type": "boolean",
+      "title": "Labs: Your page, checked as you save",
+      "description": "With a page from this computer open in Browser, the lines its errors come from are marked here, and the page is looked at again after each save. A page that does not take in new code by itself is loaded again, unless you typed something into it. Press the words in the status bar, or F8, to go from one error to the next. Private tabs and pages from other places are never read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTwoFiles",
       "type": "boolean",
       "title": "Labs: Keep a second file in view",
@@ -1050,7 +1154,7 @@
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",
-      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Ask teammates to look, in More and in Diff, shares the lines you changed, so they can comment on them and say Looks good or Needs changes. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1122,6 +1226,11 @@
     },
     {
       "id": "coding.values",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.page",
       "range": "^1.0.0",
       "optional": true
     },
