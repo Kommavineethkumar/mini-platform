@@ -4,7 +4,7 @@
 // way to open it. Nothing here sends anything anywhere.
 import { api, type RetentionView } from "../api/client";
 import { AGENT_APP, BROWSER_APP, labById, labCairn, readLab } from "./labs";
-import { clearBrowsingHistory } from "./historyCleared";
+import { clearBrowsingHistory, lookAgainKeeps } from "./historyCleared";
 import { keptLayouts, forgetLayoutHistory } from "./layoutRecallStore";
 import { RECALL_DAYS } from "./layoutRecall";
 import { daysWord, deviceWord, forgetJournal, journal, journalPrefs } from "./journalStore";
@@ -196,12 +196,11 @@ export const activitySource: ReceiptSource = {
   },
 };
 
-/** Look again (Browser lab): page text the Browser keeps. Counted and forgotten inside the Browser. */
+/** Look again (the Browser's Watched pages): page text the Browser keeps. Counted and forgotten inside the Browser. */
 export const lookAgainSource: ReceiptSource = {
   id: "lookagain", order: 70,
   async read(ctx) {
-    const lab = labById("lookagain");
-    if (!installed(BROWSER_APP) || !lab || !(await readLab(lab))) return null;
+    if (!installed(BROWSER_APP) || !(await lookAgainKeeps())) return null;
     const name = appName(BROWSER_APP, "Browser");
     return {
       id: "lookagain", label: "Page text kept to show what changed", where: onDevice(ctx), keepsFor: "for 30 days",

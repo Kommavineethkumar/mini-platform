@@ -15,6 +15,7 @@ import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress } from "./Pages";
+import { VisitedChanges } from "./VisitedChanges";
 import { WatchLog } from "./WatchLog";
 import "./ReadLater.css";
 import "./Watch.css";
@@ -153,6 +154,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
             </section>
           );
         })}
+        {!words.length && <VisitedChanges />}
       </div>
     </div></div>
   );

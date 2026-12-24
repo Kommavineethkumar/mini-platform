@@ -361,7 +361,9 @@ describe("the file a person gives", () => {
     expect(got.name).toBe("Tasks.json");
     expect(read(got.text).tool).toBe("google");
     await expect(fileText(zip(["a.csv", "Task"], ["b.csv", "Task"]))).rejects.toThrow("holds several files");
-    await expect(fileText(zip(["xl/workbook.xml", "<x/>"], ["xl/worksheets/sheet1.xml", "<x/>"]))).rejects.toThrow("This is an Excel file.");
+    await expect(fileText(zip(["xl/workbook.xml", "<x/>"], ["xl/worksheets/sheet1.xml", "<x/>"]))).rejects.toThrow("damaged");
+    const book = await fileText(zip(["xl/workbook.xml", '<w xmlns:r="r"><sheet name="A" r:id="a"/></w>'], ["xl/_rels/workbook.xml.rels", '<R><Relationship Id="a" Target="s.xml"/></R>'], ["xl/s.xml", '<s><row><c t="str"><v>Task</v></c><c t="str"><v>Status</v></c></row><row><c t="str"><v>Paint</v></c><c t="str"><v>Done</v></c></row></s>']));
+    expect(read(book.text).items.map((i) => i.title)).toEqual(["Paint"]);
     await expect(fileText(zip(["photo.jpg", "x"]))).rejects.toThrow("holds no task list");
   });
   it("turns a file down by its size before it is read", async () => {

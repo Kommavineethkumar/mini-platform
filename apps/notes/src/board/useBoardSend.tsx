@@ -3,7 +3,7 @@
 // and its sheet (BoardSheet.tsx). The note's own place decides the board: a personal workspace has the board on this device,
 // a team's project or workspace its own. Nothing leaves Notes but what the sheet lists, on the person's press.
 import { mini } from "@mini/sdk";
-import { Portal } from "@mini/kit";
+import { mayWriteHere, Portal } from "@mini/kit";
 import { isTeamWorkspace } from "@mini/types";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -17,7 +17,7 @@ import { onBoardAsk, takeBoardAsk } from "./ask";
 import { boardWords, decisionLines } from "./decided";
 import { CREATE, type BoardDeps } from "./send";
 
-/** Whether an installed app adds tasks to a board; null until that is known. Asked once for a workspace, and again when the apps change. */
+/** Whether an installed app adds tasks to a board, and the person may; null until that is known. Asked once for a workspace, and again when the apps change. */
 function useBoardHere(want: boolean, workspace: string | undefined): boolean | null {
   const [known, setKnown] = useState<{ workspace: string | undefined; yes: boolean } | null>(null);
   const asked = known?.workspace === workspace;
@@ -25,7 +25,7 @@ function useBoardHere(want: boolean, workspace: string | undefined): boolean | n
     if (!want) return;
     let live = true;
     const ask = () => void Promise.resolve().then(() => mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}))
-      .then((r) => Array.isArray(r?.actions) && r.actions.some((a) => a?.id === CREATE), () => false)
+      .then((r) => Array.isArray(r?.actions) && r.actions.some((a) => a?.id === CREATE) && mayWriteHere(mini), () => false)
       .then((yes) => { if (live) setKnown({ workspace, yes }); });
     if (!asked) ask();
     const off = mini.on("apps.changed", ask);

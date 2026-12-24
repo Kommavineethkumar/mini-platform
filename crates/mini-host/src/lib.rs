@@ -440,6 +440,7 @@ impl HostBuilder {
             portal_reads: Mutex::new(Default::default()),
             people_here: Mutex::new(Default::default()),
             cross_reads: Mutex::new(Default::default()),
+            idle_rounds: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
             links: links::Inbox::default(),

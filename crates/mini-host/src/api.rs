@@ -1400,9 +1400,10 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
-/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas and its settings'
-/// `description` words. Together they are most of the list's bytes and grow with every app; an installed app's are in `GET /apps`
-/// (its schemas in `GET /actions` too). The settings themselves stay, since a listing says how many there are.
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas, and the `description` words
+/// of its actions and settings. Together they are most of the list's bytes and grow with every app; an installed app's are in
+/// `GET /apps` (its actions' in `GET /actions` too). The rows themselves stay: a listing says how many there are, and the Library
+/// finds an app by what its actions are called.
 fn without_installed_only(entry: &mut Value) {
     let Some(manifest) = entry.get_mut("manifest") else { return };
     let mut strip = |list: &str, keys: &[&str]| {
@@ -1411,7 +1412,7 @@ fn without_installed_only(entry: &mut Value) {
             keys.iter().for_each(|k| drop(row.remove(*k)));
         }
     };
-    strip("actions", &["input", "output"]);
+    strip("actions", &["input", "output", "description"]);
     strip("settings", &["description"]);
 }
 
@@ -3822,7 +3823,7 @@ mod tests {
             "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
         } });
         without_installed_only(&mut entry);
-        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One", "description": "Does one thing" }]));
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One" }]));
         assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
         let mut bare = json!({ "packageId": "dev.test.two" });
         without_installed_only(&mut bare);

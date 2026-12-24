@@ -118,7 +118,7 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
     // Unnamed, its words are for the end ("5-minute timer is up"), so the row says only how long it is.
     const named = !TIMER_UP.test(q.title);
     return row("reminder", `Start a timer: ${named ? `${clip(q.title, 48)} · ` : ""}${long}`, "clock", {
-      ...base, label: "Start it", action: own, input: { text: q.title, at: new Date(q.at).toISOString() }, made: `Timer started: ${named ? `${clip(q.title, 60)}, ` : ""}${long}.`,
+      ...base, label: "Start it", action: own, input: { text: q.title, at: new Date(q.at).toISOString(), ...(takes(own, "timer") ? { timer: q.minutes } : {}) }, made: `Timer started: ${named ? `${clip(q.title, 60)}, ` : ""}${long}.`,
       parts: [...(named ? [{ label: "What", value: q.title }] : []), { label: "How long", value: long }, { label: "Until", value: when }],
       lines: [...q.notes, "Counts down in the top bar. Mini tells you when it is up, while it is open."],
     }, [q.notes[0] ?? "Counts down in the top bar"]);

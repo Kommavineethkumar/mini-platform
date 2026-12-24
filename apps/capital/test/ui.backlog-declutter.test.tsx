@@ -4,7 +4,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
+const place = vi.hoisted(() => ({ canWrite: true }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, collab: { teamScope: () => ({ capabilities: place }) } } }));
 import { BacklogView } from "../src/BacklogView";
 import { categories, type Row } from "../src/core";
 
@@ -58,6 +59,16 @@ describe("Capital Backlog, decluttered", () => {
     await openMore();
     expect(menuItem("Mark complete")).toBeDefined();
     expect(menuItem("Share to Board…")).toBeDefined();
+  });
+
+  it("does not offer Share to Board… to somebody who may only look at the team's Board", async () => {
+    place.canWrite = false;
+    try {
+      await act(() => render(view({ backlog: [ship] }), host));
+      await openMore();
+      expect(menuItem("Edit")).toBeDefined();
+      expect(menuItem("Share to Board…")).toBeUndefined();
+    } finally { place.canWrite = true; }
   });
 
   it("completes the item from the menu", async () => {

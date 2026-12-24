@@ -197,6 +197,8 @@ export interface CollabHost {
   /** Host events (`portal.collab.ops`, `portal.collab.presence`, `portal.resync`). May throw when the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   onVisibility?(cb: (visible: boolean) => void): () => void;
+  /** The shell's "save now" (`lifecycle` "discarding"): this page most likely goes about 300 ms later. */
+  onLeaving?(cb: () => void): () => void;
 }
 
 // ------------------------------------------------------------------ drivers
@@ -310,6 +312,8 @@ const FEED_ANSWER_MS = 5_000;
 const SAVE_ANSWER_MS = 8_000;
 /** A save with no answer for this long is also kept on this computer, so that closing the app cannot lose it. */
 const SAVE_KEEP_MS = 2_000;
+/** Told to save now, a page is about to go: for this long every save still on its way is kept at once. */
+const LEAVING_MS = 1_000;
 /** How long such a copy waits before another view may send it: the host gives a request up after 30 s. */
 const SAVE_KEPT_FOR_MS = 30_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -722,6 +726,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const shownDrafts = new Map<string, Draft>();
   /** Stored copies of saves whose request is still open here. The queue does not send past them. */
   const kept = new Set<string>();
+  /** Saves with no answer yet: each keeps its copy when called. */
+  const inFlight = new Set<() => void>();
+  let leavingUntil = 0;
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
@@ -1386,6 +1393,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     void catchUp();
   });
   if (offLocal) offs.push(offLocal);
+  const offLeaving = host.onLeaving?.(() => {
+    leavingUntil = Date.now() + LEAVING_MS;
+    for (const keepNow of inFlight) keepNow();
+  });
+  if (offLeaving) offs.push(offLeaving);
 
   async function loadDrafts(generation?: string) {
     const rows = await outbox.read();
@@ -1503,7 +1515,10 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       };
       if (online && !syncing && !(await outbox.read()).length && online && !syncing) {
         const wait = setTimeout(() => { if (!closed) goOffline(); }, SAVE_ANSWER_MS);
-        const keep = setTimeout(() => { copies = keepCopies(ops); }, SAVE_KEEP_MS);
+        const keepNow = () => { copies ??= keepCopies(ops); };
+        const keep = setTimeout(keepNow, SAVE_KEEP_MS);
+        inFlight.add(keepNow);
+        if (Date.now() < leavingUntil) keepNow();
         try {
           const r = await post(ops);
           accepted(ops, r);
@@ -1519,7 +1534,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
             else if (isTransient(e)) flushLater(e);
             else { await dropCopies(); throw e; }
           }
-        } finally { clearTimeout(wait); clearTimeout(keep); }
+        } finally { clearTimeout(wait); clearTimeout(keep); inFlight.delete(keepNow); }
       }
       const result: CollabSendResult = { head, applied: [], rejected: [] };
       let queued = false;

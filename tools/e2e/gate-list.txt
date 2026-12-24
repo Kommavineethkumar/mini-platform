@@ -297,6 +297,12 @@ canvas-timeline.e2e.mjs
 # Notes reads the apps again and keeps what the person wrote. Scripted model, no key.
 agent-report.e2e.mjs
 
+# Added 2026-12-24 with widgets in a team: one Portal, three people at three hosts, one organisation and two projects. A task given and
+# ticked, two ticks in one moment, another project, shared and own events, a release, the team's chores, subscriptions and belongings,
+# someone who may only look, the Portal gone and back, signed out, and someone taken out. No browser, about 30 seconds. Needs packed apps
+# and the binary built with them (`pnpm build`, then the binary).
+widgets-team.e2e.mjs
+
 # Added 2026-12-24 with errors an agent can act on: every action of every app called wrongly on the real host (about 1,150 calls), none
 # may come back as a fault of the app. Needs built apps (`pnpm build`). About 10 seconds.
 action-errors.e2e.mjs
