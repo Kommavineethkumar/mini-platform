@@ -398,7 +398,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
-    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
+    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Not allowed" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
       ledger && { label: ledger.action, run: ledger.onAction });
   };
 

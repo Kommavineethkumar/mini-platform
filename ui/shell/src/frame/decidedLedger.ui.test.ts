@@ -217,7 +217,7 @@ describe("the toast after a yes on the review dialog", () => {
     open(req({ id: "req_b" }));
     await act(async () => { button("Don't allow").click(); });
     await flush();
-    expect(last().text).toMatch(/^Denied\. .* was told no\.$/);
+    expect(last().text).toMatch(/^Not allowed\. .* was told no\.$/);
     expect(last().action).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
   });
