@@ -2,13 +2,13 @@
 .pw { margin-top: var(--sp-2); }
 .pw-head { margin: var(--sp-15) 0; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .hist-row.pw-row { height: auto; align-items: flex-start; padding-block: var(--sp-15); }
-.pw-row > .time, .pw-row > .site-tile, .pw-row > :nth-child(2) { margin-top: 2px; }
+.pw-row > :is(.time, :nth-child(2)) { margin-top: var(--sp-05); }
 .hist-row.pw-row .lnk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); }
 .pw-top { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .pw-said { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .pw-said mark.found { color: var(--ink); }
 .hist-rows .hist-row.pw-row .row-acts { inset-block: 0 auto; height: 34px; }
-.pw-more { padding-left: calc(58px + 16px + 2 * var(--sp-25)); }
+.pw-more { padding-left: calc(74px + 2 * var(--sp-25)); /* style-ok: the time and the site icon before the words */ }
 .pw-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: 28px; font-size: var(--fs-sm); }
 .pw-kept > .muted { flex: 1 1 15rem; min-width: 0; }
 .pw-acts { display: flex; gap: var(--sp-15); }

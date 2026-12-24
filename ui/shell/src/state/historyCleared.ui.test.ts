@@ -52,6 +52,12 @@ describe("tellBrowsersCleared", () => {
     expect(only({ appId: "dev.mini.notes" })).toBe(false);
   });
 
+  it("tells them too while only Find pages by what they said is on", async () => {
+    vi.spyOn(api, "settings").mockResolvedValue({ labsLookAgain: false, labsPageWords: true } as never);
+    expect(await tellBrowsersCleared({ since: 10 }, 50)).toBe(true);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
   it("says nothing with the switch off, for an agent-only clear, or when the switch can't be read", async () => {
     lookAgain(false);
     expect(await tellBrowsersCleared({}, 50)).toBe(false);

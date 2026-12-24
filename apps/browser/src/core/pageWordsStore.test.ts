@@ -3,7 +3,7 @@ import { snapshotKey } from "./lookAgain";
 import { WORDS_PREFIX, createPageWordsStore, type WordsKv } from "./pageWordsStore";
 
 /** A storage.kv that can be shared by two views, with compare-and-swap as the host has it. */
-export function fakeKv(data = new Map<string, unknown>()): WordsKv & { data: Map<string, unknown> } {
+function fakeKv(data = new Map<string, unknown>()): WordsKv & { data: Map<string, unknown> } {
   const copy = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T);
   return {
     data,

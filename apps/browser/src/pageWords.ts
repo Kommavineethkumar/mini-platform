@@ -3,7 +3,7 @@
 // them go with History, and answers History's search. What reads the kept words is this file and what it draws on the person's own
 // screen (ui/PageWords*.tsx): there is no action for it, the worker does not know it, and nothing is sent.
 import { computed, effect, signal, untracked } from "@preact/signals";
-import { MIN_WORDS, NEVER_KV_KEY, normalisePageUrl, siteOf, snapshotKey, wordCount } from "./core/lookAgain";
+import { MIN_WORDS, NEVER_KV_KEY, normalisePageUrl, siteOf, wordCount } from "./core/lookAgain";
 import { LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
 import { HISTORY_CLEARED_COMMAND, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor, type HistoryCleared, type VisitBook } from "./core/lookAgainHistoryTie";
 import { readSignedInList, signedInEntryFor, signedInSiteOf, touchSignedIn, withSignedIn, withoutSignedIn, type SignedInSite } from "./core/lookAgainSignedIn";

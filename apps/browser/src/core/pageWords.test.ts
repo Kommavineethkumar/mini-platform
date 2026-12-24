@@ -3,7 +3,7 @@ import { fold, listHolds, marksIn, pagesHolding, passageFor, readQuery, sentence
 
 const q = (s: string) => { const r = readQuery(s); if (!r) throw new Error(`nothing to look for in ${s}`); return r; };
 const found = (text: string, typed: string, title = "") => listHolds(wordList(title, text), q(typed)) && passageFor(text, q(typed)) !== null;
-const marked = (text: string, typed: string) => { const p = passageFor(text, q(typed)); return p && p.marks.map(([a, b]) => p.text.slice(a, b)); };
+const marked = (text: string, typed: string) => { const p = passageFor(text, q(typed)); return p?.marks.map(([a, b]) => p.text.slice(a, b)); };
 
 const BREAD = "Sourdough needs patience.\n\nAfter two hours the dough should have grown by half. Fold it four times, then leave the loaves in a cold room overnight. Bake them hot.\n\nThe crust will crackle.";
 const STRASSE = "Die Bäckerei an der Königstraße öffnet um sechs.\n\nIhr Käsekuchen war früher im ganzen Viertel berühmt.";
@@ -76,7 +76,7 @@ describe("the sentence shown", () => {
     const p = passageFor(text, q("heron"));
     expect(p?.text.startsWith("…") && p.text.endsWith("…")).toBe(true);
     expect(p?.text.length).toBeLessThan(230);
-    expect(p && p.text.slice(...(p.marks[0] ?? [0, 0]))).toBe("heron");
+    expect(p?.text.slice(...(p.marks[0] ?? [0, 0]))).toBe("heron");
     expect(p?.quote.length).toBeLessThanOrEqual(300);
     expect(text).toContain(p?.quote ?? "?");
   });
