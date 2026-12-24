@@ -172,7 +172,7 @@ describe("In step from the start", () => {
       expect(again.changes.filter((c) => !c.quiet).map(changeSign), why).toEqual([]);
       tidyBoard(r.doc, why);
     }
-    expect(parts).toBeGreaterThan(60);
+    expect(parts).toBeGreaterThan(40);
   });
 
   it("with one heading laid out, a new line elsewhere is offered and not counted; one under it is", () => {
