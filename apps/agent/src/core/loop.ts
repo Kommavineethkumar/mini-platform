@@ -5587,7 +5587,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       progress.checkStall();
       if (progress.stuck) {
         const reason = progress.reason ?? "";
-        const note = () => stuckNote(reason, (id) => actions.find((a) => a.id === id)?.title);
+        const note = (answered = false) => stuckNote(reason, (id) => actions.find((a) => a.id === id)?.title, answered);
         if (ownsSteers && control?.hasSteers()) {
           appendText(`\n\n${note()}`);
           await saveConv();

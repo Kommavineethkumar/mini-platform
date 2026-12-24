@@ -169,9 +169,13 @@ export function stuckWordsNote(reason: string): string {
   return `${reason} Mini has stopped the work here, so no tool will run any more. Write your final answer now: what is done, what did not work and why, and what the person could do or decide. Do not say that you will do anything next.`;
 }
 
-/** What the person reads at the end of such a run. `title` puts an action's name in place of its id. */
-export function stuckNote(reason: string, title: (action: string) => string | undefined): string {
-  return `Stopped: ${reason.replace(/The same call to (\S+)/, (all, id: string) => { const t = title(id); return t ? `The same step (${t})` : all; })} Tell me how you want to proceed.`;
+/**
+ * What the person reads at the end of such a run. `title` puts an action's name in place of its id. `answered`: the model
+ * still gave its own account, so they are only told why it ended.
+ */
+export function stuckNote(reason: string, title: (action: string) => string | undefined, answered = false): string {
+  const why = reason.replace(/The same call to (\S+) failed .*$/, (_all, id: string) => `The same step (${title(id) ?? id}) kept failing.`);
+  return `Stopped: ${why}${answered ? "" : " Tell me how you want to proceed."}`;
 }
 
 const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;

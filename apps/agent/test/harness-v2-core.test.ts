@@ -928,7 +928,7 @@ describe("loop: settling, retries, fallback and loop detection", () => {
     // The second to fourth are answered without the app, then the model has one reply without tools.
     expect(p.invocations).toHaveLength(1);
     expect(p.requests).toHaveLength(5);
-    expect(r.text).toMatch(/There is no such note\.\s+Stopped: The same step \(notes\.get\.v1\) failed 4 times in a row/);
+    expect(r.text).toMatch(/There is no such note\.\s+Stopped: The same step \(notes\.get\.v1\) kept failing\.$/);
   });
 });
 

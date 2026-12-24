@@ -3,12 +3,9 @@
 // (an id that is not there, a wrong value, a note the person keeps for reading, the same failing call over and over). Checked is what
 // the model was told and how often the app was really called, from the host's own activity log. No network beyond loopback.
 //   pnpm build && cargo build -p mini --no-default-features && node apps/agent/test/e2e/failed-steps.e2e.mjs
-//   SHOT=/tmp/run.png also takes a picture of the last chat (CHROME or an installed Chrome).
 import { createServer } from "node:http";
 import { rmSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { bootHost, root, sleep } from "./host-tools-lib.mjs";
+import { bootHost, sleep } from "./host-tools-lib.mjs";
 
 const log = (...a) => console.log("[failed-steps]", ...a);
 const APPS = ["agent", "platform", "notes", "files", "bills", "spending"];
@@ -44,7 +41,7 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 
-let h, browser, failed = 0;
+let h, failed = 0;
 const check = (ok, what, saw) => { if (!ok) failed++; log(ok ? "ok  " : "FAIL", what, ok ? "" : `\n      ${JSON.stringify(saw)}`); };
 try {
   h = await bootHost({ name: "failed-steps", apps: APPS, log });
@@ -92,25 +89,7 @@ try {
   told = heard.get("Keep trying the old note") ?? [];
   check(told.length <= 10, `what keeps failing between other steps ends after ${told.length} steps, not 24`, told.length);
   check(/could not open the old note/.test(JSON.stringify(end)) && /The same step/.test(JSON.stringify(end)), "and the person reads what did not work and why it stopped", end);
-
-  if (process.env.SHOT) {
-    const { chromium } = createRequire(join(root, "package.json"))("playwright-core");
-    const { chromePath } = await import(join(root, "tools/chrome-path.mjs"));
-    browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox"] });
-    const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
-    await page.goto(h.host);
-    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 15_000 });
-    const agent = () => page.frames().find((f) => f !== page.mainFrame() && f.url().includes("/apps/dev.mini.agent/"));
-    if (!agent()) await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Agent", exact: true }).click();
-    for (let i = 0; i < 100 && !agent(); i++) await sleep(100);
-    await agent().locator("#ag-input").fill("Keep trying the old note", { timeout: 15_000 });
-    await page.keyboard.press("Enter");
-    await agent().getByText("The same step").first().waitFor({ timeout: 30_000 });
-    await sleep(800);
-    await page.screenshot({ path: process.env.SHOT });
-  }
 } finally {
-  await browser?.close();
   await h?.stop();
   if (h && !process.env.KEEP) rmSync(h.profile, { recursive: true, force: true });
   server.close();
