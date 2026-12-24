@@ -85,7 +85,7 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
 
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
-      <Legend />
+      {map.lanes.length > 0 && <Legend />}
       {(res.data?.incomplete || res.error) && <Note icon="warn">
         Could not load every project’s milestones. The roadmap may be incomplete.{" "}
         <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>

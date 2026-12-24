@@ -13,7 +13,7 @@ const INVOKE_WAIT_MS = 120_000;
 
 
 /** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). */
-export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number } = {}): AgentPlatform {
+export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean } = {}): AgentPlatform {
   const waitMs = o.invokeWaitMs ?? INVOKE_WAIT_MS;
   const runs = new Map<string, Run>();
   // Older hosts expose no deadline; use their conservative default call limit.
@@ -57,6 +57,20 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         abort = () => resolve(undefined);
         signal?.addEventListener("abort", abort, { once: true });
       });
+      // A run someone is watching reads the reply as it is written; any other takes it whole.
+      if (o.live && typeof ctx.capStream === "function") {
+        const chunks = ctx.capStream<ModelChunk>("model", "complete", req);
+        try {
+          for (;;) {
+            const next = await Promise.race([bounded(chunks.next()), stopped]);
+            if (!next || next.done || signal?.aborted) return;
+            yield next.value;
+          }
+        } finally {
+          if (abort) signal?.removeEventListener("abort", abort);
+          await chunks.return?.();
+        }
+      }
       let out: unknown;
       try { out = await Promise.race([bounded(ctx.cap<unknown>("model", "complete", req)), stopped]); }
       finally { if (abort) signal?.removeEventListener("abort", abort); }

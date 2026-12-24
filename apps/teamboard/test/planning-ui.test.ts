@@ -1460,7 +1460,7 @@ it("P110 does not fall back to an ordinary Agent prompt when an older Portal lac
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 });
 
-it("keeps unsaved task notes when a different assignment opens from the Shell sidebar", async () => {
+it("opens a different assignment in a second view while the task here has unsaved notes", async () => {
   tasks.push(mk("other", "Check release status", "todo", 9, { assignee: "user:u1" }));
   await mount();
   await click(host.querySelector('[data-task="a1"]'));
@@ -1470,19 +1470,40 @@ it("keeps unsaved task notes when a different assignment opens from the Shell si
   await act(() => {
     notes.value = "Keep these private notes";
     notes.dispatchEvent(new Event("input", { bubbles: true }));
-    activate({ id: "other" });
   });
+  // Pressed in the sidebar, and handed over as view params: each asks for one more view, once.
+  const pressed = { answer: undefined as unknown };
+  await act(() => { pressed.answer = activate({ id: "other" }); });
+  expect(pressed.answer).toEqual({ another: { task: "other" } });
   await flush();
   expect(notes.isConnected).toBe(true);
   expect(notes.value).toBe("Keep these private notes");
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
-  expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Finish or close the current task before opening another task.");
+  await act(() => { for (const cb of must(sdk.handlers.get("command"))) cb({ name: "view.params", args: { task: "other" } }); });
+  await flush();
+  expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "other" }, newInstance: true });
+  expect(notes.isConnected).toBe(true);
+  expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+  // Closing the row asks about the draft, as the sheet's own Close does.
+  const close = [...must(sdk.handlers.get("sidebar.close"))].at(-1);
+  await act(async () => { pressed.answer = await must(close)({ id: "open:a1" }); });
+  expect(pressed.answer).toEqual({ closed: false });
+  expect(sheet()?.textContent).toContain("Discard your changes?");
+  await click([...must(sheet()).querySelectorAll("button")].find((x) => x.textContent?.trim() === "Keep editing"));
   await act(() => {
     notes.value = original;
     notes.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(() => activate({ id: "other" }));
   await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("Task: Check release status"));
+});
+
+it("starts a new task in a view opened for one", async () => {
+  await mount();
+  await act(() => { for (const cb of must(sdk.handlers.get("command"))) cb({ name: "view.params", args: { newTask: true } }); });
+  await flush();
+  expect(host.querySelector('[aria-label^="New task in"]')).not.toBeNull();
+  expect(sheet()).toBeNull();
 });
 
 it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell sidebar assignment by exact task scope (%s)", async outcome => {

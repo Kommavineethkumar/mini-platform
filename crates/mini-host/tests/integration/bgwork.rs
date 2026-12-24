@@ -457,6 +457,8 @@ async fn a_daily_time_can_be_moved_by_the_person_or_the_app_itself_and_a_new_ver
     assert_eq!(day(t.row(A).await)["describe"], before["describe"]);
     t.post(&path, &t.shell, json!({ "trigger": "day", "at": "10:00" })).await;
     t.install(A, triggers("07:15")).await;
-    assert!(day(t.row(A).await)["describe"].as_str().unwrap().contains("07:15"));
+    let row = t.row(A).await;
+    assert!(day(row.clone())["describe"].as_str().unwrap().contains("07:15"));
+    assert_eq!((row["enabled"].clone(), row["state"].as_str()), (json!(true), Some("enabled")), "a new version stays on: {row}");
     let _ = t.host.stop().await;
 }

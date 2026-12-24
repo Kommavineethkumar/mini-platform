@@ -295,6 +295,8 @@ const SURFACE_LOOKBACK = 20;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
+/** With `saveWords`: how often a run is saved while it writes. What comes after the last one is in the save at its next step or end. */
+const WORDS_SAVE_INTERVAL_MS = 600;
 /** The person's limit on sub-agents of one fan-out at once (Labs: Crew), clamped to 1..4; none when it is not set. */
 const fanoutLimit = (v: number | undefined): number | undefined => (v === undefined ? undefined : clampConcurrency(v));
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
@@ -1181,6 +1183,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // A save nobody waits for. One that fails (storage, or a chat deleted meanwhile) is not lost: every later awaited save
   // checks again and fails the run the same way, so nothing outlives a deletion unnoticed.
   const saveRunSoon = () => void saveRun().catch(() => undefined);
+  let lastWordsSave = 0;
+  const saveWords = () => {
+    if (!opts.saveWords || now() - lastWordsSave < WORDS_SAVE_INTERVAL_MS) return;
+    lastWordsSave = now();
+    saveRunSoon();
+  };
   const saveRunThrottled = () => {
     p.emit({ type: "run", run: structuredCopy(run) });
     const t = Date.now();
@@ -1771,6 +1779,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       run.segments.push(textSeg);
     }
     textSeg.text += delta;
+    saveWords();
     p.emit({ type: "text", runId, delta });
   };
   const appendThinking = (delta: string) => {

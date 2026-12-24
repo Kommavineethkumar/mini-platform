@@ -70,6 +70,18 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **An app with one thing to show** has its one row, which is all it needs to be switched to: Dashboard, Schedule, Capital, Check-ins, Focus, Remote, Voice, Island and System Monitor each show one screen of the workspace. Vault lists nothing on purpose: leaving it hides what it showed. Portal's conversations are its own list.
 
+## Panes side by side
+
+The sidebar follows the pane you are in, also with two panes of one app.
+
+* A row opens in the pane you are in. When another app is in front, it opens in the pane of its app you used last.
+* A row a pane shows already goes to that pane, so nothing is shown twice and no pane loses its place.
+* Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
+* Going back to one pane (or from three to two) keeps the pane you are in.
+* A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
+
+Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).
+
 ## Where it is
 
 | Part | File |
@@ -81,6 +93,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
 | The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
+| Which row each pane shows | `ui/shell/src/state/viewRows.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |
 | The Editor's files | `apps/editor/src/openRows.ts` |

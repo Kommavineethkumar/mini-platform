@@ -2,6 +2,20 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Building and extending apps
+
+Eight ideas about how apps are built and extended, taken as refinements of what Mini has. D25, D28 and D31 stand as they are. Nothing here is published outside this repository.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D110 | What an app needs from the computer | An app names, in `requires`, the capabilities of its own it can't work without. The Library says so before an install, with the reason, on a Mini that lacks them ("Not on this computer"), and "Install anyway" stays. Everything else an app declares stays optional, and is said only where it is missing. Two more tags say that an app works in the background, or uses this computer. | One list instead of a native and a web version of each app. An app with nothing in `requires` installs everywhere, as before. |
+| D111 | The web kit outside this repository | `@mini/types`, `@mini/sdk` and `@mini/kit` are packed as plain JavaScript with types by `tools/pack-sdk.mjs`, and an app in its own folder is scaffolded against those files. The packages stay private: no public registry. | Someone can build an app without a copy of this repository. Putting the packages on a registry is the owner's step. |
+| D112 | The first place an app opens to add-ons | A menu, and only a menu: `extensionPoints` with the slot `context-menu`. The Editor is first, with its More menu. A row runs an action of the add-on that changes nothing itself, and the app decides what to do with the answer. No add-on draws inside an app, and nothing patches an app's code. | Add-ons fill only what an app offers (D25). The other slots of `docs/design/app-kinds.md` § 4.5 wait until an app needs one. |
+| D113 | Trying an action for a website | On a practice copy: an outline of the page's fields and buttons, with the site's answer written by the person as an example. Not a copy of the page itself, which would have to load the site's files, and no record of what a site really sends. The result is an ordinary recipe that asks before a press that could change something. Labs, off by default. | "Nothing reaches the site" is true by construction. There is one place to run, edit and schedule actions: Recipes. |
+| D114 | A new version of an app that is open | The open page gets the same 300 ms to save as a hidden one, then the new version opens in its place. Mini does not restart, and an update still waits for a click (D28). A failed update, and Mini going back to the earlier version, are said in words. | One rule in the pane covers every way a version changes. An app keeps unsaved work by saving on `discarding`. |
+| D115 | Background work from outside Mini | It stays off until the person turns it on, and the ready screen and the app's page say so, with the one press that does it. | No change to what may run. The offer is not shown where the organization blocks such services. |
+| D116 | Building an app together | Builder keeps an app for each session, known by its title, and never changes another session's app. A build that was cut short is told to the session as stopped. The feature stays in Labs. | A renamed session gets a new app at its next change, because the link says nothing else about a session. |
+
 ## 2026-12-23: Portal setup, servers, the company's look and slides
 
 Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the existing features to be refined and finished without step-by-step approval; these are the builder's calls, for the owner to change.
@@ -36,6 +50,7 @@ The owner chose the layout from a clickable design: "Ask, see, start", the contr
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+| D131 | An answer shows in the menu bar window as it is written | A worker can read a capability stream as it comes (`ctx.capStream`), the same call as `ctx.cap` with the same checks and limits. The Agent uses it only for an ask its owner makes with `live`: it then saves the run at most every 0.6 s while it writes, and `agent.run.get.v1` with `live` gives the owner's own window the words so far. | Every worker call has its own context, so the words have to go through storage. Another app, an agent or a phone card gets the answer only when it is finished, as before, and a run nobody watches still takes each reply whole and writes nothing extra. |
 
 ## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
 
