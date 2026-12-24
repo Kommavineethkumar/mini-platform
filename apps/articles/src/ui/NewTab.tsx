@@ -89,7 +89,8 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
         <Sun done={1} size={56} />
         <p class="end-title">{edition.total ? "That's everything new." : "Nothing new right now."}</p>
         <p class="end-sub">{lookWords(state)}</p>
-        <Button kind="ghost" onClick={() => void store.look()} disabled={state.looking} busy={state.looking}>{slow ? <><Spinner color="currentColor" label="" /> Looking…</> : "Look again"}</Button>
+        {/* It stays on while Mini looks, so it keeps the keyboard; a second press meanwhile does nothing. */}
+        <Button kind="ghost" onClick={() => void store.look()} busy={state.looking}>{slow ? <><Spinner color="currentColor" label="" /> Looking…</> : "Look again"}</Button>
         <LeftLine store={store} state={state} />
       </div>
     </>

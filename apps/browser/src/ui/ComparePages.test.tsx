@@ -11,7 +11,7 @@ vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>
 import { ComparePages } from "./ComparePages";
 import { comparePick } from "../compareOpen";
 import { comparisons, edit, loadComparisons, makeComparison, readAgain, resetCompareForTests } from "../comparePages";
-import { addOwnRow, comparisonIn, compareUrl, setOwnCell, sheetOf } from "../core/compare";
+import { addOwnRow, comparisonIn, compareUrl, MAX_PAGES, setOwnCell, sheetOf } from "../core/compare";
 import { KV, type Tab } from "../core/types";
 import * as live from "../live";
 import { mini, ready as init } from "../mini";
@@ -54,6 +54,18 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => render(null, root)); root.remove(); document.body.innerHTML = ""; settings.value = { ...settings.value, labsComparePages: false }; vi.restoreAllMocks(); });
 
 describe("ticking the tabs", () => {
+  it("says when the table is full, as the other pages turn off", async () => {
+    await table("a", "b");
+    const more = Array.from({ length: MAX_PAGES - 1 }, (_, i) => tab(`x${i}`));
+    await setTabs(must(activeTab.value), tab("a"), tab("b"), ...more);
+    await draw();
+    await press(button("Add a page"));
+    const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')], said = () => document.querySelector('[role="dialog"] [role="status"]')?.textContent;
+    expect(said()).toBe("");
+    for (let i = 0; i < MAX_PAGES - 2; i++) await press(must(boxes()[i]));
+    expect(boxes().filter((b) => b.disabled)).toHaveLength(1);
+    expect(said()).toBe(`The table is full with these ${MAX_PAGES - 2} pages.`);
+  });
   it("offers the tabs that look alike first, already ticked, and makes the table in this tab", async () => {
     show("n", "nothing");
     await setTabs(tab("cmp", { url: "mini://compare" }), tab("n", { lastActive: 9 }), tab("a"), tab("b"), tab("k"), tab("p", { private: true, title: "Secret" }), tab("g", { agent: true, title: "Agent page" }));

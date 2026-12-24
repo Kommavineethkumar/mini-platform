@@ -364,7 +364,7 @@ function PageDialog({ c, onClose }: { c: Comparison; onClose(): void }) {
   return (
     <Dialog title="Add a page" sub={any ? (room === 1 ? "One more page fits." : `Up to ${room} more pages fit.`) : undefined} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!n} onClick={() => { onClose(); void addPages(c.id, picked); }}>{n > 1 ? `Add ${n} pages` : "Add page"}</Button></>}>
-      {any ? <div class="cmp-pick"><TabPicker picked={picked} onPick={setPicked} max={room} without={without} /></div> : <p class="muted">Every open page is in this table already. Open another one first.</p>}
+      {any ? <div class="cmp-pick"><TabPicker picked={picked} onPick={setPicked} max={room} without={without} /><p class="sr-only" role="status">{n >= room ? (room === 1 ? "The table is full with this page." : `The table is full with these ${room} pages.`) : ""}</p></div> : <p class="muted">Every open page is in this table already. Open another one first.</p>}
     </Dialog>
   );
 }

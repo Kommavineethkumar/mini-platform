@@ -270,6 +270,8 @@ it("says why a file can't be opened, and asks before changes are lost", async ()
   await press(button("Leave page 1 out"));
   await press(sheet()?.querySelector<HTMLButtonElement>(".dh button")); await settle();
   expect(sheet()?.textContent).toContain("Close without saving?");
+  // The question is asked where the keyboard is, so it is read out and the next Escape is not pressed blind.
+  expect(document.activeElement).toBe(button("Keep arranging"));
   await press(button("Keep arranging"));
   expect(words()).toBe("two three four");
   await press(sheet()?.querySelector<HTMLButtonElement>(".dh button"));
