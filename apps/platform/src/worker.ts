@@ -20,6 +20,7 @@ import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
+import { readSettings, setSettings, type SettingsAsked, type SettingsRead, type SettingsSet } from "./settings";
 import { searchTeam, type TeamFound } from "./teamSearch";
 import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamMeetingChange";
 import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
@@ -70,6 +71,8 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
+  "platform.settings.get.v1": { input: Empty; output: SettingsRead };
+  "platform.settings.set.v1": { input: SettingsAsked; output: SettingsSet };
   "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; skip?: boolean; about?: ReminderAbout }; output: Reminder & { undo?: Undo } };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
@@ -318,6 +321,13 @@ export default defineWorker<Actions>(notForOtherApps({
   async "platform.launcher.show.v1"(input, ctx) {
     await ctx.cap("shell.launcher", "show", { title: input.title, note: input.note, items: input.items });
     return { shown: true };
+  },
+
+  async "platform.settings.get.v1"(_input, ctx) {
+    return readSettings(ctx);
+  },
+  async "platform.settings.set.v1"(input, ctx) {
+    return setSettings(input, ctx);
   },
 
   async "platform.reminder.set.v1"(input, ctx) {

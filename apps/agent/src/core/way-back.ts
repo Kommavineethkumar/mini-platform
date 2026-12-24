@@ -22,7 +22,7 @@ const NAMES_ITS_UNDO: Readonly<Record<string, string>> = {
   keepintouch: "entry.remove gift.add gift.update note.add note.update notnow people.import person.add person.delete person.restore person.update promise.add promise.update talk.update talked",
   notes: "append copy create delete import.add line.add restore revisions.restore todo.add todo.reword todo.set",
   people: "add",
-  platform: "items.link items.unlink reminder.remove reminder.set",
+  platform: "items.link items.unlink reminder.remove reminder.set settings.set",
   reader: "dates.done",
   recipes: "delete routine.create routine.delete routine.pause routine.restore routine.resume routine.skip routines.pause routines.resume save",
   schedule: "event.change event.create event.remove",

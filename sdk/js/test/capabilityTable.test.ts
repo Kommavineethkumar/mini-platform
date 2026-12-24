@@ -32,7 +32,7 @@ describe("capabilityInfo", () => {
     for (const id of ["host.pty", "host.process", "host.service", "vault", "portal.api", "activity.read", "browser.data", "device.microphone", "collab.messages", "storage.person", "channels.send", "skills.write", "net.listen"]) {
       expect(capabilityInfo(id).sensitive, id).toBe(true);
     }
-    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "shell.launcher", "host.metrics", "channels.read"]) {
+    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "shell.launcher", "shell.settings", "host.metrics", "channels.read"]) {
       expect(capabilityInfo(id).sensitive, id).toBe(false);
     }
   });

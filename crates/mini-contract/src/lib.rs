@@ -1009,6 +1009,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "shell.settings",
     "web.pdf",
     "net.listen",
 ];
@@ -1049,6 +1050,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "host.desktop" => "use other programs",
         "skills.write" => "save skills",
         "shell.launcher" => "change the launcher",
+        "shell.settings" => "change everyday settings",
         "web.pdf" => "save PDFs from the web",
         "net.listen" => "answer other programs on this computer",
         topbar_activities::CONSENT_ID => "show top bar alerts",

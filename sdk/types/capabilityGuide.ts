@@ -228,6 +228,13 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}) or "show",{title,items:[…]}. For commands of your own app use the manifest\'s launcher block.',
     agentNote: "A command you add is asked about the first time the person uses it. A list you show runs nothing until they press a row.",
   },
+  "shell.settings": {
+    id: "shell.settings", title: "Everyday settings", does: "Reads and changes a short list of the person's settings: light or dark, accent colour, density, motion, contrast, transparency, where Mini opens, and Do Not Disturb.",
+    when: "The person asks for dark mode, a calmer look, a different start page, or quiet for a while.",
+    tools: ["platform.settings.get.v1", "platform.settings.set.v1"],
+    build: "Mini's own apps only. An app of your own takes the look the person chose: read it from the kit.",
+    agentNote: "Security, privacy, spending and what an agent may do are not in the list. The person changes those in Settings.",
+  },
 };
 
 /** The app that offers the raw platform tools, and the action that returns this guide. */
