@@ -49,13 +49,6 @@ export function parseIndex(bytes: Uint8Array): Map<string, Known> | null {
 export const asGitHas = (k: Known | undefined, size: number, mtime: number, seen: number): k is Known =>
   !!k && k.size === size && (k.whole ? Math.floor(k.mtime / 1000) === Math.floor(mtime / 1000) : k.mtime === Math.floor(mtime)) && k.mtime < seen;
 
-/** git's own id of these bytes as a file. */
-export async function blobId(bytes: Uint8Array): Promise<string> {
-  const head = new TextEncoder().encode(`blob ${bytes.length}\0`), all = new Uint8Array(head.length + bytes.length);
-  all.set(head); all.set(bytes, head.length);
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", all))].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export interface GitIo { read(path: string): Promise<string>; stat(path: string): Promise<{ exists?: boolean; kind?: string; mtime?: number }> }
 export interface GitDirs { /** With `HEAD` and `index` in it. */ own: string; /** With the branches: another one in a second working folder. */ common: string }
 

@@ -2,10 +2,11 @@
 // every file's size and time. A file that is as git last saw it (gitFiles.ts) needs only git's id of it, so its text is not read; the
 // text is kept of the others, those with changes that are not committed, up to a bound. Never of a file that may hold passwords or
 // keys, and all of it in memory only. Later the same look says which files are different. Nothing is written. No SDK.
+import { blobId } from "@mini/kit/src/gitBlob";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import { maySecret, secretName } from "@mini/kit/src/secretPath";
 import type { Was, WhyNot } from "@mini/sdk/since-pass";
-import { asGitHas, blobId, gitDirs, type GitIo, headCommit, type Known, parseIndex } from "./gitFiles";
+import { asGitHas, gitDirs, type GitIo, headCommit, type Known, parseIndex } from "./gitFiles";
 import { isIgnored, LEFT_BEHIND, MADE_FOLDERS, readIgnore, type Rules } from "./ignored";
 
 export interface TreeIo extends GitIo {
