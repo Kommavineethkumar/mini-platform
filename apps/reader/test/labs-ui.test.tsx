@@ -984,6 +984,34 @@ describe("what a reference points to", () => {
     await marked("Service Fees");
   });
 
+  it("turned off after going to a definition, puts out its own light and leaves the other tool's", async () => {
+    const BOTH = { labsReferences: true, labsTerms: true };
+    const lit = () => host.querySelector("[data-lit]")?.textContent, wayBack = () => host.querySelector(".term-back") !== null;
+    const goTo = async (mark: string, button: string) => { await press([...host.querySelectorAll<HTMLElement>("[data-term]")].find((m) => m.textContent === mark)); await press(byText(button)); };
+    await set(BOTH);
+    await doc();
+    await resize(360);
+    await marked("Table 3", "Service Fees");
+    await goTo("Service Fees", "Go to definition");
+    expect([lit(), wayBack()]).toEqual([DEF, true]);
+    // The other one going off is no business of this light.
+    await set({ labsTerms: true });
+    expect([lit(), wayBack()]).toEqual([DEF, true]);
+    await set({});
+    expect([lit(), wayBack()]).toEqual([undefined, false]);
+    // And the other way round, with the list of terms open when it goes.
+    await set(BOTH);
+    await marked("Table 3", "Service Fees");
+    await openMore("Terms in this PDF");
+    await goTo("Table 3", "Go there");
+    expect(lit()).toBe(CAPTION);
+    await set({ labsReferences: true });
+    expect(panel()).toBeNull();
+    expect([lit(), wayBack()]).toEqual([CAPTION, true]);
+    await set({});
+    expect([lit(), wayBack()]).toEqual([undefined, false]);
+  });
+
   it("shows the card over a link the PDF put on the reference, and leaves the press to the link", async () => {
     await set({ labsReferences: true });
     await doc();

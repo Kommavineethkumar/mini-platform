@@ -244,7 +244,7 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
-  | "pdfreferences"
+  | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "findtime"
   | "holdfocus"
@@ -1188,6 +1188,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Rest on a reference in a PDF, such as Table 3, Section 4.2 or [12], to see what it points to, then go there and come back.",
     where: "Reader, point at a reference, or press an underlined one in the reading view",
     switch: { kind: "app", app: READER_APP, key: "labsReferences" },
+  },
+  {
+    id: "readaloud",
+    name: "Read a PDF aloud",
+    sentence: "Listen to a PDF from the page you are on, with the sentence being read marked, using only a voice on this computer.",
+    where: "Reader, open a PDF, More › Read aloud",
+    switch: { kind: "app", app: READER_APP, key: "labsReadAloud" },
+  },
+  {
+    id: "formblanks",
+    name: "Blanks in a form",
+    sentence: "List the fields of a PDF form that are still empty, the required ones first, and go to each with one press.",
+    where: "Reader, open a PDF form, More › Blanks in this form",
+    switch: { kind: "app", app: READER_APP, key: "labsFormBlanks" },
+  },
+  {
+    id: "chaptertime",
+    name: "Time left in this chapter",
+    sentence: "See how long the chapter you are reading still takes, and how long each chapter takes in Contents.",
+    where: "Reader, the reading progress at the bottom right, and Contents",
+    switch: { kind: "app", app: READER_APP, key: "labsChapterTime" },
   },
   {
     id: "pdfreviewmarks",
