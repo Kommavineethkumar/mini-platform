@@ -56,6 +56,8 @@ export function App() {
   // The backlog item or task Mini's launcher opened Capital at (showRow.ts).
   const [shownRow, setShownRow] = useState<ShownRow | null>(null);
   const pickTab = useCallback((t: string) => { setShownRow(null); setTab(t); }, []);
+  /** From an empty page to where its first hour is planned. */
+  const toToday = () => { pickTab("Today"); focusSoon(() => document.getElementById("intention")); };
   const workspace = useRef(mini.context?.workspace);
   // Today starts afresh in another workspace: an hour being closed or edited, and a day being planned, belong to the one left.
   const [place, setPlace] = useState(workspace.current);
@@ -192,7 +194,7 @@ export function App() {
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
     {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
-    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
+    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
