@@ -140,12 +140,8 @@ function OverviewNumbers({ stepsAway, onStepsAway, onStepsLeft }: { stepsAway: b
       {hRow && <HealthCard row={hRow} />}
 
       <Section title="Waiting for an admin" sub={oldest ?? undefined} right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
-        {w?.failed.includes("agent") && <Note icon="warn">Could not check agent requests.{" "}
-          <Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry agent requests</Button>
-        </Note>}
-        {w?.failed.includes("listings") && <Note icon="warn">Could not check catalog approvals.{" "}
-          <Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry catalog approvals</Button>
-        </Note>}
+        {w?.failed.includes("agent") && <Note icon="warn" action={<Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry agent requests</Button>}>Could not check agent requests.</Note>}
+        {w?.failed.includes("listings") && <Note icon="warn" action={<Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry catalog approvals</Button>}>Could not check catalog approvals.</Note>}
         <Async res={{ ...waits, data: w }} rows={2}>
           {(now) => now.agent.length + others.length === 0
             ? (missing ? null : <EmptyState icon="check" title="Nothing waiting" sub="Agent requests, apps, devices and people who want back into a project show up here." />) : (

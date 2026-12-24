@@ -33,6 +33,7 @@ import { type LastRunLink, lastRunLink } from "./lastRunLink";
 import { checksLink } from "./checksLink";
 import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
+import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
@@ -53,7 +54,7 @@ import { FIRST_TRIES_KEY } from "./firstTries";
 import { useFirstTries } from "./useFirstTries";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
-import { useTeamShare } from "./teamShare";
+import { useTeamShare, type TeamShareApp } from "./teamShare";
 import { useRunTime, type RunTime } from "./runtime/useRunTime";
 import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
 import { terminalAsks, type TerminalAsks } from "./openTerminal";
@@ -85,6 +86,7 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+const KeysDialog = lazyComponent(() => import("./KeysDialog").then((m) => m.KeysDialog));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView));
@@ -272,6 +274,7 @@ export function App() {
     paintSnippet(next);
   }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
   const [profilesState, setProfilesState] = useState<"loading" | "ready" | "unavailable">("loading");
   const retryingProfiles = useRef(false);
@@ -477,6 +480,7 @@ export function App() {
     onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
+    openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
@@ -520,6 +524,7 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  const teamShare = useRef<TeamShareApp | null>(null);
   /** See what changed, after a coding agent's turn (agentChangesBar.tsx). */
   const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
@@ -1519,6 +1524,7 @@ export function App() {
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
     const offParams = mini.on("params", (params) => {
+      teamShare.current?.openFrom(params);
       runTime.current?.take(params);
       noteSteps.current?.asked(params);
       requestedSession = sessionParam(params);
@@ -1789,6 +1795,7 @@ export function App() {
   const team = useTeamShare({
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); noteSteps.current?.hide(); },
   });
+  teamShare.current = team;
   const serving = useServers({
     activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });
@@ -2108,6 +2115,7 @@ export function App() {
         </Dialog>
       )}
 
+      {keysOpen && <KeysDialog os={OS} settings={settingsRef.current} onClose={() => { setKeysOpen(false); activeLive()?.focus(); }} />}
       {profilesOpen && (profilesState === "ready"
         ? <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
         : <Dialog title="Terminal profiles" width={420} onClose={() => setProfilesOpen(false)}
@@ -2172,6 +2180,7 @@ export function App() {
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
+          <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>
         </Popover>
       )}
@@ -2343,7 +2352,7 @@ function TerminalMenu(p: {
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
       {p.selected && <>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
         {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}

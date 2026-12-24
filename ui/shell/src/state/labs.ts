@@ -76,7 +76,6 @@ export type LabId =
   | "focusframe"
   | "dotvote"
   | "tidyup"
-  | "boardfind"
   | "listnotes"
   | "outandback"
   | "speakernotes"
@@ -482,6 +481,7 @@ export type LabId =
   | "foldersetup"
   | "newhere"
   | "recipewhen"
+  | "readinside"
   | "notecomments"
   | "notereads"
   | "todowho"
@@ -493,6 +493,7 @@ export type LabId =
   | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
+  | "copyacross"
   | "fillsign"
   | "tablemath"
   | "pdfechoes"
@@ -1133,13 +1134,6 @@ export const LABS: readonly Lab[] = [
     sentence: "After Tidy up, a small note offers colour columns or most votes first, or puts everything back.",
     where: "Canvas, Arrange",
     switch: { kind: "app", app: CANVAS_APP, key: "labsLineUp" },
-  },
-  {
-    id: "boardfind",
-    name: "Find on the board",
-    sentence: "Press Mod+F, type a word, and every note that holds it lights up while the view glides from one to the next.",
-    where: "Canvas, the board",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsFind" },
   },
   {
     id: "listnotes",
@@ -2837,7 +2831,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "notetemplates",
     name: "Your own templates",
-    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device.",
+    sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device until you share one with your team, who then find it in the same menu.",
     where: "Open note: More, \"Make a template…\", then \"Start from\" in a new note",
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
@@ -3129,6 +3123,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsPdfPages" },
   },
   {
+    id: "copyacross",
+    name: "Copy files to another workspace",
+    sentence: "Copy a file or a folder to another workspace of yours. You choose which, and Mini says what goes along and what stays. The original does not change, and one Undo takes the copies back.",
+    where: "Files: a file's or folder's menu, or picked files, \"Copy to another workspace…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsOtherWorkspace" },
+  },
+  {
     id: "filestory",
     name: "About this file",
     sentence: "Says where a file came from and what uses it: the page it was saved from, the notes, tasks and files that point to it, its copies. When you rename or move a linked file, one press updates the link.",
@@ -3201,7 +3202,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "runerrors",
     name: "Errors from your last run, in the code",
-    sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. Commands are never run from the Editor.",
+    sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. It never runs a command by itself.",
     get where() { return `Editor status bar: "Last run: 2 errors", or ${formatShortcut("F8")}`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRunErrors" },
   },
@@ -3264,7 +3265,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Or ask teammates to look at a change you made: they comment on its lines and say if it looks good. Only the lines you are shown are sent, not the file. Teammates see a commented file's name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
@@ -3494,6 +3495,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it. Every run says why it started, and it works while Mini is open.",
     where: "Recipes, a routine: When",
     switch: { kind: "app", app: RECIPES_APP, key: "labsWhen" },
+  },
+  {
+    id: "readinside",
+    name: "Let a recipe read what a document says",
+    sentence: "A recipe can read a PDF, Word, Excel or PowerPoint file and find the date, the sender and the total on an invoice, with no AI. Ready-made ones file each invoice by who it is from, keep a list of your bills, or have the Agent summarise each document that arrives. Turn on “Start a recipe from a file, an event or a download” too, so that they start by themselves. An agent can’t read documents this way.",
+    where: "Recipes, Routines: Start from a ready-made one",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsReadInside" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {

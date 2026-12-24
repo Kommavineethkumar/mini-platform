@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, ComponentType, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
@@ -17,7 +17,6 @@ import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
-import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
 import type { SeedOffer } from "../core/seed";
 import { SeedOffers } from "./SeedCard";
@@ -27,6 +26,8 @@ import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { drawFrame } from "./repaint";
 import type { ReadyShelfProps } from "./ReadyShelf";
+import { type OwnStartProps, useOwnStart } from "./OwnStart";
+import { type SheetStartProps, useSheetStart } from "./SheetStart";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 import { agoInside } from "./when";
 
@@ -117,6 +118,10 @@ export interface StartScreenProps {
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
   shelf?: { key: number; id?: string };
   theme?: "light" | "dark";
+  /** Makes an app from a spreadsheet, with its rows beside it (ui/SheetStart.tsx). Absent: Start takes no file. */
+  onUseSheet?: SheetStartProps["onMake"];
+  /** Makes an app from a list of fields (ui/OwnStart.tsx). Absent: Start does not offer it. */
+  onUseOwn?: OwnStartProps["onMake"];
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
   /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
@@ -181,7 +186,8 @@ export function StartScreen(p: StartScreenProps) {
   };
   const boxRef = useEnterSend(send);
   const [moreIdeas, setMoreIdeas] = useState(false);
-  const fold = useFolds();
+  const ideas = useRef<HTMLElement>(null);
+  useMakesRoom(ideas, moreIdeas ? "more" : "", ":scope > .bd-start-chips");
   // The open app is a card under Your apps. Continue is for work that has no card: a draft with no app yet, or one not in the list.
   const openCard = p.openId !== undefined && p.apps?.some((a) => a.id === p.openId) === true;
   const resume = recent !== undefined && !openCard && !(p.openId !== undefined && p.apps === null);
@@ -203,6 +209,9 @@ export function StartScreen(p: StartScreenProps) {
 
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
   const choice = useReadyChoice(p.onUseReady, fill);
+  const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
+  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
+  const ways = sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
   // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
   const making = useRef(false);
   const useReady = (id: string) => {
@@ -241,6 +250,7 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
+        {noModel && ways}
         {noModel && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
             <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2>{seeAll}</div>
@@ -268,25 +278,26 @@ export function StartScreen(p: StartScreenProps) {
         {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
         {p.seed?.card}
         {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
-        <div class="bd-start-box" ref={boxRef}>
+        <div class="bd-start-box" ref={boxRef} onPaste={sheet.onPaste}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
             <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text, p.seed?.offers)}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
         {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
+        {!noModel && ways}
         {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
-        {!noModel && !p.seed && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
+        {!noModel && !p.seed && <section ref={ideas} class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{!p.onUseReady ? "Or start from an idea" : p.appIdeas?.length ? "Or start with one of these" : "Or start with a ready-made app"}</h2>
             {seeAll}
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
-            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
+            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={() => setMoreIdeas(!moreIdeas)}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
           <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)}
             ideas={p.appIdeas} onIdea={(text, from) => choice.press(undefined, text, from)} />
@@ -319,6 +330,7 @@ export function StartScreen(p: StartScreenProps) {
         <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} onClose={() => setShelf(null)}
           {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
       )}
+      {sheet.over}
       {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
   );

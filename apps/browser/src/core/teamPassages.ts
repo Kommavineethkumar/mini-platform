@@ -48,17 +48,23 @@ export function teamPassageProblem(id: string, value: unknown): string | null | 
 export interface TeamPassageRow extends TeamPassage { id: string; mine: boolean; pending: boolean }
 export type TeamPassages = Readonly<Record<string, readonly TeamPassageRow[]>>;
 
+/** The row each page's entry is drawn as, by the entry's id: two people who added a page at once have an entry each and one row. */
+export function pageRows(entries: readonly CollabEntry<unknown>[], rows: readonly TeamRow[]): ReadonlyMap<string, string> {
+  const byAddress = new Map(rows.map((r) => [laterKey(r.url), r.id])), out = new Map<string, string>();
+  for (const e of entries) {
+    const row = e.id.startsWith("p:") && isObj(e.value) && typeof e.value.url === "string" ? byAddress.get(laterKey(e.value.url)) : undefined;
+    if (row) out.set(e.id, row);
+  }
+  return out;
+}
+
 /**
  * The passages on each page of the list, by the page's id, in the order they were marked. An entry counts only as what the Portal says
  * its writer wrote, as on the list itself. A page that two people added at once is one row there, so the passages on either are here
  * together; those on a page that is gone are left out.
  */
 export function teamPassageRows(entries: readonly CollabEntry<unknown>[], rows: readonly TeamRow[], me: string | undefined): TeamPassages {
-  const byAddress = new Map(rows.map((r) => [laterKey(r.url), r.id])), pageOf = new Map<string, string>();
-  for (const e of entries) {
-    const row = e.id.startsWith("p:") && isObj(e.value) && typeof e.value.url === "string" ? byAddress.get(laterKey(e.value.url)) : undefined;
-    if (row) pageOf.set(e.id, row);
-  }
+  const pageOf = pageRows(entries, rows);
   const out: Record<string, TeamPassageRow[]> = {};
   for (const e of entries) {
     const on = pageOfPassage(e.id), page = on && pageOf.get(on);

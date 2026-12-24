@@ -17,12 +17,14 @@ import { folderSetup } from "../state/workspaceFolder";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
+import { canDoSheet } from "../state/canDoStore";
 import { stepsSheet } from "../state/firstStepsStore";
 import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
 import { seeSheet } from "../state/whoCanSeeStore";
+import { guestsSheet } from "../state/guestsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
@@ -61,6 +63,7 @@ import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ContactPickMount } from "./ContactPick";
+import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
@@ -110,7 +113,9 @@ const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) =
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const GuestsDialog = lazyComponent(() => import("./GuestsDialog").then((m) => m.GuestsDialog));
 const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
+const CanDoDialog = lazyComponent(() => import("./CanDoDialog").then((m) => m.CanDoDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
@@ -192,6 +197,8 @@ export function Overlays() {
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {seeSheet.value && <WhoCanSeeDialog />}
+      {canDoSheet.value && <CanDoDialog />}
+      {guestsSheet.value && <GuestsDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
@@ -213,6 +220,7 @@ export function Overlays() {
       <MakeStackMount />
       <ProjectPickMount />
       <ContactPickMount />
+      <PlaceCopyMount />
       <AcrossPickMount />
       <ItemPickMount />
       <EnvironmentSheetMount />

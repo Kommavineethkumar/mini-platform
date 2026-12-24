@@ -3,7 +3,7 @@
 // all this is frame/Lasso.tsx. Every side effect goes through `LassoDeps`, so the run logic is tested without a shell.
 import { signal } from "@preact/signals";
 import type { InvokeRequest, InvokeResponse, LassoRunAction } from "@mini/types";
-import { parseSelectionWords, SELECTION_WORDS, type SelectionWords } from "@mini/sdk";
+import { parseSelectionWords, SELECTION_WORDS, type SelectionAddTo, type SelectionWords } from "@mini/sdk";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain } from "../api/client";
 import { callFrame, frameById } from "../frame/bridge";
@@ -68,6 +68,8 @@ export interface LassoSelection {
   place?: SeamPlace;
   /** The app can show where these words come from; the card then has a row for it (`askWhereFrom`). */
   whereFrom?: true;
+  /** The note these words can go into; the card then has a row for it (`addSelection`). */
+  addTo?: SelectionAddTo;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);

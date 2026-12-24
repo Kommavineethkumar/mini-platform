@@ -1,12 +1,12 @@
 // Focus fits between your meetings: the reading of today's events, and the one line about the next of them.
 import { mini } from "@mini/sdk";
-import { LinkButton } from "@mini/kit";
+import { LinkButton, useMakesRoom } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
-import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, onNow, onWords, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
 import { keptOf, NONE_KEPT, type Span } from "./teamFree";
 
 /** The events, and the time the team keeps free of meetings. */
@@ -74,9 +74,11 @@ export function useClash(start: number | undefined, end: number, but?: { title: 
   return clashOf(read.answer, !personalPlace(read.place), start, end, but);
 }
 
-/** Before a block, and after one: `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */
+/** Before a block, and after one: what is on now, else the next event. `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */
 export function NextEventLine(props: { events: DayEvent[]; minutes: number; soon: boolean; disabled: boolean; /** Left out, the line stands alone. */ onUntil?: (minutes: number) => void }) {
   const now = useMinute(props.events.length > 0);
+  const on = onNow(props.events, now);
+  if (on) return <div class="event-line"><p>{onWords(on, timeInLine)}</p></div>;
   const e = nextOf(props.events, now, AHEAD_MS);
   if (!e) return null;
   const { onUntil } = props;
@@ -90,12 +92,15 @@ export function NextEventLine(props: { events: DayEvent[]; minutes: number; soon
 /** While a block runs: the event it would run into, with the way to end before it, or that it now ends sooner. */
 export function RunningEventLine(props: { events: DayEvent[]; deadline: number | undefined; cut: boolean; disabled: boolean; onEndAt: (at: number) => void; onUndo: () => void }) {
   const now = useMinute(props.events.length > 0 && props.deadline !== undefined);
+  const hit = props.deadline === undefined || props.cut ? null : cutShort(props.events, props.deadline, now);
+  // Ended sooner, or put back by Undo: the other line takes this one's place, and what stands under it makes room.
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, props.cut ? "cut" : hit ? "hit" : "");
   if (props.deadline === undefined) return null;
-  if (props.cut) return <div class="event-line"><p>{cutWords(nextOf(props.events, props.deadline))} <LinkButton size="inline" disabled={props.disabled} label="Undo, and end the block when it would have" onClick={props.onUndo}>Undo</LinkButton></p></div>;
-  const hit = cutShort(props.events, props.deadline, now);
+  if (props.cut) return <div ref={box} class="event-line"><p>{cutWords(nextOf(props.events, props.deadline))} <LinkButton size="inline" disabled={props.disabled} label="Undo, and end the block when it would have" onClick={props.onUndo}>Undo</LinkButton></p></div>;
   if (!hit) return null;
   const { endAt } = hit;
-  return <div class="event-line">
+  return <div ref={box} class="event-line">
     <p id="next-event">{runningWords(hit.event, timeInLine)}</p>
     {endAt !== null && <button type="button" class="sec-btn" disabled={props.disabled} aria-describedby="next-event" title={`End this block 5 minutes before, ${inWords(endAt - now)}`} onClick={() => props.onEndAt(endAt)}>End at {timeOfDay(endAt)}</button>}
   </div>;
