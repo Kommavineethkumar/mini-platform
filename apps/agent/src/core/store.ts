@@ -10,6 +10,7 @@ import { dropPictures } from "./liveboard/pictures";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
+import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
@@ -494,7 +495,7 @@ export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined
   return (checkpoints ?? []).flatMap((c) => c.files.flatMap(snapshotRefs));
 }
 
-const MAX_INDEX = 500;
+export const MAX_INDEX = 500;
 type RecoveryChat = { id: string; runId: string };
 
 function recoveryChat(c: Pick<ConversationSummary, "id" | "lastRunId" | "lastStatus">): RecoveryChat | undefined {
@@ -1754,6 +1755,73 @@ export class AgentStore {
     // left behind otherwise (this failing) is harmless: the next list read finds its write landed and clears it.
     if (marker && indexed) await this.removeMarker(marker).catch(() => undefined);
     return next;
+  }
+
+  /**
+   * Save new chats (ids nothing has used before) with their list entries, many in one write: an import of hundreds would
+   * otherwise write the whole list again for each. All of `chats` or none. Refused as `list_full` when the list has no room,
+   * because the list keeps the newest and would drop others. The caller keeps `chats` within what one write may hold.
+   */
+  async addConversations(chats: readonly Conversation[]): Promise<void> {
+    const full = (n: number): void => { if (n + chats.length > MAX_INDEX) throw Object.assign(new Error("The chat list has no room for that many more chats."), { code: "list_full" }); };
+    if (!this.kv.compareExchangeMany) {
+      full((await this.listConversations()).length);
+      for (const c of chats) await this.saveConversation(c);
+      return;
+    }
+    const records = chats.map((c) => ({ key: K.conv(c.id), expected: undefined, value: { ...storableConversation(c), [WRITE_ID]: `${globalThis.crypto.randomUUID()}:0` } }));
+    for (let tries = 0; tries < 20; tries++) {
+      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = Array.isArray(list) ? list : [];
+      full(now.length);
+      const next = [...now, ...chats.map(convSummary)].sort((a, b) => b.updatedAt - a.updatedAt);
+      if (await this.kv.compareExchangeMany([{ key: K.convIndex, expected: list, value: next }, ...records])) return;
+    }
+    throw new Error("The chat list kept changing. Try again.");
+  }
+
+  /**
+   * Delete chats that nobody has touched since they were saved (`untouched`), many in one write. Only for a chat with no
+   * runs, so its record is all there is of it; one with an unsent message counts as touched. The rest are left and named in
+   * `stayed`. Undefined where storage cannot do it, and the caller deletes them one by one.
+   */
+  async removeUntouched(ids: readonly string[], untouched: (c: Conversation) => boolean, tell?: (done: number) => void): Promise<{ gone: string[]; stayed: string[] } | undefined> {
+    const { getMany, compareExchangeMany } = this.kv;
+    if (!getMany || !compareExchangeMany) return undefined;
+    const out = { gone: [] as string[], stayed: [] as string[] };
+    for (let at = 0; at < ids.length;) {
+      let took = 0;
+      for (let tries = 0; ; tries++) {
+        if (tries >= 20) throw new Error("The chat list kept changing. Try again.");
+        const some = ids.slice(at, at + 30), n = some.length;
+        const [list, ...rest] = await getMany.call(this.kv, [K.convIndex, ...some.map(K.conv), ...some.flatMap((id) => [K.draft(id), K.outbox(id), K.failedSend(id)])]);
+        const ops: { key: string; expected: unknown; value: unknown }[] = [], gone: string[] = [], stayed: string[] = [];
+        // One write takes 4 MB with what it expects to find: large chats go a few at a time.
+        let bytes = JSON.stringify(list ?? null).length * 6;
+        took = 0;
+        for (const [i, id] of some.entries()) {
+          const raw = rest[i], chat = bareRecord(raw), unsent = rest.slice(n + i * 3, n + i * 3 + 3).some((v) => (Array.isArray(v) ? v.length : !!v));
+          const size = raw ? JSON.stringify(raw).length * 3 : 0;
+          if (took && bytes + size > 3_500_000) break;
+          took++;
+          if (!chat) continue;
+          if (unsent || chat.lastRunId || !untouched(chat)) { stayed.push(id); continue; }
+          bytes += size;
+          gone.push(id);
+          ops.push({ key: K.conv(id), expected: raw, value: undefined }, { key: tombstoneKey(id), expected: undefined, value: { at: this.now() } });
+        }
+        if (gone.length) {
+          const left = new Set(gone), now = Array.isArray(list) ? (list as ConversationSummary[]) : [];
+          ops.push({ key: K.convIndex, expected: list, value: now.filter((c) => !left.has(c.id)) });
+          if (!(await compareExchangeMany.call(this.kv, ops))) continue;
+        }
+        out.gone.push(...gone);
+        out.stayed.push(...stayed);
+        break;
+      }
+      at += took;
+      tell?.(at);
+    }
+    return out;
   }
 
   /** `swapOrSet` on this store's storage. */
@@ -3163,15 +3231,17 @@ function holdsWord(text: string, word: string): boolean {
 }
 
 /** A chat's message text, whitespace collapsed: what the person typed and the text of the model's history (no tool traffic or reasoning). */
-export function conversationTexts(c: Pick<Conversation, "items" | "history">): string[] {
+export function conversationTexts(c: Pick<Conversation, "items" | "history" | "brought">): string[] {
   const out = new Set<string>();
   const add = (t: unknown) => {
     if (typeof t !== "string") return;
     const s = t.replace(/\s+/g, " ").trim();
     if (s) out.add(s);
   };
+  for (const t of c.brought?.turns ?? []) add(t.text);
   for (const it of c.items ?? []) if (it.kind === "user") add(it.text);
   for (const m of c.history ?? []) {
+    if (c.brought && isReference(m)) continue;
     if (typeof m.content === "string") add(m.content);
     else if (Array.isArray(m.content)) for (const b of m.content) if (b?.type === "text") add(b.text);
   }
