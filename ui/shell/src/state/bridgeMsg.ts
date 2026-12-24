@@ -7,6 +7,7 @@ import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
+import { ADD_ON_DATA_MAX } from "@mini/types/extensionPoints";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey, isLabKey, isRunName, type LabKey } from "@mini/types/shellKeys";
@@ -149,6 +150,9 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  // Add-ons in an app's own menu (frame/addOnsBridge.ts checks the point and the row against the manifests).
+  | { type: "addons.menu"; id: string; point: string }
+  | { type: "addons.run"; id: string; point: string; item: string; input: unknown }
   // Customs (labs), the crossing: the Agent asks to take the person's question to another Room (state/roomAsk.ts checks the
   // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
   // `fresh` (round fifty-nine): start a new chat in that Room with nothing at all, the hub's "Start fresh, no note".
@@ -558,6 +562,17 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
       const place = parseSeamPlace(d.place);
       return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(place ? { place } : {}) };
+    }
+    case "addons.menu": { // needs an id (the answer is `addons.menu.result {re}`)
+      const point = str(d.point, 64);
+      return id && point ? { type: "addons.menu", id, point } : null;
+    }
+    case "addons.run": { // needs an id (the answer is `addons.run.result {re}`); `input` is what the app hands the add-on
+      const point = str(d.point, 64), item = str(d.item, 300);
+      if (!id || !point || !item) return null;
+      let size = Infinity;
+      try { size = (JSON.stringify(d.input) ?? "").length; } catch { /* cyclic: drop */ }
+      return size > ADD_ON_DATA_MAX ? null : { type: "addons.run", id, point, item, input: d.input };
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;

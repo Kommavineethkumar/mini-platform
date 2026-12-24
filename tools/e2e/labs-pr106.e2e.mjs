@@ -377,7 +377,7 @@ try {
       await setLab("gravity", true);
       await sidebarLayout(/^Classic/);
       await tabsLens();
-      await sort.getByRole("radio", { name: "By weight" }).click(); await settle(3000);
+      await sort.getByRole("radio", { name: "Most used" }).click(); await settle(3000);
       assert.equal(await offer.count(), 0, "nothing has sunk yet, so nothing is offered");
       // Only the clock moves: the tabs are left alone for ten days, so the light ones sink into Later.
       await page.clock.setFixedTime(Date.now() + 10 * DAY);
@@ -385,7 +385,7 @@ try {
       await tabsLens();
       await offer.waitFor();
       assert.match(await offer.getAttribute("aria-label") ?? "", /^Sunk tabs related to /);
-      assert.match(await offer.locator(".th-rs-t").textContent() ?? "", /sank to Later and (is|are) related to/);
+      assert.match(await offer.locator(".th-rs-t").textContent() ?? "", /moved to Later and (is|are) related to/);
       assert.equal(await offer.getByRole("button", { name: /^Bring back/ }).count(), 1);
       assert.equal(await offer.getByRole("button", { name: /^Not now/ }).count(), 1);
       await snap(page, "labs-pr106-gravity-offer");

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
 import {
   GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
-  buildGlance, glanceAllows, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
+  atWork, buildGlance, glanceAllows, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
 } from "./glanceModel";
 import type { ApprovalCard } from "./trustModel";
 
@@ -43,6 +43,30 @@ describe("the glance model", () => {
     expect(m.requests.map((r) => r.id)).toEqual(["b", "a"]);
     expect(m.requests[0]).toMatchObject({ appId: "dev.mini.notes", appName: "Notes", summary: "Edit the note Q3 plan", risk: "low", inPlace: true });
     expect(m.counts).toEqual({ requests: 2, urgent: 0, activities: 0 });
+  });
+
+  it("says that something is at work to every audience, and never what", () => {
+    for (const audience of ["open", "locked", "presenting", "dnd"] as const) {
+      expect(buildGlance(input({ audience, busy: true })).busy).toBe(true);
+      expect("busy" in buildGlance(input({ audience, busy: false }))).toBe(false);
+    }
+  });
+
+  it("counts what is going as work, and not what is over, stands still or waits for the person", () => {
+    const none = { activities: [], work: [] };
+    const run = { key: "k", appId: "dev.mini.agent", appName: "Agent", title: "T", line: "L" };
+    const chat = (state: "working" | "waiting") => ({ at: 1, busy: true, turns: [{ id: "a", who: "mini" as const, text: "", state }] });
+    expect(atWork(none)).toBe(false);
+    expect(atWork({ ...none, activities: [act("dev.mini.notes/a")] })).toBe(true);
+    expect(atWork({ ...none, activities: [act("dev.mini.notes/a", { endedAt: 5 }), act("dev.mini.notes/b", { stale: true }), act("dev.mini.notes/c", { kind: "timer" })] })).toBe(false);
+    // The Agent's old-style entry is the only sign of a run another app or program started; an organisation's notice is no work.
+    expect(atWork({ ...none, activities: [act("dev.mini.agent/@island", { legacy: { state: "working" } })] })).toBe(true);
+    expect(atWork({ ...none, activities: [act("core/@island", { kind: "generic", legacy: { state: "admin" } })] })).toBe(false);
+    expect(atWork({ ...none, work: [run] })).toBe(true);
+    expect(atWork({ ...none, work: [{ ...run, waiting: true }] })).toBe(false);
+    expect(atWork({ ...none, chat: chat("working") })).toBe(true);
+    expect(atWork({ ...none, chat: chat("waiting") })).toBe(false);
+    expect(atWork({ ...none, chat: { at: 1, turns: [] } })).toBe(false);
   });
 
   it("caps every list", () => {

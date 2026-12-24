@@ -1,4 +1,5 @@
 import { boardCandidates, runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { readPeople, type Member } from "./whosin";
 export interface Client {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<void>;
@@ -58,6 +59,10 @@ export async function board(client: Client, c: Context, mine = false): Promise<{
     throw new Error("Portal returned an incomplete task board.");
   }
   return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
+}
+/** Who can add to a shared project: the people the portal sends with its board, asked for with the fewest tasks. */
+export async function projectPeople(client: Client, c: Context): Promise<Member[] | null> {
+  return personal(c) || !c.project ? null : readPeople(await client.request("GET", `${base(c)}/board?assignee=me`));
 }
 export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }
 const healthValues: Health[] = ["on_track", "at_risk", "off_track"];

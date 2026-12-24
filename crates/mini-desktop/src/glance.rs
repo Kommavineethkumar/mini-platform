@@ -1,7 +1,7 @@
 //! The glance relay's native half. The main shell publishes one redacted summary of what Mini is doing (the "glance
 //! model", ui/shell/src/state/glanceModel.ts); native keeps the latest one and hands it to the menu bar popover and
 //! the notch island. Native never reads the content for meaning: it checks the envelope, keeps the bytes, and reads
-//! three counts for the tray badge.
+//! three counts and whether something is at work, for the tray icon.
 
 use serde_json::Value;
 
@@ -28,6 +28,38 @@ pub enum TrayMark {
     Waiting,
     /// At least one waiting request is high risk.
     Urgent,
+}
+
+/// What Mini's face on the tray icon says. It is the face of the menu bar window (ui/shell MiniFace.tsx), still: a menu bar is no
+/// place for motion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TrayFace {
+    /// Two open eyes.
+    #[default]
+    Idle,
+    /// Three dots in place of the eyes: something is at work.
+    Working,
+    /// Eyes closed and the whole mark at half strength: the person paused background work.
+    Paused,
+}
+
+/// Everything the tray icon says: what Mini is doing (the face) and whether it needs the person (the mark in the corner).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TrayLook {
+    pub face: TrayFace,
+    pub mark: TrayMark,
+}
+
+/// The face: a pause is what the person chose, so it is said before anything at work. A locked Mini says neither that it is
+/// paused (the icon's menu does not either) nor what is at work, only that something is.
+pub fn tray_face(working: bool, paused: bool, locked: bool) -> TrayFace {
+    if paused && !locked {
+        TrayFace::Paused
+    } else if working {
+        TrayFace::Working
+    } else {
+        TrayFace::Idle
+    }
 }
 
 /// The mark for these counts and audience. Do Not Disturb (`dnd`) shows none; a locked Mini still shows one, because
@@ -91,6 +123,11 @@ impl GlanceCache {
         GlanceCounts { requests: read("requests"), urgent: read("urgent"), activities: read("activities") }
     }
 
+    /// Something is at work and has been for a moment (the shell steadies it). Not while Do Not Disturb: the icon stays quiet then.
+    pub fn working(&self) -> bool {
+        self.latest.as_ref().is_some_and(|m| m.get("busy") == Some(&Value::Bool(true)) && m.get("audience").and_then(Value::as_str) != Some("dnd"))
+    }
+
     /// The Dock badge for the latest model.
     pub fn badge(&self) -> Option<String> {
         dock_badge(self.counts(), self.latest.as_ref().and_then(|m| m.get("audience")).and_then(Value::as_str))
@@ -132,6 +169,29 @@ mod tests {
     fn no_mark_while_do_not_disturb() {
         assert_eq!(cache("dnd", 3, 2).mark(), TrayMark::None);
         assert_eq!(tray_mark(GlanceCounts { requests: 1, urgent: 0, activities: 0 }, None), TrayMark::Waiting);
+    }
+
+    #[test]
+    fn the_face_works_when_the_model_says_something_is_at_work() {
+        let busy = |audience: &str, busy: Value| {
+            let mut c = GlanceCache::default();
+            assert!(c.accept(json!({ "v": 1, "audience": audience, "busy": busy })));
+            c.working()
+        };
+        assert!(!GlanceCache::default().working(), "before the first model");
+        assert!(!cache("open", 2, 0).working(), "a request waiting is not work");
+        assert!(busy("open", json!(true)) && busy("locked", json!(true)) && busy("presenting", json!(true)));
+        assert!(!busy("dnd", json!(true)), "quiet while Do Not Disturb");
+        assert!(!busy("open", json!(false)) && !busy("open", json!("yes")) && !busy("open", json!(1)));
+    }
+
+    #[test]
+    fn a_pause_is_said_before_work_and_never_while_locked() {
+        assert_eq!(tray_face(false, false, false), TrayFace::Idle);
+        assert_eq!(tray_face(true, false, false), TrayFace::Working);
+        assert_eq!(tray_face(true, true, false), TrayFace::Paused);
+        assert_eq!(tray_face(false, true, true), TrayFace::Idle, "the menu of a locked Mini does not say it is paused either");
+        assert_eq!(tray_face(true, true, true), TrayFace::Working);
     }
 
     #[test]

@@ -64,8 +64,8 @@ describe("Make a stack, from a pulled thread", () => {
     draw();
     expect(stackBtn()).toBeNull();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
-    expect(must(stackBtn(), "stack button").textContent).toBe("Stack 3 tabs");
-    expect(must(stackBtn(), "stack button").getAttribute("aria-label")).toBe("Stack 3 tabs from this thread");
+    expect(must(stackBtn(), "group button").textContent).toBe("Group 3 tabs");
+    expect(must(stackBtn(), "group button").getAttribute("aria-label")).toBe("Group 3 tabs from this thread");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
   });
 
@@ -73,15 +73,15 @@ describe("Make a stack, from a pulled thread", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
     draw();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
-    act(() => must(stackBtn(), "stack button").click());
+    act(() => must(stackBtn(), "group button").click());
     await flush();
-    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([e.id, cmd]).toEqual(["t1", "action"]);
     expect(extra).toEqual({ action: KIN_STACK_ACTION, with: ["t2", "t3"] });
     // Ids only: no title or address goes to the Browser.
     expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|http/);
     expect(rooms.value).toEqual([]);
-    expect(politeText.value).toBe("Stacked 3 tabs from this thread. 1 related stays where it is.");
+    expect(politeText.value).toBe("Grouped 3 tabs from this thread. 1 related stays where it is.");
     expect(lastToast()).toMatchObject({ action: "Undo", icon: "layers" });
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
     act(() => must(lastToast().onAction, "undo action")());
@@ -89,16 +89,16 @@ describe("Make a stack, from a pulled thread", () => {
     const [ue, ucmd, uextra] = must(vi.mocked(sidebarCommand).mock.calls[1], "undo call");
     expect([ue.appId, ucmd]).toEqual([B, "action"]);
     expect(uextra).toEqual({ action: `${KIN_UNSTACK_ACTION}g_k`, expect: ["t1", "t2", "t3"] });
-    expect(politeText.value).toBe("The stack was taken apart. Its tabs are loose again.");
+    expect(politeText.value).toBe("The tabs are ungrouped.");
   });
 
   it("says so when the Browser made no stack, and offers nothing with the lab off or for tabs already grouped", async () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
     draw();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
-    act(() => must(stackBtn(), "stack button").click());
+    act(() => must(stackBtn(), "group button").click());
     await flush();
-    expect(politeText.value).toBe("No stack was made.");
+    expect(politeText.value).toBe("No group was made.");
     expect(toasts.value.some((t) => t.action === "Undo")).toBe(false);
 
     // Two of the three already in a group of the person's own: one tab left, so no stack is offered.
@@ -117,7 +117,7 @@ describe("Make a stack, from a pulled thread", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
     draw();
     press(must(rowOf("t2").querySelector(".sb-r"), "row button"), "k");
-    const btn = must(stackBtn(), "stack button");
+    const btn = must(stackBtn(), "group button");
     act(() => { btn.focus(); btn.click(); });
     await flush();
     await frame();
@@ -133,7 +133,7 @@ describe("Make a stack, from a pulled thread", () => {
     sidebarEntries.value = ROWS;
     vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
     draw();
-    const again = must(stackBtn(), "stack button");
+    const again = must(stackBtn(), "group button");
     act(() => { again.focus(); again.click(); });
     await flush();
     await frame();
@@ -152,7 +152,7 @@ describe("Stack from the palette", () => {
   it("is offered for the tab in front with the button's count, with no thread pulled, and kinTarget is unchanged", () => {
     expect(kinShown.value).toBeNull();
     expect(cmd().available()).toBe(true);
-    expect(cmd().title).toBe("Stack 3 tabs from this thread");
+    expect(cmd().title).toBe("Group 3 tabs from this thread");
     expect(cmd().icon).toBe("layers");
     expect(kinTarget()).toBe(keyOf({ appId: B, id: "t2" }));
     expect(must(kinStackTarget(), "plan").tabs.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
@@ -165,12 +165,12 @@ describe("Stack from the palette", () => {
     run();
     expect(paletteOpen.value).toBe(false);
     await flush();
-    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([e.id, c, extra]).toEqual(["t1", "action", { action: KIN_STACK_ACTION, with: ["t2", "t3"] }]);
     expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|Backpressure|http/);
     expect(rooms.value).toEqual([]);
     expect(kinShown.value).toBeNull();
-    expect(politeText.value).toBe("Stacked 3 tabs from this thread. 1 related stays where it is.");
+    expect(politeText.value).toBe("Grouped 3 tabs from this thread. 1 related stays where it is.");
     expect(lastToast()).toMatchObject({ action: "Undo", icon: "layers", ttl: 10_000 });
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
     act(() => must(lastToast().onAction, "undo action")());
@@ -183,7 +183,7 @@ describe("Stack from the palette", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
     run();
     await flush();
-    expect(politeText.value).toBe("No stack was made.");
+    expect(politeText.value).toBe("No group was made.");
     expect(toasts.value.some((t) => t.action === "Undo")).toBe(false);
   });
 
@@ -191,7 +191,7 @@ describe("Stack from the palette", () => {
     const off = () => {
       expect(kinStackTarget()).toBeNull();
       expect(cmd().available()).toBe(false);
-      expect(cmd().title).toBe("Stack tabs from this thread");
+      expect(cmd().title).toBe("Group tabs from this thread");
       run();
       expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
     };
