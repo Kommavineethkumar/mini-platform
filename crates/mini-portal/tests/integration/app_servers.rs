@@ -150,10 +150,16 @@ fn a_workspace_shares_one_server_and_nobody_else_reaches_it() {
     assert_eq!((&h["x-mini-user"], &h["x-mini-user-name"], &h["x-mini-role"], &h["x-mini-workspace"]), (&json!(ben_id), &json!("ben"), &json!("member"), &json!(t.w.eng)));
     assert!(h.get("authorization").is_none() && h.get("cookie").is_none(), "{h}");
 
-    // The server cannot read the Portal's database, nor another file of this computer.
-    for file in [t.dir.join("portal.db"), t.dir.join("app-servers/w"), "/root/.bashrc".into(), format!("/proc/{}/environ", std::process::id()).into()] {
-        let r = t.p.ok(t.ask(&ana, &format!("/read?{}", file.display())));
-        assert!(r.get("refused").is_some(), "{file:?}: {r}");
+    // The server cannot read the Portal's database or its environment, another app's data, or another file of this computer.
+    let other = t.dir.join("app-servers/w/ws_other/com.acme.pay/data/data.db");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    let elsewhere = tempfile::NamedTempFile::new().unwrap();
+    for f in [&other, &elsewhere.path().to_path_buf()] {
+        std::fs::write(f, "secret").unwrap();
+    }
+    for file in [t.dir.join("portal.db"), other, elsewhere.path().into(), format!("/proc/{}/environ", std::process::id()).into()] {
+        assert!(std::fs::read(&file).is_ok(), "{file:?} is there");
+        assert_eq!(t.p.ok(t.ask(&ana, &format!("/read?{}", file.display()))), json!({"refused": "PermissionError"}), "{file:?}");
     }
 
     // Someone taken out of the workspace is out at the next request.
