@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.75.0",
+    "version": "1.76.0",
     "sha256": "38faf96c05915bc5d602a8e16e508e87967b8d0e4772acbe193bb47cd3b07618",
     "size": 2480363,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18958,14 +18958,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.69.0",
-    "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
-    "size": 1457952,
+    "version": "1.71.0",
+    "sha256": "a051e69dc5986acf3b30ef4853d558c73ee611aaf802b66ba42f9e92318197ef",
+    "size": 1484066,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.69.0",
+      "version": "1.71.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22101,6 +22101,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": "object",
+                "description": "Give it when only one part of the page is watched"
+              },
               "ask": {
                 "type": "string",
                 "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
@@ -22138,6 +22142,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": "object",
+                "description": "Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page."
+              },
               "url": {
                 "type": "string",
                 "description": "The page's address, on the public web"
@@ -22247,6 +22255,13 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."
+              },
               "id": {
                 "type": "string",
                 "description": "The watch's id, from the list of watched pages"
@@ -26200,14 +26215,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.28.0",
+    "version": "0.29.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54880,14 +54895,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
