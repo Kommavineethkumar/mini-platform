@@ -23,7 +23,7 @@
 /* The Pictures grid takes the place of the file list. */
 .pv-grid { flex: 1; margin: 0; list-style: none; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); align-content: start; gap: var(--sp-1); padding: var(--sp-15); outline: 0; }
 .pv-grid > li { min-width: 0; }
-.pv-tile { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; min-width: 0; padding: var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); cursor: pointer; }
+.pv-tile { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; min-width: 0; padding: var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); cursor: pointer; }
 .pv-tile:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pv-tile[aria-current] { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
 .pv-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

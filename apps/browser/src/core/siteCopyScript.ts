@@ -87,7 +87,7 @@ export function copyPartsScript(parts: readonly Pick<CardPart, "find">[]): strin
     if (!(r.width > 0) || !(r.height > 0)) return null;
     for (var a = el; a && a.nodeType === 1 && !bg; a = a.parentElement) { var c = getComputedStyle(a).backgroundColor; if (solid(c)) bg = c; }
     var root = box(el, null, 0);
-    return root && { w: Math.min(r.width, ${COPY_LIMITS.side}), h: Math.min(r.height, ${COPY_LIMITS.side}), bg: bg || "rgb(255, 255, 255)", styles: styles, root: root };
+    return root && { w: Math.min(r.width, ${COPY_LIMITS.side}), h: Math.min(r.height, ${COPY_LIMITS.side}), bg: bg || "rgb(255, 255, 255)" /* style-ok: the browser's own page colour */, styles: styles, root: root };
   };
   return parts.map(function(p){ var el = find(p.find); if (!el || typed(el)) return null; try { return copy(el); } catch (e) { return null; } });
   } catch (e) { return null; }

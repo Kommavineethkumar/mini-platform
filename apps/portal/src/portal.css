@@ -533,7 +533,7 @@
 .net-tab-n { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .net-tools { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; min-width: 0; flex-wrap: wrap; }
 .net-search {
-  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); box-sizing: border-box; padding: 0 9px; border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md));
+  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); box-sizing: border-box; padding: 0 9px; border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */
   background: var(--raised); color: var(--muted); width: 210px; max-width: 100%;
 }
 .net-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

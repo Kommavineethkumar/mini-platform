@@ -5,6 +5,8 @@ import { previewText, type Names } from "@mini/sdk/conversations";
 import { dayAt, daysIn, lineKey, linesOf, type Line } from "./brief";
 
 export type KeptAs = "task" | "event";
+/** Where the form can send a line: the two above, or a bot. */
+export type KeepTo = KeptAs | "bot";
 export interface Keep { as: KeptAs; title: string; /** `YYYY-MM-DD`, or "" for a task with no day. */ day: string; /** `HH:mm`, for an event. */ time: string }
 /** A line on its way out, as the form first shows it. */
 export interface Draft { key: string; title: string; day: string; time: string }
