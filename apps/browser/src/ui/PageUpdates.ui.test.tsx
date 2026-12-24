@@ -19,6 +19,9 @@ const onOpen = vi.fn();
 const show = async () => { await act(async () => { render(h(PageUpdatesPage, { onOpen }), root); }); await act(async () => { await wait(); }); };
 const button = (label: string) => need([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label), label);
 const press = (label: string) => act(async () => { button(label).click(); await wait(); });
+/** A row's own menu, and one of its lines. */
+const lines = () => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")];
+const choose = async (page: string, line: string) => { await press(`More for ${page}`); await act(async () => { need(lines().find((x) => x.textContent === line), line).click(); await wait(); }); };
 const titles = () => [...root.querySelectorAll(".pu-row .ti")].map((x) => x.textContent);
 const type = (label: string, value: string) => act(async () => { const f = need(root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`), label); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); await wait(); });
 
@@ -53,13 +56,15 @@ describe("what is new", () => {
   });
   it("leads to each change of a page that changed more than once, and leaves the news as it is", async () => {
     await show();
-    expect([...root.querySelectorAll("button")].filter((b) => b.title === "See each change")).toHaveLength(1);
-    await press("See each change of Page b");
+    await press("More for Page a");
+    expect(lines().map((x) => x.textContent)).toEqual(["Tell me right away"]);
+    await press("More for Page a");
+    await choose("Page b", "Changes over time");
     expect(historyShown.value).toBe("b");
     expect(opened.tool).toEqual([WATCHED_URL]);
     expect(titles()).toEqual(["Page a", "Page b"]);
     opened.fails = true;
-    await press("See each change of Page b");
+    await choose("Page b", "Changes over time");
     expect(historyShown.value).toBeNull();
     opened.fails = false;
   });
@@ -92,12 +97,12 @@ describe("what is new", () => {
   it("marks a page to be told of right away, and only one that is still watched", async () => {
     list = [update("a"), update("b", { goesOn: false })];
     await show();
-    const bell = () => button("Tell me right away when Page a changes");
-    expect(bell().getAttribute("aria-pressed")).toBe("false");
-    await press("Tell me right away when Page a changes");
+    const bell = async () => { await press("More for Page a"); const on = need(lines()[0]).getAttribute("aria-current"); await press("More for Page a"); return on; };
+    expect(await bell()).toBeNull();
+    await choose("Page a", "Tell me right away");
     expect(calls).toContainEqual(["browser.watch.edit.v1", { id: "a", tell: "notice" }]);
-    expect(bell().getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector('[aria-label="Tell me right away when Page b changes"]')).toBeNull();
+    expect(await bell()).toBe("true");
+    expect(root.querySelector('[aria-label="More for Page b"]')).toBeNull();
   });
   it("says when it can not be read or saved", async () => {
     broken = "browser.watch.seen.v1";

@@ -233,6 +233,11 @@ export function App() {
     const r = await mini.intents.send({ intent: "open.url", data: { url } });
     if (!r.ok && r.error) throw new Error(r.error.message);
   });
+  const payItMyself = (b: BillOut) => attempt(async () => {
+    const r = await bills.call("bills.update.v1", { id: b.id, payMyself: true });
+    await reload();
+    say(`You pay it yourself: ${b.name}`, { sub: "It stays in sight until you press Paid.", undo: r.undo, of: b.id });
+  });
   const resume = (b: BillOut) => attempt(async () => {
     const r = await bills.call("bills.resume.v1", { id: b.id });
     await reload();
@@ -367,7 +372,7 @@ export function App() {
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
   useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
-  const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
+  const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMine={(b) => void payItMyself(b)} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
     watches={watches} change={list.priceChanges.find((c) => c.id === open.id)} onUse={(c) => void takePrice(c)} onStays={(c) => void priceStays(c)} onCancel={(id) => void cancel(id)} onChoose={(b, key) => void choosePrice(b, key)} onOpenPage={(url) => void openPage(url)} onUnlink={(b) => void unlinkPage(b)} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;

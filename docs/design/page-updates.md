@@ -20,7 +20,7 @@ the person hears of it. The rules are `apps/browser/src/core/updateSummary.ts` (
 
 | Choice | Default | Why |
 | --- | --- | --- |
-| A new watch | In the summary | What interrupts is the person's to pick. Marking is one press on the bell |
+| A new watch | In the summary | What interrupts is the person's to pick. Marking is in the row's "…" menu |
 | Summary | On, 9:00 | After quiet hours, at the start of most working days |
 | Quiet hours | On, 22:00 to 8:00 | A page that changes at night can wait until morning |
 | "Right away" pages close together | One notice in 10 minutes | Ten changes in one minute are two notices: the first at once, the rest together |
