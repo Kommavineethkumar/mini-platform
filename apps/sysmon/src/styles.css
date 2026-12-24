@@ -2,17 +2,16 @@
    for adjacent pairs in light and dark; three light slots sit under 3:1, so every chart also has a legend, a tooltip and a
    table view). Motion: only opacity and width, and none under Reduce Motion. */
 .sm {
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4;
+  --p1: #2a78d6; --p2: #eb6834; --p3: #1baf7a; --p4: #eda100; --p5: #e87ba4;
+  --s1: var(--p1); --s2: var(--p2); --s3: var(--p3); --s4: var(--p4); --s5: var(--p5);
   --series-rest: #8b8d99;
   --grid: var(--hair); --axis: var(--faint);
 }
-html.dark .sm { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --series-rest: #6a6c77; }
+html.dark .sm { --p1: #3987e5; --p2: #d95926; --p3: #199e70; --p4: #c98500; --p5: #d55181; --series-rest: #6a6c77; }
 
-/* More contrast: every line, bar and dot leans towards the ink, so the pale slots (yellow, pink, green) pass 3:1 on light too. Dark keeps its own set, which passes. */
-@media (prefers-contrast: more) {
-  .sm { --s1: color-mix(in srgb, #2a78d6 70%, var(--ink)); --s2: color-mix(in srgb, #eb6834 70%, var(--ink)); --s3: color-mix(in srgb, #1baf7a 70%, var(--ink)); --s4: color-mix(in srgb, #eda100 60%, var(--ink)); --s5: color-mix(in srgb, #e87ba4 70%, var(--ink)); --grid: var(--hair2); --axis: var(--muted); }
-}
-:root[data-contrast="more"]:not(.dark) .sm { --s1: color-mix(in srgb, #2a78d6 70%, var(--ink)); --s2: color-mix(in srgb, #eb6834 70%, var(--ink)); --s3: color-mix(in srgb, #1baf7a 70%, var(--ink)); --s4: color-mix(in srgb, #eda100 60%, var(--ink)); --s5: color-mix(in srgb, #e87ba4 70%, var(--ink)); --grid: var(--hair2); --axis: var(--muted); }
+/* More contrast: every line, bar and dot leans towards the ink, so the pale slots (yellow, pink, green) pass 3:1 on light too. */
+@media (prefers-contrast: more) { .sm { --s1: color-mix(in srgb, var(--p1) 70%, var(--ink)); --s2: color-mix(in srgb, var(--p2) 70%, var(--ink)); --s3: color-mix(in srgb, var(--p3) 70%, var(--ink)); --s4: color-mix(in srgb, var(--p4) 60%, var(--ink)); --s5: color-mix(in srgb, var(--p5) 70%, var(--ink)); --grid: var(--hair2); --axis: var(--muted); } }
+:root[data-contrast="more"] .sm { --s1: color-mix(in srgb, var(--p1) 70%, var(--ink)); --s2: color-mix(in srgb, var(--p2) 70%, var(--ink)); --s3: color-mix(in srgb, var(--p3) 70%, var(--ink)); --s4: color-mix(in srgb, var(--p4) 60%, var(--ink)); --s5: color-mix(in srgb, var(--p5) 70%, var(--ink)); --grid: var(--hair2); --axis: var(--muted); }
 
 body:not(.compact-view) { background: var(--ground); }
 .sm { color: var(--ink); background: var(--ground); font-family: var(--font); font-size: var(--fs-body); }
