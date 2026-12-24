@@ -1,5 +1,6 @@
 // A recipe whose step runs another recipe, as one thing for the person (src/innerRuns.ts): the question of the inner one stops
 // both and one answer goes on with both, an undo covers both and does nothing twice, and nothing says Done over a failure.
+import { recipeNoteText } from "@mini/sdk/runs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type RunOutput, type RunRecord, KEY, validateRecipe } from "../src/core";
 import { innerRunsOf, innerToDrop } from "../src/innerRuns";
@@ -30,11 +31,12 @@ const mark = (path: string, o: object = {}) => ({ action: "files.bookmark.add.v1
 const asks = (question: string, o: object = {}) => ({ action: "recipes.question.v1", input: { question, kind: "words", ...o } });
 const rec = (id: string, steps: object[], o: object = {}) => validateRecipe({ id, title: id.toUpperCase(), prompt: "", mode: "full", actions: ["notes.*", "files.*", "recipes.*", "teamboard.*"], inputs: [], steps, ...o });
 
+type Given = { path?: string };
 /** A host where a step that runs a recipe reaches this same worker, as it does in Mini. */
-function world(recipes: object[], o: Partial<FakeOpts> & { fails?: (action: string, input: any) => void } = {}) {
+function world(recipes: object[], o: Partial<FakeOpts> & { fails?: (action: string, input: Given) => void } = {}) {
   const did: string[] = [];
   const f = fakeCtx({ cas: true, actor: VIEW, actions: ACTIONS as never, ...o, invoke: async (action, input) => {
-    if (action.startsWith("recipes.")) return (worker as any)[action](input, f.ctx);
+    if (action.startsWith("recipes.")) return (worker as unknown as Record<string, (input: unknown, ctx: unknown) => unknown>)[action]?.(input, f.ctx);
     o.fails?.(action, input);
     did.push(`${action.split(".").slice(1, -1).join(".")} ${input.path ?? input.text ?? input.title ?? input.id ?? ""}`.trim());
     if (action === "files.bookmark.add.v1") return { bookmarks: [], undo: { action: "files.bookmark.remove.v1", input: { path: input.path }, title: `Remove the bookmark on “${input.path}”` } };
@@ -123,11 +125,11 @@ describe("a question inside", () => {
     await expect(w.answer(late, { text: "b" })).rejects.toThrow(NOT_WAITING);
     expect(w.recent().map((r) => r.summary.split(".")[0])).toEqual(Array(2).fill("Nobody answered within a day, so it stopped at the question"));
     const out = await w.run("outer");
-    w.store.set(KEY.recipe + "inner", rec("inner", [mark("z")]));
+    w.store.set(`${KEY.recipe}inner`, rec("inner", [mark("z")]));
     await expect(w.answer(out, { text: "b" })).rejects.toThrow("“INNER” changed since the run stopped to ask");
     expect(w.waiting()).toEqual([]);
     expect(w.recent().filter((r) => r.status === "waiting")).toEqual([]);
-    w.store.set(KEY.recipe + "inner", INNER);
+    w.store.set(`${KEY.recipe}inner`, INNER);
     const lost = await w.run("outer");
     w.store.delete(KEY.waitingRun + w.of("inner").id);
     await expect(w.answer(lost, { text: "b" })).rejects.toThrow(NOT_WAITING);
@@ -159,6 +161,10 @@ describe("a question inside", () => {
     const out = await w.run("each");
     expect(out).toMatchObject({ status: "partial", steps: [{}, { status: "error", error: "It can’t run for a list: it runs “INNER”, where “Which folder?” waits for your answer, at every run. Run it for one thing at a time." }] });
     expect(w.did).toEqual([]);
+    const text = recipeNoteText(rec("n", [mark("a"), runs("inner")]));
+    const note = await worker["recipes.note.run.v1"]({ noteId: "n_1", text } as never, w.ctx);
+    expect(note.steps[1]).toMatchObject({ status: "error", error: "It runs “INNER”, where “Which folder?” waits for your answer, at every run, and a recipe note can’t stop to ask yet." });
+    expect(w.waiting()).toEqual([]);
   });
 });
 
@@ -249,7 +255,7 @@ describe("undo", () => {
     for (let i = 0; i < 25; i++) { later(1000); await w.run("other"); }
     expect(w.recent().filter((r) => r.recipeId === "one").length).toBeLessThan(2);
     w.did.length = 0;
-    expect((await w.undo((w.store.get(KEY.listRuns + "outer") as RunRecord[])[0] as RunRecord)).undone).toEqual([1]);
+    expect((await w.undo((w.store.get(`${KEY.listRuns}outer`) as RunRecord[])[0] as RunRecord)).undone).toEqual([1]);
     expect(w.did).toEqual(Array(3).fill("bookmark.remove a"));
     expect([...w.store.keys()].filter((k) => k.startsWith(KEY.innerRun))).toHaveLength(3);
     later(31 * 86_400_000);
