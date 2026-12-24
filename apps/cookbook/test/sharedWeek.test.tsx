@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { cookKey, dinnerKey, dishKey, eatKey, shoppedKey } from "../src/dinners";
 import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null, settings: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,14 +22,14 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: (c: string, op: string, args: unknown) => h.host.ctx.cap(c, op, args), get settings() { return h.settings; }, updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; }, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
 
-let root: HTMLElement, restore: () => void;
+let root: HTMLElement, mini: ReturnType<typeof fakeSchedule>, restore: () => void;
 const settle = async (): Promise<void> => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); }); };
 const run = <T = unknown>(action: string, input: unknown): Promise<T> => h.host.run<T>(worker, action, input);
 const nameOf = (e: Element): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -53,8 +54,9 @@ const key = async (k: string, more = {}): Promise<void> => { await act(async () 
 async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); await press("This week"); if (side === "Shared") await press("Flat 4"); }
 
 beforeEach(() => {
-  h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear();
+  mini = fakeSchedule(); h.settings = {};
+  h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: mini.caps }); restore = h.host.clock.install();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.did.mockClear();
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -64,7 +66,7 @@ describe("whose week", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("cookbook.week.plan.v1", { text: "Leftovers" });
     await open("Yours");
-    expect(has("Flat 4")).toBe(false); expect(has("More")).toBe(false); expect(has("I’ll cook Leftovers")).toBe(false);
+    expect(has("Flat 4")).toBe(false); expect(has("I’ll cook Leftovers")).toBe(false);
     expect(team.state.opened).toEqual([]);
   });
   it("plans one of your dishes on the shared week, says what the others see, and takes it back", async () => {
@@ -221,6 +223,21 @@ describe("changing the shared week", () => {
     await press("Undo");
     expect(meals()).toEqual(["Thursday: Dal, for 6, Asha cooks"]);
   });
+  it("tells teammates what was done to the shared week, never to which dinner", async () => {
+    await dinner("a1", "Dal", { serves: 4 }, dal);
+    await open();
+    const said = () => h.did.mock.calls.map(([w]) => w);
+    await press("I’ll cook Dal");
+    await press("More for Dal"); await press("Change servings"); await write("For how many", "6"); await press("Save");
+    await put(cookKey("a1", "asha"), { name: "Asha" });
+    await press("More for Dal"); await press("Take off the plan"); await press("Undo");
+    expect(said()).toEqual(["will cook a dinner", "changed how many a dinner is for", "took a dinner off"]);
+    await press("Add this week to shopping"); await press("Add 1 dish");
+    expect(said().at(-1)).toBe("put what 1 dinner needs on the shopping list");
+    await press("More for Dal"); await press("Let someone else cook");
+    expect(said().at(-1)).toBe("will not cook a dinner after all");
+    expect(said().join(" ")).not.toMatch(/dal/i);
+  });
   it("leaves alone what someone changed since when a change is taken back", async () => {
     await dinner("a1", "Dal", { serves: 4 }, dal);
     await open();
@@ -339,5 +356,36 @@ describe("when the week cannot be changed or reached", () => {
     team.state.unreachable = true;
     await open();
     expect(text()).toContain("Mini cannot reach your team just now");
+  });
+});
+
+describe("the morning reminder", () => {
+  const dialog = (): HTMLElement | null => document.querySelector("[role=dialog]"), toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>("[role=switch]")?.click(); });
+  const ask = async (): Promise<void> => { await press("More"); await press("Remind me in the morning"); };
+  it("is off until it is turned on, says what it tells, and shows in both weeks that it is on", async () => {
+    await open();
+    expect(mini.entries.size).toBe(0);
+    await ask();
+    expect(dialog()?.textContent).toContain("when you cook a shared dinner, and when nobody cooks it yet");
+    await toggle(); await write("Time", "07:30"); await press("Save");
+    expect(dialog()).toBeNull(); expect(text()).toMatch(/Reminder on, at 0?7:30/);
+    expect(h.settings).toEqual({ remind: true, remindAt: "07:30" }); expect(mini.entries.get("morning")).toMatchObject({ action: "cookbook.remind.v1", spec: { at: "07:30" } });
+    await press("Yours"); await press("More");
+    expect(find("Remind me in the morning").getAttribute("aria-current")).toBe("true");
+    await press("Remind me in the morning"); await toggle(); await press("Save");
+    expect(mini.entries.size).toBe(0); expect(text()).toContain("Reminder off.");
+  });
+  it("stays off, and says why, when Mini does not allow it", async () => {
+    h.host.revoke("schedule");
+    await open(); await ask(); await toggle(); await press("Save");
+    expect(dialog()?.textContent).toContain("has not been allowed to use schedule"); expect(h.settings).toEqual({});
+  });
+  it("does not speak of a team in a personal workspace, and follows a change made in Settings", async () => {
+    team.say({ ...team.scope(), kind: "personal" }); h.settings = { remind: true, remindAt: "09:00" };
+    await open("Yours");
+    expect(mini.entries.size).toBe(1);
+    await ask(); expect(dialog()?.textContent).not.toContain("shared"); await press("Cancel");
+    await act(async () => { for (const fn of h.listeners.get("settings") ?? []) fn({ remind: false }); }); await settle();
+    expect(mini.entries.size).toBe(0);
   });
 });

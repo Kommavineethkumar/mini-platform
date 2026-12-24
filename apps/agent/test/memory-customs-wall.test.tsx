@@ -286,7 +286,7 @@ describe("the Customs chip", () => {
     const c = { state: { runs: { run_1: { id: "run_1", steps: [step] } }, customs: {} }, bringAcross, openBring };
     await act(() => render(<StepRow step={step} c={c as never} />, root));
     const chip = root.querySelector(".step-customs")!;
-    expect(chip.textContent).toContain("Customs");
+    expect(chip.textContent).toContain("Other room");
     expect(chip.textContent).toContain("Kept in Client Birch. The agent did not see it.");
     const btn = [...chip.querySelectorAll("button")].find((b) => b.textContent === "Bring it into this room")!;
     await act(() => btn.click());

@@ -9,6 +9,7 @@ import { addIncoming, cardIncoming, dropIncoming } from "../siteCardFile";
 import { copyPage, mayHaveCard, readPage, siteCards } from "../siteCards";
 import { tabs } from "../state";
 import { useOcclusion } from "../tabActions";
+import { useFocusBack } from "./focusFell";
 import "./SiteCardDialog.css";
 
 export function SiteCardFileDialog({ front }: { front: string | undefined }) {
@@ -19,6 +20,7 @@ export function SiteCardFileDialog({ front }: { front: string | undefined }) {
 function Review({ card, front }: { card: SiteCard; front: string | undefined }) {
   useOcclusion(true, "site-card-file");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const [seen, setSeen] = useState<CardAnswer | null | "unread">(null);
   const tab = tabs.value.tabs.find((t) => t.id === front);

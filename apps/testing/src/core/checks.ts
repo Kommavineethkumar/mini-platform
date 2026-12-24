@@ -2,6 +2,7 @@
 import { type Json, getAt, parseJson, plainOf, rawAt, sayPlace } from "./json";
 import { secretPlace } from "./secrets";
 import { type Answer, type Check, type CheckOp, type Path, type ValueKind, newId } from "./types";
+import { type Lookup, fill, namesIn } from "./values";
 
 export interface CheckResult { id: string; ok: boolean; expected: string; got: string; at?: string; lost?: boolean }
 
@@ -133,7 +134,7 @@ export function evaluate(c: Check, s: Subject): CheckResult {
   if (c.kind === "number") return out(typeof v === "number" && sameNumber(raw ?? "", c.value), expectation(c), got);
   if (c.kind === "text") return out(v === c.value, expectation(c), got);
   if (c.kind === "json") { const w = parseJson(c.value); return out(!!w && settled(w.value) === settled(v), Array.isArray(w?.value) && !w.value.length ? "an empty list" : expectation(c), got); }
-  return out(raw === c.value.trim(), expectation(c), got);
+  return out(raw === c.value.trim() || (c.kind === undefined && (v === c.value || (typeof v === "number" && sameNumber(raw ?? "", c.value)))), expectation(c), got);
 }
 function expectation(c: Check): string {
   if (c.op === "exists") return "it to be there";
@@ -145,3 +146,12 @@ function expectation(c: Check): string {
 }
 /** "Expected 200, got 500". */
 export const gotLine = (r: Pick<CheckResult, "expected" | "got">): string => `expected ${r.expected}, got ${r.got}`;
+
+/** A check that compares with a value (`{{expected}}`), with that value in place, or the names that have none. */
+export function fillCheck(c: Check, look: Lookup): { check: Check; missing: string[] } {
+  if (!namesIn(c.value).length) return { check: c, missing: [] };
+  const missing: string[] = [], value = fill(c.value, look, missing).trim();
+  // A cell in a table is only text: "is {{total}}" holds for the number 12 as for the text "12", so the check loses its kind.
+  const { kind, ...rest } = c;
+  return { check: c.on === "body" && c.op === "is" && kind !== "json" ? { ...rest, value } : { ...c, value }, missing };
+}
