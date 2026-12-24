@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Keep one together with people in your workspace, and cheer them on.",
   "audience": "person",
@@ -11,7 +11,11 @@
   "kind": "app",
   "entry": {"ui": "ui/index.html", "worker": "worker.js"},
   "views": [{"id": "main", "title": "Habits", "slots": ["pane", "full-page", "sidebar-panel", "dock"], "default": "pane"}],
-  "capabilities": [{"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"}],
+  "capabilities": [
+    {"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"},
+    {"id": "schedule", "reason": "Tell you in the evening when a habit is still left"},
+    {"id": "notify", "reason": "Show the evening reminder"}
+  ],
   "actions": [
     {
       "id": "habits.today.v1",
@@ -948,6 +952,16 @@
       "handler": "worker"
     },
     {
+      "id": "habits.remind.v1",
+      "title": "Send the evening reminder",
+      "description": "Scheduled once a day while the person has the evening reminder on: tells them how many habits are left today, at most once a day. Only Habits itself can run it.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"sent": {"type": "boolean"}}, "required": ["sent"]},
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Tells you how many habits are left today"}
+    },
+    {
       "id": "habits.widget.today.v1",
       "title": "Habits today, for the widget",
       "description": "The today widget's data. To read today's habits, use habits.today.v1.",
@@ -1002,18 +1016,22 @@
       "privacy": "private",
       "detail": {"view": "main"},
       "preview": {
-        "kind": "list",
+        "kind": "progress",
         "title": "Habits today",
-        "subtitle": "habits, 2 done",
+        "progress": {"value": 2, "max": 4, "label": "2 left today"},
         "glance": {"text": "2 of 4", "icon": "check"},
         "items": [
-          {"title": "Drink water", "subtitle": "5 of 8 glasses"},
-          {"title": "Practise the piano", "subtitle": "1 of 3 this week"},
-          {"title": "Walk", "badge": "Done", "tint": "ok"},
+          {"title": "Practise the piano", "subtitle": "12 times in a row", "action": {"id": "habits.tick.v1", "label": "Tick", "icon": "check", "input": {"id": "piano", "done": true}, "done": "Marked done", "undo": {"id": "habits.tick.v1", "input": {"id": "piano", "done": false}}}},
+          {"title": "Drink water", "subtitle": "5 of 8 glasses", "action": {"id": "habits.tick.v1", "label": "Add 1", "input": {"id": "water", "add": 1}, "done": "One added", "undo": {"id": "habits.tick.v1", "input": {"id": "water", "add": -1}}}},
+          {"title": "Walk", "subtitle": "5 days in a row", "badge": "Done", "tint": "ok"},
           {"title": "Read", "badge": "Done", "tint": "ok"}
         ]
       }
     }
+  ],
+  "settings": [
+    {"key": "remind", "type": "boolean", "title": "Remind me in the evening", "description": "Says how many habits are left today, and nothing when all are done or skipped. Only while Mini is open.", "default": false},
+    {"key": "remindAt", "type": "string", "title": "Time of the reminder", "description": "On a 24-hour clock, like 20:00.", "default": "20:00"}
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

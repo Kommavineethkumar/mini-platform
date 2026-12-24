@@ -41,9 +41,10 @@ export type Mode =
   /**
    * `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre
    * (`Turned`). `keep` (Shift held) keeps the shape's proportions: `rect` is then `free`, the box as dragged, made to
-   * match `start`'s. `at` is where the pointer is.
+   * match `start`'s. `middle` (Alt held) resizes both ways from the shape's middle, which stays where it is. `at` is where the
+   * pointer is.
    */
-  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; at?: Pt }
+  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; middle?: boolean; at?: Pt }
   /**
    * Turning one shape about its `centre` by a corner (Turn, Labs, turn.ts). `start`, `rot` and `written` are its angle on
    * the canvas: before, now, and as last written. `step` (Shift held) turns it in 15 degree steps; `settled` says the angle
@@ -175,6 +176,15 @@ export function resizeTurned(r: Rect, rot: number, h: Handle, dx: number, dy: nu
   return { x: r.x + r.w / 2 + c * ox - n * oy - across.len / 2, y: r.y + r.h / 2 + n * ox + c * oy - down.len / 2, w: across.len, h: down.len };
 }
 
+/** `resizeTurned` with the middle of the box held: the side or corner across from the handle goes as far the other way. */
+export function resizeMiddle(r: Rect, rot: number, h: Handle, dx: number, dy: number): Rect {
+  const c = Math.cos(rot), n = Math.sin(rot), ox = c * dx + n * dy, oy = c * dy - n * dx;
+  const side = (size: number, by: number, near: boolean, far: boolean) => (near || far ? Math.max(1, Math.round(Math.abs(size + (near ? -2 : 2) * by))) : size);
+  return around(r, side(r.w, ox, h.includes("w"), h.includes("e")), side(r.h, oy, h.includes("n"), h.includes("s")));
+}
+/** A `w` by `h` box about the middle of `r`. */
+const around = (r: Rect, w: number, h: number): Rect => ({ x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h });
+
 /** One side of a kept-proportion box: where it starts, given the side the handle does not hold. */
 function keptSide(start: number, size: number, was: { from: number; len: number }, len: number, near: boolean, far: boolean): number {
   // A side the handle does not pull on grows about its middle.
@@ -188,14 +198,16 @@ function keptSide(start: number, size: number, was: { from: number; len: number 
 /**
  * `rect`, a box dragged out of `start` by `h` (as `resizeTurned` gives it, turned by `rot` about its centre), made to
  * keep `start`'s proportions: a corner follows whichever way the pointer went further, a side takes the other side
- * along about its middle. The side or corner across from the handle stays where it is on the canvas.
+ * along about its middle. The side or corner across from the handle stays where it is on the canvas, or, with `middle`
+ * (`resizeMiddle`), the shape's middle does.
  */
-export function keepAspect(start: Rect, rot: number, h: Handle, rect: Rect): Rect {
+export function keepAspect(start: Rect, rot: number, h: Handle, rect: Rect, middle = false): Rect {
   if (!(start.w > 0 && start.h > 0)) return rect;
   const ratio = start.w / start.h, sides = h.length === 2;
   let w = rect.w, ht = rect.h;
   if (sides ? rect.w / start.w >= rect.h / start.h : h === "e" || h === "w") ht = w / ratio; else w = ht * ratio;
-  if (rot) { w = Math.max(1, Math.round(w)); ht = Math.max(1, Math.round(ht)); }
+  if (rot || middle) { w = Math.max(1, Math.round(w)); ht = Math.max(1, Math.round(ht)); }
+  if (middle) return around(start, w, ht);
   const c = Math.cos(rot), n = Math.sin(rot), sx = start.x + start.w / 2, sy = start.y + start.h / 2;
   // In the shape's own frame, from its centre as it started.
   const dx = rect.x + rect.w / 2 - sx, dy = rect.y + rect.h / 2 - sy, ox = c * dx + n * dy, oy = c * dy - n * dx;
@@ -388,8 +400,9 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "move") {
         const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
         const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY) ?? { dx: rawX, dy: rawY };
-        const free = resizeTurned(mode.start, mode.rot, mode.handle, by.dx, by.dy), keep = e.shift ?? !!mode.keep;
-        const rect = keep ? keepAspect(mode.start, mode.rot, mode.handle, free) : free, next = { ...mode, rect, free, keep, at: e.at };
+        const keep = e.shift ?? !!mode.keep, middle = e.alt ?? !!mode.middle;
+        const free = (middle ? resizeMiddle : resizeTurned)(mode.start, mode.rot, mode.handle, by.dx, by.dy);
+        const rect = keep ? keepAspect(mode.start, mode.rot, mode.handle, free, middle) : free, next = { ...mode, rect, free, keep, middle, at: e.at };
         if (c.now - mode.writtenAt >= WRITE_EVERY_MS && !same(rect, mode.written)) {
           return { mode: { ...next, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
         }

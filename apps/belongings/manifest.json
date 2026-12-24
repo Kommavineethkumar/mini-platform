@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it.",
+  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share, who has it and who booked it.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -2346,6 +2346,150 @@
       }
     },
     {
+      "id": "belongings.kept.list.v1",
+      "title": "List belongings for Notes",
+      "description": "For Notes' shelf: the person's things as rows that open in Belongings. Answers only Notes acting for the person, and never a serial number or a price. To find a thing, use “Search belongings” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "private": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "view"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title",
+                "open"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.remind.v1",
+      "title": "Morning reminder",
+      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends or something due back. Nobody else can call it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "description": "What was said."
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is due today, if anything is"
+      }
+    },
+    {
       "id": "belongings.widget.coming.v1",
       "title": "Coming up widget",
       "description": "What the “Coming up” widget shows.",
@@ -2488,7 +2632,24 @@
           {
             "title": "Cordless drill",
             "subtitle": "Lent to Ana since 3 Nov",
-            "icon": "users"
+            "icon": "users",
+            "action": {
+              "id": "belongings.returned.v1",
+              "label": "It's back",
+              "icon": "check",
+              "input": {
+                "id": "drill"
+              },
+              "done": "Marked as back",
+              "undo": {
+                "id": "belongings.lend.v1",
+                "input": {
+                  "id": "drill",
+                  "to": "Ana",
+                  "since": "2026-11-03"
+                }
+              }
+            }
           }
         ]
       }
@@ -2498,6 +2659,39 @@
     {
       "id": "storage.kv",
       "reason": "Keep what you write down about your things, and their photos, on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when something is due"
+    },
+    {
+      "id": "notify",
+      "reason": "Show that reminder"
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "One short notice on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. Only while Mini is open. After a change here, open Belongings once.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "Hours and minutes, like 09:00.",
+      "default": "09:00"
     }
   ],
   "roles": [
