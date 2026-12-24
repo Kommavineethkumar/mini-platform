@@ -714,7 +714,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-tile .tx { align-self: stretch; }
 .start-import { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 .start-import .btn { color: var(--muted); }
-@media (min-width: 560px) { .start-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .start-tile.qtile { flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3); }
+@media (min-width: 560px) { .start-tiles { grid-template-columns: repeat(auto-fill, minmax(max(calc(120px * var(--text-scale)), 22%), 1fr)); } .start-tile.qtile { flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3); }
   .start-tile.starter { padding: 0; }
   /* A tall tile has room for two lines of a page's name; its site stays on the tile's last line, level with its neighbours'. */
   .start-tile .tx { flex: 1; }

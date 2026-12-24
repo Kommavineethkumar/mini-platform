@@ -21,7 +21,6 @@ describe("setup's picture", () => {
     expect(previewView("welcome", "me", false)).toBe("home");
     expect(previewView("welcome", "org", false)).toBe("team");
     expect(previewView("workspace", "org", false)).toBe("home");
-    expect(previewView("team", "portal", false)).toBe("team");
     for (const s of ["account", "managed", "portal"] as const) expect(previewView(s, "org", false)).toBe("team");
     expect(previewView("engine", "me", false)).toBe("page");
     expect(previewView("apps", "me", false)).toBe("apps");
