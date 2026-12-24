@@ -1,0 +1,124 @@
+// What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
+import { describe, expect, it } from "vitest";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { choices, dayChoices, draftOf, ideas, newDraft, newStep, placeOf, ruleOf, sameDraft } from "./ruleDraft";
+
+const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
+const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
+const rule = (r: Partial<RuleWords> = {}): RuleWords => ({ when: { on: "done" }, does: [{ do: "shelf" }], ...r });
+const place = { columns: [{ id: "todo", name: "To do" }, REVIEW, { id: "done", name: "Done" }], done: "done", people: [PRIYA, BEN] };
+
+describe("in words", () => {
+  it("says what starts a rule and each thing it does", () => {
+    expect(ruleWords(rule())).toBe("When a task is finished, put it on the team shelf");
+    expect(ruleWords({ when: { on: "moved", column: REVIEW }, does: [{ do: "say", text: "Please look", to: PRIYA }, { do: "give", to: PRIYA }] })).toBe("When a task is moved to Review, write “Please look” on it and tell Priya and give it to Priya");
+    expect(ruleWords({ when: { on: "given", to: BEN }, does: [{ do: "task", title: "Say hello", to: "who", days: 1 }, { do: "move", column: REVIEW }, { do: "shelf" }] })).toBe("When a task is given to Ben, add a task “Say hello” for whoever did it, due the next day, move it to Review, and put it on the team shelf");
+    expect(ruleWords({ when: { on: "added" }, does: [{ do: "task", title: "Tell the client", to: "none", days: 14 }] })).toBe("When a task is added, add a task “Tell the client”, due 2 weeks later");
+  });
+  it("names the task a rule adds after the one it is about, cut at its end", () => {
+    expect(madeTitle("Check it", "Launch page", 200)).toBe("Check it: Launch page");
+    expect(madeTitle("Check it", "Launch page", 14)).toBe("Check it: Lau…");
+  });
+});
+
+describe("what is kept", () => {
+  it("reads a rule back as it was written, and refuses one with a part missing", () => {
+    const r = { when: { on: "moved" as const, column: REVIEW }, does: [{ do: "task" as const, title: "Check it", to: PRIYA, days: 0 }] };
+    expect(parseRule(entry(ruleId("abc"), ruleValue({ ...r, on: true, by: BEN, pos: 2 })))).toMatchObject({ ...r, id: "abc", on: true, by: BEN, changedBy: "u_ben", pos: 2, at: 1000 });
+    for (const bad of [{ when: { on: "moved" }, does: r.does }, { when: r.when, does: [] }, { when: r.when, does: [{ do: "give" }] }, { when: r.when, does: [{ do: "say", text: "  " }] }, { when: r.when, does: [{ do: "task", title: "x", to: "none", days: 900 }, { do: "burn" }] }, { when: r.when, does: Array(4).fill({ do: "shelf" }) }, { when: { on: "given", to: { id: "" } }, does: r.does }]) expect(cleanRule(bad)).toBeNull();
+  });
+  it("shows a rule it does not know whole, and marks it so that it does not run", () => {
+    const v = { v: 1, when: { on: "done" }, does: [{ do: "shelf" }, { do: "fly" }], on: true, by: BEN, pos: 1 };
+    expect(parseRule(entry("rule-new", v))).toMatchObject({ newer: true, does: [], on: true });
+    expect(parseRule(entry("rule-new", { ...v, does: [{ do: "shelf" }], v: 2 }))).toMatchObject({ newer: true });
+    expect(rulesOf([entry("rule-x", "text"), entry("off-u_ben", { v: 1, off: true })])).toEqual([]);
+  });
+  it("takes hidden characters and line breaks out of what is typed", () => {
+    expect(cleanRule(rule({ does: [{ do: "say", text: " one\u202e\n two " }] }))?.does).toEqual([{ do: "say", text: "one two" }]);
+  });
+  it("lets only a person themselves switch rules off for what they do", () => {
+    expect(offFor([entry("off-u_priya", { v: 1, off: true }, "u_ben")], "u_priya")).toBeUndefined();
+    expect(offFor([entry("off-u_priya", { v: 1, off: true }, "u_priya")], "u_priya")).toBeTruthy();
+  });
+});
+
+describe("what is gone", () => {
+  it("says which column or person a rule still names", () => {
+    expect(missingIn({ when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }, place)).toBeNull();
+    expect(missingIn({ when: { on: "moved", column: { id: "qa", name: "QA" } }, does: [{ do: "shelf" }] }, place)).toBe("QA is no longer on the board.");
+    expect(missingIn(rule({ does: [{ do: "task", title: "x", to: { id: "u_z", name: "Zoe" } }] }), place)).toBe("Zoe is no longer here.");
+  });
+  it("uses the names things have now", () => {
+    const now = { ...place, columns: [{ id: "review", name: "Checking" }], people: [{ id: "u_priya", name: "Priya Rao" }] };
+    expect(ruleWords(withNames({ when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }, now))).toBe("When a task is moved to Checking, give it to Priya Rao");
+  });
+});
+
+describe("does it fit", () => {
+  const did = (d: Partial<Omit<TaskDid, "now">> = {}, now: Partial<TaskDid["now"]> = {}): TaskDid => ({ added: false, moved: false, given: false, ...d, now: { column: "todo", done: false, assignee: null, ...now } });
+  it("goes by where the task came to rest", () => {
+    expect(fits({ on: "done" }, did({ moved: true }, { column: "done", done: true }))).toBe(true);
+    expect(fits({ on: "done" }, did({ moved: true }))).toBe(false);
+    expect(fits({ on: "done" }, did({ given: true }, { done: true }))).toBe(false);
+    expect(fits({ on: "moved", column: REVIEW }, did({ moved: true }, { column: "review" }))).toBe(true);
+    expect(fits({ on: "moved", column: REVIEW }, did({ moved: true }, { column: "done" }))).toBe(false);
+    expect(fits({ on: "added" }, did({ added: true }))).toBe(true);
+    expect(fits({ on: "given" }, did({ given: true }))).toBe(false);
+    expect(fits({ on: "given" }, did({ given: true }, { assignee: "u_ben" }))).toBe(true);
+    expect(fits({ on: "given", to: PRIYA }, did({ given: true }, { assignee: "u_ben" }))).toBe(false);
+  });
+  it("leaves out a step that would change nothing", () => {
+    const now = { column: "review", done: false, assignee: "u_priya" };
+    expect([needless({ do: "give", to: PRIYA }, now), needless({ do: "move", column: REVIEW }, now), needless({ do: "give", to: BEN }, now), needless({ do: "shelf" }, now)]).toEqual([true, true, false, false]);
+  });
+});
+
+describe("what rules did", () => {
+  const run = (o: object = {}, steps: StepDone[] = [{ words: "Put it on the team shelf", ok: true, back: { kind: "shelf" } }]) => runValue({ rule: "r", words: "When…", item: { app: "dev.mini.teamboard", key: "t1", title: "Launch" }, steps, state: "done", who: BEN, at: 5, ...o });
+  it("is one run for one thing done, whoever hears of it", () => {
+    expect(runId("r", "a")).toBe(runId("r", "a"));
+    expect(runId("r", "a")).not.toBe(runId("r", "b"));
+  });
+  it("cannot be put down to somebody else", () => {
+    expect(runsOf([entry("run-1", run(), "u_ben")])).toHaveLength(1);
+    expect(runsOf([entry("run-1", run(), "u_priya")])).toEqual([]);
+  });
+  it("can be taken back when it is done and something is left to take back", () => {
+    const [a] = runsOf([entry("run-1", run())]), [b] = runsOf([entry("run-1", run({ state: "undone" }))]), [c] = runsOf([entry("run-1", run({}, [{ words: "Wrote “x” on it", ok: true }]))]);
+    expect([a, b, c].map((r) => r && undoable(r))).toEqual([true, false, false]);
+  });
+  it("keeps the newest, for a month, and lets the rest go with the next one", () => {
+    const now = 100 * RUNS_MS, all = Array.from({ length: RUNS_MAX }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 1000, i + 1));
+    expect(oldRuns(all, now).map((e) => e.id)).toHaveLength(10);
+    expect(oldRuns(all, now)).not.toContainEqual(expect.objectContaining({ id: "run-0" }));
+    expect(oldRuns([entry("run-old", run(), "u_ben", now - RUNS_MS - 1), entry("junk", 5, "u_ben", now)], now).map((e) => e.id)).toEqual(["run-old", "junk"]);
+  });
+});
+
+describe("writing one", () => {
+  it("makes a rule once nothing is missing, and opens it again as it was", () => {
+    const d = newDraft();
+    expect(ruleOf(d, place)).toBeNull();
+    const full = { ...d, on: "moved" as const, column: "review", steps: [{ ...newStep("task"), title: "Check it", for: "u_priya", days: "1" }, { ...newStep("say"), text: "Ready", to: "" }] };
+    const made = ruleOf(full, place);
+    expect(made).toEqual({ when: { on: "moved", column: REVIEW }, does: [{ do: "task", title: "Check it", to: PRIYA, days: 1 }, { do: "say", text: "Ready" }] });
+    expect(made && sameDraft(draftOf(made), full)).toBe(true);
+    expect(ruleOf({ ...full, column: "gone" }, place)).toBeNull();
+    expect(ruleOf({ ...full, steps: [{ ...newStep("say"), text: "Ready", to: "gone" }] }, place)).toBeNull();
+  });
+  it("still offers the column and person of a rule whose own are gone", () => {
+    const was: RuleWords = { when: { on: "moved", column: { id: "qa", name: "QA" } }, does: [{ do: "give", to: { id: "u_z", name: "Zoe" } }] }, all = choices(place, was);
+    expect([all.columns.at(-1)?.name, all.people.at(-1)?.name]).toEqual(["QA (gone)", "Zoe (gone)"]);
+    expect(ruleOf(draftOf(was), all)).not.toBeNull();
+    expect(dayChoices("5").at(-1)).toEqual({ value: "5", label: "5 days later" });
+  });
+  it("starts from rules that suit the board, with only the team's own part left open", () => {
+    expect(ideas(place).map((i) => i.sub)).toContain("When a task is moved to Review, tell a teammate");
+    expect(ideas({ ...place, columns: [{ id: "a", name: "A" }] }).map((i) => i.title)).toContain("Have finished work checked");
+    for (const i of ideas(place)) expect(ruleOf(i.draft, place), i.title).not.toBeNull();
+  });
+  it("reads the board's columns, its finished one and its people, and nothing that is none", () => {
+    expect(placeOf({ board: { columns: [{ id: "a", name: "A" }, { id: "b", name: "" }, null], reviewWorkflow: { doneColumn: "a" } }, people: [{ id: "u_1", name: "Asha" }, { name: "x" }] })).toEqual({ columns: [{ id: "a", name: "A" }, { id: "b", name: "A column" }], done: "a", people: [{ id: "u_1", name: "Asha" }] });
+    expect(placeOf(null)).toEqual({ columns: [], done: null, people: [] });
+  });
+});

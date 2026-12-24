@@ -126,6 +126,10 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: node tools/check-case.mjs
 
+      - name: Chromium pack is recent enough
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: node tools/chromium-pack.mjs check
+
       - name: Look adoption (structure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: node tools/check-look-adoption.mjs --structure

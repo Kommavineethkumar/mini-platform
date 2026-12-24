@@ -30,6 +30,7 @@ pub mod er1;
 pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
+pub mod stay_out;
 
 #[cfg(test)]
 mod download_tests;
@@ -946,6 +947,7 @@ impl Engines {
         e["features"] = spec.features_json();
         if let Some(md) = &spec.min_upstream {
             e["minUpstream"] = json!(md);
+            e["startsUntil"] = json!(er1::starts_until(md));
         }
         if let Some((days, level)) = stale {
             e["staleDays"] = json!(days);
@@ -2290,6 +2292,7 @@ impl WebviewRouter {
         }
         if op == "create" {
             mini_contract::webview_download::hold_requested(&args)?;
+            stay_out::StayOut::parse(&args)?;
         }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
@@ -2367,6 +2370,10 @@ impl WebviewRouter {
                 let route = create_route(wants_cef, eng.cef.enabled(), &args)?;
                 let cef_available = route != CreateRoute::Other;
                 if route == CreateRoute::Cef {
+                    // Only the person's own store opens there. A page that has to stay out of somewhere is not opened in an engine that can't keep it out.
+                    if stay_out::StayOut::parse(&args)?.is_some() {
+                        return Err(MiniError::new(ErrorCode::UnsupportedRole, "This engine cannot keep a page away from an address.").with_detail(json!({ "code": "unsupported" })));
+                    }
                     let url = match args.get("url").and_then(Value::as_str) {
                         Some(u) if !u.is_empty() => validate_nav_url(u)?,
                         _ => "about:blank".into(),
@@ -2416,7 +2423,8 @@ impl WebviewRouter {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
                 let hold = mini_contract::webview_download::hold_requested(&args)?;
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
+                let stay_out = stay_out::StayOut::parse(&args)?;
+                let (id, navigation_error) = cr.create_staying_out(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold, stay_out).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);
@@ -3166,7 +3174,10 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
+        // Its age is `tools/chromium-pack.mjs check`'s to judge, which says how to update it; this test holds on any day.
+        assert!(s.min_upstream.is_some(), "the pack says which upstream stable it includes");
+        let source = m.engine_block().unwrap()["minUpstreamSource"].as_str().unwrap().to_owned();
+        assert!(source.contains(&s.version), "and where that date comes from, for this very version: {source}");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");
