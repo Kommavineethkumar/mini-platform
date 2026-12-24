@@ -132,6 +132,11 @@ describe("the bar over a selection", () => {
     expect(props.clear).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a locked shape its colour", () => {
+    const held = docOf(["a", rect({ x: 100, y: 200, locked: true })]);
+    expect(names(mount({ doc: held }).stage)[0]).not.toMatch(/^Colour/);
+  });
+
   it("offers no colour to people who can only read, and nothing while off", () => {
     const { stage } = mount({ readOnly: true });
     expect(names(stage)[0]).not.toMatch(/^Colour/);

@@ -185,6 +185,19 @@ describe("while the shared list is in front", () => {
   });
 });
 
+describe("changed by two at once", () => {
+  it("puts both changes together, says so when both changed the same, and keeps what a newer version wrote", async () => {
+    await put("asha", factsId("bins1"), bins({ color: "red" })); await mount();
+    const now = () => team.all("chores").find((e) => e.id === factsId("bins1"))?.value;
+    const save = async () => { await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); }); await settle(); };
+    await press("More for Take out the bins"); await press("Edit"); await type("Notes", "Blue bags");
+    await put("asha", factsId("bins1"), bins({ color: "red", notes: "Black bags", place: "Yard" }));
+    await save();
+    expect(dialog()).toContain("Someone else just changed this. Look at it again, then try once more."); expect(now()).toMatchObject({ notes: "Black bags" });
+    await save();
+    expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(now()).toMatchObject({ notes: "Blue bags", place: "Yard", color: "red" });
+  });
+});
 describe("a chore with parts", () => {
   const kitchen = (more = {}) => bins({ name: "Clean the kitchen", parts: ["Counters", "Floor"], ...more });
   const box = (label: string) => { const b = [...document.querySelectorAll<HTMLInputElement>(".ch-parts input")].find((i) => i.closest("label")?.textContent?.startsWith(label)); if (!b) throw new Error(`No part “${label}”`); return b; };
@@ -236,6 +249,13 @@ describe("a chore with parts", () => {
     await press("Undo");
     expect(ids()).not.toContain(doneId("bins1", TODAY, "me1")); expect([box("Counters").checked, box("Floor").checked]).toEqual([true, false]);
     expect(row("bins1")).toContain("1 of 2 parts done");
+  });
+  it("is done by both when two people tick the last two parts at once", async () => {
+    await open();
+    team.state.first = () => { team.put("chores", "asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts: ["Counters"] }); };
+    await flip("Floor");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value).toEqual({ name: "Ben", with: [{ id: "asha", name: "Asha" }] });
+    expect(document.body.textContent).toContain("Marked done: Clean the kitchen");
   });
   it("counts whoever did a part when Done is pressed with some left, and says so when it was not saved", async () => {
     await open(); await asha("Counters");

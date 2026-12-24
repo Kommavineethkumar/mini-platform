@@ -4,6 +4,7 @@
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
+import type { TextSize } from "./textLayout";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
@@ -27,6 +28,11 @@ export interface BoxShape {
   x: number; y: number; w: number; h: number; rot: number;
   fill: Fill; stroke: Fill;
   text?: string;
+  /**
+   * How large the shape's words are drawn (textSize.ts). Absent: the usual size. Read leniently (`textPx`): a value this build
+   * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
+   */
+  textSize?: TextSize;
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
