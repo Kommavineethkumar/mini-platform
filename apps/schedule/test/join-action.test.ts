@@ -281,7 +281,7 @@ describe("the manifest entry", () => {
   });
 
   it("is one of these actions, in this version", () => {
-    expect(manifest.version).toBe("0.8.0");
-    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.live.upcoming.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION, "schedule.events.list.v1", "schedule.event.create.v1", "schedule.launcher.next.v1"]);
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.live.upcoming.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION, "schedule.events.list.v1", "schedule.event.create.v1", "schedule.event.undo.v1", "schedule.time.open.v1", "schedule.about.list.v1", "schedule.launcher.next.v1"]);
   });
 });

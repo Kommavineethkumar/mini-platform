@@ -24,6 +24,7 @@ export interface Rescued { title: string; kind: SnippetKind; source: string }
 
 const wordsOf = (e: TeamEntry): string => ("title" in e ? cleanLine(e.title, TITLE_MOST) : cleanText(e.source));
 const withWords = (e: TeamEntry, text: string): TeamEntry => ("title" in e ? { ...e, title: text } : { ...e, source: text });
+const bothNote = (who: string): string => `${who} changed the same words while you wrote, so both are kept. This is yours.`;
 const deletedNote = (who: string): string => `${who} deleted this snippet while you were writing in it, so your version stays.`;
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
 
@@ -124,25 +125,39 @@ export class TeamBook {
     return id;
   }
 
-  setTitle(page: string, title: string): void { this.type(pageKey(page), cleanLine(title, TITLE_MOST)); }
-  write(page: string, part: string, source: string): void { this.notes.delete(part); this.type(partKey(page, part), cleanText(source)); }
+  setTitle(page: string, title: string): void { this.notes.delete(page); this.type(pageKey(page), cleanLine(title, TITLE_MOST)); }
+  /** `from`: what the field showed before this change, when a teammate's words may have come in since (a field holds them back while a word is composed). */
+  write(page: string, part: string, source: string, from?: string): void {
+    this.notes.delete(part);
+    this.type(partKey(page, part), cleanText(source), from === undefined ? undefined : cleanText(from));
+  }
 
-  add(page: string, kind: SnippetKind): string {
-    const id = newPartId();
-    void this.room.update(partKey(page, id), this.newPart(kind, "")).catch((e) => { this.notes.set(page, said(e)); this.tell(); });
+  /** A new snippet at this place, for a new one, a copy, or one put back: always under an id of its own, so it never writes over anyone's words. */
+  insert(page: string, kind: SnippetKind, source: string, at: number): string {
+    const id = newPartId(), ids = this.page(page)?.snippets.map((s) => s.id) ?? [];
+    this.notes.delete(page);
+    if (ids.length >= PARTS_MOST) { this.notes.set(page, `A shared page holds at most ${PARTS_MOST} snippets.`); this.tell(); return id; }
+    const ops: CollabOp<TeamEntry, string[]>[] = [{ op: "set", id: partKey(page, id), value: this.newPart(kind, cleanText(source)) }];
+    // At the foot nothing has to be arranged, so it takes nothing from a teammate who is moving snippets.
+    if (at < ids.length) ops.push({ op: "arr", key: page, value: [...ids.slice(0, at), id, ...ids.slice(at)] });
+    this.room.batch(ops).catch((e) => this.failed(page, e));
     return id;
   }
 
   move(page: string, part: string, by: -1 | 1): void {
     const ids = this.page(page)?.snippets.map((s) => s.id) ?? [], i = ids.indexOf(part);
     if (i < 0 || !(i + by in ids)) return;
+    this.notes.delete(page);
     [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
-    void this.room.arrange({ [page]: ids }).catch(() => { /* the order on screen goes back */ });
+    this.room.arrange({ [page]: ids }).catch((e) => this.failed(page, e));
   }
 
+  /** Only as it reads here: words a teammate wrote in it that had not arrived yet keep it (`clash` says so). */
   removePart(page: string, part: string): void {
-    this.drop(partKey(page, part));
-    void this.room.remove(partKey(page, part)).catch((e) => { this.notes.set(page, said(e)); this.tell(); });
+    const key = partKey(page, part), now = this.room.get(key);
+    this.notes.delete(page);
+    this.drop(key);
+    this.room.remove(key, now && !now.pending ? { ifSeq: now.seq } : undefined).catch((e) => { if (codeOf(e) !== "collab_conflict") this.failed(page, e); });
   }
 
   /** Take a page away for everyone. The page's own entry goes first, so nobody sees it empty out. */
@@ -194,8 +209,20 @@ export class TeamBook {
     }
   }
 
-  private type(key: string, text: string): void {
-    const now = this.room.get(key), d = this.drafts.get(key);
+  private failed(page: string, e: unknown): void { this.notes.set(page, said(e)); this.tell(); }
+
+  private type(key: string, typed: string, from?: string): void {
+    const now = this.room.get(key), d = this.drafts.get(key), shows = d?.text ?? (now && wordsOf(now.value));
+    let text = typed;
+    if (from !== undefined && shows !== undefined && from !== shows) {
+      if (typed === from) return;
+      const joined = mergeText(from, typed, shows);
+      if (joined === null) {
+        if (now) this.keepApart(key, typed, now.value, bothNote(this.nameOf(now.by)));
+        return;
+      }
+      text = joined;
+    }
     if (d) { d.text = text; d.problem = undefined; }
     else if (now) this.drafts.set(key, { text, base: now.value, busy: false });
     else return;
@@ -276,13 +303,21 @@ export class TeamBook {
   }
 
   private clash(key: string, mine: TeamEntry | undefined, theirs: CollabEntry<TeamEntry>): void {
-    const at = readKey(key), d = this.drop(key), from = d?.base ?? mine;
-    if (!at || !from || !mine) return;
+    const at = readKey(key);
+    if (!at) return;
+    if (!mine) {
+      // A delete of this person's that was refused, because the words are newer than the ones they saw.
+      if (!theirs.value) return;
+      this.notes.set(at.page, `${this.nameOf(theirs.by)} changed that snippet just before you deleted it, so it is still here.`);
+      this.tell();
+      return;
+    }
+    const d = this.drop(key), from = d?.base ?? mine;
     const text = d?.text ?? wordsOf(mine), now: TeamEntry | undefined = theirs.value;
     if (now && text === wordsOf(now)) return;
     const who = this.nameOf(theirs.by);
     if (!this.room.get(pageKey(at.page))) { this.rescue(key, text, from); return; }
-    if (at.part) this.keepApart(key, text, from, now ? `${who} changed the same words while you wrote, so both are kept. This is yours.` : deletedNote(who));
+    if (at.part) this.keepApart(key, text, from, now ? bothNote(who) : deletedNote(who));
     else this.notes.set(at.page, `${who} renamed this page at the same time. You had written “${text}”.`);
   }
 

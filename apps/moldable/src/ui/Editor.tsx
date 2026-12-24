@@ -1,15 +1,15 @@
 // A plain textarea with a line-number gutter. Tab indents; Escape then Tab leaves it (so keyboard users are never trapped).
 import { useRef } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { macCtrl, useKeptCaret } from "./hooks";
+import { macCtrl, useFieldText } from "./hooks";
 
 export type RunMode = "run" | "inspect" | "print";
 
-interface Props { value: string; onChange(v: string): void; errorLine?: number; onRun(mode: RunMode): void; /** To read and run, not to change. */ readOnly?: boolean }
+interface Props { value: string; /** `from`: what it read before. */ onChange(v: string, from: string): void; errorLine?: number; onRun(mode: RunMode): void; /** To read and run, not to change. */ readOnly?: boolean }
 
 export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
-  useKeptCaret(area, value);
+  const field = useFieldText(area, value, onChange);
   const gutter = useRef<HTMLDivElement>(null);
   const escaped = useRef(false);
 
@@ -22,7 +22,7 @@ export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
     else if (mod && !macCtrl(e) && e.key.toLowerCase() === "p") onRun("print");
     else if (e.key === "Tab" && !readOnly && !e.shiftKey && !wasEscaped && !mod && !e.altKey) {
       t.setRangeText("  ", t.selectionStart, t.selectionEnd, "end");
-      onChange(t.value);
+      field.read();
     } else return;
     e.preventDefault();
   };
@@ -35,8 +35,8 @@ export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
         ))}
       </div>
       <textarea ref={area} class="mo-editor-input" aria-label="Script" aria-description={readOnly ? undefined : "Tab inserts spaces. Press Escape, then Tab, to leave the editor."} readOnly={readOnly}
-        value={value} wrap="off" spellcheck={false} autocapitalize="off" autocomplete="off"
-        onInput={(e) => onChange((e.currentTarget as HTMLTextAreaElement).value)} onKeyDown={onKeyDown}
+        {...field.props} wrap="off" spellcheck={false} autocapitalize="off" autocomplete="off"
+        onKeyDown={onKeyDown}
         onScroll={(e) => { if (gutter.current) gutter.current.scrollTop = (e.currentTarget as HTMLTextAreaElement).scrollTop; }} />
     </div>
   );

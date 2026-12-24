@@ -1,5 +1,5 @@
 // What the page list says about the pages a team shares.
-import { Button, CollabStatusPill, Spinner } from "@mini/kit";
+import { Button, Spinner } from "@mini/kit";
 import type { TeamBook } from "../teamBook";
 import type { SharedPages } from "./PageList";
 import type { Team } from "./useTeam";
@@ -26,10 +26,7 @@ export function sharedList(team: Team, onNew: () => void): SharedPages {
   return {
     team: team.name, pages: book.pages, about: (id) => here(book, id), onNew: look ? undefined : onNew,
     status: (offline || look) && (
-      <div class="sf-group-say">
-        <CollabStatusPill compact scope={book.scope} peers={book.others} status={status} readOnly={look} />
-        <p class="sf-muted" role="status">{look ? (offline ? "No connection. You can read these pages." : "You can read these pages, not change them.") : "No connection. What you change waits on this device."}</p>
-      </div>
+      <p class="sf-muted" role="status">{!look ? "You are offline. Your changes are kept on this device." : offline ? "You are offline. You can still read these pages." : "You can read these pages. Your access is view only."}</p>
     ),
     empty: <p class="sf-muted">{look ? "Nothing shared yet." : "Nothing shared yet. Start a page here, or share a copy of one of yours from its More menu."}</p>,
   };

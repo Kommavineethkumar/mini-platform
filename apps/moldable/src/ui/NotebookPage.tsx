@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, MenuItem, MenuSep, TextArea, useListMotion } from "@mini/kit";
-import { backlinks, fromMarkdown, toMarkdown, type Page, type SnippetKind } from "../core/notebook";
+import { backlinks, copyPage, copyTitle, fromMarkdown, newSnippet, toMarkdown, type Page, type Snippet, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
 import type { TeamBook } from "../teamBook";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useKeptFocus } from "./hooks";
 import { MadeViews } from "./MadeViews";
 import { MenuButton } from "./MenuButton";
 import type { PageEdits } from "./pageEdits";
@@ -14,7 +15,6 @@ import { useExamples } from "./useExamples";
 
 interface Props {
   page: Page;
-  /** The pages its [[links]] and "Linked from" are among. */
   pages: Page[];
   services: Services;
   inspect: SurfaceProps["inspect"];
@@ -27,7 +27,8 @@ interface Props {
     /** Text typed in Import markdown, kept by the notebook so that opening another page does not drop it. */
     markdown: string;
     onMarkdown(text: string): void;
-    onImport(page: Page): void;
+    /** A page made from this one or from markdown: added to the notebook and opened. */
+    onAdd(page: Page): void;
     onDelete(): void;
     /** Only in a team, for a person who may add to it. */
     onShare?(): void;
@@ -36,6 +37,8 @@ interface Props {
   shared?: {
     book: TeamBook;
     team: string;
+    /** Who shared it. */
+    by: string;
     /** Copy it among the person's own pages. */
     onKeep(): void;
     /** Take it away from everyone. */
@@ -54,24 +57,28 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const { runs, run, runPage } = useSnippetRuns(session);
   const [dialog, setDialog] = useState<"delete" | "import">();
   const [note, setNote] = useState("");
+  // The snippet deleted last and where it stood, until it is put back or something else is said.
+  const [gone, setGone] = useState<{ snippet: Snippet; at: number; after?: string }>();
+  const say = (text: string) => { setNote(text); setGone(undefined); };
   const list = useRef<HTMLDivElement>(null);
-  // The snippet the keyboard goes to once it is drawn: one just added (its menu button is up in the toolbar), or the one the
-  // person's own words went to when a teammate changed the same words.
-  const landing = useRef<{ id: string; caret?: number } | null>(null);
+  // The keyboard goes to a snippet that was added, copied or put back (the button that did it is elsewhere on the page), and to
+  // the one the person's own words went to when a teammate changed the same words. `write`: start in its text.
+  const landing = useRef<{ id: string; write?: boolean; caret?: number } | null>(null);
   const part = (id: string) => [...(list.current?.querySelectorAll<HTMLElement>(".sf-snip") ?? [])].find((x) => x.dataset.part === id);
   useLayoutEffect(() => {
-    const to = landing.current, field = to && part(to.id)?.querySelector<HTMLTextAreaElement>("textarea");
-    if (!to || !field) return;
+    const to = landing.current, at = to && part(to.id), field = at?.querySelector<HTMLTextAreaElement>("textarea");
+    if (!to || !at) return;
     landing.current = null;
-    field.focus();
-    if (to.caret !== undefined) field.setSelectionRange(to.caret, to.caret);
+    (field ?? at).focus();
+    if (field && to.caret !== undefined) field.setSelectionRange(to.caret, to.caret);
   });
+  useKeptFocus(list);
   useLayoutEffect(() => {
     if (!book) return;
     book.at(page.id);
     const off = book.onMoved((from, to) => {
       const at = document.activeElement;
-      if (at instanceof HTMLTextAreaElement && part(from)?.contains(at)) landing.current = { id: to, caret: at.selectionStart };
+      if (at instanceof HTMLTextAreaElement && part(from)?.contains(at)) landing.current = { id: to, write: true, caret: at.selectionStart };
     });
     return () => { off(); book.at(null); };
   }, [book, page.id]);
@@ -79,22 +86,38 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   useListMotion(list, page.snippets.map((s) => s.id), { selector: ":scope > .sf-snip" });
   const linked = useMemo(() => backlinks(pages, page.title), [pages, page.title]);
 
+  const insert = (made: Snippet, at: number, write = false) => { if (edits) landing.current = { id: edits.insert(made, at), write }; };
+  const duplicate = (i: number) => { const s = page.snippets[i]; if (s) insert(newSnippet(s.kind, s.source), i + 1); };
+  // It goes after the snippet it stood under, wherever that is now. On a shared page a teammate may have moved or deleted others.
+  const undoDelete = () => {
+    if (!gone) return;
+    const after = page.snippets.findIndex((s) => s.id === gone.after);
+    insert(gone.snippet, after < 0 ? Math.min(gone.at, page.snippets.length) : after + 1);
+    say("Put the snippet back.");
+  };
   const remove = (i: number) => {
-    edits?.remove(page.snippets[i].id);
+    const snippet = page.snippets[i];
+    if (!snippet) return;
+    // An empty snippet has nothing to put back.
+    if (snippet.source.trim()) { setNote("Deleted the snippet."); setGone({ snippet, at: i, after: page.snippets[i - 1]?.id }); } else say("");
+    edits?.remove(snippet.id);
     requestAnimationFrame(() => {
       const near = list.current?.querySelectorAll<HTMLElement>(".sf-snip")[Math.min(i, page.snippets.length - 2)];
       (near ?? list.current?.closest(".sf-page")?.querySelector<HTMLElement>('.sf-toolbar button[aria-haspopup="menu"]'))?.focus();
     });
   };
-  const exportMarkdown = async () => setNote((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
+  // A shared snippet comes back by itself when a teammate had just changed it: then there is nothing to undo.
+  const back = !!gone && page.snippets.some((s) => s.id === gone.snippet.id);
+  const exportMarkdown = async () => say((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
   // A copy the person makes, as a notebook note in Notes; the page here stays as it is.
   const keepInNotes = async () => {
     if (!services.keepInNotes) return;
-    try { setNote((await services.keepInNotes(toMarkdown(page))) ? "Kept a copy in Notes as a notebook note. Run it from there." : "Not kept in Notes."); }
-    catch { setNote("Could not hand the page to Notes."); }
+    try { say((await services.keepInNotes(toMarkdown(page))) ? "Kept a copy in Notes as a notebook note. Run it from there." : "Not kept in Notes."); }
+    catch { say("Could not hand the page to Notes."); }
   };
   const refused = book?.problem(page.id);
   const title = page.title || "Untitled";
+  const waits = book?.waiting(page.id) ? "You are offline. Your changes are kept on this device and go out when you are back online." : book?.notes.get(page.id);
 
   return (
     <article class="sf-page" aria-label={title}>
@@ -105,7 +128,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
         {edits && (
           <MenuButton icon="plus" label="Add snippet">
             {(close) => ADD.map(([kind, label]) => (
-              <MenuItem onClick={() => { close(); landing.current = { id: edits.add(kind) }; }}>{label}</MenuItem>
+              <MenuItem onClick={() => { close(); insert(newSnippet(kind), page.snippets.length, true); }}>{label}</MenuItem>
             ))}
           </MenuButton>
         )}
@@ -113,6 +136,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {(close) => (
             <>
               {own?.onShare && <MenuItem icon="users" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
+              {own && <MenuItem icon="layers" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
               {shared && <MenuItem icon="usercopy" onClick={() => { close(); shared.onKeep(); }}>Keep my own copy</MenuItem>}
               <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
@@ -125,20 +149,22 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       </div>
       {shared && (
         <p class="sf-muted sf-page-about">
-          {edits ? `Everyone in ${shared.team} sees what you change here.` : `${shared.team} shares this page. You can read and run it, but not change it.`} Scripts run only when you press Run, and results stay on this device.
+          {shared.by && `Shared by ${shared.by}. `}
+          {edits ? `Everyone in ${shared.team} sees what you change here.` : `Your access to ${shared.team} is view only: you can read and run this page, but not change it.`}
+          {page.snippets.some((s) => s.kind !== "text") && " Scripts run only when you press Run."}
         </p>
       )}
-      <p role="status" class="sf-muted sf-page-note">{note}</p>
-      {book && <p role="status" class="sf-muted sf-page-note">{book.waiting(page.id) ? "No connection. Your changes wait on this device and go to the others when you are back online." : book.notes.get(page.id)}</p>}
+      <div class="sf-note"><p role="status" class="sf-muted">{back ? "" : note}</p>{gone && !back && edits && <Button size="sm" kind="ghost" onClick={undoDelete}>Undo</Button>}</div>
+      {book && <div class="sf-note"><p role="status" class="sf-muted">{waits}</p></div>}
       {refused && <div class="sf-page-about"><ErrorNote error={refused} /></div>}
       {shared && <MadeViews from={session} mine={services.session} />}
       <div ref={list} class="sf-snips">
         {page.snippets.map((s, i) => (
           <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
-            onChange={edits ? (source) => edits.write(s.id, source) : undefined} onRun={() => void run(s)} onInspect={(v) => inspect(v)}
-            onMove={edits ? (by) => edits.move(s.id, by) : undefined} onDelete={edits ? () => remove(i) : undefined} onOpenTitle={onOpenTitle}
+            onRun={() => void run(s)} onInspect={(v) => inspect(v)} onOpenTitle={onOpenTitle}
+            edits={edits ? { write: (source, from) => edits.write(s.id, source, from), move: (by) => edits.move(s.id, by), duplicate: () => duplicate(i), remove: () => remove(i) } : undefined}
             shared={book && {
-              start: landing.current?.id === s.id, writer: book.writer(page.id, s.id), note: book.notes.get(s.id), problem: book.problem(page.id, s.id),
+              start: landing.current?.id === s.id && !!landing.current.write, writer: book.writer(page.id, s.id), note: book.notes.get(s.id), problem: book.problem(page.id, s.id),
               onWriting: (on) => book.at(page.id, on ? s.id : undefined),
             }} />
         ))}
@@ -157,7 +183,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       )}
       {dialog === "import" && own && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}
-          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!own.markdown.trim()} onClick={() => { own.onImport(fromMarkdown(own.markdown)); setDialog(undefined); own.onMarkdown(""); }}>Import as new page</Button></>}>
+          footer={<><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button kind="primary" disabled={!own.markdown.trim()} onClick={() => { own.onAdd(fromMarkdown(own.markdown)); setDialog(undefined); own.onMarkdown(""); }}>Import as new page</Button></>}>
           <TextArea label="Markdown" rows={10} mono value={own.markdown} onInput={own.onMarkdown} />
         </Dialog>
       )}

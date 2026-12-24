@@ -90,14 +90,18 @@ describe("a notebook in a team", () => {
     const words = dialog();
     expect(words).toContain("Everyone in Design can read and change the copy. Your own page stays private");
     expect(words).toContain("The title “Diary” and 2 texts");
+    expect(words).toContain("Your name, as the person who shared it");
     expect(words).toContain("Results, and the files your scripts read");
     expect(words).toContain("The link to “Secrets” leads nowhere there");
     expect(net.entries.size).toBe(0);
     await click(button("Share the copy"));
     await settle();
     expect(kim.pages[0].snippets.map((s) => s.source)).toEqual(["Dear diary", "See [[Secrets]]"]);
+    // Exactly what the dialog listed, and nothing beside it.
+    expect(Object.values(net.live()).map((e) => Object.keys(e).sort().join())).toEqual(["by,title,v", "kind,made,source,v", "kind,made,source,v"]);
+    expect(net.live()[`p/${kim.pages[0].id}`]).toEqual({ v: 1, title: "Diary", by: "Sam" });
     expect(heading()).toBe("Diary");
-    expect(said(".sf-page-about")).toContain("Everyone in Design sees what you change here.");
+    expect(said(".sf-page-about")).toBe("Shared by Sam. Everyone in Design sees what you change here.");
     expect(document.activeElement).toBe(t.ui.q(".sf-toolbar input"));
     type(t.ui.q(".sf-toolbar input"), "Plan");
     await saved();
@@ -178,7 +182,7 @@ describe("a notebook in a team", () => {
     const { ui, id, parts } = await plan();
     const field = must(ui.q(`[data-part="${parts[1]}"] textarea`));
     await act(() => field.focus());
-    await act(async () => { kim.add(id, "text"); kim.add(id, "script"); });
+    await act(async () => { kim.insert(id, "text", "", 9); kim.insert(id, "script", "", 9); });
     await settle();
     expect(ui.qa(".sf-snip")).toHaveLength(4);
     expect(document.activeElement).toBe(field);
@@ -203,6 +207,136 @@ describe("a notebook in a team", () => {
     const at = document.activeElement as HTMLTextAreaElement;
     expect(mine.contains(at)).toBe(true);
     expect([at.value, at.selectionStart]).toEqual(["sam()", 2]);
+  });
+
+  it("writes nothing on open, and tells nobody about the person's own pages", async () => {
+    const heard: string[] = [];
+    kim.onChange(() => heard.push(JSON.stringify(kim.others)));
+    const { ui, services } = await open({ mine: [own("Diary", "Dear diary"), own("Salary", "42")] });
+    await click(ui.byText('[role="option"]', "Salary"));
+    await act(() => must(ui.q(".sf-prose")).click());
+    type(ui.q("textarea.sf-edit"), "43");
+    await click(ui.byText("button", "Run page"));
+    await saved();
+    expect(services.team).toBeDefined();
+    expect([net.entries.size, net.arrangement.size]).toEqual([0, 0]);
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.join()).toContain("Sam");
+    expect(heard.join()).not.toMatch(/Diary|Salary|diary|p_/);
+  });
+
+  it("copies a snippet and puts a deleted one back, for everyone, and never over a teammate's words", async () => {
+    const { ui, id, parts } = await plan([newSnippet("text", "one"), newSnippet("text", "two"), newSnippet("text", "three")]);
+    const sources = () => must(kim.page(id)).snippets.map((s) => s.source);
+    const pick = async (i: number, item: string) => { await click(ui.qa(".sf-snip")[i].querySelector<HTMLElement>('[aria-label="More"]')); await click(menuItem(item)); await settle(); };
+    await pick(0, "Duplicate");
+    expect(sources()).toEqual(["one", "one", "two", "three"]);
+    expect(document.activeElement).toBe(ui.qa(".sf-snip")[1]);
+    await pick(2, "Delete snippet");
+    expect(sources()).toEqual(["one", "one", "three"]);
+    // Meanwhile Kim writes in the others and moves one: Undo leaves all of it, and the snippet stands under the one it stood under.
+    const copy = must(kim.page(id)).snippets[1].id;
+    await act(async () => { kim.write(id, parts[2], "three, by Kim"); kim.move(id, copy, 1); await kim.flush(); });
+    await settle();
+    await click(button("Undo"));
+    await settle();
+    expect(sources()).toEqual(["one", "three, by Kim", "one", "two"]);
+    expect(must(kim.page(id)).snippets.map((s) => s.id)).not.toContain(parts[1]);
+    expect(button("Undo")).toBeUndefined();
+    expect(ui.qa(".sf-snip")).toHaveLength(4);
+  });
+
+  it("keeps a snippet that a teammate changed just before it was deleted, and offers no undo for it", async () => {
+    const { ui, id, parts } = await plan([newSnippet("text", "one"), newSnippet("text", "two")]);
+    await act(async () => { kim.at(id); await new Promise((r) => setTimeout(r, 100)); net.offline("sam"); });
+    await act(async () => { kim.write(id, parts[1], "two, by Kim"); await kim.flush(); });
+    await click(ui.qa(".sf-snip")[1].querySelector<HTMLElement>('[aria-label="More"]'));
+    await click(menuItem("Delete snippet"));
+    expect(ui.qa(".sf-snip")).toHaveLength(1);
+    expect(button("Undo")).toBeDefined();
+    await act(async () => net.online("sam"));
+    await settle();
+    expect(must(kim.page(id)).snippets.map((s) => s.source)).toEqual(["one", "two, by Kim"]);
+    expect(said("article")).toContain("two, by Kim");
+    expect(said("article")).toContain("Kim changed that snippet just before you deleted it, so it is still here.");
+    expect(said("article")).not.toContain("Deleted the snippet.");
+    expect(button("Undo")).toBeUndefined();
+  });
+
+  it("keeps the caret and the keyboard where the person writes while a teammate changes the same snippet or another", async () => {
+    const { ui, id, parts } = await plan([newSnippet("script", "one\ntwo\nthree"), newSnippet("script", "other")]);
+    const field = ui.q(`[data-part="${parts[0]}"] textarea`) as HTMLTextAreaElement;
+    await act(() => field.focus());
+    field.setSelectionRange(6, 6);
+    await act(async () => { kim.write(id, parts[1], "other, by Kim"); kim.write(id, parts[0], "ONE and more\ntwo\nthree"); await kim.flush(); });
+    await settle();
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("ONE and more\ntwo\nthree");
+    expect(field.value.slice(0, field.selectionStart)).toBe("ONE and more\ntw");
+    expect((ui.q(`[data-part="${parts[1]}"] textarea`) as HTMLTextAreaElement).value).toBe("other, by Kim");
+  });
+
+  it("keeps the person writing in a snippet that a teammate moves", async () => {
+    // A browser takes the keyboard out of what is moved in the page; happy-dom does not, so it is done here.
+    const real = Node.prototype.insertBefore;
+    const moved = vi.spyOn(Node.prototype, "insertBefore").mockImplementation(function (this: Node, node, before) {
+      const at = document.activeElement as HTMLElement | null;
+      if (node.isConnected && at && node.contains(at)) at.blur();
+      return real.call(this, node, before) as never;
+    });
+    try {
+      for (const by of [1, -1] as const) {
+        const { ui, id, parts } = await plan([newSnippet("text", "one"), newSnippet("text", "two"), newSnippet("text", "three")]);
+        await act(() => must(ui.q(`[data-part="${parts[1]}"] .sf-prose`)).click());
+        const field = must(ui.q(`[data-part="${parts[1]}"] textarea`));
+        expect(document.activeElement).toBe(field);
+        await act(async () => { kim.move(id, parts[1], by); });
+        await settle();
+        expect(ui.qa(".sf-snip").map((x) => x.dataset.part).indexOf(parts[1])).toBe(1 + by);
+        expect(document.activeElement).toBe(field);
+        await saved();
+        expect(kim.writer(id, parts[1])?.name).toBe("Sam");
+        ui.unmount();
+        await kim.removePage(id);
+      }
+    } finally { moved.mockRestore(); }
+  });
+
+  it("does not break off a word being composed, and loses nothing a teammate wrote meanwhile", async () => {
+    const { ui, id, parts } = await plan([newSnippet("script", "one\ntwo\nthree")]);
+    const field = ui.q(`[data-part="${parts[0]}"] textarea`) as HTMLTextAreaElement;
+    const compose = (at: string) => act(() => { field.dispatchEvent(new Event(at, { bubbles: true })); });
+    await act(() => field.focus());
+    await compose("compositionstart");
+    type(field, "one\ntwo\nthree n");
+    await act(async () => { kim.write(id, parts[0], "ONE\ntwo\nthree"); await kim.flush(); });
+    await settle();
+    // The field is left alone until the word is done.
+    expect(field.value).toBe("one\ntwo\nthree n");
+    type(field, "one\ntwo\nthree நா");
+    expect(field.value).toBe("one\ntwo\nthree நா");
+    field.setSelectionRange(field.value.length, field.value.length);
+    await compose("compositionend");
+    expect(field.value).toBe("ONE\ntwo\nthree நா");
+    expect(field.selectionStart).toBe(field.value.length);
+    await saved();
+    expect(must(kim.page(id)).snippets.map((s) => s.source)).toEqual(["ONE\ntwo\nthree நா"]);
+  });
+
+  it("says so in place of a page that goes while the person writes in it, and keeps their last words for a copy", async () => {
+    const { ui, id, parts, store } = await plan();
+    const field = must(ui.q(`[data-part="${parts[1]}"] textarea`));
+    await act(() => field.focus());
+    type(field, "half a word");
+    await act(async () => { await kim.removePage(id); });
+    await settle();
+    expect(said("main")).toContain("removed “Plan”");
+    // No button has the keyboard, so the next key typed presses nothing.
+    expect(document.activeElement).toBe(ui.q("main .sf-center"));
+    await click(button("Keep a copy"));
+    await saved();
+    expect((await listPages(store)).find((p) => p.title === "Plan")?.snippets.map((s) => s.source)).toEqual(["Hello [[Notes]]", "half a word"]);
+    expect(net.live()).toEqual({});
   });
 
   it("removes a page for everyone only after saying so", async () => {
@@ -258,7 +392,7 @@ describe("a notebook in a team", () => {
 
   it("lets a viewer read, run and keep a copy, and nothing else", async () => {
     const { ui, store } = await plan(undefined, { role: "viewer" });
-    expect(said("nav")).toContain("You can read these pages, not change them.");
+    expect(said("nav")).toContain("You can read these pages. Your access is view only.");
     expect(ui.q('[aria-label="New shared page"]')).toBeNull();
     expect(ui.q(".sf-toolbar input")).toBeNull();
     expect(ui.byText("button", "Add snippet")).toBeUndefined();
@@ -281,14 +415,14 @@ describe("a notebook in a team", () => {
   it("says what waits without a connection", async () => {
     const { ui, id, parts } = await plan();
     await act(async () => net.offline("sam"));
-    expect(said("nav")).toContain("No connection. What you change waits on this device.");
+    expect(said("nav")).toContain("You are offline. Your changes are kept on this device.");
     type(ui.q(`[data-part="${parts[1]}"] textarea`), "offline()");
     await saved();
-    expect(said("article")).toContain("Your changes wait on this device");
+    expect(said("article")).toContain("Your changes are kept on this device and go out when you are back online.");
     expect(said('[aria-selected="true"] .sf-opt-sub')).toBe("Waiting for a connection");
     await act(async () => net.online("sam"));
     await settle();
-    expect(said("nav")).not.toContain("No connection");
+    expect(ui.host.textContent).not.toContain("You are offline");
     expect(must(kim.page(id)).snippets[1].source).toBe("offline()");
   });
 

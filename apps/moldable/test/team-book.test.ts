@@ -85,7 +85,7 @@ describe("shared notebook pages", () => {
 
   it("adds, moves and deletes snippets for everyone", async () => {
     const { sam, kim, id, a, b } = await pair();
-    const c = kim.add(id, "example");
+    const c = kim.insert(id, "example", "", 9);
     expect(page(kim, id).snippets.at(-1)).toMatchObject({ id: c, kind: "example" });
     await saved();
     sam.move(id, c, -1);
@@ -94,6 +94,69 @@ describe("shared notebook pages", () => {
     kim.removePart(id, b);
     await saved();
     expect(page(sam, id).snippets.map((s) => s.id)).toEqual([a, c]);
+  });
+
+  it("puts a snippet at its place under an id of its own", async () => {
+    const { sam, kim, id, a, b } = await pair();
+    const c = sam.insert(id, "script", "copy", 1);
+    await saved();
+    expect(page(kim, id).snippets.map((s) => s.id)).toEqual([a, c, b]);
+    const d = kim.insert(id, "text", "last", 3);
+    await saved();
+    expect(page(sam, id).snippets.map((s) => s.id)).toEqual([a, c, b, d]);
+    expect(words(sam, id)).toEqual(["one", "copy", "two\nthree\nfour", "last"]);
+  });
+
+  it("loses no snippet and settles on one order when two people move and add at once", async () => {
+    const { sam, kim, id, a, b } = await pair();
+    const c = sam.insert(id, "text", "three", 9);
+    await saved();
+    sam.move(id, a, 1);
+    kim.move(id, c, -1);
+    const d = kim.insert(id, "text", "new", 1), e = sam.insert(id, "text", "newer", 0);
+    await saved();
+    const order = page(sam, id).snippets.map((s) => s.id);
+    expect(page(kim, id).snippets.map((s) => s.id)).toEqual(order);
+    expect([...order].sort()).toEqual([a, b, c, d, e].sort());
+  });
+
+  it("does not delete words that a teammate wrote and that had not arrived yet", async () => {
+    const { sam, kim, id, a } = await pair();
+    net.offline("sam");
+    kim.write(id, a, "one, by Kim");
+    await saved();
+    sam.removePart(id, a);
+    expect(words(sam, id)).toHaveLength(1);
+    net.online("sam");
+    await saved();
+    for (const book of [sam, kim]) expect(words(book, id)).toEqual(["one, by Kim", "two\nthree\nfour"]);
+    expect(sam.notes.get(id)).toBe("Kim changed that snippet just before you deleted it, so it is still here.");
+    // Two people who delete the same one agree: nothing to say.
+    sam.removePart(id, a); kim.removePart(id, a);
+    await saved();
+    expect(words(kim, id)).toHaveLength(1);
+    expect([sam.notes.get(id), kim.notes.get(id)]).toEqual([undefined, undefined]);
+  });
+
+  it("joins what a field held back while a word was composed, or keeps both", async () => {
+    const { sam, kim, id, a, b } = await pair();
+    kim.write(id, b, "two\nthree\nFOUR"); kim.write(id, a, "one, by Kim");
+    await saved();
+    // Sam's fields still read as before Kim's words came.
+    sam.write(id, b, "TWO\nthree\nfour", "two\nthree\nfour");
+    sam.write(id, a, "one, by Sam", "one");
+    sam.write(id, a, "one, by Sam", "one, by Sam");
+    await saved();
+    for (const book of [sam, kim]) expect(words(book, id)).toEqual(["one, by Kim", "one, by Sam", "TWO\nthree\nFOUR"]);
+  });
+
+  it("stops at the most snippets a page may hold", async () => {
+    const sam = await open("Sam");
+    const id = await sam.share({ title: "Full", snippets: Array.from({ length: PARTS_MOST }, () => newSnippet("text", "a")) });
+    sam.insert(id, "text", "", 0);
+    await saved();
+    expect(page(sam, id).snippets).toHaveLength(PARTS_MOST);
+    expect(sam.notes.get(id)).toBe("A shared page holds at most 300 snippets.");
   });
 
   it("keeps the words of someone writing in a snippet that is deleted", async () => {
@@ -233,6 +296,10 @@ describe("shared notebook pages", () => {
     const { sam, id, a } = await pair();
     net.plant("junk", { v: 1 });
     net.plant(pageKey("w_evil"), { v: 1, title: 7, by: "x" });
+    // An id like those of a person's own pages would open theirs in its place.
+    net.plant("p/p_mine", { v: 1, title: "Yours", by: "Sam" });
+    net.plant("p/__proto__", { v: 1, title: "Proto", by: "Sam" });
+    net.arrangement.set(id, { value: [a, a, "__proto__", { a: 1 }, null], seq: 99, by: "x", at: 1 });
     net.plant(partKey(id, "s_bad"), { v: 1, kind: "html", source: "<b>", made: 1 });
     net.plant(partKey(id, a), { v: 1, kind: "script", source: "ok\u202e//\u0000", made: 1 });
     await saved();

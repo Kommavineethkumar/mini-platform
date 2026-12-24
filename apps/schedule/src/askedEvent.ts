@@ -3,14 +3,19 @@
 // the sequence numbers and the sync right), so App.tsx binds the creator, like Join; the decisions here are plain functions.
 //
 // What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session, nothing changed or deleted.
-import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, eventProblem, type Person, type ScheduleEvent } from "./model";
+//
+// An app that sets time aside for a task of its own (Board's "Plan time") also says which one (`about`, model.ts), and may take
+// that one event back with schedule.event.undo.v1, only while it is exactly as it was added.
+import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, eventProblem, isAbout, type EventAbout, type Person, type ScheduleEvent } from "./model";
 import { localStamp } from "./agentEvents";
 import { waitForScreen } from "./joinAction";
 import { planTarget } from "./river";
 import { clean } from "./reminders";
-import type { CollabRoom } from "@mini/sdk";
+import type { Asker } from "./about";
+import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 
 export const CREATE_ACTION = "schedule.event.create.v1";
+export const UNDO_ACTION = "schedule.event.undo.v1";
 
 /** The answer Chat gets. `created: false` always has a `message` in plain words; nothing in it is an error text, a path or the input. */
 export interface CreateAnswer {
@@ -22,6 +27,8 @@ export interface CreateAnswer {
   where?: "Only me";
   /** "off" when no card will appear before the event, because the reminders setting is off. */
   reminders?: "off";
+  /** Only for an event with `about`: what schedule.event.undo.v1 needs to tell that it is still as it was added. */
+  version?: number;
   message?: string;
 }
 
@@ -29,12 +36,33 @@ const DEFAULT_MINUTES = 30;
 const YEAR_MS = 366 * 24 * 60 * MINUTE;
 const NOTHING = "Say what to add: a title, a day and a time.";
 const NO_ROOM = "Your Only me events are not available right now, so nothing was added.";
+const NO_ROOM_UNDO = "Your Only me events are not available right now, so nothing was changed.";
 const QUEUED = "It will finish saving when Mini is back online.";
 const REMINDERS_OFF = "Turn on Remind me before my events in Schedule's settings to get a card.";
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 /** Notes keep their line breaks; control and direction-changing characters are out. */
 const cleanNotes = (s: string): string => s.replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ").trim();
+
+const NOT_ABOUT = "Only an app can say which of its own tasks an event is for.";
+
+/**
+ * What an ask says the event is for: undefined when it says nothing, null when it cannot be used. The title is cut to what an
+ * event's title holds.
+ */
+function askedAbout(input: Record<string, unknown>): EventAbout | null | undefined {
+  if (input.about === undefined || input.about === null) return undefined;
+  if (!isRecord(input.about)) return null;
+  const about = { app: input.about.app, task: input.about.task, title: clean(input.about.title, LIMITS.title) };
+  return isAbout(about) ? about : null;
+}
+
+/** Why this caller may not say what the event is for, or null. `actor` is who the host says is asking: an app speaks for itself only. */
+export function aboutRefused(input: unknown, actor: Asker | undefined): string | null {
+  const about = isRecord(input) ? askedAbout(input) : undefined;
+  if (about === undefined) return null;
+  return about && actor?.kind === "app" && actor.appId === about.app ? null : NOT_ABOUT;
+}
 
 /**
  * The event a request becomes, or one plain sentence for why it cannot. Dates and times are local fields, never instants, so
@@ -61,10 +89,14 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
   const notes = typeof input.notes === "string" ? cleanNotes(input.notes) : input.notes === undefined || input.notes === null ? "" : null;
   if (notes === null) return { message: `Keep the notes under ${LIMITS.notes} characters.` };
   const link = input.link === undefined || input.link === null || input.link === "" ? "" : input.link;
+  const about = askedAbout(input);
+  if (about === null) return { message: NOT_ABOUT };
   const value: ScheduleEvent = {
-    title, kind: "meeting", start, end: start + minutes * MINUTE, host: me, attendees: [],
+    // Time set aside for a task is time to make something, as the River's planned blocks are.
+    title, kind: about ? "build" : "meeting", start, end: start + minutes * MINUTE, host: me, attendees: [],
     ...(notes ? { notes } : {}),
     ...(link ? { link: link as string } : {}),
+    ...(about ? { about } : {}),
   };
   const problem = eventProblem(value);
   return problem ? { message: problem } : { value };
@@ -100,10 +132,12 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
   const room = where ? d.roomFor(where === "private") : null;
   if (!room) return { created: false, message: NO_ROOM };
   const { value } = asked;
-  const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end);
+  // An event the person made themselves with the same words is not the time set aside for a task, so it does not stand in for it.
+  const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end
+    && (!value.about || (e.value.about?.app === value.about.app && e.value.about.task === value.about.task)));
   if (same) return { created: false, id: same.id, message: "That is already on your schedule." };
   // Two asks that arrive together (a retry while the first is still being saved) have not reached `entries` yet: keep a key for each write in progress.
-  const key = `${value.title}\u0000${value.start}\u0000${value.end}`;
+  const key = `${value.title}\u0000${value.start}\u0000${value.end}\u0000${value.about?.task ?? ""}`;
   if (writing.has(key)) return { created: false, message: "That is already on your schedule." };
   writing.add(key);
   try {
@@ -121,9 +155,48 @@ async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<C
   const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
   return {
     created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), where: "Only me",
+    ...(value.about && !saved.pending ? { version: saved.seq } : {}),
     ...(d.remindersOn ? {} : { reminders: "off" as const }),
     ...(said.length ? { message: `Added. ${said.join(" ")}` } : {}),
   };
+}
+
+// ------------------------------------------------------------------ taking it back
+
+export interface UndoAnswer { removed: boolean; message?: string }
+/** The part of a collab room it needs. */
+export type UndoRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "remove">;
+
+const GONE = "That event is no longer on your schedule.";
+const CHANGED_SINCE = "That event changed after it was added, so it was left on your schedule.";
+const NOT_UNDONE = "Could not take that event off your schedule. Try again.";
+
+/**
+ * Takes back the event an app added for one of its own tasks, only while it is as it was added (`version`). `app` is who the
+ * host says is asking. An event of any other kind reads as not there, so nothing is said about it.
+ */
+export async function undoAsked(input: unknown, app: string, room: UndoRoom | null): Promise<UndoAnswer> {
+  if (!room) return { removed: false, message: NO_ROOM_UNDO };
+  const { id, version } = isRecord(input) ? input : { id: undefined, version: undefined };
+  const entry = room.entries().find((e) => e.id === id && e.value.about?.app === app);
+  if (!entry) return { removed: false, message: GONE };
+  if (entry.seq !== version || entry.pending) return { removed: false, message: CHANGED_SINCE };
+  try { await room.remove(entry.id, { ifSeq: entry.seq }); }
+  catch (e) { return { removed: false, message: e instanceof CollabConflictError ? CHANGED_SINCE : NOT_UNDONE }; }
+  return { removed: true };
+}
+
+export type Undoer = (input: unknown, app: string) => Promise<UndoAnswer | null>;
+let undoer: Undoer | null = null;
+export const bindUndoer = (fn: Undoer | null): void => { undoer = fn; };
+
+/** Answers the action, waiting for the screen like `runCreate`. Only an app may ask, and only about its own events. */
+export async function runUndo(input: unknown, actor: Asker | undefined, waitMs = 4000, pollMs = 50): Promise<UndoAnswer> {
+  const app = actor?.kind === "app" ? actor.appId : undefined;
+  if (!app) return { removed: false, message: "Only the app that added an event can take it back." };
+  const waited = await waitForScreen(() => (undoer ? undoer(input, app) : Promise.resolve(null)), waitMs, pollMs);
+  if ("answer" in waited) return waited.answer;
+  return { removed: false, message: "failed" in waited ? NOT_UNDONE : "Schedule is still opening. Try again in a moment." };
 }
 
 /** What App binds while an open schedule is on screen: null means it is not ready (still opening, or no schedule in scope). */

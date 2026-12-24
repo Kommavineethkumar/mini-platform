@@ -1,10 +1,15 @@
-// Undo for a move (a drag, Alt+Arrow or a status change). One level, eight seconds. Pure.
+// Undo for a move (a drag, Alt+Arrow or a status change), a date changed on the timeline, and a task deleted from the
+// personal board. One level, eight seconds; a deleted task takes more to make again, so it can be put back for longer. Pure.
 import { groupByColumn, moveLocal } from "./core";
 import type { Column, Task } from "./core";
+import type { DeletedTask } from "./personal";
+import { shortDay } from "./plan";
 
 export const UNDO_MS = 8000;
+export const UNDO_DELETE_MS = 20_000;
 
 export interface UndoMove {
+  kind?: undefined;
   id: string;
   title: string;
   fromColumn: string;
@@ -18,6 +23,16 @@ export interface UndoMove {
   toCount: number;
   expires: number;
 }
+
+/** A due date moved on the timeline. */
+export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string; expires: number }
+/** A task deleted from the personal board, as it was: kept only while the bar shows, never stored. */
+export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask; expires: number }
+/** What the undo bar can take back. */
+export type UndoStep = UndoMove | UndoDue | UndoDelete;
+
+/** How long the bar for a step stays. */
+export const undoFor = (u: UndoStep): number => (u.kind === "delete" ? UNDO_DELETE_MS : UNDO_MS);
 
 /** Plan the undo of moving `id` to `column` at `index` (default the end), before the move is made. Null when it would change nothing. */
 export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number): UndoMove | null {
@@ -35,12 +50,14 @@ export function planUndo(tasks: Task[], columns: Column[], id: string, column: s
   };
 }
 
-export function undoLive(u: UndoMove | null, now: number): u is UndoMove {
+export function undoLive<U extends UndoStep>(u: U | null, now: number): u is U {
   return !!u && now < u.expires;
 }
 
 /** "Moved to Review", or "Reordered in Review" when the card stayed in its column. */
-export function undoMessage(u: UndoMove): string {
+export function undoMessage(u: UndoStep): string {
+  if (u.kind === "delete") return "Deleted";
+  if (u.kind === "due") return `Due ${shortDay(u.to)}`;
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
 }
 
@@ -49,6 +66,8 @@ export function moveAnnouncement(u: UndoMove): string {
   return `Moved ${u.title} to ${u.toName}, position ${u.toIndex + 1} of ${u.toCount}`;
 }
 
-export function undoAnnouncement(u: UndoMove): string {
+export function undoAnnouncement(u: UndoStep): string {
+  if (u.kind === "delete") return `${u.title} is back on the board`;
+  if (u.kind === "due") return `Date change undone. ${u.title} is ${u.from ? `due ${shortDay(u.from)}` : "without a date"} again`;
   return `Move undone. ${u.title} is back in ${u.fromName}, position ${u.fromIndex + 1}`;
 }

@@ -7,6 +7,8 @@
 .sf [role="switch"]::after { content: ""; position: absolute; inset: -5px -2px; }
 .sf-center { display: grid; place-items: center; padding: var(--sp-6); }
 .sf-grow { flex: 1; min-width: 0; }
+.sf-note { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-3); }
+.sf-note:not(:has(button)) > :empty { margin: 0; }
 .sf-muted { color: var(--muted); font-size: var(--fs-meta); margin: var(--sp-1) 0; }
 .sf-p { margin: 0; font-size: var(--fs-body); }
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -32,34 +34,36 @@
 /* Two groups where a team shares pages: the person's own, and the team's. */
 .sf-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .sf-group + .sf-group { margin-top: var(--sp-2); }
-.sf-group > .sf-muted { padding: 0 var(--sp-2); }
+.sf-group > .sf-muted, .sf-group-say { padding: 0 var(--sp-2); }
 .sf-group-head { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; padding-left: var(--sp-2); }
 .sf-group-head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sf-group-say { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: 0 var(--sp-2); }
-.sf-group-say > .sf-muted { flex: 1; min-width: 12ch; }
 .sf-main { min-width: 0; overflow: auto; }
 .sf-page { display: flex; flex-direction: column; }
 /* On a page a team shares */
-.sf-page-title { margin: 0; font-size: var(--fs-title, var(--fs-body)); overflow-wrap: anywhere; }
-.sf-page-about { margin: 0; padding: var(--sp-2) var(--sp-3) 0; }
-.sf-page-note { margin: 0; padding: 0 var(--sp-3); }
-.sf-page-note:not(:empty) { padding-top: var(--sp-2); }
-.sf-people { display: inline-flex; align-self: center; }
+.sf-page > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
+.sf-page-title { margin: 0; min-height: var(--hit); align-content: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.sf-page-about { margin: 0; padding: var(--sp-2) var(--sp-3) 0; overflow-wrap: anywhere; }
+.sf-people { display: inline-flex; align-items: center; min-height: var(--hit); }
 .sf-people-all { list-style: none; margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sf-people-all li { padding: var(--sp-05) 0; }
 .sf-made { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sf-made li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
-/* A teammate is writing in this snippet: their colour and shape, and their name in words. */
-.sf-snip[data-peer-hue] { border-color: var(--peer); }
-.sf-writer { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
-.sf-writer > .peer-glyph { color: var(--peer); }
+/* A teammate is writing in this snippet: their colour and shape, and their name in words. It sits on the edge, so nothing moves. */
+.sf-snip[data-peer-hue] { position: relative; border-color: var(--peer); }
+.sf-writer { position: absolute; top: 0; left: var(--sp-2); max-width: calc(100% - 2 * var(--sp-2)); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); border-radius: var(--r-2xs); background: var(--ground); font-size: var(--fs-meta); line-height: var(--sp-4); color: var(--ink2); transform: translateY(-50%); pointer-events: none; }
+.sf-writer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-writer > .peer-glyph { flex: none; color: var(--peer); }
 .sf-share { display: flex; flex-direction: column; gap: var(--sp-2); overflow-wrap: anywhere; }
 .sf-goes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
 .sf-goes dt { color: var(--muted); }
-.sf-goes dd { margin: 0; }
+.sf-goes dd { grid-column: 2; margin: 0; }
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .sf-snip { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
+/* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
+.sf-snip.text { position: relative; padding-top: var(--sp-2); }
+.sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
+.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
 /* A snippet's More waits for a pointer or focus on the snippet; always there on touch and in forced colours. Opacity, not
    display/visibility, so it stays in the tab order. */
@@ -88,7 +92,8 @@
 .sf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .sf-table th, .sf-table td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); vertical-align: middle; }
 .sf-table tr[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--ink); }
+.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--muted); }
+.sf-th:hover, .sf-table th:is([aria-sort="ascending"], [aria-sort="descending"]) .sf-th { color: var(--ink); }
 .sf-num { font-family: var(--mono); white-space: nowrap; }
 .sf-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
 
@@ -98,6 +103,7 @@
 .sf-tool-list ul { list-style: none; margin: 0; padding: 0; }
 .sf-tool-row { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; }
 .sf-tool-title { flex: 1; min-width: 0; min-height: 28px; text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.sf-tool-title:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-tool-title[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }

@@ -26,12 +26,13 @@ export function ShareCopy({ page, team, shared, onShare, onClose }: Props) {
     try { await onShare(title); } catch (e) { setError(e instanceof Error ? e.message : "The page could not be shared. Try again."); setBusy(false); }
   };
   return (
-    <Dialog title="Share a copy" width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void share()}>Share the copy</Button></>}>
+    <Dialog title="Share a copy" width={440} onClose={() => { if (!busy) onClose(); }}
+      footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void share()}>Share the copy</Button></>}>
       <div class="sf-share">
         <p class="sf-p">Everyone in {team} can read and change the copy. Your own page stays private, and later changes to it are not shared.</p>
         <dl class="sf-goes">
           <dt>Shared</dt><dd>The title “{title}” and {countWords(page.snippets)}, as written</dd>
+          <dd>Your name, as the person who shared it</dd>
           <dt>Not shared</dt><dd>Results, and the files your scripts read</dd>
         </dl>
         {title !== own && <p class="sf-muted">{team} already has a page called “{own}”, so the copy gets a number.</p>}

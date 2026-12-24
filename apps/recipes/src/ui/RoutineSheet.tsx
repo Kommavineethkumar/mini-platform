@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
@@ -50,7 +50,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [runNote, setRunNote] = useState<string>();
 
   const formError = validateSchedule(form);
-  const preview = useMemo(() => nextRuns(form, tz, Date.now(), 3), [JSON.stringify(form), tz]);
+  const preview = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil }, Date.now()), 3), [JSON.stringify(form), tz]);
   // "More options" opens by itself when something inside it already differs from its default.
   const [moreOpen, setMoreOpen] = useState(() => {
     const sameSet = (x: string[], y: string[]) => x.length === y.length && x.every((v) => y.includes(v));
@@ -102,6 +102,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       ...(botTrigger ? { botTrigger } : {}),
       ...(respectFocus ? { respectFocus: true } : {}),
       ...(routine?.nextSlot !== undefined ? { nextSlot: routine.nextSlot } : {}),
+      ...(routine?.skipUntil !== undefined ? { skipUntil: routine.skipUntil } : {}),
       ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,

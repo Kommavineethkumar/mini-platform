@@ -1,12 +1,13 @@
 // What the page on screen may change, whoever keeps it: the person's own book, or the shared one. Null where it may only be read.
-import { newSnippet, type Page, type SnippetKind } from "../core/notebook";
+import type { Page, Snippet } from "../core/notebook";
 import type { TeamBook } from "../teamBook";
 
 export interface PageEdits {
   title(title: string): void;
-  write(id: string, source: string): void;
-  /** Adds an empty snippet at the foot of the page and gives its id. */
-  add(kind: SnippetKind): string;
+  /** `from`: what the field showed before this change. */
+  write(id: string, source: string, from: string): void;
+  /** Adds a snippet at this place and gives the id it has there. */
+  insert(snippet: Snippet, at: number): string;
   move(id: string, by: -1 | 1): void;
   remove(id: string): void;
 }
@@ -17,7 +18,7 @@ export function ownEdits(page: Page, change: (page: Page) => void): PageEdits {
   return {
     title: (title) => change({ ...page, title }),
     write: (id, source) => set(page.snippets.map((s) => (s.id === id ? { ...s, source } : s))),
-    add: (kind) => { const made = newSnippet(kind); set([...page.snippets, made]); return made.id; },
+    insert: (snippet, at) => { set([...page.snippets.slice(0, at), snippet, ...page.snippets.slice(at)]); return snippet.id; },
     move(id, by) {
       const next = [...page.snippets], i = next.findIndex((s) => s.id === id);
       [next[i], next[i + by]] = [next[i + by], next[i]];
@@ -29,8 +30,8 @@ export function ownEdits(page: Page, change: (page: Page) => void): PageEdits {
 
 export const teamEdits = (book: TeamBook, page: string): PageEdits | null => (!book.canWrite ? null : {
   title: (title) => book.setTitle(page, title),
-  write: (id, source) => book.write(page, id, source),
-  add: (kind) => book.add(page, kind),
+  write: (id, source, from) => book.write(page, id, source, from),
+  insert: (snippet, at) => book.insert(page, snippet.kind, snippet.source, at),
   move: (id, by) => book.move(page, id, by),
   remove: (id) => book.removePart(page, id),
 });

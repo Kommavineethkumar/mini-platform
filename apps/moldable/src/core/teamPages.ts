@@ -16,7 +16,9 @@ export const PARTS_MOST = 300;
 export const ENTRY_MOST = 64 * 1024;
 
 const ID = "[A-Za-z0-9_-]{1,64}";
-const KEY = new RegExp(`^(?:p/(${ID})|s/(${ID})/(${ID}))$`);
+// Ids of shared pages start with `w_`, so one is never taken for a page of the person's own (`p_`), whoever made it.
+const PAGE = "w_[A-Za-z0-9_-]{1,62}";
+const KEY = new RegExp(`^(?:p/(${PAGE})|s/(${PAGE})/(${ID}))$`);
 const KINDS: readonly unknown[] = ["text", "script", "example"];
 
 export const pageKey = (page: string): string => `p/${page}`;
@@ -27,7 +29,6 @@ export function readKey(key: string): { page: string; part?: string } | null {
 }
 
 const rid = (prefix: string): string => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-/** Ids of shared pages start with `w_`, so one is never taken for a page of the person's own (`p_`). */
 export const isTeamId = (id: string | null | undefined): boolean => !!id?.startsWith("w_");
 export const newTeamId = (): string => rid("w");
 export const newPartId = (): string => rid("s");

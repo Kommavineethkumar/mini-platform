@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, Spinner } from "@mini/kit";
 import { copyPage, findPage, freeTitle, newPage, newSnippet, untitled, type Page } from "../core/notebook";
 import { isTeamId } from "../core/teamPages";
 import { PageBook } from "../pageBook";
 import type { SurfaceProps } from "../services";
 import type { Rescued } from "../teamBook";
-import { useFocusAfter } from "./hooks";
+import { focusLost, useFocusAfter } from "./hooks";
 import { useNav } from "./nav";
 import { NotebookPage } from "./NotebookPage";
 import { ownEdits, teamEdits } from "./pageEdits";
@@ -83,6 +83,11 @@ export function Notebook(p: SurfaceProps) {
     if (openPages) openPages.last = page?.id ?? pick.id;
     openPages?.show(page ?? null, chosen);
   }, [pages, page, chosen, pick]);
+
+  // The page went while the person was writing in it: the keyboard goes to what is said in its place, not to a button there, so the
+  // next key typed presses nothing.
+  const removed = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (lost && focusLost()) removed.current?.focus(); }, [!!lost]);
 
   if (!pages || !pick) return <div class="sf sf-center"><Spinner /></div>;
 
@@ -165,7 +170,7 @@ export function Notebook(p: SurfaceProps) {
           </Banner>
         )}
         {elsewhere && !shared && (lost ? (
-          <div class="sf-center">
+          <div ref={removed} class="sf-center" tabIndex={-1}>
             <Empty icon="book" title={`${lost.who ?? "Someone"} removed “${lost.page.title || "Untitled"}”`} sub="It is gone for everyone. You can keep a copy among your own pages."
               action={<><Button kind="primary" onClick={() => keep(lost.page)}>Keep a copy</Button><Button onClick={() => setPick({ id: null, chosen: false })}>Close</Button></>} />
           </div>
@@ -176,12 +181,12 @@ export function Notebook(p: SurfaceProps) {
         {page && (
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} edits={ownEdits(page, change)}
             onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }}
-            own={{ markdown, onMarkdown: setMarkdown, onImport: add, onDelete: () => remove(page), onShare: canShare ? () => setSharing(page) : undefined }} />
+            own={{ markdown, onMarkdown: setMarkdown, onAdd: add, onDelete: () => remove(page), onShare: canShare ? () => setSharing(page) : undefined }} />
         )}
         {shared && team && teamBook && (
           <NotebookPage key={shared.id} page={shared} pages={sharedPages} services={p.services} inspect={p.inspect} edits={teamEdits(teamBook, shared.id)}
             onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }}
-            shared={{ book: teamBook, team: team.name, onKeep: () => keep(shared), onRemove: () => removeShared(shared.id) }} />
+            shared={{ book: teamBook, team: team.name, by: shared.by, onKeep: () => keep(shared), onRemove: () => removeShared(shared.id) }} />
         )}
       </Panel>
       {sharing && team && <ShareCopy page={sharing} team={team.name} shared={sharedPages} onShare={(title) => share(sharing, title)} onClose={() => setSharing(undefined)} />}

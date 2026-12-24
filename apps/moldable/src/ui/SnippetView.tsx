@@ -18,12 +18,10 @@ interface Props {
   run?: SnippetRun;
   /** Examples this snippet defined. */
   examples: ExampleRow[];
-  /** Left out where the page may only be read, with onMove and onDelete. */
-  onChange?(source: string): void;
+  /** What the person may do to it. Left out where the page may only be read. */
+  edits?: { write(source: string, from: string): void; move(by: -1 | 1): void; duplicate(): void; remove(): void };
   onRun(): void;
   onInspect(value: unknown): void;
-  onMove?(by: -1 | 1): void;
-  onDelete?(): void;
   onOpenTitle(title: string): void;
   /** On a page a team shares. */
   shared?: {
@@ -41,35 +39,36 @@ interface Props {
 const inText = (e: FocusEvent) => (e.target as Element).tagName === "TEXTAREA";
 
 export function SnippetView(p: Props) {
-  const { snippet: s, shared, onChange, onMove, onDelete } = p;
-  const change = onChange ?? (() => {});
+  const { snippet: s, shared, edits } = p;
+  const change = edits?.write ?? (() => {});
   const code = s.kind !== "text";
   const canUp = p.index > 0;
   const canDown = p.index < p.count - 1;
   return (
-    <section class="sf-snip" data-part={s.id} data-peer-hue={shared?.writer && peerHue(shared.writer.hue)} tabIndex={-1} aria-label={`${KIND[s.kind]} snippet ${p.index + 1} of ${p.count}`}
-      onFocusIn={shared && onChange && ((e) => { if (inText(e)) shared.onWriting(true); })} onFocusOut={shared && onChange && ((e) => { if (inText(e)) shared.onWriting(false); })}>
+    <section class={`sf-snip ${s.kind}`} data-part={s.id} data-peer-hue={shared?.writer && peerHue(shared.writer.hue)} tabIndex={-1} aria-label={`${KIND[s.kind]} snippet ${p.index + 1} of ${p.count}`}
+      onFocusIn={shared && edits && ((e) => { if (inText(e)) shared.onWriting(true); })} onFocusOut={shared && edits && ((e) => { if (inText(e)) shared.onWriting(false); })}>
+      {shared?.writer && <span class="sf-writer"><span class="peer-glyph" aria-hidden="true">{peerShape(shared.writer.hue)}</span><span class="sf-writer-name">{shared.writer.name} is writing here</span></span>}
       <header class="sf-snip-head">
         {code && <span class="sf-kind">{KIND[s.kind]}</span>}
         {code && <Button size="sm" icon="play" onClick={p.onRun} disabled={p.run?.state === "running"}>Run</Button>}
-        {shared?.writer && <span class="sf-writer"><span class="peer-glyph" aria-hidden="true">{peerShape(shared.writer.hue)}</span> {shared.writer.name} is writing here</span>}
-        {onMove && onDelete && (
+        {edits && (
           <span class="sf-snip-more">
             <MenuButton icon="more" label="More" iconOnly>
               {(close) => (
                 <>
-                  {canUp && <MenuItem icon="up" onClick={() => { close(); onMove(-1); }}>Move up</MenuItem>}
-                  {canDown && <MenuItem icon="down" onClick={() => { close(); onMove(1); }}>Move down</MenuItem>}
-                  {(canUp || canDown) && <MenuSep />}
-                  <MenuItem icon="trash" danger onClick={() => { close(); onDelete(); }}>Delete snippet</MenuItem>
+                  {canUp && <MenuItem icon="up" onClick={() => { close(); edits.move(-1); }}>Move up</MenuItem>}
+                  {canDown && <MenuItem icon="down" onClick={() => { close(); edits.move(1); }}>Move down</MenuItem>}
+                  <MenuItem icon="copy" onClick={() => { close(); edits.duplicate(); }}>Duplicate</MenuItem>
+                  <MenuSep />
+                  <MenuItem icon="trash" danger onClick={() => { close(); edits.remove(); }}>Delete snippet</MenuItem>
                 </>
               )}
             </MenuButton>
           </span>
         )}
       </header>
-      {code ? <Editor value={s.source} onChange={change} readOnly={!onChange} errorLine={p.run?.state === "error" && (!shared || p.run.source === s.source) ? p.run.line : undefined} onRun={p.onRun} />
-        : <TextSnippet source={s.source} onChange={change} readOnly={!onChange} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
+      {code ? <Editor value={s.source} onChange={change} readOnly={!edits} errorLine={p.run?.state === "error" && (!shared || p.run.source === s.source) ? p.run.line : undefined} onRun={p.onRun} />
+        : <TextSnippet source={s.source} onChange={change} readOnly={!edits} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
       {shared?.note && <p role="status" class="sf-muted">{shared.note}</p>}
       {p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} onInspect={p.onInspect} />}

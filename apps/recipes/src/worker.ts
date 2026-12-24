@@ -58,6 +58,7 @@ import {
   composePrompt,
   dateVars,
   dayRange,
+  SKIPPED_NOTE,
   digestActivity,
   ASK_SKIPPED,
   gateReason,
@@ -72,6 +73,7 @@ import {
   renderDeep,
   resolveInputs,
   runFailed,
+  runsFrom,
   defaultCatchUp,
   eventContextBlock,
   lessTrusted,
@@ -87,6 +89,7 @@ import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import { type ListedAction, renderInput } from "./practice";
 import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
+import { nextRunOf } from "./skip";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -376,7 +379,8 @@ async function noteSchedule(ctx: WorkerCtx, noteId: string) {
   const routine = noteRoutineOf(await listRoutinesOnly(ctx), noteId);
   if (!routine) return null;
   const host = routine.enabled ? (await hostEntries(ctx)).get(routine.id) : undefined;
-  const next = host?.nextAt ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, Date.now(), 1)[0];
+  const now = Date.now();
+  const next = nextRunOf({ ...routine, host }, now) ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, runsFrom(routine, now), 1)[0];
   return noteScheduleView(routine, next);
 }
 
@@ -486,6 +490,16 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
       if (pending) await clearDeferral(ctx, id); // the next regular slot is here: it replaces the deferral
       slot = window ?? slotFor(routine, started);
     }
+    if (routine.skipUntil !== undefined && slot < routine.skipUntil) {
+      // The person asked for this one to be skipped (skip.ts): nothing runs and nothing is said. A routine that repeats every
+      // few minutes would fill its history with these, so skips in a row keep one line there, the latest.
+      if (deferredRetry) await clearDeferral(ctx, id);
+      rec = { ...skip(SKIPPED_NOTE), note: SKIPPED_NOTE };
+      const past = (await kv.get<RunRecord[]>(ctx, KEY.history + id)) ?? [];
+      await kv.set(ctx, KEY.history + id, [rec, ...(past[0]?.note === SKIPPED_NOTE ? past.slice(1) : past)].slice(0, MAX_HISTORY));
+      await afterScheduledFire(ctx, id, rec, { reregister: !deferredRetry, held: true, slot });
+      return rec;
+    }
     if (routine.respectFocus) {
       const focus = await focusState(ctx, started);
       if (focus?.active) {
@@ -557,9 +571,13 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
     if (!cur) return false;
     const zoned = isZoned(cur.schedule);
     let next: Routine = cur;
+    if (cur.skipUntil !== undefined && cur.skipUntil <= Date.now()) {
+      const { skipUntil: _over, ...rest } = cur;
+      next = rest;
+    }
     if (zoned && !o.held && rec.status !== "skipped") {
       const failures = runFailed(rec) ? (cur.failures ?? 0) + 1 : 0;
-      next = { ...cur, failures };
+      next = { ...next, failures };
       if (failures >= PAUSE_AFTER_FAILURES && cur.enabled) {
         await pauseWithReason(ctx, next, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
         return true;
@@ -1161,6 +1179,7 @@ export default defineWorker<RecipesActions>({
     delete routine.pausedReason;
     delete routine.failures;
     delete routine.nextSlot;
+    delete routine.skipUntil;
     const before = existing ? await kv.get<string>(ctx, KEY.noteDef + routine.id) : null;
     await kv.set(ctx, KEY.noteDef + routine.id, text);
     await saveRoutine(ctx, routine);
@@ -1341,6 +1360,7 @@ export default defineWorker<RecipesActions>({
     unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
+    if (!r.enabled) delete next.skipUntil; // turned on again: it runs from now
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
     const undo = undoResume(next, !r.enabled);

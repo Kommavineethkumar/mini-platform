@@ -14,7 +14,7 @@ export function PeopleHere({ people }: { people: CollabPeer[] }) {
     <span ref={root} class="sf-people">
       <PresenceStack peers={people} max={SHOWN} onOverflow={open} />
       {at && people.length > SHOWN && (
-        <Popover x={at.x} y={at.y} width={200} label="On this page" onClose={() => setAt(undefined)}>
+        <Popover x={at.x} y={at.y} width={200} label="Here now" onClose={() => setAt(undefined)}>
           <ul class="sf-people-all">{people.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
         </Popover>
       )}

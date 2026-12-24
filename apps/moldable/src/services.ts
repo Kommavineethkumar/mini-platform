@@ -8,7 +8,7 @@ import type { TeamBook } from "./teamBook";
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
 
 /**
- * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `coach`),
+ * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `play:history`, `coach`),
  * and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
  */
 export interface Store {

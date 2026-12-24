@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Forgiving removals: a deleted card and a session taken off the list can be put back for a few seconds.
+// Forgiving steps: a deleted card, a card moved to another lane and a session taken off the list can be put back
+// for a few seconds.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import type { CollabRoomState } from "@mini/kit";
 import { Home } from "../src/Home";
 import { voteId, type SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
-import { Session } from "../src/Session";
+import { MOVE_PASSED, Session } from "../src/Session";
 import { UNDO_MS } from "../src/undo";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -285,6 +286,72 @@ describe("a deleted card", () => {
     await deleteCard("Hack week");
     expect(undoNotice()).toBeNull();
     expect(root.textContent).toContain("The card was not deleted: No network");
+  });
+});
+
+describe("a moved card", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string, lane = "ideas"): Row => ({ id, value: { t: "card", text, lane, by, at: 1 } });
+  const laneOfCard = (id: string) => root.querySelector(`[data-card="${id}"]`)?.closest("section.lane")?.getAttribute("aria-label");
+  const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    room.patch = vi.fn(async (id: string, change: object) => {
+      const i = rows.findIndex(e => e.id === id);
+      const was = rows[i];
+      if (!was) throw new Error(`Missing ${id}`);
+      rows[i] = { id, value: { ...(was.value as object), ...change } };
+      room.changed();
+    }) as typeof room.patch;
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const pressOn = async (id: string, key: string) => {
+    const el = root.querySelector<HTMLElement>(`[data-card="${id}"]`);
+    if (!el) throw new Error(`Missing card ${id}`);
+    await act(async () => { el.focus(); el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    await flush();
+  };
+
+  it("offers Undo in the same notice, and Undo moves it back with the keyboard", async () => {
+    await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+    await pressOn("c2", "3");
+    expect(laneOfCard("c2")).toBe("Decided");
+    expect(undoNotice()?.textContent).toContain("Card moved to Decided");
+    // The status line says the move, so the notice is not read out as well.
+    expect(said()).toBe("Moved to Decided.");
+    expect(undoNotice()?.querySelector("[aria-live]")).toBeNull();
+    const undo = named("Undo");
+    undo?.focus();
+    await click(undo);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(laneOfCard("c2")).toBe("Ideas");
+    expect(undoNotice()).toBeNull();
+    expect(said()).toBe("Moved back to Ideas.");
+    expect(document.activeElement).toBe(root.querySelector('[data-card="c2"]'));
+  });
+
+  it("leaves the card where someone else has moved it since, and says so", async () => {
+    const rows = [card("c1", "Hack week")];
+    const room = await open(rows);
+    await pressOn("c1", "2");
+    rows[0] = card("c1", "Hack week", "decided");
+    await act(() => room.changed());
+    await click(named("Undo"));
+    await flush();
+    expect(laneOfCard("c1")).toBe("Decided");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(MOVE_PASSED);
+  });
+
+  it("drops the offer when the move does not go through, and says the error instead", async () => {
+    const room = await open([card("c1", "Hack week")]);
+    room.patch.mockImplementationOnce(async () => { throw new Error("No network"); });
+    await pressOn("c1", "2");
+    expect(undoNotice()).toBeNull();
+    expect(root.textContent).toContain("The card was not moved: No network");
   });
 });
 
