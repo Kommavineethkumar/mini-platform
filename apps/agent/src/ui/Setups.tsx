@@ -95,7 +95,8 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
   const sheet = s.setupsSheet;
   const running = !!s.session.running;
   // A chat can still hold a setup that was deleted from the list: it is named here, so its limits are never a mystery.
-  const orphan = s.setup && !s.setups.some((x) => x.id === s.setup!.id) ? s.setup : undefined;
+  const used = s.setup;
+  const orphan = used && !s.setups.some((x) => x.id === used.id) ? used : undefined;
   // The kit keeps the handler it was first given, so it reads the live state: Escape leaves the editor first.
   const close = () => { if (c.state.setupsSheet.edit) c.setups.cancelEdit(); else c.setups.close(); };
   const use = (id: string | undefined) => { void c.setups.choose(id).then((ok) => { if (ok) c.setups.close(); }); };

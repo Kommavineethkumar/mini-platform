@@ -13,7 +13,7 @@ export interface SetupHost {
   getState(): UiState;
   set(patch: Partial<UiState>): void;
   isDisposed(): boolean;
-  editConv(fn: (c: Conversation) => void | false): Promise<unknown>;
+  editConv(fn: (c: Conversation) => false | undefined): Promise<unknown>;
   /** The picker's own way to choose a model (it is then the person's explicit choice). */
   setModel(model: string): void;
   newId(): string;
@@ -148,6 +148,7 @@ export class SetupActions {
           else delete c.setup;
           const does = setup?.interactionMode ?? own;
           if (does) c.interactionMode = does;
+          return undefined;
         });
       } catch (e) {
         this.host.set({ error: `Could not change this chat's setup: ${e instanceof Error ? e.message : String(e)}` });
