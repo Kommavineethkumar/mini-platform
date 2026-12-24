@@ -32,7 +32,8 @@ export function voiceWidget(input: VoiceWidgetInput, now = Date.now()) {
   const bot = typeof input.target === "string" && input.target.length > 0;
   return {
     kind: "list" as const,
-    title: "Voice", subtitle: "settings",
+    // Four settings are no figure: with an empty `value` the card says these words where a count would be.
+    title: "Voice", subtitle: "Your settings", value: "",
     updatedAt: now,
     items: [
       { id: "shortcut", title: shortcut, subtitle: "Talk shortcut", icon: "keyboard", open },

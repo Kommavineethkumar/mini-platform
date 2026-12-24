@@ -73,7 +73,7 @@ const SENT: Readonly<Record<string, string>> = {
 const OPENS = /^(?:open|show|find)\./;
 const sentTo = (r: ActivityRow): { from: string; to: string } => {
   const m = /^(.+?) sent \S+ to (.+?)(?: \([^()]*\))?$/.exec(r.summary);
-  return { from: m?.[1] ?? (r.from ? appNameFromId(r.from) : "another app"), to: m?.[2] ?? (r.appId ? appNameFromId(r.appId) : "another app") };
+  return { from: m?.[1] ?? (r.byApp ? appNameFromId(r.byApp) : "another app"), to: m?.[2] ?? (r.appId ? appNameFromId(r.appId) : "another app") };
 };
 const HOST = new Set(["heartbeat", "worker.log", "retention.sweep", "request.created", "capability.call"]);
 
@@ -101,12 +101,12 @@ const main = (app: string): Pick<Did, "app" | "open"> => ({ app, open: { app, vi
 function logRow(r: ActivityRow, names: ReadonlyMap<string, string>): Row | null {
   const base = { id: r.id, at: r.at, names: [] as string[] }, failed = r.result === "error" || r.result === "denied";
   if (r.kind === "intent.delivered") {
-    const { from, to } = sentTo(r), made = r.appId && r.made ? aboutRef(r.appId, r.made) : null, was = r.from && r.back ? aboutRef(r.from, r.back) : null;
+    const { from, to } = sentTo(r), made = r.appId && r.made ? aboutRef(r.appId, r.made) : null, was = r.byApp && r.back ? aboutRef(r.byApp, r.back) : null;
     const name = (made && names.get(refKey(made))) || (was && names.get(refKey(was))), title = name || SENT[r.intent ?? ""] || "Something";
-    const added = r.intent === "create.task", open = back(r.appId, r.made) ?? back(r.from, r.back) ?? (r.appId ? { app: r.appId, view: "main" } : activity(r.id));
+    const added = r.intent === "create.task", open = back(r.appId, r.made) ?? back(r.byApp, r.back) ?? (r.appId ? { app: r.appId, view: "main" } : activity(r.id));
     if (failed) return { ...base, title, what: `Not sent to ${to}`, app: open.app, open, bad: true };
     const words = (n: string) => `${n} to ${to} from ${from}`;
-    return { ...base, title, what: words(added ? "Added" : "Sent"), app: open.app, open, names: name ? [name] : [], ...(added && r.appId ? { together: { key: `add ${r.appId} ${r.from}`, what: (n) => words(`Added ${n} tasks`), ...main(r.appId) } } : {}) };
+    return { ...base, title, what: words(added ? "Added" : "Sent"), app: open.app, open, names: name ? [name] : [], ...(added && r.appId ? { together: { key: `add ${r.appId} ${r.byApp}`, what: (n) => words(`Added ${n} tasks`), ...main(r.appId) } } : {}) };
   }
   const got = /^Installed (.+?)(?: v?\d[\w.+-]*)?(?: \([^()]*\))?$/.exec(r.summary);
   if (r.kind === "app.installed" && got && !failed) {
@@ -124,7 +124,7 @@ export function namesWanted(log: readonly ActivityRow[], known: ReadonlySet<stri
   for (const r of log) {
     if (out.size >= max) break;
     if (r.kind !== "intent.delivered" || !isDone(r)) continue;
-    const made = r.appId && r.made ? aboutRef(r.appId, r.made) : null, was = r.from && r.back ? aboutRef(r.from, r.back) : null;
+    const made = r.appId && r.made ? aboutRef(r.appId, r.made) : null, was = r.byApp && r.back ? aboutRef(r.byApp, r.back) : null;
     if ([made, was].some((x) => x && known.has(refKey(x)))) continue;
     const ref = was ?? made;
     if (ref) out.set(refKey(ref), ref);

@@ -221,10 +221,11 @@ export const countSince = (list: readonly HistoryEntry[], since: number): number
 
 const pages = (n: number, more = false) => `${n.toLocaleString()}${more ? "+" : ""} ${n === 1 && !more ? "page" : "pages"}`;
 
-/** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. */
-export function rangeConfirm(range: HistoryRange, count: number, more = false): string {
-  if (range === "all") return `Delete all history (${pages(count, more)})?`;
-  return `Delete ${pages(count, more)} ${PHRASE[range]}?`;
+/** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. `project`: the list shows only that project's pages, and this deletes from all of them. */
+export function rangeConfirm(range: HistoryRange, count: number, more = false, project?: string): string {
+  const wide = project ? `, not only what is in ${project}` : "";
+  if (range === "all") return `Delete all history (${pages(count, more)})${wide}?`;
+  return `Delete ${pages(count, more)} ${PHRASE[range]}${wide}?`;
 }
 
 /** The confirmed range; the count shown before deletion is only a preview. */

@@ -556,7 +556,8 @@
       "preview": {
         "kind": "list",
         "title": "Voice",
-        "subtitle": "settings",
+        "subtitle": "Your settings",
+        "value": "",
         "items": [
           {
             "id": "shortcut",

@@ -78,6 +78,22 @@ describe("Creative's sessions in the launcher", () => {
     await press("Retro sprint");
     expect(shown()).toEqual([[CREATIVE, { session: "s1" }]]);
   });
+  it("are found by what they decided, which is listed beside them with no app asked", async () => {
+    rows = [session("s1", "Launch", { about: { line: "2 decided", points: ["Go with the blue theme", "Ship on Friday"] } })];
+    seedSidebar({ entries: structuredClone(rows) }, "ws-a");
+    await open("blue");
+    const o = must(option("Launch"), "the row");
+    expect(o.textContent).toContain("Go with the blue theme · Brainstorm");
+    await act(async () => { o.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    await flush(20);
+    const p = must(root.querySelector<HTMLElement>(".pal-peek"), "the detail");
+    expect(p.firstElementChild?.textContent).toContain("2 decided");
+    expect([...p.querySelectorAll("li")].map((l) => l.querySelector(".pal-peek-words")?.textContent)).toEqual(["Go with the blue theme", "Ship on Friday"]);
+    expect(p.querySelector("mark")?.textContent).toBe("blue");
+    expect(invoke.mock.calls.every(([r]) => r.action === "notes.search.v1")).toBe(true);
+    await press("Launch");
+    expect(shown()).toEqual([[CREATIVE, { session: "s1" }]]);
+  });
   it("say in the row's actions that a session that is on is joined", async () => {
     await open("retro sprint");
     const field = must(root.querySelector<HTMLInputElement>('[role="combobox"]'), "the field");
@@ -130,6 +146,19 @@ describe("Creative's sessions in the launcher", () => {
     await open("go to retro sprint");
     expect(options().filter((o) => o.textContent?.includes("Retro sprint")).map((o) => o.closest('[role="group"]')?.getAttribute("aria-label"))).toEqual(["Open now"]);
   });
+  it("are found by when, open the same way, and not while Creative is off", async () => {
+    rows = [session("s5", "Offsite", { time: { start: Date.now() + 86_400_000, end: Date.now() + 90_000_000 } }), session("s6", "Hidden", { private: true, time: { start: Date.now() + 86_400_000, end: Date.now() + 90_000_000 } })];
+    seedSidebar({ entries: structuredClone(rows) }, "ws-a");
+    await open("sessions tomorrow");
+    expect(group("Sessions tomorrow")?.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(invoke.mock.calls.some(([r]) => r.action.startsWith("creative"))).toBe(false);
+    await press("Offsite");
+    expect(shown()).toEqual([[CREATIVE, { session: "s5" }]]);
+    shut();
+    apps.value = [app(CREATIVE, "Creative", false), app("dev.mini.notes", "Notes")];
+    await open("sessions tomorrow");
+    expect(group("Sessions tomorrow")).toBeUndefined();
+  });
   it("come back under Pick up again", async () => {
     await open("retro"); await press("Retro sprint"); shut();
     layout.value = { mode: 1, items: [] };
@@ -152,6 +181,18 @@ describe("in the floating launcher, which has no sidebar and hears no changes", 
     host = async () => ({ entries: structuredClone(rows) });
     await press("Retro sprint");
     expect(sent).toHaveBeenCalledWith({ kind: "view", appId: CREATIVE, params: { session: "s1" } });
+  });
+  it("finds them by when too, once the rows are read", async () => {
+    rows = [session("s7", "Offsite", { time: { start: Date.now() + 86_400_000, end: Date.now() + 90_000_000 } })];
+    let answer = () => {};
+    host = () => new Promise((r) => { answer = () => r({ entries: structuredClone(rows) }); });
+    await open("sessions tomorrow", true);
+    expect(option("Offsite")).toBeUndefined();
+    answer(); await flush(20); await flush(260);
+    expect(group("Sessions tomorrow")?.textContent).toContain("Offsite");
+    host = async () => ({ entries: structuredClone(rows) });
+    await press("Offsite");
+    expect(sent).toHaveBeenCalledWith({ kind: "view", appId: CREATIVE, params: { session: "s7" } });
   });
   it("finds what was added since it was last shown", async () => {
     await open("offsite", true);
