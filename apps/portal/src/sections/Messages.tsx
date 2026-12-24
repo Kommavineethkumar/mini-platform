@@ -21,8 +21,8 @@ import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
-  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, suggest,
-  unreadOf, upsert, viaWords, whoText, type KindFilter, type Names, type Person,
+  MAX_ITEMS, itemsWords, mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, previewText, readSeqOf, resolveRecipient, rowKey, splitItems, suggest,
+  unreadOf, upsert, viaWords, whoText, withItems, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
 import { useFold } from "../fold";
@@ -32,6 +32,7 @@ import { messageDesk } from "./messageBots";
 import { asRead, GOT_IT } from "../sendTo";
 import { tellRead } from "../waiting";
 import { SentCard } from "./SendTo";
+import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
 const explain = (e: unknown): string => {
@@ -568,7 +569,7 @@ export function Messages() {
     const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
     const chip = brief ? (!triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c) : null;
     const sent = message && !message.pending ? message : undefined;
-    const line = c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
+    const line = c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message, names, me);
     const remote = c.members.some((a) => addressParts(a)?.host);
     const place = distinctPlaces.get(c.id);
     return (
@@ -681,10 +682,11 @@ function noticeOriginal(notice: ChatMessage, items: readonly ChatMessage[], conv
 }
 
 interface ThreadAside { is?: Aside; put: (how: Aside["how"], until?: number) => void; back: () => void }
-interface Written { draft: string; subject: string; picked: Person[] }
+interface Written { draft: string; subject: string; picked: Person[]; items: PickedItem[] }
 /** Labs: words that could not be sent after their conversation was left, until it is opened again. */
 const unsent = new Map<string, Written>();
-const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked] });
+const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked],
+  items: [...a.items, ...b.items.filter(x => !a.items.some(y => sameItem(x, y)))].slice(0, MAX_ITEMS) });
 
 function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
@@ -929,13 +931,18 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     stick.current = false;
     const said = { body: answerBody(line.text, words, names), replyTo: m.id };
     later.hold({ conversation: id, from: me, ...said }, () => deliver(h, said), () => {
-      if (handle.current !== h) { giveBack(h, { draft: words, subject: "", picked: [] }); return; }
+      if (handle.current !== h) { giveBack(h, { draft: words, subject: "", picked: [], items: [] }); return; }
       b.typed.set(lineKey(m.id, line), words);
       b.answer(lineKey(m.id, line));
     });
     return true;
   };
-  const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items).map(asRead), [items, later.held]);
+  // A brief reads words, so a task or project in a message is said in them there; its card stands under the message.
+  const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items).map(m => {
+    const { text, items: cards } = splitItems(m.body);
+    return cards.length ? { ...m, body: text || itemsWords(cards) } : asRead(m);
+  }), [items, later.held]);
+  const carried = useMemo(() => new Map(items.flatMap(m => (m.pending ? [] : [[m.id, splitItems(m.body).items] as const]))), [items]);
   // A shared item or project sent to a teammate: its Open button, and "Got it" for whoever it was sent to.
   const asSent = useMemo(() => new Map(brief ? items.map(m => [rowKey(m), m] as const) : []), [brief, items]);
   const sentCard = (m: ChatMessage) => <SentCard m={m} items={items} conv={conv} me={me} names={names}
@@ -1041,7 +1048,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
-          extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
+          extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items">
           {items.map(m => {
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
@@ -1060,7 +1067,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
-        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} brief={brief} returned={returned} unsentKey={`${receiptTarget}/${id}`}
+        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} onSend={send} brief={brief} returned={returned} unsentKey={`${receiptTarget}/${id}`}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} item={!!about} msgs={msgs} me={me} names={names} directory={directory}
@@ -1105,6 +1112,7 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
   const author = m.from && !mine ? addressLabel(m.from, names) : null;
   const id = m.pending ? undefined : m.id;
   const via = m.pending ? undefined : viaWords(m.via);
+  const { text, items: cards } = splitItems(m.body);
   return (
     <li ref={item} class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
       <div class="msg-meta">
@@ -1117,7 +1125,8 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
           : <MessageTime at={m.at} />}
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      <p class="msg-body"><Words text={asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>
+      {(text || !cards.length) && <p class="msg-body"><Words text={cards.length ? text : asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>}
+      <MessageCards items={cards} />
       {sent}
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
@@ -1145,18 +1154,19 @@ function ShareRef({ text }: { text: string }) {
 
 type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
 
-function Composer({ kind, subject: thread, people, onSend, receiptScope, brief, returned, unsentKey }: {
+function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, returned, unsentKey }: {
   brief: boolean; returned: Written | null; unsentKey: string;
-  kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string, written?: Written) => Promise<ComposeSendOutcome>; receiptScope: string;
+  kind: ConversationKind; subject?: string; people: Person[]; /** Tasks and projects can be added: not where someone reads on another portal, whose own has neither. */ canAdd: boolean; onSend: (body: string, subject?: string, written?: Written) => Promise<ComposeSendOutcome>; receiptScope: string;
 }) {
   // A return to an identically named/accounted conversation is still a new presentation lifetime.
   const currentOwner = useRef({ receiptScope });
   if (currentOwner.current.receiptScope !== receiptScope) currentOwner.current = { receiptScope };
   const owner = currentOwner.current;
   const [confirmedFor, setConfirmedFor] = useState<typeof owner | null>(null);
-  const [draftState, setDraftState] = useState<Written>(() => (brief && unsent.get(unsentKey)) || { draft: "", subject: "", picked: [] });
+  const [draftState, setDraftState] = useState<Written>(() => (brief && unsent.get(unsentKey)) || { draft: "", subject: "", picked: [], items: [] });
   const currentDraft = useRef(draftState);
-  const { draft, subject } = draftState;
+  const { draft, subject, items } = draftState;
+  const [adding, setAdding] = useState(false);
   const edit = (change: Partial<typeof draftState>) => {
     const next = { ...currentDraft.current, ...change };
     currentDraft.current = next;
@@ -1212,7 +1222,7 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope, brief, 
   };
   const submit = async (submitter?: HTMLElement | null) => {
     const snapshot = currentDraft.current;
-    const body = encodeMentions(snapshot.draft, snapshot.picked).trim();
+    const body = withItems(encodeMentions(snapshot.draft, snapshot.picked), snapshot.items);
     if (!body || sending.current || composing.current) return;
     const field = input.current;
     sending.current = true;
@@ -1223,7 +1233,7 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope, brief, 
     try {
       const outcome = await onSend(body, kind === "mail" ? snapshot.subject.trim() || undefined : undefined, snapshot);
       if (outcome !== "failed" && currentOwner.current === owner && currentDraft.current === snapshot && input.current === field) {
-        edit({ draft: "", picked: [], subject: "" });
+        edit({ draft: "", picked: [], subject: "", items: [] });
         setQuery(null);
         if (outcome === "confirmed") setConfirmedFor(owner);
       }
@@ -1261,6 +1271,7 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope, brief, 
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
   };
   return (
+    <>
     <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}
       onCompositionStart={event => {
         if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return;
@@ -1286,6 +1297,7 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope, brief, 
           const doc = e.currentTarget.ownerDocument;
           if (!e.repeat && doc.hasFocus() && doc.activeElement === e.currentTarget) input.current?.focus();
         }} />}
+      <DraftItems items={items} onRemove={(i) => { edit({ items: currentDraft.current.items.filter((x) => !sameItem(x, i)) }); input.current?.focus(); }} />
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
@@ -1310,10 +1322,18 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope, brief, 
           </span>
           {kind === "mail" && !withSubject && <Button kind="ghost" title={thread ? `This reply keeps the subject "${thread}"` : undefined}
             onClick={() => { setWithSubject(true); requestAnimationFrame(() => input.current?.closest("form")?.querySelector<HTMLInputElement>(".msg-subject-input")?.focus()); }}>Subject</Button>}
-          <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busyFor !== null || unfinished}>Send</Button>
+          {canAdd && <IconButton icon="plus" label={itemsFull(items) ? `A message holds ${MAX_ITEMS} tasks or projects` : "Add a task or project"} haspopup="dialog" disabled={itemsFull(items)} onClick={() => setAdding(true)} />}
+          <Button type="submit" kind="primary" icon="send" disabled={(!draft.trim() && !items.length) || busyFor !== null || unfinished}>Send</Button>
         </div>
       </div>
     </form>
+    {/* Outside the form: Enter in its search must not send the message. */}
+    {adding && <ItemPicker taken={items} onClose={() => setAdding(false)} onPick={(i) => {
+      edit({ items: [...currentDraft.current.items, i].slice(0, MAX_ITEMS) });
+      setAdding(false);
+      requestAnimationFrame(() => input.current?.focus());
+    }} />}
+    </>
   );
 }
 

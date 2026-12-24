@@ -2,13 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The plan, the bookings and the packing list of each trip, together in one place.",
-  "audience": "person",
+  "description": "The plan, the bookings and the packing list of each trip, together in one place. Keep a trip to yourself, or plan it with your workspace.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -137,7 +136,7 @@
     {
       "id": "trips.list.v1",
       "title": "List trips",
-      "description": "Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. Use this when they ask when a trip is, what trips they have, or before you add to one.",
+      "description": "Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. Trips a team shares are here too, with “shared”; those the person is not going on come last and are not theirs. Use this when they ask when a trip is, what trips they have, or before you add to one.",
       "input": {
         "type": "object",
         "properties": {
@@ -204,6 +203,46 @@
                 },
                 "note": {
                   "type": "string"
+                },
+                "shared": {
+                  "type": "object",
+                  "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                  "properties": {
+                    "with": {
+                      "type": "string",
+                      "description": "Where it is shared"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "Who shared it"
+                    },
+                    "mine": {
+                      "type": "boolean",
+                      "description": "Whether the person shared it"
+                    },
+                    "iGo": {
+                      "type": "boolean",
+                      "description": "Whether the person is going"
+                    },
+                    "going": {
+                      "type": "array",
+                      "description": "The others who are going",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean",
+                      "description": "Only its name and dates are known here yet"
+                    }
+                  },
+                  "required": [
+                    "with",
+                    "by",
+                    "mine",
+                    "iGo",
+                    "going"
+                  ]
                 }
               },
               "required": [
@@ -332,7 +371,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and who brings what for everyone. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -396,6 +435,46 @@
               },
               "note": {
                 "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
               }
             },
             "required": [
@@ -477,6 +556,14 @@
                       },
                       "place": {
                         "type": "string"
+                      },
+                      "addedBy": {
+                        "type": "string",
+                        "description": "On a shared trip, the teammate who added it"
+                      },
+                      "open": {
+                        "type": "boolean",
+                        "description": "On a shared trip, a booking that nobody made yet"
                       }
                     },
                     "required": [
@@ -548,6 +635,14 @@
                 },
                 "place": {
                   "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "On a shared trip, the teammate who added it"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "On a shared trip, a booking that nobody made yet"
                 }
               },
               "required": [
@@ -608,6 +703,14 @@
                 },
                 "place": {
                   "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "On a shared trip, the teammate who added it"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "On a shared trip, a booking that nobody made yet"
                 }
               },
               "required": [
@@ -679,6 +782,26 @@
                 "hasCode": {
                   "type": "boolean",
                   "description": "Whether a booking code is kept"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "On a shared trip, the teammate who added it"
+                },
+                "codeWith": {
+                  "type": "string",
+                  "description": "On a shared trip, the teammate who has its code and has not shared it"
+                },
+                "onlyYou": {
+                  "type": "boolean",
+                  "description": "On a shared trip, whether its code and phone number are known to the person alone"
+                },
+                "who": {
+                  "type": "string",
+                  "description": "On a shared trip, who booked it: an id from “people”"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "On a shared trip, whether nobody booked it yet"
                 }
               },
               "required": [
@@ -751,6 +874,59 @@
               "total",
               "groups"
             ]
+          },
+          "people": {
+            "type": "array",
+            "description": "Only for a shared trip: the person first, then the others on it",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "you": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "bring": {
+            "type": "array",
+            "description": "Only for a shared trip: things that one person brings for everyone. They can only be changed in Trips itself",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "packed": {
+                  "type": "boolean"
+                },
+                "who": {
+                  "type": "string",
+                  "description": "Who brings it: an id from “people”. Left out while nobody does"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "amount",
+                "packed"
+              ]
+            }
           }
         },
         "required": [
@@ -761,6 +937,146 @@
           "ideas",
           "bookings",
           "packing"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.next.v1",
+      "title": "Read the next trip",
+      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "1, or 0 when no trip is on or coming"
+          },
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          },
+          "daysLeft": {
+            "type": "integer",
+            "description": "Days from today to its last day. Left out when it has no dates"
+          },
+          "text": {
+            "type": "string",
+            "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed.”"
+          },
+          "plan": {
+            "type": "string",
+            "description": "The plan day by day, then the ideas, as lists"
+          },
+          "packing": {
+            "type": "string",
+            "description": "What is not packed yet, as a list with boxes"
+          },
+          "toPack": {
+            "type": "integer",
+            "description": "How many things are not packed yet"
+          }
+        },
+        "required": [
+          "count",
+          "text",
+          "plan",
+          "packing",
+          "toPack"
         ]
       },
       "sideEffect": "none",
@@ -852,6 +1168,46 @@
               },
               "note": {
                 "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
               }
             },
             "required": [
@@ -897,7 +1253,7 @@
     {
       "id": "trips.update.v1",
       "title": "Change a trip",
-      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
+      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
       "input": {
         "type": "object",
         "properties": {
@@ -931,6 +1287,10 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "movePlan": {
+            "type": "boolean",
+            "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
           }
         },
         "required": [
@@ -984,6 +1344,46 @@
               },
               "note": {
                 "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
               }
             },
             "required": [
@@ -1098,6 +1498,46 @@
               },
               "note": {
                 "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
               }
             },
             "required": [
@@ -1143,7 +1583,7 @@
     {
       "id": "trips.delete.v1",
       "title": "Delete a trip",
-      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days.",
+      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first.",
       "input": {
         "type": "object",
         "properties": {
@@ -1270,6 +1710,46 @@
               },
               "note": {
                 "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
               }
             },
             "required": [
@@ -1550,6 +2030,15 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "onlyMe": {
+            "type": "boolean",
+            "description": "On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them"
+          },
+          "bookedBy": {
+            "type": "string",
+            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "maxLength": 120
           }
         },
         "required": [
@@ -1603,6 +2092,26 @@
               "hasCode": {
                 "type": "boolean",
                 "description": "Whether a booking code is kept"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "On a shared trip, the teammate who added it"
+              },
+              "codeWith": {
+                "type": "string",
+                "description": "On a shared trip, the teammate who has its code and has not shared it"
+              },
+              "onlyYou": {
+                "type": "boolean",
+                "description": "On a shared trip, whether its code and phone number are known to the person alone"
+              },
+              "who": {
+                "type": "string",
+                "description": "On a shared trip, who booked it: an id from “people”"
+              },
+              "open": {
+                "type": "boolean",
+                "description": "On a shared trip, whether nobody booked it yet"
               }
             },
             "required": [
@@ -1712,6 +2221,15 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "onlyMe": {
+            "type": "boolean",
+            "description": "On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them"
+          },
+          "bookedBy": {
+            "type": "string",
+            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "maxLength": 120
           }
         },
         "required": [
@@ -1765,6 +2283,26 @@
               "hasCode": {
                 "type": "boolean",
                 "description": "Whether a booking code is kept"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "On a shared trip, the teammate who added it"
+              },
+              "codeWith": {
+                "type": "string",
+                "description": "On a shared trip, the teammate who has its code and has not shared it"
+              },
+              "onlyYou": {
+                "type": "boolean",
+                "description": "On a shared trip, whether its code and phone number are known to the person alone"
+              },
+              "who": {
+                "type": "string",
+                "description": "On a shared trip, who booked it: an id from “people”"
+              },
+              "open": {
+                "type": "boolean",
+                "description": "On a shared trip, whether nobody booked it yet"
               }
             },
             "required": [
@@ -2687,7 +3225,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep your trips, bookings and packing lists on this device"
+      "reason": "Keep your trips, bookings and packing lists on this device, with a copy of the trips you share"
     },
     {
       "id": "schedule",

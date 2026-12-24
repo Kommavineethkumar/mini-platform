@@ -140,6 +140,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 
 @media (pointer: coarse) {
   .msg-row { min-height: 56px; }
+  .msg-pick { min-height: 44px; }
   .msg-people li { min-height: 40px; }
 }
 :root[data-pointer="coarse"] .msg-row { min-height: 56px; }
@@ -162,6 +163,38 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); }
 /* A name inside your own bubble: the bubble's white ink with an underline. --wash behind it was near white on light (1.10:1). */
 .msg-item[data-mine] .msg-body .msg-mention { padding: 0; color: inherit; background: transparent; font-weight: var(--fw-semibold); text-decoration: underline; text-underline-offset: 2px; }
+
+/* A task or project in a message (MessageItems.tsx): one card, one press, on the raised surface under the words. It is as high while it loads, so the log stays where it is. */
+.msg-cards { list-style: none; margin: var(--sp-05) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.msg-card { display: flex; align-items: flex-start; gap: var(--sp-25); width: fit-content; min-width: min(240px, 100%); max-width: min(440px, 100%); min-height: 56px; box-sizing: border-box; margin: 0; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--pill-shadow)); color: var(--ink); font: inherit; text-align: left; }
+button.msg-card { cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+button.msg-card:hover { background: var(--c-row-hov-c, var(--hover)); }
+button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.msg-card[data-note] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.msg-card-icon { flex: none; display: inline-flex; color: var(--muted); padding-top: var(--sp-05); }
+.msg-card-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.msg-card-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
+.msg-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
+.msg-card[data-note] .msg-card-facts { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.msg-card-state { display: inline-flex; }
+.msg-card-late { color: var(--danger-ink); font-weight: var(--fw-semibold); }
+.msg-item[data-mine] .msg-card { margin-left: auto; }
+.msg-draft-items { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.msg-draft-items .msg-chip { gap: var(--sp-15); }
+.msg-draft-name { min-width: 0; overflow-wrap: anywhere; }
+.msg-picker { display: flex; flex-direction: column; gap: var(--sp-3); }
+.msg-picker .msg-search { flex: none; }
+.msg-picker .msg-search > .inp { width: 100%; padding-left: calc(var(--sp-25) + var(--sp-5)); }
+.msg-pick-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.msg-pick-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.msg-pick { width: 100%; }
+.msg-pick-main { min-width: 0; display: flex; flex-direction: column; }
+.msg-pick-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.msg-pick-sub { font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.msg-pick-none { margin: 0; font-size: var(--fs-sm); }
+@media (forced-colors: active) { .msg-card { border: 1px solid CanvasText; } }
+@media (prefers-reduced-motion: reduce) { button.msg-card { transition: none; } }
+:root[data-motion="reduced"] button.msg-card { transition: none; }
 
 /* Sending outside the organisation (PTL-03): the warn pill and how the message travels. */
 .msg-outside-compact { overflow-wrap: anywhere; }

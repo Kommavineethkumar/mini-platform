@@ -150,6 +150,26 @@ describe("changing a habit", () => {
   });
 });
 
+describe("what was deleted", () => {
+  it("is listed for 30 days, the last one first, and is brought back only while its name is free", async () => {
+    const { habit: a } = await run("habits.add.v1", { name: "Read" });
+    expect(await run("habits.deleted.v1", {})).toEqual({ habits: [] });
+    await run("habits.delete.v1", { id: a.id });
+    host.clock.advance(24 * 3600_000);
+    const { habit: b } = await run("habits.add.v1", { name: "Walk" });
+    await run("habits.delete.v1", { id: b.id });
+    expect(await run("habits.deleted.v1", {})).toEqual({ habits: [{ id: b.id, name: "Walk", when: "Deleted today" }, { id: a.id, name: "Read", when: "Deleted on Thursday 24 December" }] });
+    expect((await run("habits.list.v1", {})).deleted).toBe(2);
+    const { habit: again } = await run("habits.add.v1", { name: "read" });
+    await refused("habits.restore.v1", { id: a.id }).toThrow("You have another habit called read now. Give that one another name first");
+    await run("habits.update.v1", { id: again.id, name: "Read the news" });
+    expect((await run("habits.restore.v1", { id: a.id })).habit.name).toBe("Read");
+    host.clock.advance(31 * 24 * 3600_000);
+    expect((await run("habits.list.v1", {})).deleted).toBe(0);
+    expect(await run("habits.deleted.v1", {})).toEqual({ habits: [] });
+  });
+});
+
 describe("history and lots of it", () => {
   it("answers whole weeks and the best run", async () => {
     const { id } = await add({ name: "Read", from: back(20) });

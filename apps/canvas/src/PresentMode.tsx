@@ -4,6 +4,7 @@
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useSettle } from "@mini/kit";
+import type { MiniPhone } from "@mini/sdk";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ShapeId } from "./model";
 import { PresenterNotes } from "./PresenterNotes";
@@ -36,6 +37,11 @@ export interface PresentModeProps {
    * the bar has a Notes button and N opens the notes strip. Absent: no notes, as before.
    */
   notes?: ((id: ShapeId) => string) | undefined;
+  /**
+   * The person's paired phone (`mini.phone`): while they present it has Back, Next, the slide's name and its notes, and nothing of
+   * that is drawn here. Never when following.
+   */
+  phone?: Pick<MiniPhone, "show" | "onPress"> | undefined;
   /** Where this device keeps whether the notes strip is open: the app's own storage (deviceChoices.ts) unless a test gives one. */
   store?: Pick<Storage, "getItem" | "setItem"> | undefined;
 }
@@ -59,7 +65,7 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit, notes, store = DEVICE }: PresentModeProps) {
+export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFrameName, from = null, follow, onSlide, onExit, notes, phone, store = DEVICE }: PresentModeProps) {
   // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
@@ -153,6 +159,17 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
     const { led, slides } = live.current;
     if (!led) setState(state => stepSlide(slides, state, by));
   };
+  const pad = led || !phone ? null : here.slide === null || !slides.length ? { title: "Presentation" } : {
+    title: "Presentation", line: name(here.slide), step: { at: here.index + 1, of: slides.length },
+    back: !atFirst, next: !atLast, ...(hasNotes && notes?.(here.slide) ? { notes: notes(here.slide) } : {}),
+  };
+  const padWire = JSON.stringify(pad);
+  useEffect(() => { phone?.show(JSON.parse(padWire)); }, [phone, padWire]);
+  useEffect(() => {
+    if (led || !phone) return;
+    const stop = phone.onPress((id) => { if (id === "next") go(1); else if (id === "back") go(-1); });
+    return () => { stop(); phone.show(null); };
+  }, [phone, led]);
   const jump = (index: number) => { if (!live.current.led) setState(slideAt(live.current.slides, { slide: null, index })); };
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
