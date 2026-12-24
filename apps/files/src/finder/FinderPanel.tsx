@@ -1,6 +1,6 @@
 // Find a file (Labs): the panel. One field that also reads plain phrases, four filters that show what it understood, and the files that
 // fit. It stands where the file list stands, so a file opens beside the results.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Chip, ChipGroup, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
@@ -258,7 +258,7 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     {failed ? <div class="finder-body"><EmptyPanel size="compact" kind="error" title="Files could not look in this folder" body={explain(found.failed)} action={{ label: "Try again", icon: "refresh", onClick: again }} secondary={root ? { label: "Look everywhere here", onClick: () => setRoot("") } : undefined} /></div>
       : start ? <div class="finder-body mini-scroll-fade">
         <p class="finder-hint">A part of the name, a word inside it, what kind of file it was, or when it changed. You can say it plainly: <em>“pdf from last week”</em>, <em>“pictures over 5 MB”</em> or <em>“spreadsheet invoice march”</em>.</p>
-        {saved.length > 0 && <section aria-label="Kept searches"><h3>Kept</h3><ul>{saved}</ul></section>}
+        {saved.length > 0 && <section aria-label="Kept searches"><h3>Kept searches</h3><ul>{saved}</ul></section>}
         {begin.length > 0 ? <section aria-label="Ways to begin"><h3>Start with</h3><ul>{begin.map((s) => <li key={s.label}><button type="button" class="finder-pick" onClick={() => run({ text: "", kinds: s.kinds, when: s.when, size: s.size })}><Icon name={s.icon} size={14} /><span class="finder-name">{s.label}</span><span class="finder-count">{plural(s.count, "file")}</span></button></li>)}</ul></section>
           : found.phase === "listing" && <p class="finder-wait"><Spinner size={12} label="" /> Looking at what is here…</p>}
       </div>

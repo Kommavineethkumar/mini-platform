@@ -100,7 +100,7 @@ try {
     await frame.getByRole("textbox", { name: "Name" }).fill("Big pictures");
     await snap(page, "keep-light");
     await page.keyboard.press("Enter");
-    await panel(frame).getByText("Kept", { exact: true }).waitFor();
+    await panel(frame).locator(".finder-kept").waitFor();
     await panel(frame).locator(".finder-chips").getByRole("button", { name: "Kind: Pictures" }).click();
     await frame.getByRole("menu", { name: "Kind of file" }).waitFor();
     await snap(page, "kind-light");

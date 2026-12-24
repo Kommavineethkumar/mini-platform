@@ -218,6 +218,21 @@ it("a file that arrives in the open folder joins the results", async () => {
   expect(names()).toEqual(["readme too.md", "readme.md"]);
 });
 
+it("the keys open nothing while edits are not saved, and a press asks first", async () => {
+  await mount();
+  await press([...root.querySelectorAll<HTMLElement>(".file-row")].find((r) => r.textContent?.includes("readme.md"))); await settle(60);
+  await press(button("Edit", root)); await settle();
+  const text = root.querySelector<HTMLTextAreaElement>(".preview-column textarea");
+  await act(() => { if (text) { text.value = "# Hello again"; text.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await open(); await type("trip");
+  await key(field(), "ArrowDown");
+  expect(panel()?.querySelector(".finder-row.at")).not.toBeNull(); expect(title()).toBe("readme.md");
+  expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
+  await key(field(), "Enter");
+  expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).not.toBeNull(); expect(title()).toBe("readme.md");
+  expect(root.querySelector<HTMLTextAreaElement>(".preview-column textarea")?.value).toBe("# Hello again");
+});
+
 it("another folder, another workspace or the switch closes it", async () => {
   await mount(); await open();
   await act(() => { sdk.settings = {}; for (const fn of sdk.listeners.get("settings") ?? []) fn(sdk.settings); });
