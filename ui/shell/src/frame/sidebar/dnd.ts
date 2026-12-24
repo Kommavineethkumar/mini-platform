@@ -19,7 +19,9 @@ import type { ViewItem } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toolbarStates } from "../../state/toolbar";
+import { clearPicked, dropPicksOutside, pickedRows } from "../../state/makeStack";
 import { sidebarCommand } from "./commands";
+import { pickedWith } from "./pickedActs";
 import { askAgentAbout, askSource } from "./tabActions";
 
 export const SIDEBAR_DRAG = "sidebar:";
@@ -28,6 +30,8 @@ export interface MoveArgs { groupId?: string | null; order?: number }
 
 /** The row being dragged, and where it would land. */
 export const sbDrag = signal<SbEntry | null>(null);
+/** Every row the drag carries, in the sidebar's order: the picked tabs when the dragged row is one of them, else that row. */
+export const sbDragAll = signal<readonly SbEntry[]>([]);
 export const sbDrop = signal<{ key: string; pos: DropPos } | null>(null);
 /** Polite status text for the sidebar's live region: the shell announcer's polite text (state/announce.ts), under its old name. */
 export const sbAnnounce = politeText;
@@ -70,6 +74,35 @@ export function planGroupMove(src: SbEntry, appId: string, groupId: string): Mov
   return { groupId };
 }
 
+/**
+ * Where several rows go when dropped together `pos` of `target`: one move each, in order, so they land side by side. Each
+ * position counts the moves before it. Rows that are already in place are left out; empty when the drop changes nothing or
+ * lands on one of the rows themselves.
+ */
+export function planMoves(srcs: readonly SbEntry[], target: SbEntry, pos: Exclude<DropPos, "into">, list: readonly SbEntry[], keepGroup = false): { src: SbEntry; args: MoveArgs }[] {
+  if (srcs.some((e) => keyOf(e) === keyOf(target))) return [];
+  const same = list.filter((e) => e.appId === target.appId && e.kind === target.kind);
+  const at = new Map(same.map((e, i) => [keyOf(e), e.order ?? i]));
+  const now = (e: SbEntry): SbEntry => ({ ...e, order: at.get(keyOf(e)) ?? e.order });
+  const out: { src: SbEntry; args: MoveArgs }[] = [];
+  let beside = target, side = pos;
+  for (const src of srcs) {
+    const from = now(src);
+    // Beside the row before it, but always into the group of the row they were dropped on.
+    const args = planMove(from, { ...now(beside), group: target.group }, side, undefined, keepGroup);
+    if (args) {
+      out.push({ src, args });
+      const s = from.order, o = args.order;
+      if (s !== undefined && o !== undefined) {
+        for (const [k, v] of at) if (s < v && v <= o) at.set(k, v - 1); else if (o <= v && v < s) at.set(k, v + 1);
+        at.set(keyOf(src), o);
+      }
+    }
+    beside = src; side = "after";
+  }
+  return out;
+}
+
 /** Before or after, from the pointer's height on the row. */
 export function dropPos(clientY: number, rect: { top: number; height: number }): Exclude<DropPos, "into"> {
   return clientY < rect.top + rect.height / 2 ? "before" : "after";
@@ -88,6 +121,17 @@ export function stepMove(list: readonly SbEntry[], src: SbEntry, dir: -1 | 1): {
 // The announcer clears first, so the same words twice are still read out.
 const say = (text: string) => announce(text);
 
+/** The words for what a drag carries: the row's title, or "3 tabs". */
+const carried = (rows: readonly SbEntry[]) => (rows.length > 1 ? `${rows.length} tabs` : rows[0]?.title ?? "");
+
+/** Several moves for one drop, one after another, said once. */
+async function sendAll(moves: readonly { src: SbEntry; args: MoveArgs }[], text: string) {
+  if (!moves.length) return;
+  say(text);
+  clearPicked();
+  for (const m of moves) await sidebarCommand(m.src, "move", m.args as Record<string, unknown>);
+}
+
 async function send(src: SbEntry, args: MoveArgs, text: string) {
   // sidebarCommand toasts its own failures; the live region says what was asked for.
   say(text);
@@ -99,7 +143,10 @@ async function send(src: SbEntry, args: MoveArgs, text: string) {
 export function startDrag(e: SbEntry, ev: DragEvent) {
   if (e.redacted) { ev.preventDefault(); return; }
   cancelKeyLift(true);
+  dropPicksOutside(e);
+  const all = pickedWith(e, entries.peek(), pickedRows.peek()) ?? [e];
   sbDrag.value = e;
+  sbDragAll.value = all;
   dragging.value = `${SIDEBAR_DRAG}${keyOf(e)}`;
   if (e.kind === "tab" && e.appId === "dev.mini.browser") {
     const tab = { appId: e.appId, tabId: e.id, url: e.url ?? "", title: e.title, sourceInstance: e.ownerInstance ?? "" };
@@ -112,7 +159,7 @@ export function startDrag(e: SbEntry, ev: DragEvent) {
     if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
   } catch { /* some engines refuse data during tests */ }
   watchRowDrag(true);
-  say(`Picked up ${e.title}. Drop it on another row, a folder or a slot of the workspace.`);
+  say(`Picked up ${carried(all)}. Drop ${all.length > 1 ? "them" : "it"} on another row, a folder or a slot of the workspace.`);
 }
 
 export function endDrag(ev?: DragEvent) {
@@ -126,9 +173,13 @@ function clearSidebarDrag() {
   externalPaneDrag.value = null;
   externalPaneHover.value = null;
   sbDrag.value = null;
+  sbDragAll.value = [];
   sbDrop.value = null;
   if (dragging.value?.startsWith(SIDEBAR_DRAG)) dragging.value = null;
 }
+
+/** What dropping the drag `pos` of `target` (drawn as `el`) would send. */
+const movesOnto = (target: SbEntry, pos: Exclude<DropPos, "into">, el: HTMLElement) => planMoves(sbDragAll.value, target, pos, entries.value, keepsGroup(el));
 
 /** dragover on a row: show the hairline when the drop is allowed. */
 export function overRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
@@ -143,15 +194,14 @@ export function overRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
     return;
   }
   const pos = dropPos(ev.clientY, rect);
-  if (!planMove(src, target, pos, indexPair(src, target), keepsGroup(el))) { if (sbDrop.value?.key === keyOf(target)) sbDrop.value = null; return; }
+  if (!movesOnto(target, pos, el).length) { if (sbDrop.value?.key === keyOf(target)) sbDrop.value = null; return; }
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
   if (sbDrop.value?.key !== keyOf(target) || sbDrop.value.pos !== pos) sbDrop.value = { key: keyOf(target), pos };
 }
 
 export function overFolder(appId: string, groupId: string, ev: DragEvent) {
-  const src = sbDrag.value;
-  if (!src || !planGroupMove(src, appId, groupId)) return;
+  if (!sbDragAll.value.some((e) => planGroupMove(e, appId, groupId))) return;
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
   const key = `folder:${appId}:${groupId}`;
@@ -165,30 +215,24 @@ export function leave(key: string, ev: DragEvent) {
 }
 
 export function dropOnRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
-  const src = sbDrag.value;
+  const src = sbDrag.value, rows = sbDragAll.value;
+  const pos = dropPos(ev.clientY, el.getBoundingClientRect());
+  const moves = src ? movesOnto(target, pos, el) : [];
   endDrag();
   if (!src) return;
   ev.preventDefault();
-  const rect = el.getBoundingClientRect();
-  if (tabPairable(src, target) && midRow(ev.clientY, rect)) { pairTabs(src, target); return; }
-  const pos = dropPos(ev.clientY, rect);
-  const args = planMove(src, target, pos, indexPair(src, target), keepsGroup(el));
-  if (args) void send(src, args, `Moved ${src.title} ${pos === "before" ? "above" : "below"} ${target.title}${groupWords(src, target, args)}.`);
+  if (tabPairable(src, target) && midRow(ev.clientY, el.getBoundingClientRect())) { pairTabs(src, target); return; }
+  const first = moves[0];
+  if (first) void sendAll(moves, `Moved ${carried(rows)} ${pos === "before" ? "above" : "below"} ${target.title}${groupWords(first.src, target, first.args)}.`);
 }
 
 export function dropOnFolder(appId: string, groupId: string, title: string, ev: DragEvent) {
-  const src = sbDrag.value;
+  const rows = sbDragAll.value;
   endDrag();
-  if (!src) return;
+  if (!rows.length) return;
   ev.preventDefault();
-  const args = planGroupMove(src, appId, groupId);
-  if (args) void send(src, args, `Moved ${src.title} into ${title}.`);
-}
-
-/** Positions in the published list, for apps whose rows carry no `order`. */
-function indexPair(src: SbEntry, target: SbEntry) {
-  const same = entries.value.filter((e) => e.appId === src.appId && e.kind === src.kind);
-  return { src: same.findIndex((e) => keyOf(e) === keyOf(src)), target: same.findIndex((e) => keyOf(e) === keyOf(target)) };
+  const moves = rows.flatMap((src) => { const args = planGroupMove(src, appId, groupId); return args ? [{ src, args }] : []; });
+  void sendAll(moves, `Moved ${carried(moves.map((m) => m.src))} into ${title}.`);
 }
 
 // ---------------------------------------------------------------- keyboard
