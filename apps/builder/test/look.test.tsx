@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { sanitize } from "../src/core/app/sanitize";
 import { ACCENTS, applyLook, bootLook, lookAsk, lookModelAsk, lookOn, lookVars, onAccent, readLook, TYPES } from "../src/core/look";
+import { applyStyle } from "../src/core/app/look";
 import { buildAppDoc } from "../src/core/preview";
 import type { AppDraft, Draft } from "../src/core/types";
 import { AppStage } from "../src/ui/PreviewPane";
@@ -98,6 +99,12 @@ describe("the typeface of an app held to Mini's own", () => {
     expect(readLook(serif).type).toBe("Serif");
     expect(sanitize(serif).html).toContain(`html body h3 { font-family: ${SERIF} !important; }`);
     expect(readLook(sanitize(serif).html).type).toBe("Serif");
+  });
+
+  it("a new app says the colour that was picked, not the shade it is written in", () => {
+    const app = applyStyle(made, { layout: "focus", accent: "blue", density: "regular", display: "sans" });
+    expect(readLook(app).accent).not.toBe(ACCENTS[2].value);
+    for (const s of ACCENTS) expect(readLook(sanitize(keep(app, { accent: s.value })).html).accent).toBe(s.value);
   });
 
   it("changes that rule the next time, and System takes it away", () => {

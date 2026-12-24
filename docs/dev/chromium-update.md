@@ -21,8 +21,8 @@ version every few weeks.
    ```
 
    It finds the stable version of Chrome for Testing, downloads it for all four systems (about 850 MB), checks each file against the hash
-   Google's store states, and only then writes the version, addresses, hashes, sizes and release date. It raises the pack's version,
-   rebuilds, refreshes `packages/catalog.json` and the permissions lock, and tries the new version in a real Mini
+   Google's store states, and only then writes the version, addresses, hashes, sizes and release date. It raises the pack's version
+   (a new file in `apps/browser-chromium/changes/`: commit it too), rebuilds, and tries the new version in a real Mini
    (`tools/e2e/chromium-pack.e2e.mjs`: download, start, pages, a private page). Nothing is written if a file is wrong.
 3. Run `cargo test -p mini-host --test engines --test engines_automation` with that Chrome as the installed one, then merge.
 4. People get it as an ordinary app update, so it has to be released before the last day that `pnpm check:chromium` names.

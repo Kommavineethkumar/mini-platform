@@ -34,7 +34,7 @@ describe("having a thing", () => {
   it("hands it on, remembers who had it, and gives it back", () => {
     const one = backBy(handTo(drill, ben, "2026-12-03"), "2027-01-05");
     expect(stateText(one, asha, DAY)).toBe("Ben has it since 3 Dec, back by 5 Jan");
-    expect(stateText(one, ben, "2027-01-06")).toBe("You have it since 3 Dec, due back 5 Jan");
+    expect(stateText(one, ben, "2027-01-06")).toBe("You have it since 3 Dec, was due back 5 Jan");
     const two = handTo(one, asha, DAY);
     expect(two.holder).toEqual({ ...who(asha), since: DAY });
     expect(two.had).toEqual([{ ...who(ben), since: "2026-12-03", until: DAY }]);
@@ -58,6 +58,10 @@ describe("having a thing", () => {
     expect(mayTake({ ...drill, ask: true }, asha, DAY)).toBe(true);
     const out = handTo(drill, ben, DAY);
     expect(mayTake(out, asha, DAY)).toBe(false);
+    // The list says it where it says that the thing is free, to everyone but the one who is asked.
+    const asked: Item = { ...drill, ask: true };
+    expect([ben, asha].map((me) => rowText(row(asked, me), me, DAY))).toEqual(["Free · ask Asha first · Shelf", "Free · Shelf"]);
+    expect(rowText(row(handTo(asked, boss, DAY), ben), ben, DAY)).toBe("Root has it since today");
     expect([mayHand(out, ben), mayHand({ ...out, ask: true }, ben), mayHand({ ...out, ask: true }, asha), mayHand({ ...out, ask: true }, boss)]).toEqual([true, false, true, true]);
   });
 });

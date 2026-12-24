@@ -243,6 +243,15 @@ it("says when this team's Schedule was never opened here, opens it in one press,
   expect(view()?.textContent).not.toContain("Open Schedule");
 });
 
+it("says which day an old answer is from, with the way to bring it up to date, and still shows it", async () => {
+  h.schedule = { events: [], away: [{ person: "", id: "zoe", from: day(1), to: day(3) }], truncated: false, asOf: `${day(-3)}T17:05` };
+  await mount(); await openView();
+  await vi.waitFor(() => expect(view()?.textContent).toMatch(/What people share is from \w{3}, \w{3} \d+\. Open Schedule to bring it up to date\./));
+  expect(view()?.querySelector(".whr-away")).toBeTruthy();
+  await press(byText("Open Schedule", view() ?? undefined));
+  expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main" });
+});
+
 it("counts what people have on the other boards the reader can open, on their days too, and opens one there", async () => {
   const far = (id: string, o: object = {}) => ({ ...task(id, "ana", { projectId: "prj_2", boardId: "b2", ...o }), columnName: "Doing", done: false, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_2", name: "Website" } } });
   others = () => [far("w1", { due: day(1) }), far("w2"), far("w3", { done: true })].map((t, i) => (i === 2 ? { ...t, done: true } : t));
