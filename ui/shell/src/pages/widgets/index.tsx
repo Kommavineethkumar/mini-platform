@@ -6,7 +6,7 @@ import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
 import type { WidgetPlacement } from "@mini/types";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { useSettleSm } from "../common/hooks";
+import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
 import { PreviewCard } from "./Gallery";
@@ -48,18 +48,21 @@ export function WidgetsPage(props: PageProps) {
 /** The widgets in the sidebar, with the per-widget theme (Auto follows Mini, Light and Dark pin that one widget) and Remove. */
 function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
   const list = sidebarWidgets.value;
+  // A widget added below settles into the shelf, and one removed leaves it.
+  const shelf = useRef<HTMLDivElement>(null);
+  useRowMotion(shelf, list.map((w) => w.id));
   return (
     <section class="wg-side" aria-label="In your sidebar">
       <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span></div>
       {!list.length ? <EmptyPanel size="compact" icon={null} title="Nothing yet." body="Add a widget below, or drag a card onto the sidebar." /> : (
-        <div class="wg-side-list">
+        <div class="wg-side-list" ref={shelf}>
           {list.map((w) => {
             const g = widgets.find((x) => x.appId === w.app && x.widget === w.widget);
             const style = normalizeWidgetStyle(w.style);
             const title = g?.title ?? w.widget;
             return (
               // The theme and Remove rest until the row is hovered or focused (frame/quiet.css); they stay in the tab order.
-              <div class="wg-side-i" key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
+              <div class="wg-side-i" key={w.id} data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
                 <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? w.app}</span></div>
                 <span data-rest="hover">

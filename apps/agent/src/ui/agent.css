@@ -175,6 +175,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-list .md-list { margin: 0; }
 .md-list li > .md-p, .md-list li > .md-pre-wrap, .md-list li > .md-table-box, .md-task-body > .md-p, .md-task-body > .md-pre-wrap { margin: var(--sp-1) 0; }
 .md-list li > .md-pre-wrap, .md-task-body > .md-pre-wrap { margin-bottom: var(--sp-2); }
+.md-pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-md); }
+/* The block above fades at its edge, so the ring goes round the whole of it. */
+.md-pre-wrap:has(> .md-pre:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .md-pre-tools { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) 0 var(--sp-1); }
 .md-copy.mk-swap-ib { min-width: 28px; height: 28px; color: var(--term-ink); opacity: .75; }
 .md-copy.mk-swap-ib:hover:not(:disabled), .md-copy.mk-swap-ib:focus-visible, .md-copy[data-state="active"] { opacity: 1; background: transparent; color: var(--term-ink); }
@@ -2210,3 +2213,11 @@ button.todo-strip:hover { background: var(--hover); }
 .spend-pace-ahead { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 3px, transparent 3px 6px); }
 .spend-pace[data-kind="cap"] .spend-pace-ahead { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 55%, transparent) 0 3px, transparent 3px 6px); }
 @media (forced-colors: active) { .spend-pace-bar { border: 1px solid CanvasText; } .spend-pace-spent { background: Highlight; } .spend-pace-ahead { background: GrayText; } }
+
+/* ---------------------------------------------------------------- work in progress, shown in place (motion.ts) */
+/* A step the agent starts now fades in where it stands: no travel, so the words above it stay put. */
+.steps-chat .step[data-began] { animation: mini-fade var(--dur-enter) var(--ease); }
+/* An item done while the list is on screen: the tick pops in its own box, and nothing around it moves (common.tsx). */
+.todo li[data-ticked] .box > svg { animation: mini-tick var(--dur-slow) var(--ease-pop); }
+:root[data-motion="reduced"] .todo li[data-ticked] .box > svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .todo li[data-ticked] .box > svg { animation-name: mini-fade; } }

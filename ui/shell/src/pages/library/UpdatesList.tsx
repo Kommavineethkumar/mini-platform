@@ -1,11 +1,13 @@
 // The Updates tab as a list (LIB-07): each app with its versions, what it adds, its notes and Update (Review when it asks
 // for more), and Update all for the ones that add no access (updateAll.ts), so every permission review stays in the path.
+import { useRef } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { activeContext } from "../../state/store";
 import { updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
+import { useRowMotion } from "../common/hooks";
 import { AppIcon } from "../common/ui";
 import { catalogKey, entryByline, type RichEntry } from "./logic";
 import { contextKey } from "./savedCatalog";
@@ -20,6 +22,8 @@ export function UpdatesList(props: {
   const plan = updateAllPlan(props.entries);
   const canUpdate = (entry: RichEntry) => props.mayStartUpdate?.(entry) !== false;
   const note = updateAllNote(plan);
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, props.entries.map(catalogKey));
   const all = !!updatingAll();
   const everything = async () => {
     // Drawn for a workspace the person has left, or before its catalogue was checked: nothing starts.
@@ -39,13 +43,13 @@ export function UpdatesList(props: {
         <span style={{ flex: note ? "none" : 1 }} />
         {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void everything()} disabled={all || props.batchContext === undefined}>{all ? "Updating…" : "Update all"}</Button>}
       </div>
-      <ul aria-label="Updates" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", borderTop: "1px solid var(--hair)" }}>
+      <ul ref={list} aria-label="Updates" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", borderTop: "1px solid var(--hair)" }}>
         {props.entries.map((e) => {
           const r = updateRow(e);
           const busy = updatingApps.value.has(e.packageId);
           const mayStart = () => canUpdate(e);
           return (
-            <li key={catalogKey(e)} data-update-row={e.packageId} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start", padding: "var(--sp-25) 0", borderBottom: "1px solid var(--hair)" }}>
+            <li key={catalogKey(e)} data-flip-key={catalogKey(e)} data-update-row={e.packageId} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start", padding: "var(--sp-25) 0", borderBottom: "1px solid var(--hair)" }}>
               <AppIcon icon={e.icon} appId={e.packageId} name={e.name} category={e.category} size={32} />
               <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>

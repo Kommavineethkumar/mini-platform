@@ -29,8 +29,8 @@ describe("groupByApp", () => {
   });
 
   it("says the scope, the heading and the empty line in words", () => {
-    expect(scopedLabel("Design")).toBe("Scoped to Design");
-    expect(scopedLabel(undefined)).toBe("Scoped to this workspace");
+    expect(scopedLabel("Design")).toBe("Only looking in Design");
+    expect(scopedLabel(undefined)).toBe("Only looking in this workspace");
     expect(scopeGroupLabel({ title: "Browser", count: 1 })).toBe("Browser, 1 result");
     expect(scopeGroupLabel({ title: "Browser", count: 3 })).toBe("Browser, 3 results");
     expect(scopedEmpty("", 2, "Design")).toBe("Type to search the open tabs, Editor files, Agent chats and more in Design.");

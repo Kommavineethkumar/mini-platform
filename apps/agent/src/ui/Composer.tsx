@@ -6,7 +6,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -39,6 +39,7 @@ import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
+import { messageBox, useKeepFocus } from "./keyFocus";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
@@ -49,6 +50,7 @@ import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
+import { keyOf, whileAny } from "./motion";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -90,7 +92,11 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
       }
     };
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      // A row that was picked goes with the menu: the keyboard is back on the button, or in the box while that is busy.
+      if (el?.contains(document.activeElement)) (opener.current && !opener.current.disabled ? opener.current : messageBox())?.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <>
@@ -654,7 +660,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
         <fieldset class="ag-slash-filter" style={{ display: "flex", border: "none", margin: 0, gap: "var(--sp-1)", padding: "var(--sp-1) var(--sp-15)" }}>
           <legend class="visually-hidden">Show skills</legend>
           {SLASH_FILTERS.map(([f, label]) => (
-            <button type="button" class="pick" aria-pressed={filter === f} onMouseDown={(e) => { e.preventDefault(); onFilter(f); }}>{label}</button>
+            <button type="button" class="pick" aria-pressed={filter === f} onMouseDown={(e) => { e.preventDefault(); onFilter(f); }} onClick={() => onFilter(f)}>{label}</button>
           ))}
         </fieldset>
       )}
@@ -668,7 +674,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
             {rows.map((it) => {
               const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
               return (
-                <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                <button type="button" role="option" tabIndex={-1} aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
                   <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                   {sub && <span class="s">{sub}</span>}
                 </button>
@@ -678,7 +684,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
         );
       })}
       {save && (
-        <button type="button" role="option" aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
+        <button type="button" role="option" tabIndex={-1} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
           <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
           <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
         </button>
@@ -772,7 +778,7 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
     <div ref={ref} class="slash ag-mention-menu" {...(note ? { role: "status" } : { role: "listbox", "aria-label": "Mentions" })} style={{ maxHeight: room, overflowY: "auto" }}>
       {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
-        <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+        <button type="button" role="option" tabIndex={-1} aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
           <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
@@ -817,7 +823,10 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
   const close = () => { setOpen(false); setView("main"); setPath(""); setMatches([]); setLooked(false); setHalted(false); lastQuery.current = ""; latest.current++; asked.current = new Map(); };
   // A row that opens more moves the focus onto what it opened, as the menu does when it first opens.
-  useEffect(() => { if (open && view !== "main") body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  // Back does the same, onto the first way to add.
+  useEffect(() => { if (open) body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  // The button turns itself off while something is read: typing goes on in the box meanwhile.
+  useLayoutEffect(() => { if (s.attaching && opener.current && document.activeElement === opener.current) messageBox()?.focus({ preventScroll: true }); }, [s.attaching]);
   // After a pause in typing, look up files by that name: once per distinct query, and never again once a search gives no answer.
   useEffect(() => {
     const q = view === "files" && !halted && typeof c.searchFiles === "function" ? fileSearchQuery(path) : undefined;
@@ -910,9 +919,9 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
-          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
+          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
       })}
     </>
@@ -965,7 +974,7 @@ function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText:
   useLayoutEffect(() => { input.current?.focus(); }, []);
 
   return (
-    <form class="queue ag-queue-chip ag-queue-edit" onSubmit={(e) => {
+    <form class="queue ag-queue-chip ag-queue-edit" data-queued="" onSubmit={(e) => {
       e.preventDefault();
       const finished = input.current?.value.trim();
       if (!composingNow.current && finished) onFinish(finished);
@@ -1017,7 +1026,17 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const [dragging, setDragging] = useState<string | null>(null);
   // Reorder: the queue goes out from the top. Buttons, Alt+↑/↓ on a chip, or drag a chip onto another.
   const canMove = canChange && st.queue.length > 1 && typeof c.moveQueuedMessage === "function";
-  const move = (id: string, delta: number) => c.moveQueuedMessage(id, delta);
+  const move = (id: string, delta: number) => { moved.current = document.activeElement; c.moveQueuedMessage(id, delta); };
+  // Moving a row takes it out of the page and puts it back, and the keyboard is lost on the way: it goes back to where it was,
+  // or to the row when the row is now at the end and that arrow is off.
+  const moved = useRef<Element | null>(null);
+  const order = st.queue.map((q) => q.id).join("\n");
+  useLayoutEffect(() => {
+    const at = moved.current;
+    moved.current = null;
+    if (!(at instanceof HTMLElement) || !at.isConnected || !at.closest(".ag-queue-chip")) return;
+    ((at as HTMLButtonElement).disabled ? at.closest<HTMLElement>(".ag-queue-chip") : at)?.focus({ preventScroll: true });
+  }, [order]);
   const beginEdit = (id: string, text: string) => {
     const convId = s.conv?.id;
     if (activeEdit.current?.id === id && activeEdit.current?.convId === convId) return;
@@ -1056,7 +1075,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             onFinish={(text) => finishEdit(editing, text)} />;
         }
         return (
-          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
+          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} data-queued="" key={q.id}
             {...(canMove ? {
               draggable: true, tabIndex: 0, "aria-roledescription": "Reorderable queued message",
               "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${said}. Alt+Up or Alt+Down moves it.`,
@@ -1763,6 +1782,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
   const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
+  // A notice, a queued message or a chip that goes away with the keyboard on it hands it to the message box.
+  const wrap = useRef<HTMLDivElement>(null);
+  useKeepFocus(wrap, () => ta.current, { only: ".queue, .ensemble-badge, .chips" });
+  // Queued messages and attachments the person adds, moves or takes away. They are followed from boxes that stay, so the
+  // first one, which brings its row with it, is seen to arrive too. The last one takes its row along and the box closes over
+  // the place, so it leaves no picture behind (`whileAny`).
+  useListMotion(whileAny(wrap, s.session.queue), s.session.queue.map((q) => q.id), { selector: ".ag-queue-tray > [data-queued]" });
+  useListMotion(whileAny(box, s.attachments), s.attachments.map(keyOf), { selector: ":scope > .chips > .chip" });
   const live = useRef({ c, noModels, takeImages, takeDocuments });
   live.current = { c, noModels, takeImages, takeDocuments };
   useEffect(() => {
@@ -1941,7 +1968,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
   }
   return (
-    <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
+    <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
       {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: "var(--sp-2)" }}>
         <small>Schedules</small>
         {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>

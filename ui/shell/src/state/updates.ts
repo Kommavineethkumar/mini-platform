@@ -30,7 +30,6 @@ const settle = (done: (appId: string, u: RecentUpdate) => boolean) => {
   const all = Object.entries(recentUpdates.peek());
   if (all.some(([id, u]) => u.place !== undefined && done(id, u))) recentUpdates.value = Object.fromEntries(all.map(([id, u]) => [id, u.place !== undefined && done(id, u) ? { ...u, place: undefined } : u]));
 };
-effect(() => { const list = appById.value; settle((id, u) => list.get(id)?.version === u.to); });
 /**
  * True once `appId` has version `to` here, so an offer of it is over. The updates list and the catalogue are read from every
  * connected portal, which takes seconds or fails with no connection, so what they said before the update must not keep an
@@ -44,10 +43,13 @@ export function updateIsIn(appId: string, to: string): boolean {
 export function offerFor(appId: string, offer: UpdateOffer | undefined = updateOffers.value[appId]): UpdateOffer | undefined {
   return offer && !updateIsIn(appId, offer.to) ? offer : undefined;
 }
+let watching = false;
 /** Note a successful update: its icon goes everywhere at once, and the app's card can say it updated. */
 export function noteUpdated(appId: string, to: string | undefined, from?: string, at = Date.now()): void {
   if (!to) return;
   const pending = appById.peek().get(appId)?.version !== to;
+  // From the first update on, never at load: this file loads before the app list has been read.
+  if (pending && !watching) { watching = true; effect(() => { const list = appById.value; settle((id, u) => list.get(id)?.version === u.to); }); }
   recentUpdates.value = { ...recentUpdates.value, [appId]: { to, at, ...(from ? { from } : {}), ...(pending ? { place: here() } : {}) } };
 }
 /** The review the person must answer before an update that adds permissions installs. */

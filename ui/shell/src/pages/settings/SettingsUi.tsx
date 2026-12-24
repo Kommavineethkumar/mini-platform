@@ -1,4 +1,4 @@
-import { createContext, type ComponentChildren, type JSX } from "preact";
+import { createContext, type ComponentChildren, type JSX, type Ref } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
@@ -148,14 +148,14 @@ export function ChoiceGroup({ label, labelledBy, class: cls, selectOnMove = true
 // ---------------------------------------------------------------- groups and rows (the settings revamp)
 
 /** A card of related settings, with an optional title and one line under it. Replaces the inline card styles each section repeated. */
-export function SettingGroup({ title, sub, id, flush, children, ...rest }: { title?: ComponentChildren; sub?: ComponentChildren; id?: string; flush?: boolean; children?: ComponentChildren; "data-testid"?: string }) {
+export function SettingGroup({ title, sub, id, flush, boxRef, children, ...rest }: { title?: ComponentChildren; sub?: ComponentChildren; id?: string; flush?: boolean; /** The card itself, for a list whose rows move (`useRowMotion`). */ boxRef?: Ref<HTMLDivElement>; children?: ComponentChildren; "data-testid"?: string }) {
   const uid = useId();
   const titleId = `set-group-t-${uid}`, subId = `set-group-s-${uid}`;
   // A titled card is a named group whose title is a heading (under the page's h1 and a part's h2), so a screen reader can
   // jump between cards and hears which card a row belongs to. An untitled card is only a box: no group, no extra noise.
   const named = title ? { role: "group" as const, "aria-labelledby": titleId, "aria-describedby": sub ? subId : undefined } : {};
   return (
-    <div class="set-group" data-setting={id} data-flush={flush ? "" : undefined} data-testid={rest["data-testid"]} {...named}>
+    <div class="set-group" ref={boxRef} data-setting={id} data-flush={flush ? "" : undefined} data-testid={rest["data-testid"]} {...named}>
       {(title || sub) && <div class="set-group-head">{title && <h3 class="t" id={titleId}>{title}</h3>}{sub && <div class="s" id={subId}>{sub}</div>}</div>}
       {children}
     </div>
@@ -198,10 +198,10 @@ const focusVisible = (el: Element): boolean => { try { return el.matches(":focus
  * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`). `what` is for a row whose name alone does
  * not say what it is (a lab): the explanation in the text's own colour, with `sub` then left for its state.
  */
-export function Setting({ id, title, what, sub, help, control, lock }: { id?: string; title: ComponentChildren; what?: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
+export function Setting({ id, title, what, sub, help, control, lock, flipKey }: { id?: string; /** The row's key in a list whose rows move (`useRowMotion`). */ flipKey?: string; title: ComponentChildren; what?: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
   const label = typeof title === "string" ? title : "this setting";
   return (
-    <div class="set-row" data-setting={id} data-locked={lock ? "" : undefined}>
+    <div class="set-row" data-setting={id} data-flip-key={flipKey} data-locked={lock ? "" : undefined}>
       <div class="tx">
         <div class="ti">{title}{help && <HelpTip label={label}>{help}</HelpTip>}</div>
         {what && <div class="wh">{what}</div>}
