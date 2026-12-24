@@ -1,0 +1,159 @@
+// A small, forgiving XML reader for feeds. The worker's QuickJS has no DOMParser, and many feeds are not quite XML.
+//
+// What it is given is a stranger's text, so its work is bounded: one pass, a cap on depth and on nodes, and nothing a document declares
+// for itself (a DOCTYPE, its entities, anything it points to) is ever read.
+import { decodeEntities, escapeHtml, tagEnd } from "./text";
+
+export interface XmlNode {
+  /** The name without its prefix, in lower case. */
+  name: string;
+  /** Which vocabulary it is from: "" for none or RSS, else a short name (`NAMESPACES`), or the prefix as written when we do not know it. */
+  ns: string;
+  attrs: Record<string, string>;
+  kids: (XmlNode | string)[];
+}
+
+/** Namespaces by address, lower case, without a last "/" or "#". */
+const NAMESPACES: Record<string, string> = {
+  "http://www.w3.org/2005/atom": "atom",
+  "http://purl.org/atom/ns": "atom",
+  "http://purl.org/rss/1.0": "",
+  "http://my.netscape.com/rdf/simple/0.9": "",
+  "http://channel.netscape.com/rdf/simple/0.9": "",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns": "rdf",
+  "http://purl.org/rss/1.0/modules/content": "content",
+  "http://purl.org/dc/elements/1.1": "dc",
+  "http://purl.org/dc/terms": "dc",
+  "http://search.yahoo.com/mrss": "media",
+  "http://www.itunes.com/dtds/podcast-1.0.dtd": "itunes",
+  "http://www.w3.org/1999/xhtml": "xhtml",
+  "http://rssnamespace.org/feedburner/ext/1.0": "feedburner",
+};
+
+export interface XmlLimits { nodes?: number; depth?: number }
+
+const ATTR = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+
+function attributes(src: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!src.trim()) return out;
+  let n = 0;
+  for (const m of src.matchAll(ATTR)) {
+    if (++n > 100) break;
+    const key = (m[1] ?? "").toLowerCase();
+    if (!Object.hasOwn(out, key)) out[key] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
+  }
+  return out;
+}
+
+/** Elements that are never inside one of their own kind: a new one ends one that was left open. */
+const SIBLINGS = new Set(["item", "entry"]);
+
+/** HTML elements that hold nothing: a site that writes its HTML straight into the feed does not close them. */
+const EMPTY = new Set(["br", "hr", "img", "wbr"]);
+
+/** The document as a tree under a node named "#doc". Never throws; what cannot be read is left out. */
+export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
+  const maxNodes = limits.nodes ?? 200_000, maxDepth = limits.depth ?? 100;
+  const doc: XmlNode = { name: "#doc", ns: "", attrs: {}, kids: [] };
+  const open: { node: XmlNode; raw: string; scope: Record<string, string> }[] = [{ node: doc, raw: "", scope: {} }];
+  const top = () => open[open.length - 1] as (typeof open)[number];
+  let nodes = 0, textFrom = 0, at = 0;
+  const flush = (to: number) => {
+    if (to > textFrom) { top().node.kids.push(decodeEntities(src.slice(textFrom, to))); nodes++; }
+  };
+  while (nodes < maxNodes) {
+    const lt = src.indexOf("<", at);
+    if (lt < 0) break;
+    const c = src.charCodeAt(lt + 1);
+    if (c === 33) { // <!
+      if (src.startsWith("<!--", lt)) {
+        const end = src.indexOf("-->", lt + 4);
+        flush(lt);
+        at = textFrom = end < 0 ? src.length : end + 3;
+      } else if (src.startsWith("<![CDATA[", lt)) {
+        const end = src.indexOf("]]>", lt + 9);
+        flush(lt);
+        top().node.kids.push(src.slice(lt + 9, end < 0 ? src.length : end));
+        nodes++;
+        at = textFrom = end < 0 ? src.length : end + 3;
+      } else {
+        // A DOCTYPE, with the declarations in its [ ] when it has them. All of it is passed over.
+        flush(lt);
+        let end = src.indexOf(">", lt);
+        const bracket = src.indexOf("[", lt);
+        if (bracket >= 0 && bracket < end) {
+          const inner = src.indexOf("]", bracket);
+          end = inner < 0 ? -1 : src.indexOf(">", inner);
+        }
+        at = textFrom = end < 0 ? src.length : end + 1;
+      }
+      continue;
+    }
+    if (c === 63) { // <?
+      flush(lt);
+      const end = src.indexOf("?>", lt);
+      at = textFrom = end < 0 ? src.length : end + 2;
+      continue;
+    }
+    if (c === 47) { // </
+      const gt = src.indexOf(">", lt);
+      if (gt < 0) break;
+      flush(lt);
+      const raw = src.slice(lt + 2, gt).trim().toLowerCase();
+      // Closes the nearest one with its name, and with it whatever was left open inside. An end with no start is nothing.
+      for (let i = open.length - 1; i > 0; i--) if (open[i]?.raw === raw) { open.length = i; break; }
+      at = textFrom = gt + 1;
+      continue;
+    }
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c > 127)) { at = lt + 1; continue; } // "5 < 6"
+    const gt = tagEnd(src, lt + 1);
+    if (gt < 0) break;
+    flush(lt);
+    const closed = src.charCodeAt(gt - 1) === 47;
+    const inside = src.slice(lt + 1, closed ? gt - 1 : gt);
+    const raw = (/^[^\s/]+/.exec(inside)?.[0] ?? "").toLowerCase();
+    const attrs = attributes(inside.slice(raw.length));
+    if (SIBLINGS.has(raw)) for (let i = open.length - 1; i > 0; i--) if (open[i]?.raw === raw) { open.length = i; break; }
+    const parent = top();
+    let scope = parent.scope;
+    for (const key of Object.keys(attrs)) {
+      if (key !== "xmlns" && !key.startsWith("xmlns:")) continue;
+      if (scope === parent.scope) scope = { ...scope };
+      scope[key === "xmlns" ? "" : key.slice(6)] = (attrs[key] ?? "").trim().toLowerCase().replace(/[/#]$/, "");
+    }
+    const colon = raw.indexOf(":");
+    const prefix = colon < 0 ? "" : raw.slice(0, colon);
+    const node: XmlNode = { name: colon < 0 ? raw : raw.slice(colon + 1), ns: NAMESPACES[scope[prefix] ?? ""] ?? prefix, attrs, kids: [] };
+    parent.node.kids.push(node);
+    nodes++;
+    // Past the depth cap an element is kept without what is inside it: that lands in the deepest one we hold open.
+    if (!closed && !EMPTY.has(raw) && open.length <= maxDepth) open.push({ node, raw, scope });
+    at = textFrom = gt + 1;
+  }
+  if (nodes < maxNodes) flush(src.length);
+  return doc;
+}
+
+/** The elements directly inside `node`. */
+export const elements = (node: XmlNode): XmlNode[] => node.kids.filter((k): k is XmlNode => typeof k !== "string");
+
+/** All the text inside a node. */
+export function textOf(node: XmlNode | undefined): string {
+  if (!node) return "";
+  let out = "";
+  for (const k of node.kids) out += typeof k === "string" ? k : textOf(k);
+  return out;
+}
+
+/** What is inside a node written as HTML: for content sent as elements instead of as escaped text. */
+export function innerHtml(node: XmlNode): string {
+  let out = "";
+  for (const k of node.kids) {
+    if (typeof k === "string") { out += escapeHtml(k); continue; }
+    let tag = `<${k.name}`;
+    for (const [key, value] of Object.entries(k.attrs)) if (!key.startsWith("xmlns")) tag += ` ${key}="${escapeHtml(value)}"`;
+    out += EMPTY.has(k.name) ? `${tag}>` : `${tag}>${innerHtml(k)}</${k.name}>`;
+  }
+  return out;
+}
