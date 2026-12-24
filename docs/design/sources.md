@@ -40,9 +40,24 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   each have a small button that opens it at their own words. A note in Trash and an earlier version have neither.
 * **In the write view** the same button shows by the quote while the caret is in it or on its source line; Alt+F10 goes to it and
   Escape puts it away. Cmd- or Ctrl-click on the source line opens it too.
-* **Sources in this note**, in More from two sources on, lists each page and PDF once with its quotes. It can add a "Sources" list at
+* **Sources in this note**, in More from two sources on and for one web page, lists each page and PDF once with its quotes. It can add a "Sources" list at
   the end of the note, and update it there: lines Notes did not write are kept. The list and "Copy sources" name a PDF by its
   file, never by its folders.
+* **Open them all** (`apps/notes/src/sources/openAll.ts`), at the top of that panel, says what there is first ("Open 7 pages and 2 PDFs").
+  The pages open in the background, asleep, as one tab group named after the note (`browser.tabs.sources.v1`); a page an ordinary tab shows
+  already gets no second one, and the same press later goes on in the same group. One PDF opens with them, at its first quote; several
+  wait behind "Open PDF 1 of 2", since Reader shows one at a time. Above twelve sources the person picks.
+* **Keep copies** (`apps/notes/src/sources/useCopies.ts`) saves the words of the quoted pages, so that a quote can be checked when its page
+  has changed or gone. The copies are saved pages of **Articles**: that is where a page is kept to be read again without its site, with a
+  list, a size and "Remove", and where the Browser's Read later puts its own copies, so a page is never kept twice. (Read later itself is
+  a list to work through, and its saved words need a tab that shows the page.) Each page says "Copy kept 3 March" or "No copy", or why there
+  is none. Only a press keeps or replaces one. An older copy stays as it is; when a quote is not in it, "Keep a newer copy" is offered. A page
+  that needs a sign-in is kept from the Browser, with Read later, as the person sees it. Copies are the person's own, on this
+  device, also for a note others can open, and the panel says so there. Under Saved they read "Kept for a note" and are no unread pages for a recipe.
+* **Check the quotes** reads the pages again and looks for the words (`apps/articles/src/core/copies.ts`): letters and figures count, marks and
+  spaces do not. Where a quote is not there, or the page cannot be read, it looks in the copy and says so. Notes is told which quotes were
+  found and where, never the text of the page. It is not asked of PDFs: those are the person's own files. A PDF quoted by its web address has
+  "Get the PDF", which asks Reader to save it.
 * **Your sources** (`apps/notes/src/gather/`), "Add from your sources…" in More, "Quote from a source" in the `/` menu, or
   Ctrl- or Cmd-Shift-9, lists beside the text what the person kept: the rows of every `kept.items` app, a page's highlights one
   by one, and the quotes already in other notes. A press writes the quote and its source line at the caret, as a block of its

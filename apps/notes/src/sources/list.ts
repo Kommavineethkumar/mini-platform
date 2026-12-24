@@ -4,8 +4,8 @@ import { sourceKey, type SourceRef } from "@mini/sdk/source";
 import type { Edit } from "../insert/rules";
 import { atQuote, siteOf, type Cite, type Quote } from "./parse";
 
-/** The panel is offered from this many source lines on: with one, the line itself says it all. */
-export const PANEL_FROM = 2;
+/** The panel is offered from two source lines on, and for one web page, which can have a copy kept: one PDF's own line says it all. */
+export const offersPanel = (cites: readonly Cite[]): boolean => cites.length > 1 || cites[0]?.place.kind === "page";
 
 export interface ListedSource {
   key: string;
