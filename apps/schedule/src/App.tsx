@@ -894,7 +894,7 @@ export function App() {
   const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom, carried: which.carried });
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
   // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
-  const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom });
+  const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom, shown: !!open || stepsOpen || catching || labs.getReady || isBeside(mini.view) });
   /** When this person last closed "Catch up on meetings" (Labs), for this schedule. */
   const [seen, setSeen] = useState<number | null>(null);
   const seenKey = labs.catchUp && room ? caughtKey(room.scope.key) : null;
