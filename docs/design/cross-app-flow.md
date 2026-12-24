@@ -253,6 +253,18 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 | `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
+## Several found things, from the launcher
+
+Pick several found things in the launcher (Shift with an arrow, Mod+Shift+X or a press with Mod) and Return, ⌘K and the actions' keys are
+about all of them (`ui/shell/src/frame/palette/groupActions.ts` is the table, `groupRun.ts` runs it, one thing after the other and each only
+while its workspace is in front). A group does to each thing what its own row does, above; three more hand them to another app:
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `groupRun.ts` `intoNote`, "Put them in one note…" | `notes.create.v1` with `{ text, expectedWorkspace? }`: the name the person gave the note and a Markdown list of the things' titles, with the address of a page and the path of a file | Notes | not offered when one of them is `private` (a bookmark made in a private tab, an Only me event); a chat is read first (`agent.conversations.read.v1`) and left out when the Agent refuses, as it does for a private one; nothing of what is inside any of them | `groupActions.test.ts`, `palette.picks.ui.test.ts` |
+| `groupRun.ts` `intoTasks`, "Add as board tasks", after a question with the number | `teamboard.task.create.v1` for each with `{ title, notes? }`: its title, and the address or the path | Board | the same | `groupActions.test.ts` |
+| `groupRun.ts` `toAgent`, "Ask the agent about these…" | `openView` of the agent app with `params: { prompt, source: "palette" }`: the person's own question and the same list | the agent app | the same | the same |
+
 ## Send to… from the launcher
 
 "Send to…" in the Actions menu of a launcher row (⌘K on the row, or Mod+Shift+S) gives what the row holds to another app without
