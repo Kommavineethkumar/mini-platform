@@ -1478,7 +1478,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pointers",
     name: "Everyone's pointers",
-    sentence: "In a Creative session you see where everyone else is on the board: each person's pointer with their name, gliding as they move and landing on the same card on every screen. A still pointer folds its name away and fades, and in a crowd only the people moving most recently show their names. Press P, or use a card's menu, to point at a card for everyone: it lights up on every screen for a few seconds. Press someone's name, or Shift+P, to follow their view: the card they rest on comes into sight on your screen until you move the board yourself.",
+    sentence: "In a Creative session you see where everyone else is on the board: each person's pointer with their name, landing on the same card on every screen. Press P, or use a card's menu, to point at a card for everyone. Press someone's name, or Shift+P, to follow their view until you move the board yourself.",
     where: "Creative, over a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsPointers" },
   },
@@ -1586,7 +1586,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "reveal",
     name: "Reveal together",
-    sentence: "During a writing round in Creative, everyone sees who is writing, in which lane, and who is done, but never a word. Anyone can say they are done, and when everyone is the round ends itself. Every ending counts down 3, 2, 1 on every screen at once, and cards from different people that say the same thing light up together.",
+    sentence: "During a writing round in Creative, everyone sees who is writing, in which lane, and who is done, but never a word. Anyone can say they are done, and when everyone is the round ends itself. Every ending counts down on every screen at once, and cards from different people that say the same thing light up together.",
     where: "Creative, during a writing round (needs Writing round on too)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsReveal" },
   },
@@ -1888,7 +1888,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "decide",
     name: "Weigh up a choice",
-    sentence: "Put a question to two to six cards in a Creative session and decide together without voting. Give reasons for and against each choice and watch its balance tip, drag each choice onto an impact and effort square with everyone at once, then decide: a Decided stamp lands and the session keeps a record of what was chosen and why.",
+    sentence: "Put a question to two to six cards in a Creative session and decide together without voting. Give reasons for and against each choice and watch its balance tip, drag each choice onto an impact and effort square with everyone at once, then decide: the session keeps a record of what was chosen and why.",
     where: "Creative, in a session's More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsDecide" },
   },

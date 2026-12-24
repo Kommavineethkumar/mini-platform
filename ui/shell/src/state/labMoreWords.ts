@@ -13,4 +13,6 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "Tree view by talking": "lab-moldtalk",
   "Footnotes in the margin": "lab-typeset",
   "One digest after a focus block": "lab-focusdim",
+  "Pointer names in a crowd": "lab-pointers",
+  "Decided stamp": "lab-decide",
 };
