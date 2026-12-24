@@ -766,7 +766,7 @@ describe("6 · Inspector", () => {
     expect(body.getAttribute("aria-label")).toBe("Run");
     expect(body.textContent).toContain("Tidy my notes");
     expect(body.textContent).toContain("1 action of 25 allowed");
-    expect(body.textContent).toContain("Act · ask");
+    expect(body.textContent).toContain("Mode" + "Work");
     await click(btn("Open trace", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
     expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");

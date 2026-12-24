@@ -75,7 +75,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
   const strip = ledger ? versionStrip([...ledger.stamps.values()], ledger.versions) : [];
   return (
     <section class="bs-card bs-wide" aria-label="Run ledger">
-      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
+      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><span style={{ flex: 1 }} /><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
       {h && (h.totalRuns > 0 || h.avgTokens !== undefined) && (
         <dl class="bsx-metrics" aria-label="Ledger health">
           <div><dt>Avg duration</dt><dd>{h.avgDurationMs !== undefined ? preciseDur(h.avgDurationMs) : "—"}</dd></div>
