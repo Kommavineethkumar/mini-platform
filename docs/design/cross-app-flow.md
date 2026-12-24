@@ -179,9 +179,15 @@ One moment every hand-off by intent passes through: the shell's chooser (`ui/she
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
+### Send a contacts file
+
+| Exit (file) | What is sent | To whom | What is left out | Test |
+|---|---|---|---|---|
+| Files `apps/files/src/handoff/rows.ts` `contactsRow` ("Send to another app…" on a `.vcf` or `.csv` file, in its row's menu and its More menu) | the `share.file` intent, exactly `{ name, mime, base64 }`, at most 2 MB, read from the saved file on the press | the app the person picks in Mini's chooser; People declares it (view `main`) and shows the look before an import | where the file is, and edits not saved yet (Files says so). Not offered on any other kind of file or on one Files keeps closed | `apps/files/test/handoff.ui.test.tsx`, `apps/people/test/handed.ui.test.tsx` |
+
 ## Everyday apps
 
-Bills, Shared costs, Cookbook, Trips and Keep in touch hand something on only when the person presses for it, or has turned on the switch named here. Each
+Bills, Shared costs, Cookbook, Trips, Keep in touch and People hand something on only when the person presses for it, or has turned on the switch named here. Each
 offer is there only while the other app is installed and on, and each app's `actions.invoke` names exactly the actions in this table.
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
@@ -191,6 +197,7 @@ offer is there only while the other app is installed and on, and each app's `act
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
 | Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
 | Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
+| People (`apps/people/src/keepintouch-client.ts`, `keepintouch.person.add.v1`, `keepintouch.talked.v1`) | "Add them" and "We talked today" on a person's page, not on the person's own card | the name, the birthday and the other yearly days, said beside the button; for a talk, the person's id there | Keep in touch, which the Agent can read | phone, email, address, links, company, About, tags | `apps/people/test/keepintouch.test.ts`, `keepintouch.ui.test.tsx` |
 | Flashcards (`apps/flashcards/src/AskAgent.tsx`, `ask.agent`) | "Ask the Agent to make cards" where there are no cards | a question filled in, with the deck's name; not sent | the Agent | cards | `apps/flashcards/test/ui.test.tsx` |
 
 ## Canvas, Creative and Builder

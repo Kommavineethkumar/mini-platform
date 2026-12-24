@@ -340,6 +340,26 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.people": {
+    "version": "0.2.0",
+    "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.events.list.v1",
+          "notes.search.v1",
+          "notes.get.v1",
+          "teamboard.tasks.list.v1",
+          "keepintouch.people.search.v1",
+          "keepintouch.person.get.v1",
+          "keepintouch.person.add.v1",
+          "keepintouch.talked.v1"
+        ]
+      },
+      "shell.views": {},
+      "storage.kv": {},
+      "storage.person": {}
+    }
+  },
   "dev.mini.platform": {
     "version": "1.5.0",
     "permissions": {
