@@ -307,7 +307,8 @@ pub struct OfferOpts {
 
 /// Middle ellipsis so a path keeps its file name and an address keeps its domain (`middleEllipsis` in the shell, the same rule).
 /// Between words the cut falls on a space, so no part of a word is left on either side of it; a path, an address or a long word
-/// has none near and is cut where it is. Never longer than `max`.
+/// has none near and is cut where it is. A hidden number ("•••• 4242") keeps its dots: the space in it is no place to cut. Never
+/// longer than `max`.
 pub fn middle_ellipsis(s: &str, max: usize) -> String {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= max {
@@ -322,7 +323,7 @@ pub fn middle_ellipsis(s: &str, max: usize) -> String {
         }
     }
     if end > 0 && chars[end - 1] != ' ' {
-        if let Some(i) = chars[end..].iter().position(|c| *c == ' ').filter(|i| i * 2 <= tail) {
+        if let Some(i) = chars[end..].iter().position(|c| *c == ' ').filter(|i| chars[end + i - 1] != '•' && i * 2 <= tail) {
             end += i;
         }
     }

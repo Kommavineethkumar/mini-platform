@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   saved: [] as unknown[],
   library: [] as { path: string; page: number; pages: number; rotation?: number }[],
   libraryFails: false,
+  /** The Reader's own storage; undefined is a host without any. */
+  kv: undefined as { get(key: string): Promise<unknown> } | undefined,
   openPdf: vi.fn(),
   cap: vi.fn(),
   stat: undefined as number | undefined,
@@ -19,7 +21,7 @@ const h = vi.hoisted(() => ({
   /** Runs before a save is stored: return a promise to keep it on its way, or throw to refuse it. */
   onSave: undefined as ((input: { path: string; page: number }) => Promise<void> | void) | undefined,
 }));
-vi.mock("@mini/sdk", () => ({ mini: { get context() { return h.context; }, cap: (...a: unknown[]) => h.cap(...a), fs: {
+vi.mock("@mini/sdk", () => ({ mini: { get context() { return h.context; }, get kv() { return h.kv; }, cap: (...a: unknown[]) => h.cap(...a), fs: {
   stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
   read: async (p: string) => { h.onRead?.(); if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
 }, typed: () => ({ call: async (name: string, a: unknown, ...rest: unknown[]) => {
@@ -47,6 +49,7 @@ import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
+import { docKey } from "../src/core";
 import { hostPath } from "../src/policy";
 import { makeHandlers } from "../src/handlers";
 
@@ -58,7 +61,7 @@ const must = <T,>(v: T | undefined | null, what = "value"): T => {
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); h.context = undefined; h.calls.length = 0; h.onRead = undefined; h.onSave = undefined; });
+beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); h.context = undefined; h.calls.length = 0; h.onRead = undefined; h.onSave = undefined; h.kv = undefined; });
 
 describe("ReaderSession", () => {
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
@@ -1067,6 +1070,24 @@ describe("ReaderSession: the position is saved when a document is left", () => {
       expect(h.library[0]?.page).toBe(4);
       expect(saves()).toEqual([]);
       h.libraryFails = false;
+      expect(await s.openPath(path)).toMatchObject({ status: "ready", page: 4, rotation: 90 });
+    } finally { s.close(); }
+  });
+
+  it("goes on in a project's PDF that is out of the recents, and does not write over its page when that can't be read", async () => {
+    const path = "docs/a.pdf";
+    put(path, PAGED);
+    h.openPdf.mockImplementation(() => openFixture(PAGED));
+    h.context = { workspace: "ws-a" };
+    let busy = true;
+    h.kv = { get: async (key) => { if (busy) throw new Error("busy"); return key === docKey(path) ? { path, title: "A", page: 4, pages: 5, progress: 0.8, updatedAt: 1, rotation: 90 } : undefined; } };
+    const s = new ReaderSession();
+    try {
+      expect(await s.openPath(path)).toMatchObject({ status: "ready", page: 1 });
+      s.close();
+      await Promise.resolve();
+      expect(saves()).toEqual([]);
+      busy = false;
       expect(await s.openPath(path)).toMatchObject({ status: "ready", page: 4, rotation: 90 });
     } finally { s.close(); }
   });

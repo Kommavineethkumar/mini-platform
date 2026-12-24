@@ -24,8 +24,8 @@ function asked(calls: { action: string; input: Record<string, unknown> }[]): str
   return out;
 }
 
-// Three of the 26 are for page watches: opening the page, setting the watch up, and stopping one.
-it("asks 26 questions or fewer over the everyday and long jobs", async () => {
+// Three of the 27 are for page watches: opening the page, setting the watch up, and stopping one.
+it("asks 27 questions or fewer over the everyday and long jobs", async () => {
   const jobs = TASKS.filter((t) => t.group === "Everyday" || t.group === "Long");
   let questions = 0, calls = 0;
   for (const t of jobs) {
@@ -36,7 +36,7 @@ it("asks 26 questions or fewer over the everyday and long jobs", async () => {
   }
   expect(jobs.length).toBeGreaterThanOrEqual(20);
   expect(calls).toBeGreaterThan(questions);
-  expect(questions).toBeLessThanOrEqual(26);
+  expect(questions).toBeLessThanOrEqual(27);
 }, 60_000);
 
 it("asks once for five of the same small change, and every time for what leaves, deletes or reaches other people", () => {

@@ -324,18 +324,23 @@ fn duration_words(ms: u64) -> String {
 // ---------------------------------------------------------------- what the host can see in a request
 
 /// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`; with an `answer`
-/// instead, the time of the meeting that is answered and what is said to it.
+/// instead, the time of the meeting that is answered and what is said to it. One that moves says when it `was`, and one that is called off
+/// has only its time.
 fn meeting_time(input: &Value) -> Option<String> {
-    let at: jiff::civil::DateTime = input["start"].as_str()?.trim().parse().ok()?;
-    let day = at.strftime("%a, %b %-d, %Y at %H:%M");
+    let on = |v: &Value| Some(v.as_str()?.trim().parse::<jiff::civil::DateTime>().ok()?.strftime("%a, %b %-d, %Y at %H:%M").to_string());
+    let day = on(&input["start"])?;
     if let Some(said) = text_of(&input["answer"]) {
         return Some(format!("{day}\nYour answer: {said}"));
+    }
+    if input["minutes"].is_null() && input["event"].is_string() && input["to"].is_array() {
+        return Some(if input["onlyThisTime"] == true { format!("{day}\nOnly this time, the others stay") } else { day });
     }
     let minutes = input["minutes"].as_u64()?;
     let (h, m) = (minutes / 60, minutes % 60);
     let many = |n: u64, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
     let long = match (h, m) { (0, _) => many(m, "minute"), (_, 0) => many(h, "hour"), _ => format!("{} {}", many(h, "hour"), many(m, "minute")) };
-    Some(format!("{day}, for {long}"))
+    let was = on(&input["was"]).map(|w| format!("Instead of {w}:\n")).unwrap_or_default();
+    Some(format!("{was}{day}, for {long}"))
 }
 
 fn text_of(v: &Value) -> Option<String> {
@@ -1892,6 +1897,16 @@ mod tests {
         // An invitation that is answered: which time of it, and what is said.
         let yes = json!({ "event": "e1", "title": "Launch check", "start": "2026-12-28T14:00", "answer": "Maybe", "note": "10 minutes late" });
         assert_eq!(words(yes).as_deref(), Some("Mon, Dec 28, 2026 at 14:00\nYour answer: Maybe\n10 minutes late"));
+        // One that moves shows both times; one that is called off its time, and whether the others stay. Everybody on it is named.
+        let mut on = json!({ "event": "e1", "title": "Launch check", "to": ["Ben", "Vic"], "was": "2026-12-28T14:00", "start": "2026-12-29T09:30", "minutes": 30 });
+        assert_eq!(words(on.clone()).as_deref(), Some("Instead of Mon, Dec 28, 2026 at 14:00:\nTue, Dec 29, 2026 at 09:30, for 30 minutes"));
+        for gone in ["was", "minutes"] {
+            on.as_object_mut().unwrap().remove(gone);
+        }
+        assert_eq!(words(on.clone()).as_deref(), Some("Tue, Dec 29, 2026 at 09:30"));
+        on["onlyThisTime"] = json!(true);
+        assert_eq!(words(on.clone()).as_deref(), Some("Tue, Dec 29, 2026 at 09:30\nOnly this time, the others stay"));
+        assert_eq!(card_for(&team, &hand, on, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
         // However long the old words are, the new ones are in sight.
         assert!(words(json!({ "text": "Short", "was": "x".repeat(900) })).unwrap().ends_with("x”:\nShort"));
         assert_eq!(ids(&c), OD);
