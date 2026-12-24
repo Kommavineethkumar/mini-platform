@@ -13,6 +13,7 @@
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
+import { isSourceLine } from "./fromLine";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
 import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
@@ -171,7 +172,7 @@ const text: ShapeWriter = (s, box, cx, id) => {
   const clip = cx.uid("clip");
   out.push(
     `<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`,
-    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`,
+    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", isSourceLine(s) ? cx.palette.muted : cx.palette.ink)} xml:space="preserve">${spans}</text>`,
   );
   return out;
 };

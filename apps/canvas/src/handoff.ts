@@ -1,11 +1,13 @@
-// Hand-offs between Canvas, Creative and Builder (docs/design/cross-app-flow.md, "Canvas, Creative and Builder"). One
+// Hand-offs between Canvas, Creative and Builder, and what the Browser, the Reader, Notes and the Agent put on a board
+// (docs/design/cross-app-flow.md, "Canvas, Creative and Builder" and "Put on a board from research apps"). One
 // press in one app opens another with small, validated view params under one key, `handoff`. Canvas receives "Put on a
 // board" (from Creative's session or Builder's app) and sends "Make an app from this" (to Builder) and "Start a session
 // about this" (to Creative) for a frame or a selection. Nothing here touches the host: App.tsx reads the board, commits the
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
-import { readWorkScreen, type WorkScreen } from "@mini/sdk";
+import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
 import { between } from "./fractional";
+import { SOURCE_LINE } from "./fromLine";
 import { DEFAULT_FILL } from "./kinds";
 import { edgePos, isBox, type BoxKind, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
 import { SKETCH_NAME, screenSketch, sketchCount, sketchSize } from "./screenSketch";
@@ -20,9 +22,19 @@ export const HANDOFF_MAX_AGE_MS = 10 * 60_000;
 export const HANDOFF_SEEN_KEY = "mini.canvas.handoffs.v1";
 export const HANDOFF_SEEN_MAX = 20;
 
-export const APP_ID = { canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder" } as const;
-export type AppKey = keyof typeof APP_ID;
-export const APP_NAME: Record<AppKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder" };
+export type AppKey = "canvas" | "creative" | "builder";
+/** The apps people read and write in: their "Put on a board" says where each note came from. */
+export type ResearchKey = "browser" | "reader" | "notes" | "agent";
+/** Every app that sends to the board or is opened from it. */
+export type SenderKey = AppKey | ResearchKey;
+export const APP_ID: Record<SenderKey, string> = {
+  canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder",
+  browser: "dev.mini.browser", reader: "dev.mini.reader", notes: "dev.mini.notes", agent: "dev.mini.agent",
+};
+export const APP_NAME: Record<SenderKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder", browser: "Browser", reader: "Reader", notes: "Notes", agent: "Agent" };
+/** The icon beside "From <app>" in the notice. */
+export const SENDER_ICON: Record<SenderKey, string> = { canvas: "lay1", creative: "users", builder: "puzzle", browser: "globe", reader: "book", notes: "note", agent: "agent" };
+const isResearch = (v: unknown): v is ResearchKey => v === "browser" || v === "reader" || v === "notes" || v === "agent";
 
 /** The limits of what Canvas takes from a "Put on a board". */
 export const BOARD_LIMITS = { title: 120, about: 600, groups: 8, groupTitle: 80, items: 40, item: 600, total: 150 } as const;
@@ -72,10 +84,11 @@ export function readBack(from: AppKey, v: unknown): Back | undefined {
 
 export interface BoardArrival {
   id: string;
-  from: AppKey;
+  from: SenderKey;
   title: string;
   about?: string;
-  groups: { title: string; items: string[] }[];
+  /** `sources`, from a research app only, says where each item came from, item for item; null for one that did not say. */
+  groups: { title: string; items: string[]; sources?: (SourceRef | null)[] }[];
   /** A sketch of the screen (Trail, Labs; screenSketch.ts): a Builder app's parts in page order, read only with the lab on. */
   screen?: WorkScreen;
   back?: Back;
@@ -88,12 +101,15 @@ export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | n
  * rest of Canvas), a refusal in words when one is there but cannot be used, else the board to put down. With `screen` (Canvas's
  * Trail lab on), a Builder app's `screen` is read too, gently (`readWorkScreen`: a part it cannot read is left out); a bad or
  * empty one is no screen, never a refusal, and the groups are drawn as before.
+ *
+ * From the Browser, the Reader, Notes and the Agent an item is a string or `{ text, from? }`, `from` a `SourceRef` as the SDK reads it
+ * (`parseSource`): one it does not read is no source, never a refusal. Creative and Builder send strings alone, as before.
  */
 export function readBoardArrival(params: unknown, now: number, o: { screen?: boolean } = {}): Read<BoardArrival> {
   const p = rec(params);
   if (!p || !(HANDOFF_KEY in p)) return null;
   const h = rec(p[HANDOFF_KEY]);
-  const from = h && (h.from === "creative" || h.from === "builder") ? h.from : null;
+  const from = h && (h.from === "creative" || h.from === "builder" || isResearch(h.from)) ? h.from : null;
   const refuse = (why: string): Read<BoardArrival> => ({ ok: false, reason: `${why} Try again from ${from ? APP_NAME[from] : "the other app"}.` });
   if (!h || !from || h.v !== HANDOFF_V || typeof h.id !== "string" || !ID.test(h.id) || !Array.isArray(h.groups)) return refuse("Canvas could not read what was sent.");
   if (typeof h.at !== "number" || !Number.isFinite(h.at) || Math.abs(now - h.at) > HANDOFF_MAX_AGE_MS) return refuse("That was sent a while ago, so Canvas left the board as it is.");
@@ -104,16 +120,27 @@ export function readBoardArrival(params: unknown, now: number, o: { screen?: boo
   let total = 0;
   for (const raw of h.groups) {
     const g = rec(raw);
-    if (!g || typeof g.title !== "string" || !Array.isArray(g.items) || g.items.length > BOARD_LIMITS.items || !g.items.every((i) => typeof i === "string")) return refuse("Canvas could not read what was sent.");
-    const items = (g.items as string[]).map((i) => cut(lines(i), BOARD_LIMITS.item)).filter((i) => i !== "");
-    total += items.length;
-    groups.push({ title: cut(line(g.title), BOARD_LIMITS.groupTitle) || "Group", items });
+    if (!g || typeof g.title !== "string" || !Array.isArray(g.items) || g.items.length > BOARD_LIMITS.items) return refuse("Canvas could not read what was sent.");
+    const read = g.items.map((i: unknown) => (typeof i === "string" ? { text: i, from: null } : isResearch(from) ? readItem(i) : null));
+    if (!read.every((i) => i !== null)) return refuse("Canvas could not read what was sent.");
+    const kept = read.map((i) => ({ text: cut(lines(i.text), BOARD_LIMITS.item), from: i.from })).filter((i) => i.text !== "");
+    total += kept.length;
+    groups.push({
+      title: cut(line(g.title), BOARD_LIMITS.groupTitle) || "Group", items: kept.map((i) => i.text),
+      ...(kept.some((i) => i.from) ? { sources: kept.map((i) => i.from) } : {}),
+    });
   }
   if (total > BOARD_LIMITS.total) return refuse(`Canvas takes at most ${BOARD_LIMITS.total} notes at a time.`);
   const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
-  const back = readBack(from, h.back);
+  const back = isResearch(from) ? undefined : readBack(from, h.back);
   const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null;
   return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(back ? { back } : {}) } };
+}
+
+/** An item from a research app: its words, and where they came from when that reads. Null when it has no words of its own. */
+function readItem(v: unknown): { text: string; from: SourceRef | null } | null {
+  const r = rec(v);
+  return r && typeof r.text === "string" ? { text: r.text, from: parseSource(r.from) } : null;
 }
 
 /** The ids of hand-offs already put on a board, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
@@ -211,7 +238,7 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c, text = g.items[i];
         if (text === undefined) continue;
-        parts.push({ kind: "sticky", x: GAP + c * (NOTE_W + GAP), y: ry, w: NOTE_W, h: heights[i] ?? NOTE_MIN, text, in: frame });
+        parts.push({ kind: "sticky", x: GAP + c * (NOTE_W + GAP), y: ry, w: NOTE_W, h: heights[i] ?? NOTE_MIN, text, in: frame, source: g.sources?.[i] });
         notes++;
       }
       ry += rh + GAP;
@@ -233,7 +260,7 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
 }
 
 /** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
-export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; page?: string }
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null }
 
 /**
  * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
@@ -262,7 +289,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.page ? { page: p.page } : {}),
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}),
     };
     const id = ids[i];
     if (id === undefined) continue;
@@ -274,7 +301,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
 
 /** Why a board cannot take an arrival now, in words, or null when it can. */
 export interface ArrivalBoardState { status: string; readOnly: boolean; past: boolean; presenting: boolean; fits: boolean }
-export function arrivalRefusal(s: ArrivalBoardState, from: AppKey): string | null {
+export function arrivalRefusal(s: ArrivalBoardState, from: SenderKey): string | null {
   return sentRefusal(s, APP_NAME[from]);
 }
 /** The same, with the sending app by its name. */
@@ -306,8 +333,6 @@ export function arrivalSentence(frames: number, notes: number, parts?: number): 
   return `${what} ${frames + notes === 1 ? "is" : "are"} on the board.`;
 }
 
-/** Matches the line `sourceLine` writes, whatever the date's language. */
-const SOURCE_LINE = /^From (?:(?:Creative|Builder) · |[^·\n]{1,40} · [^·\n]*\p{Nd}{4})/u;
 /** How far below the end of a "From Creative" line a separate "what it was" box may start (boards put down before it
  * shared that line's box), in board units. */
 const ABOUT_REACH = 8;
@@ -321,7 +346,7 @@ export const withoutVotes = (text: string): string => {
 
 /** The line under the title on the board: "From Creative · 16 December 2026". */
 
-export function sourceLine(from: AppKey, at: number, locale?: string): string {
+export function sourceLine(from: SenderKey, at: number, locale?: string): string {
   return sentLine(APP_NAME[from], at, locale);
 }
 /** The same line, with the sending app by its name. */
@@ -457,20 +482,20 @@ export function toCreative(o: Outline, id: string, at: number, back: CanvasBack 
 /** The little `send` needs of `mini`, so a test can stand in for the shell. */
 export interface SendHost {
   request(method: string, path: string): Promise<unknown>;
-  openView(o: { app: string; view: string; params: unknown }): void;
+  openView(o: { app: string; view: string; slot?: string; params: unknown }): void;
 }
 export type Sent = { ok: true } | { ok: false; message: string };
 export const APPS_PATH = "/api/v1/apps?context=current";
 
-export const notInstalled = (to: AppKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
-export const turnedOff = (to: AppKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+export const notInstalled = (to: SenderKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (to: SenderKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
 
 /**
  * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
  * the installed apps are asked first and a missing or switched-off app is said in plain words. When the list cannot be read
  * the view is opened anyway.
  */
-export async function sendTo(to: AppKey, params: unknown, host: SendHost): Promise<Sent> {
+export async function sendTo(to: SenderKey, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
   try {
     const apps = await host.request("GET", APPS_PATH).catch(() => null);
     if (Array.isArray(apps)) {
@@ -478,7 +503,7 @@ export async function sendTo(to: AppKey, params: unknown, host: SendHost): Promi
       if (!app) return { ok: false, message: notInstalled(to) };
       if (app.enabled === false) return { ok: false, message: turnedOff(to) };
     }
-    host.openView({ app: APP_ID[to], view: "main", params });
+    host.openView({ app: APP_ID[to], ...where, params });
     return { ok: true };
   } catch (e) {
     return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };

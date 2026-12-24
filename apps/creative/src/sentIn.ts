@@ -5,6 +5,7 @@
 import { sentAppName, sentOutline, type SentBack, type SentIn } from "@mini/kit";
 import { cut, TAKE_LIMITS } from "./handoff";
 import type { Kind } from "./model";
+import { sourceOpenLabel } from "@mini/sdk";
 
 /** Who sent it and the way back to it: the page's address, or the view the sender named in its own app. */
 export interface SentSource { name: string | null; app?: string; back?: SentBack; url?: string }
@@ -27,7 +28,7 @@ export function readSentOffer(h: SentIn, id: string, apps?: unknown): SentArriva
 export const sentFrom = (s: SentSource): string => s.name ?? "another app";
 /** What the button back to the source says, or null when there is no way back. */
 export function sourceLabel(s: SentSource): string | null {
-  if (s.url) return "Open page";
+  if (s.url) return sourceOpenLabel({ kind: "page", url: s.url });
   return s.back && s.app ? (s.name ? `Open in ${s.name}` : "Open it") : null;
 }
 

@@ -4,7 +4,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
-import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout, type TopbarEntry } from "../model";
+import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
@@ -23,7 +23,7 @@ export function launch(ctl: RemoteCtl, app: RemoteAppDescriptor, actionId: strin
   const key = o.key ?? `act:${actionId}`;
   const missing = requiredKeys(action?.input).filter((k) => !(o.preset && k in o.preset));
   const confirm = needsConfirm(action, o.confirm ? { confirm: o.confirm } : undefined);
-  if (missing.length || confirm) {
+  if (missing.length || confirm || (action && !o.preset && !runsAtOnce(action))) {
     ctl.haptic();
     ctl.setSheet({ appId: app.id, actionId, title, ...(action ? { action } : {}), ...(o.preset ? { preset: o.preset } : {}), confirm, key });
     return;
@@ -335,7 +335,8 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
   const { shown } = splitScrub(ctl.layout);
   return (
-    <div class="tb-scrub" role="group" aria-label={`${app.name} actions`} onKeyDown={stripKeys}>
+    // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
+    <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`} onKeyDown={stripKeys}>
       {live && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>

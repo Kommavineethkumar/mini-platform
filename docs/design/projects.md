@@ -1,6 +1,6 @@
 # Projects
 
-Date: 2026-12-24. Status: two stages built, a Labs switch (`labs.projects`), off by default. Decision D155 in
+Date: 2026-12-24. Status: three stages built, a Labs switch (`labs.projects`), off by default. Decision D155 in
 [DECISIONS](../DECISIONS.md), on top of the workspace model in [workspaces.md](workspaces.md) (D86).
 
 A project is a **named group inside one workspace that points at things from any app**: pages, notes, chats, boards, files,
@@ -33,6 +33,51 @@ Until now "project" meant three different things, and none of them could hold a 
 Code: `ui/shell/src/state/projects.ts` (pure), `state/projectsStore.ts` (storage and actions), `frame/sidebar/Projects.tsx` and
 `ProjectPanels.tsx` (drawing), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
 
+## What is in no project
+
+Most things belong to no project, so that is a place too: "Not in a project", the last row under the projects, there from the start and
+before any project is made. It opens as a project does and lists only what no project has, by app. The projects stand above it as places
+to drop on, so loose things are sorted without going back and forth. What is put in a project leaves the list; nothing closes.
+
+## In the apps
+
+While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
+Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
+the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas and Files keep no list of their own: their boards and
+places are the sidebar's rows, which the project already lists. A search still
+looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
+says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
+
+## Environments
+
+A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
+card and the person accepts them; here it belongs to the project.
+
+| Part | What it does |
+| --- | --- |
+| Kind of work | Research, development or something else. Sets the words it starts with and the apps that join the project. |
+| How the Agent should work here | Goes with the project in every chat started from it. |
+| Folder | Where the setup and every terminal started from the project begin. |
+| Variables | Set in those terminals. One that reads as a password or key is refused, with a pointer to Vault. |
+| Setup commands | One a line, run in order in a Terminal the person sees, only on "Save and run setup". |
+
+* **Asked once.** A project the person made, with something in it, asks "Set up an environment for it?" with the likelier kind first, and
+  "Not now". Not now is kept. The project's menu and the palette open it at any time.
+* **The Agent can start it.** "Set it up with the Agent" opens the Agent with the question written, not sent, and how to answer attached.
+  It asks what it needs, then proposes a block the chat draws as a card. "Review and save" opens the project's own sheet filled in
+  with it, and only the person saves. The Agent gets no new permission or action: it writes an answer, and a block with anything
+  that would be refused by hand is not drawn as a card.
+* **Work started here has it.** Under the environment's line are two presses: "New chat", with the project attached as the chip the person
+  sees, and "New terminal", in its folder with its variables set, or "New note" for research. The plus beside Agent and Terminal in the
+  project does the same. What is made goes in the project. A chat started anywhere else is told nothing.
+* **What the Agent is told** is the names of the variables, not their values.
+* **What it is not.** It is not a sandbox: Mini does not limit the network for a project, so there is no setting that says it does. Which
+  computer the work runs on is still the window's own environment in the account menu. The commands are written for a Unix shell and
+  are not offered to run on Windows.
+
+Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/projectEnv.ts`, `frame/sidebar/ProjectEnvironment.tsx`,
+`projectSetup.ts`, `frame/projectEnvFrames.ts`, and `apps/agent/src/ui/EnvironmentCard.tsx`.
+
 ## Privacy
 
 * **Putting something in a project shows it to nobody.** A project is kept in this device's own storage
@@ -63,14 +108,14 @@ project with a team, and the Agent reading a project by itself.
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again (twelve at most
   at once). They stay in the project either way, and a pinned page is left open.
-* **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a chip in its composer: its name, what it is
-  for, and the names and addresses of up to 60 things in it. It is only made on that press, the person sees it before anything is
-  sent, and it says nothing of what is inside a thing: the Agent asks for that as it always does, under each app's own rules. It is
-  not offered while presenting, locked, or with someone beside the person.
+* **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a
+  chip in its composer: its name, what it is for, and the names and addresses of up to 60 things in it. It is only made on that
+  press, the person sees it before anything is sent, and it says nothing of what is inside a thing: the Agent asks for that as
+  it always does, under each app's own rules. It is not offered while presenting, locked, or with someone beside the person.
 * **Keyboard.** The arrows walk the project as they do the list. Delete takes out a thing that is not open. The palette has "New
   project", "Add … to a project…", "Open project: …" and "Leave …".
 
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. Each app showing the project's things first while the person is in it. An app is told only its own ids.
+2. With the owner's say: sharing what is in a project, the Agent reading a project by itself, and one project asking another.

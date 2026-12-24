@@ -3,7 +3,7 @@
 // any out. Nothing is added until they press Start session; Cancel leaves Creative as it was.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, Segmented, sentAppIcon } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
 import { APP_NAME, type AppKey, type SessionArrival } from "./handoff";
 import { sentFrom, sourceLabel, type SentSource } from "./sentIn";
@@ -86,7 +86,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
       <div class="offer">
         {trail ? <div class="offer-from offer-trail">{trail}</div> : (
           <p class="offer-from">
-            <Icon name={offer.sent?.url ? "globe" : offer.from ? APP_ICON[offer.from] : "note"} size={14} />
+            <Icon name={offer.sent ? sentAppIcon(offer.sent.app, offer.sent.url ? "page" : "text") : offer.from ? APP_ICON[offer.from] : "note"} size={14} />
             <span class="offer-from-text">From {from}: {offer.title}</span>
             {onBack && back && <Button kind="ghost" size="sm" onClick={onBack}>{back}</Button>}
           </p>

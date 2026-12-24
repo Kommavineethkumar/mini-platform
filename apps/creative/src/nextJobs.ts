@@ -4,6 +4,7 @@
 //
 // Private state stays here, as for Put on a board (handoff.ts): nobody's name, no id of a person and never who voted; while
 // the votes are hidden, no count and no order made from them. The way back is the session's id alone.
+import type { IntentDataMap } from "@mini/types";
 import { byVotes, byWritten, cut } from "./handoff";
 import { isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, laneText, oneLine, tallyOf, veil, type Board, type CardView, type Kind } from "./model";
 
@@ -18,7 +19,7 @@ const OPEN_LANES: Record<Kind, readonly string[]> = { meeting: ["actions"], brai
 const FINISHED: ReadonlySet<string> = new Set(["done", "good"]);
 
 export interface SessionRef { session: string; title: string; kind: Kind }
-export interface Share { intent: "share.text" | "create.task" | "create.event"; data: Record<string, unknown> }
+export type Share = { [K in "share.text" | "create.task" | "create.event"]: { intent: K; data: IntentDataMap[K] } }["share.text" | "create.task" | "create.event"];
 const back = (s: SessionRef) => ({ view: "main", params: { session: s.session } });
 const name = (s: SessionRef) => oneLine(s.title, LIMITS.title) || "Session";
 const words = (c: CardView, max: number = NEXT_LIMITS.task) => cut(c.card.text.replace(/\s+/g, " ").trim(), max);

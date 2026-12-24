@@ -1,12 +1,13 @@
 // What Creative makes of words and pages from any app (sentIn.ts), and what the recap's What next sends (nextJobs.ts).
 import { describe, expect, it, vi } from "vitest";
+import { parseIntentBack } from "@mini/sdk";
 import { readSent, type SentIn } from "@mini/kit";
 import { TAKE_LIMITS } from "../src/handoff";
 import { boardOf, voteId, type Card, type Entry, type Item } from "../src/model";
 import { openSource, readSentOffer, sourceLabel } from "../src/sentIn";
 import { followUpShare, NEXT_LIMITS, recapShare, taskCards, tasksShare } from "../src/nextJobs";
 
-const sent = (data: Record<string, unknown>, intent = "share.text", from = "dev.mini.voice"): SentIn => { const r = readSent({ intent, data, from }); if (!r?.ok) throw new Error("refused"); return r.value; };
+const sent = (data: Record<string, unknown>, intent = "share.text", from = "dev.mini.voice"): SentIn => { const r = readSent({ intent, data, from }, parseIntentBack); if (!r?.ok) throw new Error("refused"); return r.value; };
 const by = { id: "u1", name: "Rico" }, amy = { id: "u2", name: "Amy" };
 const card = (id: string, lane: string, text: string, o: Partial<Card> = {}): Entry<Item> => ({ id, value: { t: "card", text, lane, by, at: Number(id.slice(1)), ...o } });
 const vote = (c: string, who = amy): Entry<Item> => ({ id: voteId(c, who.id), value: { t: "vote", card: c, by: who, at: 99 } });
@@ -71,7 +72,7 @@ describe("What next", () => {
   it("stays inside what the host takes for a big session", () => {
     const big = boardOf(Array.from({ length: 300 }, (_, i) => card(`c${i}`, "actions", "é".repeat(500))), "meeting", "u1");
     expect(taskCards("meeting", big, false)).toHaveLength(NEXT_LIMITS.tasks);
-    expect(String(followUpShare(S("meeting"), big, false).data.notes).length).toBeLessThanOrEqual(NEXT_LIMITS.notes);
+    expect(String((followUpShare(S("meeting"), big, false).data as { notes?: string }).notes).length).toBeLessThanOrEqual(NEXT_LIMITS.notes);
     const one = tasksShare(S("meeting"), taskCards("meeting", big, false).slice(0, 1));
     expect(new TextEncoder().encode(String(one?.data.title)).length).toBeLessThanOrEqual(500);
     expect(tasksShare(S("meeting"), [])).toBeNull();

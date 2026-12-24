@@ -4,6 +4,7 @@ import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
+import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
@@ -558,7 +559,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
-    g.fillStyle = pal.ink;
+    g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();

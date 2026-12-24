@@ -235,6 +235,6 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 /* The floating palette is a window of its own and does not load the main window's native.css, so the row that Return would run
    was a faint grey there. The same accent row as in the main window. */
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
-:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] :is(.tl .b, .pal-kind, .lp-alias) { color: var(--on-accent); }
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
 

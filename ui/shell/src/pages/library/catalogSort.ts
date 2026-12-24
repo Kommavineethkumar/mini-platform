@@ -1,4 +1,4 @@
-// Library › Apps: how the catalogue is ordered, and the line that says how many apps show. Pure; the choice is kept on this device.
+// Library › Apps: how the catalogue is ordered, whether it shows as cards or a list, and the line that says how many apps show. Pure; the choice is kept on this device.
 import type { RichEntry } from "./logic";
 
 export type CatalogSort = "suggested" | "name" | "used";
@@ -17,6 +17,16 @@ export function readSort(store: Store | undefined = local()): CatalogSort {
 }
 export function saveSort(v: CatalogSort, store: Store | undefined = local()): void {
   try { store?.setItem(SORT_KEY, v); } catch { /* kept for this visit */ }
+}
+
+/** Cards, or a list with one app to a line, for a person who knows what they are looking for. */
+export type CatalogView = "cards" | "list";
+export const VIEW_KEY = "mini.library.view";
+export function readView(store: Store | undefined = local()): CatalogView {
+  try { return store?.getItem(VIEW_KEY) === "list" ? "list" : "cards"; } catch { return "cards"; }
+}
+export function saveView(v: CatalogView, store: Store | undefined = local()): void {
+  try { store?.setItem(VIEW_KEY, v); } catch { /* kept for this visit */ }
 }
 
 /** Suggested keeps the catalogue's own order. Name is A to Z. Most used puts the apps opened most first (installed ones only have counts), then by name. */

@@ -80,7 +80,7 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
     dx += side.x * (own.w + QUICK_GAP / 2);
     dy += side.y * (own.h + QUICK_GAP / 2);
   }
-  const next = fronts(w), { text: _text, ...rest } = s;
+  const next = fronts(w), { text: _text, source: _source, ...rest } = s;
   const shape: Shape = { ...rest, parent: { id: parent, pos: next(parent) }, x: Math.round(s.x + dx), y: Math.round(s.y + dy) };
   const line: Connector = {
     kind: "connector", parent: { id: parent, pos: next(parent) },
@@ -88,6 +88,20 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
     route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE,
   };
   return [{ op: "create", id: ids.shape, shape }, { op: "create", id: ids.line, shape: line }];
+}
+
+/** What a copy of the selection takes along, back to front: what the selected shapes hold, and the lines `duplicateOps` says. */
+export function copiedIds(w: World, ids: readonly ShapeId[]): ShapeId[] {
+  const { doc, tree } = w;
+  const picked = new Set(withContents(tree, topLevel(tree, ids.filter((id) => doc.has(id)))));
+  const boxes = new Set([...picked].filter((id) => isBox(doc.get(id))));
+  const on = (e: End) => attached(e) && boxes.has(e.shape);
+  for (const id of connectorsOf(doc, boxes)) { const c = doc.get(id); if (isConnector(c) && on(c.from) && on(c.to)) picked.add(id); }
+  for (const id of picked) {
+    const c = doc.get(id);
+    if (isConnector(c) && attached(c.from) && attached(c.to) && !on(c.from) && !on(c.to)) picked.delete(id);
+  }
+  return tree.order.filter((id) => picked.has(id));
 }
 
 /**
@@ -99,15 +113,7 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
 export function duplicateOps(w: World, ids: readonly ShapeId[], newId: () => ShapeId, dx = 24, dy = 24): { ops: DocOp[]; ids: ShapeId[] } {
   const { doc, tree } = w;
   const top = topLevel(tree, ids.filter((id) => doc.has(id)));
-  const picked = new Set(withContents(tree, top));
-  const boxes = new Set([...picked].filter((id) => isBox(doc.get(id))));
-  const on = (e: End) => attached(e) && boxes.has(e.shape);
-  for (const id of connectorsOf(doc, boxes)) { const c = doc.get(id); if (isConnector(c) && on(c.from) && on(c.to)) picked.add(id); }
-  for (const id of picked) {
-    const c = doc.get(id);
-    if (isConnector(c) && attached(c.from) && attached(c.to) && !on(c.from) && !on(c.to)) picked.delete(id);
-  }
-  const order = tree.order.filter((id) => picked.has(id));
+  const order = copiedIds(w, ids);
   const copy = new Map<ShapeId, ShapeId>(order.map((id) => [id, newId()]));
   const next = fronts(w), ops: DocOp[] = [];
   for (const id of order) {

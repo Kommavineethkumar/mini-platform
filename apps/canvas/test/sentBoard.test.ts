@@ -2,15 +2,19 @@
 // board's limits, and what Send to… gives another app about a selection.
 import { describe, expect, it } from "vitest";
 import { readSent, type SentIn } from "@mini/kit";
-import { ARRIVAL_SPACE, selectionOutline } from "../src/handoff";
+import { parseIntentBack } from "@mini/sdk";
+import { boardWords } from "../src/boardWords";
+import { isSourceLine } from "../src/fromLine";
+import { ARRIVAL_SPACE } from "../src/handoff";
 import { validShape, type BoxShape, type Doc, type ShapeId } from "../src/model";
-import { pageOf, pageWays, readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, SENT_BOARD, shareOf } from "../src/sentBoard";
+import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, SENT_BOARD, shareOf } from "../src/sentBoard";
+import { sourceOf } from "../src/shapeSource";
 import { Layout } from "../src/spatial";
 
 const AT = Date.UTC(2026, 11, 24, 10);
-const sent = (data: Record<string, unknown>, intent = "share.text"): SentIn => { const r = readSent({ intent, data, from: "dev.mini.notes" }); if (!r?.ok) throw new Error("refused"); return r.value; };
+const sent = (data: Record<string, unknown>, intent = "share.text"): SentIn => { const r = readSent({ intent, data, from: "dev.mini.notes" }, parseIntentBack); if (!r?.ok) throw new Error("refused"); return r.value; };
 const put = (data: Record<string, unknown>, intent?: string, beside: { x: number; y: number; w: number; h: number } | null = null) => {
-  const b = readSentBoard(sent(data, intent), "Notes");
+  const b = readSentBoard(sent(data, intent), "Notes", sentSource({ intent, data, from: "dev.mini.notes" }, String(data.title)));
   let n = 0;
   const layout = new Layout(new Map() as Doc);
   const r = sentBoardOps(b, { doc: layout.doc, tree: layout.tree, beside, anchor: { x: 0, y: 0 }, nextId: () => `t:${++n}` as ShapeId }, "Notes", AT);
@@ -78,21 +82,14 @@ describe("words on a board", () => {
 });
 
 describe("a page on a board", () => {
-  it("is one card with its title, site and excerpt, and keeps the address", () => {
-    const { b, r, shapes, doc } = put({ url: "https://www.example.com/blog/a%20post?utm=1", title: "A good post", excerpt: "e".repeat(900) }, "share.url");
+  it("is the card a pasted link makes, with its excerpt, and keeps the cleaned address as its source", () => {
+    const { b, r, shapes } = put({ url: "https://www.example.com/blog/a%20post?utm_source=x&id=1", title: "A good post", excerpt: "e".repeat(900) }, "share.url");
     expect(shapes).toHaveLength(1);
     const [card] = shapes;
-    expect(card?.kind).toBe("rect");
-    expect(card?.text).toMatch(/^A good post\nexample\.com\/blog\/a post\n\ne{100,300}…$/);
-    expect(pageOf(card)).toBe("https://www.example.com/blog/a%20post?utm=1");
-    expect(sentSentence(b, r)).toBe("A card for this page is on the board.");
-    expect(pageWays(doc, r.top)).toEqual([{ shape: r.top[0], url: "https://www.example.com/blog/a%20post?utm=1", title: "A good post" }]);
-  });
-
-  it("opens only a web address, whoever wrote the shape", () => {
-    const shape = (page: unknown) => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 1, h: 1, rot: 0, fill: "none", stroke: "none", page }) as unknown as BoxShape;
-    for (const p of [undefined, 4, {}, "javascript:alert(1)", "file:///etc/passwd", "x"]) { expect(pageOf(shape(p))).toBeNull(); expect(validShape("a:1", shape(p))).toBeNull(); }
-    expect(pageOf(undefined)).toBeNull();
+    expect(card).toMatchObject({ kind: "sticky", fill: "neutral", source: { kind: "page", url: "https://www.example.com/blog/a%20post?id=1", title: "A good post" } });
+    expect(card?.text).toMatch(/^A good post\nexample\.com\n\ne{100,300}…$/);
+    expect(sentSentence(b, r)).toBe("1 link is on the board.");
+    expect(put({ url: "https://example.com/" }, "share.url").shapes[0]?.text).toBe("example.com");
   });
 
   it("says why a send cannot be used", () => {
@@ -101,16 +98,52 @@ describe("a page on a board", () => {
   });
 });
 
-describe("Send to… from a selection", () => {
-  it("sends its words in reading order without where they came from, and a way back to the shapes", () => {
-    const { doc, r } = put({ title: "Launch plan", text: "- Pick a date\n- Ask Rico" });
-    const layout = new Layout(doc);
-    const o = selectionOutline({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, r.top, () => "Frame 1");
-    expect(shareOf(o, { go: "t:1,t:2" })).toEqual({ intent: "share.text", data: { text: "- Pick a date\n- Ask Rico", title: "Launch plan", back: { view: "main", params: { go: "t:1,t:2" } } } });
+describe("where it came from", () => {
+  const from = (app: string, data: Record<string, unknown>) => sentSource({ intent: "share.text", from: app, data }, "Trip");
+  it("is the page or the PDF named beside the words, else the note or chat the way back opens in the app the host named", () => {
+    expect(from("dev.mini.browser", { url: "https://a.example/x", sourceTitle: "A" })).toEqual({ kind: "page", url: "https://a.example/x", title: "A" });
+    expect(from("dev.mini.reader", { path: "papers/a.pdf", page: 3 })).toEqual({ kind: "document", path: "papers/a.pdf", page: 3, title: "Trip" });
+    const back = { view: "main", params: { noteId: "n1", conversationId: "c1" } };
+    expect(from("dev.mini.notes", { back })).toEqual({ kind: "note", id: "n1", title: "Trip" });
+    expect(from("dev.mini.agent", { back })).toEqual({ kind: "chat", id: "c1", title: "Trip" });
+    expect(from("acme.crm", { back })).toBeNull();
   });
-  it("sends one note as it is, a page's card as the page, and nothing for nothing", () => {
-    expect(shareOf({ title: "Ideas from the board", items: ["Hack week"] }, null)).toEqual({ intent: "share.text", data: { text: "Hack week", title: "Ideas from the board" } });
-    expect(shareOf(null, null, { shape: "a:1" as ShapeId, url: "https://a.example/", title: "A" })).toEqual({ intent: "share.url", data: { url: "https://a.example/", title: "A" } });
+  it("is nothing for an address or a path that is not one", () => {
+    for (const d of [{ url: "javascript:alert(1)" }, { url: "file:///etc/passwd" }, { path: "../../secret" }, { back: { view: "main", params: { noteId: {} } } }, {}]) expect(from("dev.mini.notes", d)).toBeNull();
+    expect(sentSource(null, "x")).toBeNull();
+  });
+  it("goes on every note, in a frame or not, and not on the heading", () => {
+    const { shapes } = put({ title: "T", text: "Hello.\n\n## Ideas\n- Quiz", back: { view: "main", params: { noteId: "n1" } } });
+    expect(shapes.filter((s) => s.source).map((s) => s.text)).toEqual(["Hello.", "Quiz"]);
+  });
+});
+
+describe("Send to… from a selection", () => {
+  const words = (doc: Doc, ids: ShapeId[], plain = true) => {
+    const l = new Layout(doc);
+    return boardWords({ doc, tree: l.tree, bounds: (id) => l.bounds(id), sourceOf: (id) => sourceOf(doc.get(id), false), frameName: () => "Frame 1" }, ids.filter((id) => !isSourceLine(doc.get(id))), { max: 90_000, plain });
+  };
+  it("sends its words in reading order, named for their heading, and a way back to the shapes", () => {
+    const { doc, r } = put({ title: "Launch plan", text: "- Pick a date\n- Ask Rico" });
+    expect(shareOf(words(doc, r.top), { go: "t:1,t:2" })).toEqual({ intent: "share.text", data: { text: "- Pick a date\n- Ask Rico", title: "Launch plan", back: { view: "main", params: { go: "t:1,t:2" } } } });
+  });
+  it("has no source lines, and Save to Notes says one place once under the notes from it", () => {
+    const { doc, r } = put({ title: "Launch plan", text: "- Pick a date\n- Ask Rico", back: { view: "main", params: { noteId: "n1" } } });
+    expect(words(doc, r.top)?.markdown).toBe("- Pick a date\n- Ask Rico");
+    expect(words(doc, r.top, false)?.markdown).toBe("- Pick a date\n- Ask Rico\n\n> — Source: Launch plan · via Notes");
+  });
+  it("keeps a frame's name over its notes", () => {
+    const { doc, r } = put({ title: "Offsite", text: "Hello.\n\n## Ideas\n- Hack week\n- Quiz" });
+    expect(shareOf(words(doc, r.top), null)?.data).toEqual({ title: "Offsite", text: "- Hello.\n\n## Ideas\n\n- Hack week\n- Quiz" });
+  });
+  it("sends one note as it is, a link's card as the page, a page's excerpt with its source, and nothing for nothing", () => {
+    const one = put({ title: "T", text: "- Hack week" }), note = one.shapes.find((s) => s.kind === "sticky");
+    expect(shareOf(words(one.doc, note ? [note.id] : []), null)).toEqual({ intent: "share.text", data: { text: "Hack week", title: "Ideas from the board" } });
+    const page = put({ url: "https://a.example/", title: "A" }, "share.url");
+    expect(shareOf(words(page.doc, page.r.top), null)).toEqual({ intent: "share.url", data: { url: "https://a.example/", title: "A" } });
+    const said = put({ url: "https://a.example/", title: "A", excerpt: "What it says" }, "share.url");
+    expect(shareOf(words(said.doc, said.r.top), null)).toEqual({ intent: "share.url", data: { url: "https://a.example/", title: "A", excerpt: "What it says" } });
+    expect(words(said.doc, said.r.top, false)?.markdown).toBe("- What it says\n\n> — Source: [A](https://a.example/) · via Browser");
     expect(shareOf(null, null)).toBeNull();
   });
 });

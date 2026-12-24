@@ -1,20 +1,24 @@
 // "Put on a board" for words and pages from any app (the intents `share.text` and `share.url`; docs/design/cross-app-flow.md,
 // "Words and pages from any app"). It lands as Creative's and Builder's hand-offs do (handoff.ts): to the right of what is on the
 // board, selected, one step of Undo, with the notice that says where it came from. Words become a heading with a sticky note per
-// list item or short paragraph and a text box per long one; a heading inside them becomes a frame. A page becomes one card.
+// list item or short paragraph and a text box per long one; a heading inside them becomes a frame. A page becomes the card a pasted
+// link does (linkCards.ts). Everything keeps where it came from (shapeSource.ts), so the button under it opens the note or page again.
 // What came is untrusted words (the kit's sentIn.ts reads them); this file only lays them out.
-import { sentOutline, webAddress, type SentIn } from "@mini/kit";
+import { sentOutline, type SentIn } from "@mini/kit";
+import type { IntentDataMap } from "@mini/types";
+import { parseIntentBack, parseSource, type SourceRef } from "@mini/sdk";
+import { pageLine, type BoardWords } from "./boardWords";
 import {
-  cut, FRAME_GAP, GAP, HEAD_GAP, HEAD_MIN_W, META_MAX_W, NOTE_MIN, NOTE_W, placeParts, sentLine, textHeight, TITLE_GAP, type ArrivalPart, type ArrivalResult, type ArrivalTarget, type CanvasBack, type Outline,
+  cut, FRAME_GAP, GAP, HEAD_GAP, HEAD_MIN_W, META_MAX_W, NOTE_MIN, NOTE_W, placeParts, sentLine, textHeight, TITLE_GAP, type ArrivalPart, type ArrivalResult, type ArrivalTarget, type CanvasBack,
 } from "./handoff";
-import type { Doc, Shape, ShapeId } from "./model";
+import { linkSource, linkText } from "./linkCards";
 import { quoteStickyHeight } from "./seams";
 import { TEXT_SIZE } from "./textLayout";
 
 /** What one send puts down at most; the rest is counted and said, never silently dropped. */
 export const SENT_BOARD = { sections: 8, things: 100, note: 600, long: 2000, noteFrom: 220 } as const;
-/** How wide a long paragraph and a page's card are. */
-const LONG_W = 480, PAGE_W = 320, PAGE_MIN = 140;
+/** How wide a long paragraph is, and a page's card: a link's (linkCards.ts), a little wider with an excerpt on it. */
+const LONG_W = 480, CARD_W = 200, CARD_MIN = 88, EXCERPT_W = 240, EXCERPT = 300;
 
 interface Thing { text: string; long: boolean }
 interface Group { title?: string; things: Thing[] }
@@ -23,17 +27,35 @@ export interface SentBoard {
   /** The words, by section; a section with no title stands under the heading without a frame. */
   groups: Group[];
   /** A page: the one card it becomes. */
-  page?: { text: string; url: string };
+  page?: { text: string; w: number };
+  /** Where all of it came from, when the sender said. */
+  source: SourceRef | null;
   /** How many items and paragraphs did not fit. */
   left: number;
 }
 
+/**
+ * Where what was sent came from: the page or the PDF its data names, else the note or the chat its way back opens. The app is the
+ * one the host named, so an app can only name a note in Notes as Notes. Read as every source is (`parseSource`).
+ */
+export function sentSource(params: unknown, title: string): SourceRef | null {
+  const p = params as { from?: unknown; data?: Record<string, unknown> } | null, d = p?.data;
+  if (!d || typeof d !== "object") return null;
+  const named = typeof d.sourceTitle === "string" ? d.sourceTitle : title;
+  if (typeof d.url === "string") return parseSource({ kind: "page", url: d.url, title: named });
+  if (typeof d.path === "string") return parseSource({ kind: "document", path: d.path, page: d.page, title: named });
+  const at = parseIntentBack(d.back)?.params;
+  if (p?.from === "dev.mini.notes" && at?.noteId) return parseSource({ kind: "note", id: at.noteId, title });
+  if (p?.from === "dev.mini.agent" && at?.conversationId) return parseSource({ kind: "chat", id: at.conversationId, title });
+  return null;
+}
+
 /** What `sent` puts on a board. `name` is the sending app's, for a send with no title of its own. */
-export function readSentBoard(sent: SentIn, name: string): SentBoard {
+export function readSentBoard(sent: SentIn, name: string, source: SourceRef | null = null): SentBoard {
   if (sent.kind === "page" && sent.url) {
-    const where = shortAddress(sent.url);
-    const text = [sent.title, ...(sent.title === where ? [] : [where])].join("\n") + (sent.text ? `\n\n${cut(sent.text, 300)}` : "");
-    return { title: sent.title, groups: [], page: { text, url: sent.url }, left: 0 };
+    const page = linkSource({ url: sent.url, ...(sent.title === sent.site ? {} : { title: sent.title }) });
+    const text = linkText(page?.kind === "page" ? page.url : sent.url, page?.title);
+    return { title: page?.title ?? sent.title, groups: [], page: sent.text ? { text: `${text}\n\n${cut(sent.text, EXCERPT)}`, w: EXCERPT_W } : { text, w: CARD_W }, source: page, left: 0 };
   }
   const o = sentOutline(sent, `Text from ${name}`);
   let left = 0, room: number = SENT_BOARD.things;
@@ -51,14 +73,8 @@ export function readSentBoard(sent: SentIn, name: string): SentBoard {
       }),
     });
   }
-  return { title: o.title, groups, left };
+  return { title: o.title, groups, source, left };
 }
-
-/** An address as a person reads it: the site and the start of the path, no scheme and nothing after a "?". */
-function shortAddress(url: string): string {
-  try { const u = new URL(url); return cut(`${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : decode(u.pathname)}`, 34); } catch { return ""; }
-}
-const decode = (s: string): string => { try { return decodeURIComponent(s).replace(/\s+/g, " "); } catch { return s; } };
 
 /** How many shapes it adds, for the board's limit. */
 export const sentSize = (b: SentBoard): number => (b.page ? 1 : 2 + b.groups.reduce((n, g) => n + (g.title ? 1 : 0) + g.things.length, 0));
@@ -96,17 +112,16 @@ export type SentResult = ArrivalResult & { texts: number };
 /** The create ops: the heading and the line under it, then what has no heading of its own, then a frame per headed section side by side. */
 export function sentBoardOps(b: SentBoard, t: Omit<ArrivalTarget, "source">, name: string, at: number): SentResult {
   if (b.page) {
-    const h = quoteStickyHeight(b.page.text, PAGE_W, PAGE_MIN, TEXT_SIZE);
-    const card: ArrivalPart = { kind: "rect", x: 0, y: 0, w: PAGE_W, h, text: b.page.text, fill: "neutral", stroke: "neutral", page: b.page.url };
-    return { ...placeParts([card], { w: PAGE_W, h }, t), frames: 0, notes: 0, texts: 0 };
+    const { text, w } = b.page, h = quoteStickyHeight(text, w, CARD_MIN, TEXT_SIZE);
+    return { ...placeParts([{ kind: "sticky", x: 0, y: 0, w, h, text, fill: "neutral", stroke: "none", source: b.source }], { w, h }, t), frames: 0, notes: 0, texts: 0 };
   }
-  const body: ArrivalPart[] = [];
+  const body: ArrivalPart[] = [], from = b.source ? { source: b.source } : {};
   let x = 0, tallest = 0, wide = 0, frames = 0;
   const loose = b.groups.filter((g) => !g.title), framed = b.groups.filter((g) => g.title);
   let top = 0;
   for (const g of loose) {
     const s = stack(g.things, looseCols(g.things.length));
-    for (const p of s.parts) body.push({ ...p, y: p.y + top });
+    for (const p of s.parts) body.push({ ...p, y: p.y + top, ...from });
     top += s.h; wide = Math.max(wide, s.w);
   }
   if (loose.length && framed.length) top += HEAD_GAP;
@@ -114,7 +129,7 @@ export function sentBoardOps(b: SentBoard, t: Omit<ArrivalTarget, "source">, nam
     const s = stack(g.things, frameCols(g.things.length));
     const w = s.w + 2 * GAP, h = Math.max(NOTE_MIN, s.h) + 2 * GAP + 8, frame = body.length;
     body.push({ kind: "frame", x, y: top, w, h, text: g.title ?? "" });
-    for (const p of s.parts) body.push({ ...p, x: p.x + GAP, y: p.y + GAP + 8, in: frame });
+    for (const p of s.parts) body.push({ ...p, x: p.x + GAP, y: p.y + GAP + 8, in: frame, ...from });
     x += w + FRAME_GAP; tallest = Math.max(tallest, h); frames++;
   }
   wide = Math.max(wide, x - FRAME_GAP);
@@ -131,7 +146,7 @@ export function sentBoardOps(b: SentBoard, t: Omit<ArrivalTarget, "source">, nam
 
 /** The notice's second line: what is on the board now, and what did not fit. */
 export function sentSentence(b: SentBoard, r: SentResult): string {
-  if (b.page) return "A card for this page is on the board.";
+  if (b.page) return "1 link is on the board.";
   const many = (n: number, one: string, more = `${one}s`) => (n === 0 ? [] : [n === 1 ? `1 ${one}` : `${n} ${more}`]);
   const all = [...many(r.frames, "frame"), ...many(r.notes, "sticky note"), ...many(r.texts, "text box", "text boxes")], last = all.pop();
   const what = all.length ? `${all.join(", ")} and ${last}` : (last ?? "");
@@ -146,34 +161,19 @@ export const sentProblem = (reason: "empty" | "link", name: string): string =>
 
 // ------------------------------------------------------------------ Send to… (leaving)
 
-export type Share = { data: { title: string; back?: { view: "main"; params: CanvasBack } } & ({ text: string } | { url: string }) } & { intent: "share.text" | "share.url" };
+export type Share = { [K in "share.text" | "share.url"]: { intent: K; data: IntentDataMap[K] } }["share.text" | "share.url"];
 /**
- * What Send to… sends for a selection: its words in reading order, one list item each (a single one as it is), named as Make an app
- * from this names them; or, for one page's card, the page. Null when nothing on it can be sent.
+ * What Send to… sends for a selection: its words as a list (boardWords.ts, `plain`), one note's as they are, or, for one link's card,
+ * the page. Null when nothing on it can be sent.
  */
-export function shareOf(o: Outline | null, back: CanvasBack | null, page?: PageWay): Share | null {
-  const way = back ? { back: { view: "main" as const, params: back } } : {};
-  if (page) return { intent: "share.url", data: { url: page.url, title: cut(page.title, 120), ...way } };
-  if (!o || (!o.items.length && !o.title)) return null;
-  const [only] = o.items;
-  const text = o.items.length > 1 ? o.items.map((i) => `- ${i}`).join("\n") : (only ?? o.title);
-  return { intent: "share.text", data: { text, title: o.title, ...way } };
-}
-
-// ------------------------------------------------------------------ a page's card on the board
-
-/** The web address a card stands for, or null. A teammate's app may have written it, so it is checked as a new one is. */
-export function pageOf(s: Shape | undefined): string | null {
-  return s && s.kind !== "connector" && "page" in s ? (webAddress(s.page)?.url ?? null) : null;
-}
-export interface PageWay { shape: ShapeId; url: string; title: string }
-/** The selected cards that stand for a page, at most `max`. */
-export function pageWays(doc: Doc, ids: readonly ShapeId[], max = 4): PageWay[] {
-  const out: PageWay[] = [];
-  for (const id of ids) {
-    const s = doc.get(id), url = pageOf(s);
-    if (!url || out.length >= max) continue;
-    out.push({ shape: id, url, title: (s && "text" in s && typeof s.text === "string" ? s.text : "").split("\n")[0] || url });
+export function shareOf(words: BoardWords | null, back: CanvasBack | null): Share | null {
+  if (!words) return null;
+  const { title, markdown, shapes, sources: [from] } = words, way = back ? { back: { view: "main" as const, params: { ...back } } } : {};
+  const page = shapes === 1 && from?.source.kind === "page" && markdown.startsWith(pageLine(from.source)) ? from.source : null;
+  if (page) {
+    const excerpt = markdown.slice(pageLine(page).length).trim();
+    return { intent: "share.url", data: { url: page.url, title: page.title ?? title, ...(excerpt ? { excerpt } : {}), ...way } };
   }
-  return out;
+  const text = shapes === 1 && markdown.startsWith("- ") ? markdown.slice(2).replace(/\n {2}/g, "\n") : markdown || title;
+  return { intent: "share.text", data: { text, title, ...way } };
 }

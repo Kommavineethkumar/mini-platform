@@ -1,0 +1,66 @@
+// The project the person is in, as an app hears it (Labs: Projects, core setting `labs.projects`; docs/design/projects.md). While the
+// sidebar is a project, the shell tells the apps that list things (ui/shell/src/frame/projectFrames.ts) with a `labs.project` command:
+// the project's name and colour, and which of THIS app's own things are in it. An app hears nothing of what other apps have there,
+// and hears `{}` when the person leaves the project, presents, locks the window or turns the switch off.
+import { useEffect, useState } from "preact/hooks";
+import type { LabCommandSource } from "./labSwitch";
+
+/** The command the shell sends. */
+export const PROJECT_COMMAND = "labs.project";
+export interface ProjectPage { id: string; title: string; url: string }
+export interface ProjectHere {
+  name: string;
+  color: string;
+  /** This app's own ids: the ones its sidebar rows have. */
+  ids: ReadonlySet<string>;
+  /** Only the Browser hears these: its own pages in the project, a closed one too. */
+  pages: readonly ProjectPage[];
+}
+
+const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
+const MAX = 300;
+
+/** What the shell said, or null when there is no project or the message does not read. */
+export function parseProjectHere(args: unknown): ProjectHere | null {
+  const a = args as { name?: unknown; color?: unknown; ids?: unknown; pages?: unknown } | null | undefined;
+  const name = text(a?.name, 80).trim();
+  if (!a || !name || !Array.isArray(a.ids)) return null;
+  const pages = (Array.isArray(a.pages) ? a.pages : []).slice(0, MAX).flatMap((p: { id?: unknown; title?: unknown; url?: unknown } | null) => {
+    const id = text(p?.id, 2100), url = text(p?.url, 4096);
+    return id && /^https?:\/\//i.test(url) ? [{ id, url, title: text(p?.title, 200).trim() || url }] : [];
+  });
+  return {
+    name, pages,
+    color: /^#[0-9a-f]{6}$/i.test(text(a.color, 9)) ? String(a.color) : "",
+    ids: new Set(a.ids.slice(0, MAX).filter((i): i is string => typeof i === "string" && i.length > 0)),
+  };
+}
+
+let here: ProjectHere | null = null;
+const subs = new Set<(p: ProjectHere | null) => void>();
+export function setProjectHere(p: ProjectHere | null): void {
+  here = p;
+  for (const fn of [...subs]) fn(p);
+}
+/** Listen for the shell. Call before the handshake, so nothing said right after it is missed. */
+export const watchProjectHere = (m: LabCommandSource): (() => void) =>
+  m.on("command", (cmd) => { if (cmd?.name === PROJECT_COMMAND) setProjectHere(parseProjectHere(cmd.args)); });
+
+/** The project the person is in, or null. Redraws when it changes. */
+export function useProjectHere(): ProjectHere | null {
+  const [cur, setCur] = useState(here);
+  useEffect(() => {
+    setCur(here);
+    subs.add(setCur);
+    return () => { subs.delete(setCur); };
+  }, []);
+  return cur;
+}
+
+/** `list` in two: what is in the project, then the rest, each in the order it had. Without a project, or with none of it, all is rest. */
+export function inProjectFirst<T>(list: readonly T[], project: ProjectHere | null, idOf: (x: T) => string): { inside: T[]; rest: T[] } {
+  const inside = project ? list.filter((x) => project.ids.has(idOf(x))) : [];
+  return inside.length ? { inside, rest: list.filter((x) => !project?.ids.has(idOf(x))) } : { inside: [], rest: [...list] };
+}
+/** The words over the part of a list that is in the project. */
+export const inProjectLabel = (p: ProjectHere): string => `In ${p.name}`;

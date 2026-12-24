@@ -805,6 +805,8 @@ export function setInstalledPacks(apps: readonly PackSource[]): void {
   const next = readInstalledPacks(apps);
   installedPacks.value = next;
   try { localStorage.setItem(INSTALLED_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: read again at the next start */ }
+  // The chosen pack was not known when the window started (nothing kept on this device yet): it is drawn now.
+  if (themePackPref.peek() === null) { const chosen = readChoice(); if (chosen) themePackPref.value = chosen; }
 }
 /** Every pack the picker lists: the built-ins, the installed packages, then the person's own (which win an id they share). */
 export const allPacks = computed<readonly ThemePack[]>(() => [

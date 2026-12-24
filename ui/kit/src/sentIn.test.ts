@@ -1,16 +1,18 @@
 // What another app sent with "Send to…", read from view params: every field is another app's words, so hostile, huge and half-made
 // data must come out as short plain words or as nothing.
 import { describe, expect, it } from "vitest";
-import { readSent, readSentBack, SENT_LIMITS, sentAppName, sentId, sentOutline, webAddress, type SentIn } from "./sentIn";
+import { readSent, SENT_LIMITS, sentAppIcon, sentAppName, sentId, sentOutline, webAddress, type SentIn } from "./sentIn";
 
 const text = (data: unknown, from: unknown = "dev.mini.notes") => ({ intent: "share.text", data, from });
 const page = (data: unknown, from: unknown = "dev.mini.browser") => ({ intent: "share.url", data, from });
-const value = (p: unknown): SentIn => { const r = readSent(p); if (!r?.ok) throw new Error(`refused: ${JSON.stringify(r)}`); return r.value; };
+/** As the SDK's `parseIntentBack` answers: the view and its params, or null. Its own test is sdk/js/test/intents.test.ts. */
+const readBack = (v: unknown) => { const b = v as { view?: unknown; params?: unknown } | undefined; return typeof b?.view === "string" ? { view: b.view, params: b.params as Record<string, unknown> } : null; };
+const value = (p: unknown): SentIn => { const r = readSent(p, readBack); if (!r?.ok) throw new Error(`refused: ${JSON.stringify(r)}`); return r.value; };
 const outline = (t: string, title = "") => sentOutline({ title, text: t }, "Text from Notes");
 
 describe("readSent", () => {
   it("leaves every other view param alone", () => {
-    for (const p of [null, undefined, "x", [], {}, { handoff: {} }, { intent: "create.note", data: { text: "x" } }, { intent: 4 }]) expect(readSent(p)).toBeNull();
+    for (const p of [null, undefined, "x", [], {}, { handoff: {} }, { intent: "create.note", data: { text: "x" } }, { intent: 4 }]) expect(readSent(p, readBack)).toBeNull();
   });
 
   it("reads words with their title, who sent them and the way back, and no other key", () => {
@@ -23,7 +25,7 @@ describe("readSent", () => {
       .toEqual({ kind: "page", from: "dev.mini.browser", title: "A post", text: "In short …", url: "https://www.example.com/post?a=1", site: "example.com" });
     expect(value(page({ url: "https://example.com/" })).title).toBe("example.com");
     for (const url of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "example.com", "", 4, null, `https://a.example/${"x".repeat(SENT_LIMITS.url)}`, "https://a.example/ b"]) {
-      expect(readSent(page({ url }))).toEqual({ ok: false, reason: "link", from: "dev.mini.browser" });
+      expect(readSent(page({ url }), readBack)).toEqual({ ok: false, reason: "link", from: "dev.mini.browser" });
     }
   });
 
@@ -33,14 +35,12 @@ describe("readSent", () => {
   });
 
   it("refuses nothing-words and data that is not data", () => {
-    for (const d of [null, "x", [], {}, { text: "" }, { text: " \n\t " }, { text: 5 }, { text: "\u0000\u0007" }]) expect(readSent(text(d))).toEqual({ ok: false, reason: "empty", from: "dev.mini.notes" });
+    for (const d of [null, "x", [], {}, { text: "" }, { text: " \n\t " }, { text: 5 }, { text: "\u0000\u0007" }]) expect(readSent(text(d), readBack)).toEqual({ ok: false, reason: "empty", from: "dev.mini.notes" });
   });
 
-  it("believes no app name that is not one, and no way back that is not one", () => {
+  it("believes no app name that is not one, and keeps no way back it cannot read", () => {
     for (const from of [undefined, 4, "Notes", "<b>x</b>.y", "../x", `a.${"b".repeat(200)}`]) expect(value({ intent: "share.text", data: { text: "x" }, from }).from).toBeUndefined();
-    for (const back of [null, "main", [], {}, { view: "main" }, { view: "", params: {} }, { view: "a b", params: {} }, { view: "main", params: [] }, { view: "main", params: { t: "é".repeat(2048) } }]) expect(readSentBack(back)).toBeUndefined();
-    const loop: Record<string, unknown> = {}; loop.self = loop;
-    expect(readSentBack({ view: "main", params: loop })).toBeUndefined();
+    expect("back" in value(text({ text: "x", back: "main" }))).toBe(false);
   });
 
   it("stays quick on huge and awkward words", () => {
@@ -102,6 +102,7 @@ describe("who sent it, and once", () => {
     expect(sentAppName("dev.mini.teamboard")).toBe("Board");
     expect(sentAppName("acme.crm", [{ id: "acme.crm", name: "Acme\nCRM" }])).toBe("Acme CRM");
     for (const f of [undefined, "acme.crm", "dev.mini.constructor", "dev.mini.toString"]) expect(sentAppName(f, [null, { id: 4 }])).toBeNull();
+    expect([sentAppIcon("dev.mini.schedule"), sentAppIcon("acme.crm"), sentAppIcon("acme.crm", "page"), sentAppIcon("dev.mini.constructor")]).toEqual(["cal", "send", "globe", "send"]);
   });
   it("gives one send into one pane one id", () => {
     const p = text({ text: "a" });

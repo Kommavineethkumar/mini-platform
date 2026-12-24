@@ -45,3 +45,19 @@ describe("a hand-off to the Agent is used once", () => {
     expect(parseSavedLayout({ ...saved, panes: [{ ...saved.panes![0], params: { prompt: "Tidy", send: true } }] })?.panes?.[0]?.params).toEqual({ prompt: "Tidy" });
   });
 });
+
+describe("a tab another app asked for in the Terminal is opened once", () => {
+  const TERMINAL = "dev.mini.terminal", asked = { intent: "open.terminal", data: { cwd: "/w", command: "npm test" }, from: "dev.mini.files" };
+  it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
+    expect(withoutHandoff(TERMINAL, asked)).toBeUndefined();
+    expect(withoutHandoff(TERMINAL, { ...asked, sessionId: "s1" })).toEqual({ sessionId: "s1" });
+    expect(restingParams(TERMINAL, asked)).toBeUndefined();
+    const l = fromLayout(toLayout({ mode: 1, items: [{ id: "a", appId: TERMINAL, viewId: "main", slot: "pane", params: asked }] }));
+    expect(l.items[0]?.params).toBeUndefined();
+  });
+  it("does not touch a file or link another app opened", () => {
+    const file = { intent: "open.file", data: { path: "/w/a.ts" }, from: TERMINAL };
+    expect(withoutHandoff("dev.mini.editor", file)).toBe(file);
+    expect(restingParams("dev.mini.editor", file)).toBe(file);
+  });
+});

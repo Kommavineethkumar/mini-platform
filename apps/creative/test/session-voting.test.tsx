@@ -11,7 +11,7 @@ import {
   type Card, type Entry, type Item,
 } from "../src/model";
 import { recapFileName } from "../src/saveFile";
-import { KEYS, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
+import { KEYS, keyLabel, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
 
 type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({ room: undefined as unknown, snap: undefined as unknown as Record<string, unknown> }));
@@ -298,7 +298,7 @@ describe("the keyboard shortcuts sheet", () => {
     const doc = readFileSync(resolve(__dirname, "../../../docs/apps/creative.md"), "utf8");
     const keyTable = doc.slice(doc.indexOf("## Keyboard"));
     for (const g of [...SESSION_SHORTCUTS, ...HOME_SHORTCUTS]) for (const r of g.rows) for (const k of r.keys) {
-      const listed = k.length === 1 ? keyTable.includes(`\`${k}\``) || keyTable.includes(`| ${k} |`) : keyTable.includes(k);
+      const listed = k.length === 1 ? keyTable.includes(`\`${k}\``) || keyTable.includes(`| ${k} |`) : keyTable.includes(keyLabel(k));
       expect(listed, `key ${k}`).toBe(true);
     }
   });

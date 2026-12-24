@@ -250,6 +250,8 @@ describe("Put on a board, arriving in Canvas", () => {
     await viewParams(note());
     await tick(60);
     expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["Pick a date", "Book the room"]);
+    // Each note keeps the way back to the note it came from, as everything put on a board from Notes does (shapeSource.ts).
+    expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.source)).toEqual(Array(2).fill({ kind: "note", id: "n1", title: "Launch plan" }));
     expect(notice()?.textContent).toContain("From Notes: Launch plan");
     expect(notice()?.textContent).toContain("2 sticky notes are on the board.");
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 5 shapes, 4 selected");
@@ -259,15 +261,15 @@ describe("Put on a board, arriving in Canvas", () => {
     expect(shapes().length).toBe(1);
   });
 
-  it("puts a page on the board as one card that opens it, from the notice and from the card", async () => {
+  it("puts a page on the board as the card a pasted link makes, with the board's own way back to it", async () => {
     await mount();
     await viewParams({ intent: "share.url", from: "acme.crm", data: { url: "https://example.com/post", title: "A post" } });
     await tick(60);
-    expect(shapes().filter((s) => s.page).map((s) => [s.text, s.page])).toEqual([["A post\nexample.com/post", "https://example.com/post"]]);
+    expect(shapes().filter((s) => s.source).map((s) => [s.kind, s.text, s.source])).toEqual([["sticky", "A post\nexample.com", { kind: "page", url: "https://example.com/post", title: "A post" }]]);
     expect(notice()?.textContent).toContain("From another app: A post");
-    await press("Open page", must(notice(), "notice"));
-    await press("Open page", must(host.querySelector(".page-ways"), "the card's own button"));
-    expect(mocks.send.mock.calls.map((c) => c[0])).toEqual(Array(2).fill({ intent: "open.url", data: { url: "https://example.com/post" } }));
+    expect([...must(notice(), "notice").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Undo", ""]);
+    await press("Open example.com", must(host.querySelector(".source-way"), "the card's own button"));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main", slot: "pane", params: { url: "https://example.com/post" } });
   });
 
   it("names an app from the installed ones", async () => {
@@ -337,8 +339,8 @@ describe("Put on a board, arriving in Canvas", () => {
     await tick(20);
     const rows = [...document.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemcheckbox]")];
     expect(rows.length).toBeLessThanOrEqual(10);
-    expect(rows.slice(0, 3).map((r) => r.textContent?.trim())).toEqual(["Make an app from this", "Start a session about this", "Send to…"]);
-    await act(async () => { rows[2]?.click(); });
+    expect(rows.slice(0, 4).map((r) => r.textContent?.trim())).toEqual(["Make an app from this", "Start a session about this", "Ask the Agent about this", "Send to…"]);
+    await act(async () => { rows[3]?.click(); });
     await tick(20);
     expect(mocks.send).toHaveBeenCalledWith({ intent: "share.text", choose: true, data: { text: "- Pick a date\n- Book the room", title: "Launch plan", back: { view: "main", params: { go: expect.stringMatching(/^[a-z0-9:,]+$/) } } } });
   });

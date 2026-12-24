@@ -6,7 +6,7 @@
 //
 // Pure, with no DOM: words in, an outline out.
 
-export const SENT_LIMITS = { source: 200_000, title: 120, part: 4000, excerpt: 1200, url: 4096, parts: 2000, backBytes: 4096 } as const;
+export const SENT_LIMITS = { source: 200_000, title: 120, part: 4000, excerpt: 1200, url: 4096, parts: 2000 } as const;
 
 /** View params that open the thing again in the app that sent it. */
 export interface SentBack { view: string; params: Record<string, unknown> }
@@ -50,24 +50,14 @@ export function webAddress(v: unknown): { url: string; site: string } | null {
   } catch { return null; }
 }
 
-/** The way back as a plain copy of `view` and `params` alone, or undefined for anything that is not one. */
-export function readSentBack(v: unknown): SentBack | undefined {
-  const b = rec(v), params = b && rec(b.params);
-  if (!b || !params || typeof b.view !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(b.view)) return undefined;
-  try {
-    const text = JSON.stringify({ view: b.view, params });
-    return new TextEncoder().encode(text).length <= SENT_LIMITS.backBytes ? (JSON.parse(text) as SentBack) : undefined;
-  } catch { return undefined; }
-}
-
-/** What was sent, read from view params. */
-export function readSent(params: unknown): ReadSent {
+/** What was sent, read from view params. `readBack` is the SDK's `parseIntentBack`, which the kit does not depend on. */
+export function readSent(params: unknown, readBack: (v: unknown) => SentBack | null): ReadSent {
   const p = rec(params);
   if (!p || (p.intent !== "share.text" && p.intent !== "share.url")) return null;
   const from = typeof p.from === "string" && p.from.length <= 128 && APP_ID.test(p.from) ? { from: p.from } : {};
   const d = rec(p.data);
   if (!d) return { ok: false, reason: "empty", ...from };
-  const back = readSentBack(d.back);
+  const back = readBack(d.back);
   const title = words(d.title, SENT_LIMITS.title);
   const page = (at: { url: string; site: string }, text: string): ReadSent => ({
     ok: true, value: { kind: "page", ...from, title: title || at.site, text, url: at.url, site: at.site, ...(back ? { back } : {}) },
@@ -164,10 +154,15 @@ export function sentOutline(sent: Pick<SentIn, "title" | "text">, fallback: stri
 
 // ------------------------------------------------------------------ who sent it
 
-/** Mini's own apps by name, for a receiver that may not list the installed ones. */
-const NAMES: Readonly<Record<string, string>> = {
-  agent: "Agent", browser: "Browser", builder: "Builder", canvas: "Canvas", checkin: "Check-ins", creative: "Creative", dashboard: "Dashboard", editor: "Editor", files: "Files",
-  focus: "Focus", notes: "Notes", reader: "Reader", recipes: "Recipes", remote: "Remote", schedule: "Schedule", teamboard: "Board", terminal: "Terminal", voice: "Voice",
+/** Mini's own apps by name and icon, for a receiver that may not list the installed ones. */
+const OWN: Readonly<Record<string, readonly [name: string, icon: string]>> = {
+  agent: ["Agent", "agent"], browser: ["Browser", "globe"], builder: ["Builder", "puzzle"], canvas: ["Canvas", "lay1"], checkin: ["Check-ins", "users"], creative: ["Creative", "users"],
+  dashboard: ["Dashboard", "grid"], editor: ["Editor", "file"], files: ["Files", "folder"], focus: ["Focus", "clock"], notes: ["Notes", "note"], reader: ["Reader", "book"],
+  recipes: ["Recipes", "list"], remote: ["Remote", "phone"], schedule: ["Schedule", "cal"], teamboard: ["Board", "kanban"], terminal: ["Terminal", "term"], voice: ["Voice", "mic"],
+};
+const ownApp = (from: string | undefined) => {
+  const own = from?.startsWith("dev.mini.") ? from.slice(9) : "";
+  return Object.hasOwn(OWN, own) ? OWN[own] : undefined;
 };
 /** The sending app's name as Mini shows it: from the installed apps when they can be read, else one of Mini's own; null when neither knows it. */
 export function sentAppName(from: string | undefined, apps?: unknown): string | null {
@@ -175,9 +170,10 @@ export function sentAppName(from: string | undefined, apps?: unknown): string | 
   const app = Array.isArray(apps) ? apps.map(rec).find((a) => a?.id === from) : null;
   const name = app ? words(app.name, 40) : "";
   if (name) return name;
-  const own = from.startsWith("dev.mini.") ? from.slice(9) : "";
-  return Object.hasOwn(NAMES, own) ? (NAMES[own] ?? null) : null;
+  return ownApp(from)?.[0] ?? null;
 }
+/** The icon to show beside "From …": the sending app's when it is one of Mini's own, else what was sent, a page or words. */
+export const sentAppIcon = (from: string | undefined, kind: SentIn["kind"] = "text"): string => ownApp(from)?.[1] ?? (kind === "page" ? "globe" : "send");
 
 /**
  * A short id for one send into one pane, letters and digits: the same words from the same app into the same pane give the same
