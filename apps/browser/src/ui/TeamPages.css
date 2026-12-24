@@ -1,0 +1,16 @@
+/* The team's reading list (TeamPages.tsx), its dialog and the line over a page. The rows are Read later's (ReadLater.css). Tokens only. */
+/* Always one line under another: the history page puts a narrow row on a grid of two (styles.css), which has no place for a third line. */
+.hist-row.tp-row .lnk { display: flex; gap: 1px; }
+/* The reason is why the row is there, so it is read in full on two lines before it is cut. */
+.tp-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tp-row.read .tp-why { color: var(--muted); }
+.tp-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
+.tp-url { margin-top: var(--sp-1); max-height: 4.5em; overflow-y: auto; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tp-look { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.tp-look li { display: flex; gap: var(--sp-2); }
+.tp-look svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
+.tp-has { display: flex; flex-direction: column; gap: var(--sp-15); overflow-wrap: anywhere; }
+.tp-has p { margin: 0; }
+.tp-note .prompt-t { overflow-wrap: anywhere; }
+.tp-note .prompt-t b { font-weight: var(--fw-semibold); }
+.tp-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }

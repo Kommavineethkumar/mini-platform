@@ -233,6 +233,11 @@ vi.mock("./toPhoneStore", async () => {
   const { signal } = await import("@preact/signals");
   return { toPhoneDigest: signal(null), takeToPhone: vi.fn(), wireToPhone: vi.fn() };
 });
+// The pad an app puts on the phone is its own store (phonePadStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./phonePadStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phonePadDigest: signal(null), takePadFromPhone: vi.fn() };
+});
 vi.mock("../api/client", () => ({ req: transport.req, HostError: transport.HostError }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
@@ -480,6 +485,28 @@ describe("reactive bridge", () => {
     expect(cards.takeRunCardFromPhone).toHaveBeenCalledTimes(1);
     expect(store.openView).not.toHaveBeenCalled();
     (cards.runCardDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a press on an app's pad (focus_app core/phonepad) over only from a paired phone, opening nothing, and publishes the pad", async () => {
+    const { store, send } = await setup();
+    const pads = await import("./phonePadStore");
+    const params = { phonepad: 1, pad: "p-1", press: "next", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "phonepad", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(pads.takePadFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(pads.takePadFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    const digest = { v: 1, id: "p-1", app: "Canvas", pad: { title: "Launch", next: true } };
+    (pads.phonePadDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.phonepad", phonepad: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (pads.phonePadDigest as unknown as { value: unknown }).value = null;
   });
   it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
     const { store, send } = await setup();

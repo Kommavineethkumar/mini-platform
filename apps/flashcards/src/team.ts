@@ -18,6 +18,8 @@ export const deckRoom = (id: string): string => `deck-${id}`;
 export const HEAD = "deck";
 export const cardEntry = (id: string): string => `c:${id}`;
 export const listEntry = (id: string): string => `d:${id}`;
+/** Beside it, while people answer its cards together (round.ts). */
+export const liveEntry = (id: string): string => `r:${id}`;
 /** A room holds 2,000 entries: this many cards and some room to spare. */
 export const TEAM_CARDS_MAX = 1900;
 /** How many cards one answer of the worker sends on. */
@@ -40,14 +42,18 @@ export interface TeamLink {
 /** The entries. `from` and `who` are the person who shared it. */
 export interface Head { name: string; from: string; who: string }
 export interface Listed extends Head { cards: number }
+export interface Live extends Head { at: number }
 export interface TeamCard extends Pair { who: string }
 
-const TAG = /^[a-z0-9]{6,24}$/;
+export const TAG = /^[a-z0-9]{6,24}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const short = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 
+export const shortWho = (v: unknown): v is string => short(v, WHO_MAX);
+
 /** Why a value from a room is not one of its entries, or null. Checked by everyone who reads, since anyone may have written it. */
 export function indexProblem(id: string, v: unknown): string | null {
+  if (id.startsWith("r:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isFinite(v.at) ? null : "not a live round";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;
   return good ? null : "not a shared deck";
 }

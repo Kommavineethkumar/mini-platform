@@ -18,6 +18,7 @@ import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
 import type { ToPhone } from "./tophone";
+import type { PadDigest } from "./phonepad";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -309,6 +310,8 @@ export interface RemoteSnapshot {
    * days. Taken out of `shell.statusItems` (as `TOPHONE_STATUS`), so the top bar never shows it. Checked again as it arrives.
    */
   tophone?: ToPhone | null;
+  /** The pad an app on the computer puts on the paired phone (`mini.phone`). Taken out of `shell.statusItems` (as `PHONEPAD_STATUS`). */
+  phonepad?: PadDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

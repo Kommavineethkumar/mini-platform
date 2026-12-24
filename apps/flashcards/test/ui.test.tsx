@@ -127,8 +127,11 @@ describe("pasting a list", () => {
     await press("Add 5 cards");
     expect(document.querySelector("h1")?.textContent).toBe("Spanish");
     expect(await deck("Spanish")).toHaveLength(6);
+    expect(text()).toContain("1 line could not be read and is still under Paste a list.");
     await press("Undo");
     expect(await deck("Spanish")).toHaveLength(1);
+    await press("More"); await press("Paste a list");
+    expect((find("Your list, one card on each line") as HTMLTextAreaElement).value).toBe("Lesson 4");
   });
   it("keeps what was pasted when the person looks at a deck and comes back", async () => {
     await add("Spanish", ["uno"]);
@@ -224,6 +227,30 @@ describe("reviewing", () => {
     expect(text()).toContain("Mini is not answering. Try again in a moment."); expect(text()).toContain("uno back");
     h.refuse = null; await key("4");
     expect(document.querySelector("h1")?.textContent).toBe("1 card reviewed");
+  });
+  it("goes through every card on wish, and leaves their days alone", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    h.settings = { newPerDay: 1 };
+    await open(); await press(/^Spanish/); await press("More"); await press("Go through all cards");
+    const before = await deck("Spanish");
+    expect(text()).toContain("1 of 3");
+    await press("Show answer"); await key("1"); // comes again at the end
+    await press("Show answer"); await press("I knew it2"); await press("Show answer"); await key("2");
+    expect(text()).toContain("1 to see again");
+    await key("u"); expect(has("I knew it2")).toBe(true); await key("2");
+    await press("Show answer"); await key("2");
+    expect(document.querySelector("h1")?.textContent).toBe("You went through 3 cards");
+    expect(text()).toContain("1 card needed another look. This did not change when your cards come back.");
+    expect(await deck("Spanish")).toEqual(before);
+    await press("Done");
+    expect(document.querySelector("h1")?.textContent).toBe("Spanish");
+  });
+  it("offers to go through all cards when nothing is left to learn or review", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press(/^Spanish/); await press("Review 1 card"); await press("Show answer"); await key("4"); await press("Done");
+    expect(text()).toContain("Nothing to review now");
+    await press("Go through all cards");
+    expect(text()).toContain("1 of 1");
   });
   it("learns more new cards the same day", async () => {
     await add("Spanish", Array.from({ length: 14 }, (_, i) => `w${i}`));

@@ -15,6 +15,8 @@ import { RUNCARD_VIEW } from "../../../../apps/remote/src/runcard";
 import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore";
 import { TOPHONE_VIEW } from "../../../../apps/remote/src/tophone";
 import { takeToPhone, toPhoneDigest, wireToPhone } from "./toPhoneStore";
+import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
+import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { statusView, wireStatus } from "./status";
 import { CORE } from "./layout";
 import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
@@ -95,7 +97,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, tophone: toPhoneDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, tophone: toPhoneDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -138,6 +140,11 @@ export function wireRemoteSync(): void {
         // with it, for the desktop shell only. It opens nothing. The host's word says which of the two it is.
         if (cmd.appId === CORE && cmd.viewId === TOPHONE_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via !== "host") takeToPhone(cmd.params, cmd.via === "paired");
+          break;
+        }
+        // A pad an app put on the phone (`mini.phone`): the button that was pressed, on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === PHONEPAD_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takePadFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;

@@ -18,6 +18,8 @@ export interface Entry {
   /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
   what?: string;
   code?: string; place?: string;
+  /** On a shared trip, the teammate who put it on the plan. */
+  addedBy?: string;
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
@@ -37,7 +39,7 @@ const byTime = (a: Entry, b: Entry): number => { const x = a.time ?? "99", y = b
 const byDay = (a: Entry, b: Entry): number => { const x = a.day ?? "", y = b.day ?? ""; return x < y ? -1 : x > y ? 1 : byTime(a, b); };
 
 export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map((p): Entry => ({ kind: "item", ...p }))];
+  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map(({ by, ...p }): Entry => ({ kind: "item", ...p, ...(by ? { addedBy: by.name } : {}) }))];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;

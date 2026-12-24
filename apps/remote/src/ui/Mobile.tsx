@@ -16,6 +16,8 @@ import { TouchBar } from "./TouchBar";
 import { Pocket, usePocketPrefs } from "./Pocket";
 import { Hand } from "./Hand";
 import { handCommand, type HandWire } from "../remotehand";
+import { PhonePad } from "./PhonePad";
+import { padCommand, type PadWire } from "../phonepad";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
 import { deviceName } from "../model";
@@ -55,6 +57,8 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
     sessionId: sessionOf(ctl.source), digest: phone ? (s.tophone ?? null) : null,
     online: phone && ctl.conn === "live" && s.hostOnline !== false, send: sendFrom,
   });
+  // The pad an app puts on the phone while it presents: only on a paired phone.
+  const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
   const toggleDnd = () => {
     ctl.haptic();
@@ -90,6 +94,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
         {shownTab === "controls" && (
           <>
             {top}
+            {phone && <PhonePad digest={s.phonepad ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendPad} haptic={ctl.haptic} />}
             {phone && <FromComputer from={from} apps={s.apps} say={ctl.say} haptic={ctl.haptic} />}
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             <FocusedApp ctl={ctl} />

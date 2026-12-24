@@ -11,6 +11,7 @@ import { useSeen, useSteady } from "./live/panelHooks";
 import { noteKey, replyKeyOf } from "./live/people";
 import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
+import { type Discussion, discussWords } from "./live/useSharedReview";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
@@ -66,6 +67,8 @@ export interface ReviewPanelProps {
   live?: { review: LiveReview; follow: FollowPerson; pages: number; go(page: number): void };
   /** Review notes on the page (Labs): each comment's mark, and the comment whose mark was chosen. */
   marks?: ReviewMarks | null;
+  /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
+  discussion?: Discussion;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -946,6 +949,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
             if (body.trim()) void p.keep?.(current, body);
           }}>Keep draft on device</LinkButton>}
       </form>
+      {p.discussion && <p class="whole-doc"><LinkButton size="inline" onClick={p.discussion.open}>{discussWords(p.discussion)}</LinkButton></p>}
       <h3 class="notes-h">On this revision{mine.length ? ` (${mine.length})` : ""}</h3>
       <NoteList notes={mine} {...p} linked={linked} linkedRow={linkedRow} />
       {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} /></>}
