@@ -46,8 +46,7 @@ const LOOKING_FOR: Record<string, string> = {
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
 };
 
-let titles: Map<string, string> | undefined;
-const wordsFor = (action: string) => LOOKING_FOR[action] ?? (titles ??= new Map(installedActions().map((a) => [a.id, a.title]))).get(action) ?? action.replaceAll(".", " ");
+const wordsFor = (action: string) => LOOKING_FOR[action] ?? installedActions().find((a) => a.id === action)?.title ?? action.replaceAll(".", " ");
 
 export type Turn = Generator<Reply, void, Seen>;
 type Step<T> = Generator<Reply, T, Seen>;

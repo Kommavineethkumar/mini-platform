@@ -67,7 +67,7 @@ export class WholeMini extends World {
       static override now() { return now(); }
     }
     let seed = 7;
-    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
     const restore = () => {
       globalThis.Date = real.Date;
       Math.random = real.random;
@@ -87,6 +87,7 @@ export class WholeMini extends World {
   }
 
   /** An action as the person: to set a scene, or to look at what is in an app after the run. */
+  // biome-ignore lint/suspicious/noExplicitAny: a check reads what it needs of an answer, whose shape is in the app's manifest
   async see<T = any>(action: string, input: Obj = {}): Promise<T> {
     return (await this.run({ kind: "user" }, action, input)) as T;
   }
