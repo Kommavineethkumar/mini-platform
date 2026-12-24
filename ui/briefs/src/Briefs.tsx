@@ -323,6 +323,10 @@ export interface BriefItemsProps {
   b: BriefThread; items: readonly ChatMessage[]; conv: Conversation | null; title: string; me: Address; names: Names;
   failed: Record<string, string>; canAnswer: boolean; onDm: (a: Address) => void;
   onAnswer: (m: Message, line: Line, words: string) => Promise<boolean>;
+  /** What an app adds under a message of its own kind (Portal's shared things); nothing for most. */
+  extra?: (m: Message) => ComponentChildren;
+  /** How "sent through" is said; as it came when left out. */
+  via?: (via: string) => string | undefined;
 }
 
 const RUN_MS = 5 * 60_000;
@@ -347,7 +351,7 @@ export function BriefItems(p: BriefItemsProps) {
           <Fragment key={rowKey(m)}>
             {turned && !mail && <li class="brief-sep"><span>{dayLabel(on, b.today)}</span></li>}
             {fresh && <li class="brief-new"><span>New</span></li>}
-            {m.notice ? <NoticeRow m={m} day={on} mail={mail} />
+            {m.notice ? <NoticeRow m={m} day={on} mail={mail} onOriginal={parent ? () => b.go(parent.id) : undefined} />
               : mail && parent && said && line ? <AnsweredRow m={m} day={on} quote={said.quote} names={names} me={me} failed={m.pending ? p.failed[m.clientId] : undefined} onGo={() => b.go(parent.id, line)} />
               : mail ? <Letter {...p} m={m} day={on} last={i >= items.length - 2} subject={m.subject && m.subject !== p.title ? m.subject : undefined} />
               : <Said {...p} m={m} day={on} follows={follows} quote={parent && said ? { text: said.quote, words: said.words, go: () => b.go(parent.id, line ?? undefined) } : undefined} />}
@@ -358,11 +362,12 @@ export function BriefItems(p: BriefItemsProps) {
   );
 }
 
-function NoticeRow({ m, day, mail }: { m: Message; day: string; mail: boolean }) {
+function NoticeRow({ m, day, mail, onOriginal }: { m: Message; day: string; mail: boolean; onOriginal?: () => void }) {
   return (
     <li class="brief-notice" role="note" data-id={m.id} data-day={day} tabIndex={-1}>
       <Icon name="server" size={12} /> <b>Portal</b> <span>{m.notice && noticeText(m.notice)}</span>
       {mail ? <MailHistoryTime at={m.at} /> : <time class="num muted">{when(m.at)}</time>}
+      {onOriginal && <Button size="sm" kind="ghost" onClick={onOriginal}>Show original</Button>}
     </li>
   );
 }
@@ -387,7 +392,7 @@ function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessag
 }
 
 /** A mail as a letter: who, when, the words at a comfortable width, and the answers to its lines beside them. */
-function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
+function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer, extra, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
   const stored = m.pending || m.notice ? null : m;
   // What was read before and asks nothing more is one line, so the letter that matters is the one on screen.
   const waits = !!stored && b.brief.open.some((q) => q.message.id === stored.id);
@@ -410,7 +415,7 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
       <div class="brief-from">
         <Face from={from} names={names} me={me} size={30} />
         <div class="brief-names">
-          <span class="brief-who">{who}{stored?.via && <span class="brief-via">via {stored.via}</span>}</span>
+          <span class="brief-who">{who}{stored?.via && via(stored.via) && <span class="brief-via">via {via(stored.via)}</span>}</span>
           {to.length > 0 && <span class="muted ell">to {to.map((a) => firstName(a, names, me)).join(", ")}</span>}
         </div>
         {stored && canAnswer && <ReplyButton b={b} m={stored} />}
@@ -419,12 +424,13 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
       {subject && <div class="brief-subject">{subject}</div>}
       {stored ? <Noted b={b} m={stored} margin names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={m.body} names={names} me={me} onDm={onDm} /></p>}
+      {stored && extra?.(stored)}
     </li>
   );
 }
 
 /** A chat message, with the line it answers above it when it answers one. */
-function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
+function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, onAnswer, extra, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; follows: boolean; quote?: { text: string; words: string; go: () => void } }) {
   const stored = m.pending || m.notice ? null : m;
   const from = m.from ?? me;
   const host = m.from ? addressLabel(m.from, names).host : null;
@@ -435,12 +441,13 @@ function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, o
       <div class={follows ? "brief-meta sr-only" : "brief-meta"}>
         <span class="brief-who">{m.from ? whoText(m.from, names, me) : "You"}</span>
         {host && from !== me && <span class="brief-host" title="On another portal">@{host}</span>}
-        {stored?.via && <span class="brief-via">via {stored.via}</span>}
+        {stored?.via && via(stored.via) && <span class="brief-via">via {via(stored.via)}</span>}
         {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
       {quote && <button type="button" class="brief-quote" onClick={quote.go}><Icon name="up" size={11} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
       {stored && !quote ? <Noted b={b} m={stored} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={quote?.words ?? m.body} names={names} me={me} onDm={onDm} /></p>}
+      {stored && extra?.(stored)}
       {stored && canAnswer && !quote && <ReplyButton b={b} m={stored} />}
     </li>
   );
