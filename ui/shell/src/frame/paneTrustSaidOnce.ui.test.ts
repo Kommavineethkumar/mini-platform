@@ -158,7 +158,7 @@ describe("the command bar's Open the Trust ledger for this pane", () => {
 
   it("is one entry in the bar's list, in plain words", () => {
     expect(PALETTE_COMMANDS.filter((c) => c.name === PANE_TRUST_OPEN)).toHaveLength(1);
-    expect(entry().title).toBe("Open the Trust ledger for this pane");
+    expect(entry().title).toBe("See what you've allowed in this app");
     expect(`${entry().title} ${entry().sub}`).not.toMatch(/touch\.|paneTrust|labs|dev\.mini/);
   });
 

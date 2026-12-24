@@ -43,8 +43,8 @@ export const SETTINGS_NAV: readonly NavItem[] = [
     { section: "voice", label: "Voice", keywords: ["microphone", "speech", "talk", "speak replies"] },
   ] },
   { id: "agent", label: "Agent", icon: "agent", tabs: [
-    { section: "agent", label: "Access", keywords: ["rules", "approvals", "permissions", "ask mode", "trust", "ledger", "trust ledger", "strike a yes", "restore a yes", "renew a yes"] },
-    { section: "models", label: "Models", keywords: ["providers", "api key", "ollama", "anthropic", "openai", "harness"] },
+    { section: "agent", label: "Access", keywords: ["rules", "approvals", "permissions", "allowed", "ask mode", "trust", "ledger", "trust ledger", "strike a yes", "restore a yes", "renew a yes"] },
+    { section: "models", label: "Models", keywords: ["ai service", "providers", "api key", "ollama", "anthropic", "openai", "harness"] },
     { section: "lasso", label: "Selection shortcuts", keywords: ["lasso", "selection", "summarize", "translate", "explain"] },
     { section: "agents", label: "Connected agents", keywords: ["outside agents", "external", "cli", "mcp clients"], advanced: true },
     { section: "mcp-servers", label: "Tools for the agent", keywords: ["mcp servers", "mcp", "tools", "servers"], advanced: true },

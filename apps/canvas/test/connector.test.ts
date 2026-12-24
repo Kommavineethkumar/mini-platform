@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrowhead, distanceTo, elbow, midpoint, routeBetween, sideAnchor, type Anchor } from "../src/connector";
+import { arrowhead, distanceTo, elbow, labelSpot, pointAlong, routeBetween, sideAnchor, type Anchor } from "../src/connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, QUICK_GAP } from "../src/connectorOps";
 import {
   buildTree, emptyHistory, isConnector, moveOps, record, removeOps, stepHistory, transact, validShape,
@@ -194,8 +194,9 @@ describe("connector geometry", () => {
 
   it("finds the middle of a bent line, how far a point is from it, and where the arrowhead's barbs go", () => {
     const bent = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
-    expect(midpoint(bent)).toEqual({ x: 100, y: 0 });
-    expect(midpoint([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toEqual({ x: 5, y: 0 });
+    expect(pointAlong(bent)).toEqual({ x: 100, y: 0 });
+    expect(pointAlong([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toEqual({ x: 5, y: 0 });
+    expect([0, 0.2, 1].map((t) => pointAlong([{ x: 0, y: 0 }, { x: 10, y: 0 }], t).x)).toEqual([0, 2, 10]);
     expect(distanceTo(bent, { x: 50, y: 7 })).toBeCloseTo(7);
     expect(distanceTo(bent, { x: 110, y: 120 })).toBeCloseTo(Math.hypot(10, 20));
     const barbs = need(arrowhead(bent, "to", 10));
@@ -345,5 +346,19 @@ describe("connector operations", () => {
     const loose = pair({ from: { x: 0, y: 300 }, to: { x: 90, y: 300 } });
     const moved = duplicateOps(world(loose), [id("a:3")], ids());
     expect((moved.ops[0] as Extract<DocOp, { op: "create" }>).shape).toMatchObject({ from: { x: 24, y: 324 }, to: { x: 114, y: 324 } });
+  });
+});
+
+describe("where a label stands on its line", () => {
+  const flat = [{ x: 0, y: 0 }, { x: 400, y: 0 }], bent = [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }];
+  it("is where the line was pressed, round a corner too, and never on an arrowhead", () => {
+    expect(labelSpot(flat, { x: 100, y: 3 })).toBe(0.25);
+    expect(labelSpot(bent, { x: 202, y: 100 })).toBe(0.75);
+    expect(labelSpot(flat, { x: 399, y: 0 })).toBe(0.94);
+    expect(pointAlong(bent, 0.75)).toEqual({ x: 200, y: 100 });
+  });
+  it("is the middle near the middle, and on a short line", () => {
+    expect(labelSpot(flat, { x: 210, y: 0 })).toBeUndefined();
+    expect(labelSpot([{ x: 0, y: 0 }, { x: 40, y: 0 }], { x: 5, y: 0 })).toBeUndefined();
   });
 });

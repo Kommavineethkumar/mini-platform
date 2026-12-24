@@ -4,15 +4,18 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, docKey, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
-import { basename, requirePdfPath } from "./policy";
+import { basename, hostPath, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
+import { findScreen } from "./findall/launcherFind";
 import type { LauncherAnswer } from "@mini/types";
-import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
-import { excerptsOn } from "./keptExcerpts";
+import { detailsAt } from "./cite/kept";
+import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary } from "./kept";
+import { EXCERPT_SOURCE, excerptsOn } from "./keptExcerpts";
 import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
 import { studyKey } from "./study/model";
-import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import type { CiteDetails } from "@mini/sdk/cite";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
@@ -22,8 +25,11 @@ export type ReaderActions = {
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
   "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: ContinueWidget };
   "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
+  "reader.launcher.find.v1": { input: { query?: string; cursor?: string } | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
+  "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
+  "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
 };
 
 const kv = {
@@ -145,6 +151,9 @@ async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | unde
   return at ? studyFrom(at, await kv.get<unknown>(ctx, key)) ?? undefined : undefined;
 }
 
+/** PDFs one question may name. */
+const MAX_CITED = 100;
+
 export default defineWorker<ReaderActions>({
   /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
   async "reader.library.list.v1"(input, ctx) {
@@ -201,6 +210,16 @@ export default defineWorker<ReaderActions>({
     return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
   },
 
+  /** "Find words in your PDFs" in the launcher: from the text kept when the person searched on the start screen, for the same callers. */
+  async "reader.launcher.find.v1"(input, ctx) {
+    const allowed = listsLibrary(ctx.actor as never, ctx.task), store = studyStore(ctx);
+    return findScreen(input, {
+      workspace: ctx.context.workspace,
+      kv: allowed ? store : { get: async () => undefined },
+      stat: (path) => ctx.cap<{ size: number; mtime: number; exists?: boolean } | null>("host.fs", "stat", { path: hostPath(path) }).then((s) => (s && s.exists !== false ? s : null), () => null),
+    });
+  },
+
   /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
   async "reader.kept.list.v1"(input, ctx) {
     if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
@@ -212,6 +231,25 @@ export default defineWorker<ReaderActions>({
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
     return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
+  },
+
+  /** `kept.items` 1.1, one row in full: an excerpt's whole words. The same caller as the list, and nobody else. */
+  async "reader.kept.item.v1"(input, ctx) {
+    const asked = parseKeptItemInput(input);
+    if (!asked || !readsLibrary(ctx.actor as never, ctx.task)) return { item: null };
+    const excerpt = asked.source === EXCERPT_SOURCE.id;
+    return keptItem(asked, excerpt ? [] : await library(ctx, MAX_RECENT), docKey, excerpt && excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : []);
+  },
+  /** What each PDF says of itself for a reference, or the person wrote (cite/), for the Notes app acting for the person and nobody else. */
+  async "reader.cite.details.v1"(input, ctx) {
+    const documents: { path: string; details: CiteDetails }[] = [];
+    if (!readsLibrary(ctx.actor as never, ctx.task) || !Array.isArray(input?.paths)) return { documents };
+    for (const path of new Set(input.paths.slice(0, MAX_CITED))) {
+      try { if (requirePdfPath(path) !== path) continue; } catch { continue; }
+      const details = await detailsAt((key) => kv.get(ctx, key), ctx.context.workspace, path);
+      if (details) documents.push({ path, details });
+    }
+    return { documents };
   },
 
   async "reader.widget.continue.v1"(input, ctx) {
