@@ -107,23 +107,23 @@ export function withoutEvents<P extends Pick<Project, "items">>(p: P): P {
 }
 /** What Files and Reader put before the path of a thing that is open. */
 export const OPEN_PREFIX = "open:";
-const afterOpen = (id: string) => (id.startsWith(OPEN_PREFIX) ? id.slice(OPEN_PREFIX.length) : id);
+export const afterOpen = (id: string) => (id.startsWith(OPEN_PREFIX) ? id.slice(OPEN_PREFIX.length) : id);
 /** The same for every id one thing goes by: Reader lists an open PDF as `open:<path>` and a pinned one as its path alone. */
 export const thingKey = (i: Pick<ProjectItem, "appId" | "id">): string => (i.appId === READER_APP ? keyOf({ appId: i.appId, id: afterOpen(i.id) }) : keyOf(i));
 
 // ---------------------------------------------------------------- what a project holds now
 
 /** One thing of a project: the row its app lists now, or null while it is not open or listed. */
-export interface Held { item: ProjectItem; live: SbEntry | null }
+export interface Held<T extends ProjectItem = ProjectItem> { item: T; live: SbEntry | null }
 
 /**
  * Match a project's things to the rows on the sidebar: by id, and a page whose tab was closed by its address, so a page opened
  * again is the same thing. A PDF is the same one pinned or not (`thingKey`). Each row answers for one item only.
  */
-export function heldBy(p: Pick<Project, "items">, entries: readonly SbEntry[]): Held[] {
+export function heldBy<T extends ProjectItem>(p: { items: readonly T[] }, entries: readonly SbEntry[]): Held<T>[] {
   const byKey = new Map(entries.map((e) => [keyOf(e), e] as const));
   const taken = new Set<string>();
-  const out = p.items.map((item): Held => {
+  const out = p.items.map((item): Held<T> => {
     const live = byKey.get(itemKey(item)) ?? null;
     if (live) taken.add(keyOf(live));
     return { item, live };
@@ -175,7 +175,7 @@ export function shelvesOf(held: readonly Held[], entries: readonly SbEntry[]): S
 
 /** The band: how much of the project each app is. */
 export interface Stripe { appId: string; n: number; color: string }
-export function stripesOf(p: Pick<Project, "items">): Stripe[] {
+export function stripesOf(p: { items: readonly Pick<ProjectItem, "appId">[] }): Stripe[] {
   const by = new Map<string, number>();
   for (const i of p.items) by.set(i.appId, (by.get(i.appId) ?? 0) + 1);
   return [...by].map(([appId, n]) => ({ appId, n, color: appColor(appId) }));
@@ -185,7 +185,7 @@ export function stripesOf(p: Pick<Project, "items">): Stripe[] {
 export const appsOf = (p: Pick<Project, "apps" | "items">): string[] => [...new Set([...p.items.map((i) => i.appId), ...p.apps])];
 
 /** Is this row in the project, by id, or for a page by its address. */
-export function holds(p: Pick<Project, "items">, e: SbEntry): boolean {
+export function holds(p: { items: readonly ProjectItem[] }, e: SbEntry): boolean {
   const k = thingKey(e);
   if (p.items.some((i) => thingKey(i) === k)) return true;
   const u = e.kind === "tab" ? pageUrl(e.url) : undefined;
@@ -340,8 +340,25 @@ export function receiveProject(s: ProjectsState, c: Carried, o: { id: string; no
 }
 
 /**
- * Follow what is open: a thing's name, and where its tab is now, so a project opened later has the last page. A row whose words
- * are hidden (Presenting, locked, private) says nothing. `names` is false while someone else may be looking, when titles can be
+ * Follow what is open: a thing's name, and where its tab is now, so it opens later on the last page. A row whose words are hidden
+ * (Presenting, locked, private) says nothing. The same list when nothing changed.
+ */
+export function followItems<T extends ProjectItem>(list: readonly T[], entries: readonly SbEntry[]): readonly T[] {
+  let changed = false;
+  const items = heldBy({ items: list }, entries).map(({ item, live }) => {
+    if (!live || live.private || live.redacted) return item;
+    const page = item.kind === "tab" ? pageUrl(live.url) : undefined;
+    // A tab on a page that can't be kept (blank, one of Mini's own) goes on standing for the last one that could.
+    const title = item.kind === "tab" && !page ? item.title : clip(live.title, MAX_TITLE) || item.title;
+    const url = page ?? item.url;
+    if (title === item.title && url === item.url && live.id === item.id) return item;
+    changed = true;
+    return { ...item, id: live.id, title, ...(url ? { url } : {}) };
+  });
+  return changed ? items : list;
+}
+/**
+ * The same for every project's things. `names` is false while someone else may be looking, when titles can be
  * stand-ins.
  */
 export function followLive(s: ProjectsState, entries: readonly SbEntry[], names: boolean): ProjectsState {
@@ -349,18 +366,8 @@ export function followLive(s: ProjectsState, entries: readonly SbEntry[], names:
   let next = s;
   for (const p of s.projects) {
     if (!p.items.length) continue;
-    let changed = false;
-    const items = heldBy(p, entries).map(({ item, live }) => {
-      if (!live || live.private || live.redacted) return item;
-      const page = item.kind === "tab" ? pageUrl(live.url) : undefined;
-      // A tab on a page that can't be kept (blank, one of Mini's own) goes on standing for the last one that could.
-      const title = item.kind === "tab" && !page ? item.title : clip(live.title, MAX_TITLE) || item.title;
-      const url = page ?? item.url;
-      if (title === item.title && url === item.url && live.id === item.id) return item;
-      changed = true;
-      return { ...item, id: live.id, title, ...(url ? { url } : {}) };
-    });
-    if (changed) next = put(next, p.id, (x) => ({ ...x, items }));
+    const items = followItems(p.items, entries);
+    if (items !== p.items) next = put(next, p.id, (x) => ({ ...x, items: [...items] }));
   }
   return next;
 }
@@ -479,7 +486,7 @@ const time = (v: unknown): number => (typeof v === "number" && Number.isFinite(v
 const KINDS: readonly string[] = ["tab", "task", "session", "chat", "item"];
 const PROJECT_ID = /^(?:pj_[a-z0-9]{8})$/;
 
-function parseItem(v: unknown): ProjectItem | null {
+export function parseItem(v: unknown): ProjectItem | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const appId = str(o.appId, 200), id = str(o.id, 2048);
