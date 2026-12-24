@@ -17,6 +17,15 @@ export interface SharedItem {
   title: string;
 }
 
+/** What an app says of the item its view shows. */
+export interface SharedShow extends SharedItem {
+  /**
+   * The app draws who has this item open by itself, where the person sees it now. Mini then leaves its own faces out of the view's
+   * header, so nobody is drawn twice. Say it only while those faces are in sight, and only when they are about this item.
+   */
+  ownPresence?: boolean;
+}
+
 /** The view param Mini opens an app with to show an item: `{ [SHARED_PARAM]: key }`, and nothing beside it. */
 export const SHARED_PARAM = "sharedItem";
 
@@ -30,6 +39,11 @@ export interface SharedInfo {
   unread: number;
   /** The discussion was marked resolved. */
   resolved: boolean;
+  /**
+   * How many other people have this item open now, as "Here now" knows it: only a number, since names are for an app that was given
+   * the team's people. Left out for nobody, while the view is out of sight, and by an older Mini.
+   */
+  here?: number;
 }
 
 /** What an app may ask Mini to open for its item. */
@@ -56,6 +70,12 @@ export function parseSharedItem(raw: unknown): SharedItem | null {
   return title ? { key, title } : null;
 }
 
+/** `shared.show` from an app: the item, and whether the app draws its own faces when it said so. Any other field is dropped. */
+export function parseSharedShow(raw: unknown): SharedShow | null {
+  const item = parseSharedItem(raw), own = item && (raw as { ownPresence?: unknown }).ownPresence;
+  return item && { ...item, ...(typeof own === "boolean" ? { ownPresence: own } : {}) };
+}
+
 /** The most a few words about a change may hold, in characters; more is cut. */
 export const DID_MAX = 60;
 /** What an app or a teammate says a person did to an item ("added 3 tasks"): one short line without its full stop. Undefined when nothing is left of it. */
@@ -74,6 +94,6 @@ export const NO_SHARED_INFO: SharedInfo = { available: false, comments: 0, unrea
 export function parseSharedInfo(raw: unknown): SharedInfo {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const count = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0);
-  const comments = count(r.comments);
-  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true };
+  const comments = count(r.comments), here = count(r.here);
+  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true, ...(here ? { here } : {}) };
 }
