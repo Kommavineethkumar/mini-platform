@@ -14,7 +14,7 @@
 .ag-ideas { list-style: none; margin: 0; padding: 0; }
 .ag-idea { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
 .ag-idea:hover { background: var(--hover); }
-.ag-idea > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.ag-idea > svg { flex: none; margin-top: 2px; /* style-ok: the icon sits on the first line of text */ color: var(--muted); }
 .ag-idea-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ag-idea-text > .muted { font-size: var(--fs-sm); }
 .ag-idea-group + .ag-idea-group { margin-top: var(--sp-3); }

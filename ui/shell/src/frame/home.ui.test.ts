@@ -12,6 +12,7 @@ import { layoutMode } from "../state/layoutModeModel";
 import { glanceManual } from "../state/glanceSafeStore";
 import { labGlance } from "../state/labSignals";
 import { NOW_SHOWN } from "../state/home";
+import { HOME_IDEAS_KEY, homeIdeasOff } from "../state/homeIdeas";
 import { homeRequests } from "../state/homeShown";
 import { now } from "../state/sidebar";
 import { apps, contexts, layout, pendingRequests, recents, reviewRequestId, winW } from "../state/store";
@@ -61,6 +62,28 @@ it("first use: the greeting, the question and the apps, with no empty heading", 
   expect([...root.querySelectorAll(".home-app-name")].map((b) => b.textContent)).toEqual(["Agent", "Notes", "Library"]);
   expect(root.querySelector(".home-ask-input")?.getAttribute("aria-label")).toBe("Ask the Agent");
   expect(root.querySelector<HTMLButtonElement>(".home-ask-go")?.disabled).toBe(true);
+});
+
+it("offers a person who is new to the Agent three ideas: one asks, one to finish opens the Agent unsent, and × is for good", async () => {
+  apps.value = [app(AGENT, "Agent"), app("dev.mini.schedule", "Schedule"), app("dev.mini.trips", "Trips"), app("dev.mini.spending", "Spending")];
+  show();
+  const ideas = () => [...root.querySelectorAll<HTMLButtonElement>(".home-idea")], press = (t: string) => act(async () => { ideas().find((b) => b.textContent === t)?.click(); await flush(); });
+  expect(ideas()).toHaveLength(4);
+  expect(ideas().at(-1)?.textContent).toBe("More ideas");
+  await press("Plan my day");
+  expect(layout.value.items).toEqual([expect.objectContaining({ appId: AGENT, params: expect.objectContaining({ source: "palette" }) })]);
+  layout.value = emptyLayout(); show();
+  await press("More ideas");
+  expect(layout.value.items).toEqual([expect.objectContaining({ appId: AGENT, params: { ideas: true } })]);
+  layout.value = emptyLayout(); show();
+  act(() => { root.querySelector<HTMLButtonElement>(".home-ideas [aria-label=\"Don't show ideas here\"]")?.click(); });
+  expect(ideas()).toHaveLength(0);
+  expect(localStorage.getItem(HOME_IDEAS_KEY)).toBe("off");
+  homeIdeasOff.value = false; localStorage.removeItem(HOME_IDEAS_KEY);
+  // Three chats on, the person knows how to ask.
+  sb.entries.value = [1, 2, 3].map((n) => ({ ...run(String(n), false), kind: "item" }) as SbEntry);
+  show();
+  expect(ideas()).toHaveLength(0);
 });
 
 it("without an Agent there is no question to ask it", () => {

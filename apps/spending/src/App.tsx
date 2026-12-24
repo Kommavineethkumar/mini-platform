@@ -267,7 +267,7 @@ export function App() {
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
-          {data.count > 0 && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left to spend</MenuItem>}
+          {data.count > 0 && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
           <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}

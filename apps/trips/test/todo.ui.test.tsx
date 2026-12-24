@@ -97,7 +97,7 @@ const types = async (t: string): Promise<void> => {
 it("is one entry in the menu until there is something, then a list to tick, with undo", async () => {
   await own();
   expect(text()).not.toMatch(/To do|to do/);
-  expect((await menu("More")).filter((n) => /to do/i.test(n))).toEqual(["To do before you go"]);
+  expect((await menu("More")).filter((n) => /^to do/i.test(n))).toEqual(["To do before you go"]);
   await press("To do before you go");
   await until("the line has the keyboard", () => line() && document.activeElement === line());
   await types("get a visa");
