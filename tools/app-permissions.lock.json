@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.7.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -156,7 +156,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -276,8 +276,14 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "flashcards.answered.v1",
+          "focus.digest.list.v1"
+        ]
+      },
       "notify": {},
       "schedule": {},
       "storage.kv": {}
@@ -288,7 +294,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -465,7 +471,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.8.1",
+    "version": "1.9.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -475,7 +481,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -485,7 +491,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -562,7 +568,7 @@
     }
   },
   "dev.mini.testing": {
-    "version": "1.0.0",
+    "version": "1.2.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -579,6 +585,8 @@
           "::1"
         ]
       },
+      "notify": {},
+      "schedule": {},
       "shell.views": {},
       "storage.kv": {},
       "vault": {}
@@ -589,7 +597,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
