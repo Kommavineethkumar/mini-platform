@@ -9,7 +9,7 @@ import { must } from "../../testSupport";
 import { openUrl } from "../../state/openUrl";
 import { ProviderDialog } from "./Models";
 import type { ProviderForm } from "./modelsLogic";
-import { checkService, connectedText, pickModels } from "./serviceCheck";
+import { canCheck, checkConnected, checkService, connectedText, pickModels } from "./serviceCheck";
 
 vi.mock("../../state/openUrl", async (orig) => ({ ...await orig<typeof import("../../state/openUrl")>(), openUrl: vi.fn(() => true) }));
 
@@ -45,6 +45,27 @@ describe("asking the service", () => {
   it("says that it works only when it was asked", () => {
     expect(connectedText("anthropic", ["a", "b"], true)).toBe("Anthropic works. You can use 2 models from it.");
     expect(connectedText("anthropic", ["a"], false)).toBe("Anthropic is connected, and not checked yet.");
+  });
+});
+
+describe("checking a connected service", () => {
+  const ollama = { kind: "ollama" as const, baseUrl: "http://localhost:11434", models: ["llama3.3", "qwen3"] };
+  it("answers in the words that connecting uses", async () => {
+    const list = vi.spyOn(api, "fetchProviderCatalog").mockResolvedValue(["llama3.3:latest", "qwen3", "new"]);
+    expect(await checkConnected(ollama)).toEqual({ ok: true, say: "Ollama works. You can use 2 models from it." });
+    expect(list).toHaveBeenCalledWith({ kind: "ollama", baseUrl: "http://localhost:11434" });
+    list.mockResolvedValue(["qwen3"]);
+    expect(await checkConnected(ollama)).toEqual({ ok: false, say: "Ollama works, and no longer has llama3.3. Choose others with Edit models in its menu." });
+    list.mockRejectedValue(no(OFFLINE));
+    expect(await checkConnected(ollama)).toEqual({ ok: false, say: "Ollama is not answering. Open it on this computer, then try again." });
+    list.mockRejectedValue(no(REFUSED));
+    expect(await checkConnected({ ...ollama, kind: "openai_compatible" })).toEqual({ ok: false, say: "This server asks for a key. Press Add key beside it." });
+  });
+  it("asks only a service that needs no stored key", () => {
+    expect(canCheck({ kind: "ollama" })).toBe(true);
+    expect(canCheck({ kind: "openai_compatible" })).toBe(true);
+    expect(canCheck({ kind: "openai_compatible", apiKeyItem: "vit" })).toBe(false);
+    expect(canCheck({ kind: "anthropic" })).toBe(false);
   });
 });
 

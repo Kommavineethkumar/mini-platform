@@ -16,3 +16,7 @@
 .pm-found .pm-n { display: flex; flex-direction: column; }
 .pm-found .pm-n b { font-weight: var(--fw-medium); }
 .pm-found .pm-n > .muted { font-size: var(--fs-sm); }
+/* What a connected service answered when it was checked. */
+.pm-said { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.pm-said > svg { flex: none; margin-top: 1px; color: var(--warn-ink); }
+.pm-said[data-ok] > svg { color: var(--ok-ink); }

@@ -24,7 +24,7 @@ import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, Settin
 import { SettingsNone } from "./SettingsNone";
 import { GetKey, ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
-import { checkService, connectedText, pickModels, worksText } from "./serviceCheck";
+import { canCheck, checkConnected, checkService, connectedText, pickModels, worksText } from "./serviceCheck";
 import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
@@ -52,6 +52,14 @@ export function Models(props: PageProps) {
   const anyKey = !!providers.data?.some((p) => p.apiKeyItem);
   const keys = useLoad(() => (anyKey ? api.vaultItems().catch(() => []) : Promise.resolve([])), [anyKey]);
   useWatch(() => vaultTick.value, () => { void keys.reload(); });
+  // What a connected service answered when it was last asked, said under the table.
+  const [check, setCheck] = useState<{ id: string; busy?: boolean; ok?: boolean; say?: string }>();
+  const ask = async (p: ModelProvider) => {
+    setCheck({ id: p.id, busy: true });
+    const said = await checkConnected(p);
+    setCheck((c) => (c?.id === p.id ? { id: p.id, ...said } : c));
+  };
+  const said = check && providers.data?.some((p) => p.id === check.id) ? check : undefined;
   const rm = useAction();
   const route = useAction();
   const opts = [
@@ -150,10 +158,14 @@ export function Models(props: PageProps) {
                   { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{modelsText(p.models)}</span> },
                   { key: "x", title: "", align: "right", width: 150, render: (p) => <span class="set-row-acts">
                     {takesKey(p) && <Button size="sm" label={`${p.apiKeyItem ? "Change key" : "Add key"} for ${kindLabel(p.kind)}`} onClick={() => setKeying(p)}>{p.apiKeyItem ? "Change key" : "Add key"}</Button>}
-                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Edit models", icon: "edit", run: () => setEditing(p) }, { text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
+                    {canCheck(p) && !takesKey(p) && <Button size="sm" label={`Check ${kindLabel(p.kind)}`} disabled={said?.busy} onClick={() => void ask(p)}>{said?.busy && said.id === p.id ? "Checking…" : "Check"}</Button>}
+                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[...(canCheck(p) && takesKey(p) ? [{ text: "Check", icon: "refresh", run: () => void ask(p) }] : []), { text: "Edit models", icon: "edit", run: () => setEditing(p) }, { text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
                   </span> },
                 ]} />
             )}
+          <div role="status">{said && <p class="pm-said" data-ok={said.ok ? "" : undefined}>
+            {!said.busy && <Icon name={said.ok ? "check" : "warn"} size={14} />}{said.busy ? "Checking…" : said.say}
+          </p>}</div>
         </div>
       </SettingGroup>
 

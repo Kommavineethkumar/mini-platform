@@ -35,6 +35,10 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });
   });
+  it("finds connecting an AI service by the key and the app it needs, and checking one", () => {
+    for (const w of ["get a key", "LM Studio"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "models", row: "add-provider" });
+    expect(searchSettings(SECTIONS, "check a service")[0]).toMatchObject({ value: "models", row: "providers" });
+  });
   it("settings search finds the row by \"slow\", \"lag\" and \"record\"", () => {
     const all = [...SECTIONS, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
     for (const w of ["slow", "lag", "record", "record a slow moment", "performance recording"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "slow-moment" });
