@@ -968,7 +968,7 @@ button.mb-stat:hover {
 }
 
 .mb-tile:active {
-  transform: scale(.97);
+  transform: scale(var(--press-scale));
 }
 
 .mb-tile[data-on] {
