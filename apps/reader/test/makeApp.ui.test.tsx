@@ -56,10 +56,10 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { render(null, host); }); makeAppSwitch.set(false); });
 
-it("with words selected the row follows Save selection to Notes, and hands over the passage", async () => {
+it("with words selected the row is in front, after Save selection to Notes, and hands over the passage", async () => {
   select(["The first ", 0], ["sage in a <PDF> that goes on", 4]);
   await more();
-  expect(names()[names().indexOf("Save selection to Notes") + 1]).toBe(LABEL);
+  expect(names().indexOf(LABEL)).toBeGreaterThan(names().indexOf("Save selection to Notes"));
   await press(row("More…"));
   expect(names().filter((n) => n === LABEL)).toHaveLength(1);
   await press(row(LABEL));

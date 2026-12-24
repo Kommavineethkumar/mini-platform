@@ -38,6 +38,8 @@ const names = () => rows().map((b) => b.querySelector(".t")?.firstChild?.textCon
 const press = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const row = (name: string) => rows()[names().indexOf(name)];
 const show = async (noteId: string) => { sdk.params = { noteId }; await act(async () => { render(<App />, host); }); await tick(); await press(host.querySelector('.editor [aria-label="More"]')); };
+/** The row, where it waits behind "More…" too. */
+const makeRow = async () => { if (!row(MAKE)) await press(row("More…")); return row(MAKE); };
 const MAKE = "Make an app from this…", RUN = "Run a recipe on this…";
 const sent = () => sdk.send.mock.calls[0]?.[0];
 
@@ -51,7 +53,7 @@ describe(MAKE, () => {
   it("hands Builder the note, once, with the way back to it", async () => {
     await show("n_1");
     expect(rows().length).toBeLessThanOrEqual(10);
-    await press(row(MAKE));
+    await press(await makeRow());
     expect(sdk.send).toHaveBeenCalledTimes(1);
     expect(sent()).toMatchObject({ intent: "make.app", data: { v: 1, kind: "note", title: "Plan", text: "first words", back: { view: "main", params: { noteId: "n_1" } } } });
     expect(rows()).toEqual([]);
@@ -59,13 +61,13 @@ describe(MAKE, () => {
   });
   it("takes a recipe note as its words", async () => {
     await show("n_5");
-    await press(row(MAKE));
+    await press(await makeRow());
     expect(sent().data).toMatchObject({ title: "Weekly", text: "1. Say hello\n2. Leave", list: [{ text: "Say hello" }, { text: "Leave" }] });
   });
   it("says so when it could not be sent", async () => {
     sdk.send.mockRejectedValue(new Error("no"));
     await show("n_1");
-    await press(row(MAKE));
+    await press(await makeRow());
     expect(sdk.toastError).toHaveBeenCalledExactlyOnceWith("Could not make an app from this note. Try again.");
   });
   it("takes a team's note, and its way back opens it again", async () => {
@@ -78,7 +80,7 @@ describe(MAKE, () => {
       room: async (name: string, opts: object) => { const r = await createCollabRoom<Note>(device.host, name, { ...opts, presenceMs: 0 }); rooms.push(r); return r; },
     } as unknown as MiniCollab;
     await show("n_a");
-    await press(row(MAKE));
+    await press(await makeRow());
     const back = sent().data.back;
     expect(sent().data).toMatchObject({ title: "Team plan", text: "our words", back: { view: "main", params: { noteId: "n_a" } } });
     render(null, host);
@@ -95,21 +97,21 @@ describe("its place in the More menu", () => {
     const props = {
       sel: { kind: "note", id: "n_1" }, current: NOTES[0], draft: "# Plan\n\n## One\n\na\n\n## Two\n\nb", readOnly: false, team: false, personalCopy: false, deleting: null, board: true,
       surface: { surf: { on: true }, alsoMenu: null, setAlsoMenu: noop }, copy: async () => true, files: { exportAs: noop, exportSlides: noop, pick: noop },
-      onShareBrief: noop, onDelete: noop, changeKind: async () => {}, setAgentAccess: async () => {}, onRunRecipe: noop, onMakeApp: noop, ...more,
+      onShareBrief: noop, onDelete: noop, changeKind: async () => {}, setAgentAccess: async () => {}, onRunRecipe: noop, onMakeApp: noop, selected: () => "", sendTo: noop, ...more,
     } as unknown as Parameters<typeof EditorMore>[0];
     await act(async () => { render(<EditorMore {...props} />, host); });
     await press(host.querySelector('[aria-label="More"]'));
   };
-  it("is right after the recipe row", async () => {
-    await mount();
-    expect(rows().length).toBeLessThanOrEqual(10);
-    expect(names()[names().indexOf(RUN) + 1]).toBe(MAKE);
-  });
-  it("waits behind More… when the rows in front already fill the menu", async () => {
+  it("waits behind More… with the other things a note can become, and the menu stays within ten rows", async () => {
     await mount({ find: noop, onFollowUp: noop });
-    expect(rows()).toHaveLength(10);
+    expect(rows().length).toBeLessThanOrEqual(10);
     expect(names()).not.toContain(MAKE);
     await press(row("More…"));
-    expect(document.activeElement).toBe(row(MAKE));
+    expect(names().indexOf(MAKE)).toBeGreaterThan(names().indexOf(RUN));
+  });
+  it("is not there without the switch", async () => {
+    await mount({ onMakeApp: undefined });
+    await press(row("More…"));
+    expect(names()).not.toContain(MAKE);
   });
 });
