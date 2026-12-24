@@ -43,7 +43,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
   const days = booked(item, today), books = can && mayBook(item, me), dayKey = (b: Booking) => `${b.id} ${b.from}`;
   useListMotion(page, [...others.map((a) => a.key), ...days.map(dayKey), ...past.map(hadKey)]);
   // What goes with it, taken and brought back in one press.
-  const all = together(row, shared.rows), free = freeOf(all, me, today), mine = mineOf(all, me);
+  const all = together(row, shared.rows), free = freeOf(all, me, today), mine = mineOf(all, me), brings = iHave && mine.length > 1, takes = !iHave && mayTake(item, me, today) && free.length > 1;
   // Above the rest while it is due, as everything that waits is.
   const { care } = row, due = !item.fault && careDue(care, today);
   const cared = care && <section class={due ? "bl-look" : undefined}>
@@ -77,8 +77,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       {can && <div class="bl-acts">
         {lost && !holder && <Button icon="check" onClick={() => onLooked(row, true)}>I found it</Button>}
         {fixes && <Button icon="check" onClick={() => onWorks(row)}>It works again</Button>}
-        {iHave ? <><Button {...(fixes ? {} : { icon: "check" as const })} onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button>{mine.length > 1 && <Button onClick={() => onBackAll(mine)}>{backText(mine.length, all.length)}</Button>}</>
-          : mayTake(item, me, today) ? <><Button onClick={() => onTake(row)}>Take it</Button>{free.length > 1 && <Button onClick={() => onTakeAll(free)}>{takeText(free.length, all.length)}</Button>}</>
+        {iHave ? <><Button {...(fixes ? {} : { icon: "check" as const })} onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button></>
+          : mayTake(item, me, today) ? <Button onClick={() => onTake(row)}>Take it</Button>
           : asked ? <Button onClick={() => onUnask(row)}>I don't need it any more</Button>
           : holder && item.owner.id === me.id ? mayRecall(row, me) && <Button haspopup="dialog" onClick={() => onRecall(row)}>Ask for it back</Button>
           : <Button haspopup="dialog" onClick={() => onAsk(row)}>{row.mine?.no ? "Ask again" : "Ask for it"}</Button>}
@@ -88,7 +88,9 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         <h3 class="bl-group">Goes with</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul role="list" class="bl-card">{all.slice(1).map((r) => <li key={r.key}><ListRow wrap title={r.item.name} sub={stateText(r.item, me, today)} onClick={(e) => onOpen(r, e.detail === 0)} /></li>)}</ul>
-        {can && keeper && <div class="bl-acts bl-book"><Button size="sm" kind="ghost" label="Change what goes with it" haspopup="dialog" onClick={() => onGoes(row)}>Change</Button></div>}
+        {can && (takes || brings || keeper) && <div class="bl-acts bl-book">
+          {brings ? <Button size="sm" onClick={() => onBackAll(mine)}>{backText(mine.length, all.length)}</Button> : takes && <Button size="sm" onClick={() => onTakeAll(free)}>{takeText(free.length, all.length)}</Button>}
+          {keeper && <Button size="sm" kind={takes || brings ? "ghost" : undefined} label="Change what goes with it" haspopup="dialog" onClick={() => onGoes(row)}>Change</Button>}</div>}
       </section>}
       {others.length > 0 && <section>
         <h3 class="bl-group">Asked for by</h3>
