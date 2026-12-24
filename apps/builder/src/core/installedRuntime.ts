@@ -3,6 +3,7 @@ import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
 import type { AppHost } from "./app/runtime";
+import type { CallHow } from "./app/saving";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
 
@@ -15,7 +16,9 @@ export interface InstalledHost {
   /** An action (`/api/v1/actions/invoke`): the visual studio's connected blocks. */
   call(action: string, input: unknown): Promise<unknown>;
   /** A capability (`/api/v1/cap/{capability}/{op}`): what an html app's storage shim uses (build plan §1.8, E12). */
-  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  cap(capability: string, op: string, args: Record<string, unknown>, how?: CallHow): Promise<unknown>;
+  /** Tells what Mini says about this page: it closes it in a moment ("leaving"), or it can be reached, again or with a new token ("back"). */
+  page(fn: (what: "leaving" | "back") => void): void;
   /** Moves one of this app's own daily triggers (`/api/v1/running/{app}/time`); null puts its own time back. */
   moveTime(app: string, trigger: string, at: string | null): Promise<unknown>;
   /** Calls `fn` with the keys of this app's storage that changed, by whom ever; null when some may have been missed. */
@@ -79,6 +82,11 @@ export function installedHost(): InstalledHost {
     "host.event": [],
     "events.status": [],
   };
+  const pageHeard: Array<(what: "leaving" | "back") => void> = [];
+  const tellPage = (what: "leaving" | "back") => {
+    for (const fn of pageHeard) fn(what);
+  };
+  addEventListener("online", () => tellPage("back"));
   const asked = new Map<string, (answer: OpenAnswer) => void>();
   let asks = 0;
   let resolveReady: () => void = () => {};
@@ -151,10 +159,11 @@ export function installedHost(): InstalledHost {
   };
   const hello = () => parent.postMessage({ mini: 1, type: "hello", bundle: 1 }, "*");
   const retry = setInterval(hello, 150);
+  // On its own in a browser nobody answers. In a frame Mini may be slow, and a page that gave up on it would keep nothing.
   const timeout = setTimeout(() => {
     clearInterval(retry);
     resolveReady();
-  }, 5000);
+  }, parent === window ? 5000 : 60_000);
   addEventListener(
     "message",
     (event) => {
@@ -203,6 +212,8 @@ export function installedHost(): InstalledHost {
       }
       if (data.type === "token" && init && "token" in data && typeof data.token === "string" && data.token.length >= 8)
         init.token = data.token;
+      if (data.type === "token" || (data.type === "events.status" && "connected" in data && data.connected === true)) tellPage("back");
+      if (data.type === "lifecycle" && "state" in data && data.state === "discarding") tellPage("leaving");
       if (data.type === "context" && init && "context" in data)
         init.context = data.context;
       if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
@@ -218,9 +229,12 @@ export function installedHost(): InstalledHost {
     true,
   );
   hello();
-  const post = async (path: string, body: unknown, outside: string) => {
+  const post = async (path: string, body: unknown, outside: string, how: CallHow = {}) => {
     await ready;
-    if (!init) throw Error(outside);
+    if (!init) throw Object.assign(Error(outside), { outside: true });
+    // A call that hangs (a network that went away, a computer that slept) is given up, so that it can be made again.
+    const stop = how.ms ? new AbortController() : null;
+    const late = stop ? setTimeout(() => stop.abort(), how.ms) : undefined;
     const response = await send(init.hostUrl + path, {
       method: "POST",
       headers: {
@@ -228,7 +242,9 @@ export function installedHost(): InstalledHost {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
-    });
+      ...(stop ? { signal: stop.signal } : {}),
+      ...(how.keepalive ? { keepalive: true } : {}),
+    }).finally(() => clearTimeout(late));
     const data: unknown = await response.json().catch(() => null);
     const message =
       data &&
@@ -239,7 +255,7 @@ export function installedHost(): InstalledHost {
       "message" in data.error
         ? String(data.error.message)
         : null;
-    return { ok: response.ok, data, message };
+    return { ok: response.ok, status: response.status, data, message };
   };
   return {
     call: async (action, input) => {
@@ -252,15 +268,17 @@ export function installedHost(): InstalledHost {
         throw Error(message ?? "Waiting for approval in Mini.");
       return "output" in data ? data.output : null;
     },
-    cap: async (capability, op, args) => {
-      const { ok, data, message } = await post(
+    cap: async (capability, op, args, how) => {
+      const { ok, status, data, message } = await post(
         `/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`,
         args,
         "Open this app inside Mini to use this.",
+        how,
       );
-      if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
+      if (!ok) throw Object.assign(Error(message ?? `Mini refused ${capability} ${op}.`), { status });
       return data;
     },
+    page: (fn) => void pageHeard.push(fn),
     moveTime: async (app, trigger, at) => {
       const { ok, data, message } = await post(`/api/v1/running/${encodeURIComponent(app)}/time`, { trigger, at }, "Open this app inside Mini to change its times.");
       if (!ok) throw Error(message ?? "Mini could not change it.");
@@ -408,7 +426,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
   };
   mb.kv(
     {
-      cap: async (capability, op, args) => {
+      cap: async (capability, op, args, how) => {
         await fence();
         if (capability === "storage.kv" && !caps.kv) return op === "getPrefix" ? { entries: [] } : {};
         // `mini.use` (core/app/crossApp.ts): only the actions the manifest names go to Mini, over the actions route,
@@ -418,8 +436,9 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
           if (op !== "invoke" || !caps.use?.includes(action)) throw Error("This app may not use that.");
           return { output: await host.call(action, args.input) };
         }
-        return host.cap(capability, op, args);
+        return host.cap(capability, op, args, how);
       },
+      page: host.page,
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).

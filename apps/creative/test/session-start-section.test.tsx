@@ -142,6 +142,11 @@ it("eases the start section in when a running session ends, and keeps the recap"
   expect(section()?.classList.contains("start-in")).toBe(true);
   expect(section()?.querySelector("button.start-now")?.textContent).toContain("Start again");
   expect(root.querySelector("section.recap")).not.toBeNull();
+  // What next is beside it now, the one filled button, and not at the foot of the recap as well.
+  const next = () => [...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "What next");
+  expect(next()).toHaveLength(1);
+  expect(section()?.contains(next()[0] ?? null)).toBe(true);
+  expect(section()?.querySelectorAll("button.primary")).toHaveLength(1);
   // Later updates keep it as it is, and starting again clears it.
   await live({ ...ended() });
   expect(section()?.classList.contains("start-in")).toBe(true);

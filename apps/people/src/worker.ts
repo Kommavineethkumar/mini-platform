@@ -3,6 +3,8 @@
 //
 // Keys:
 //   p/<id>            one contact
+//   link/<id>         two people who belong together, once for both (core/links.ts). The id says who they are, so a person's
+//                     links are found from the keys alone, and the contacts are read without them
 //   notsame           pair keys of cards the person said are two people
 //   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
 //   change/<id>       one change: its words, the `updatedAt` each contact got, and what was there before
@@ -17,16 +19,18 @@ import { callerOf, failed, problem, refused } from "./access";
 import { cleanDraft, cleanTag, newId } from "./core/clean";
 import { findPeople } from "./core/find";
 import { fold } from "./core/keys";
+import { cleanName, cleanRelated, cleanWord, connect, endsOf, isLinkId, type LinkHow, type LinkStep, moveLinks, whoIsNamed, type Wanted } from "./core/links";
 import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
 import { findScreen } from "./launcherScreen";
-import { LIMITS, type Change, type Contact, type Draft, type Mine, type PeopleActions } from "./types";
+import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related } from "./types";
 
 /** The contract as a plain object type: an interface has no index signature, which `defineWorker` asks for. */
 type Actions = { [K in keyof PeopleActions]: PeopleActions[K] };
 
 const STORE = "storage.person";
 const PERSON = "p/";
+const LINK = "link/";
 const NOTSAME = "notsame";
 const ME = "me";
 const CHANGE = "change/";
@@ -117,9 +121,29 @@ async function everyone(ctx: WorkerCtx): Promise<Contact[]> {
   return all;
 }
 
-/** Writes a contact, or removes it. */
-async function put(ctx: WorkerCtx, id: string, next: Contact | null): Promise<void> {
-  await (next ? write(ctx, PERSON + id, next) : erase(ctx, PERSON + id));
+const isLink = (v: unknown, id: string): v is Link =>
+  isRecord(v) && v.id === id && isId(v.of) && (isId(v.to) || typeof v.name === "string") && (v.word === undefined || typeof v.word === "string") && typeof v.updatedAt === "number";
+
+async function linksAt(ctx: WorkerCtx, ids: readonly string[]): Promise<Map<string, Link>> {
+  const got = await readMany(ctx, ids.map((id) => LINK + id));
+  const out = new Map<string, Link>();
+  for (const id of ids) { const v = got.get(LINK + id); if (isLink(v, id)) out.set(id, v); }
+  return out;
+}
+
+const linkIds = async (ctx: WorkerCtx): Promise<string[]> => (await keysOf(ctx, LINK)).map((k) => k.slice(LINK.length)).filter(isLinkId);
+
+/** Every link of these people. */
+async function linksWith(ctx: WorkerCtx, who: Iterable<string>): Promise<Link[]> {
+  const some = new Set(who);
+  if (!some.size) return [];
+  return [...(await linksAt(ctx, (await linkIds(ctx)).filter((id) => endsOf(id).some((end) => some.has(end))))).values()];
+}
+
+/** Writes a contact or a link, or removes it. */
+async function put(ctx: WorkerCtx, id: string, next: Contact | Link | null): Promise<void> {
+  const key = (isLinkId(id) ? LINK : PERSON) + id;
+  await (next ? write(ctx, key, next) : erase(ctx, key));
 }
 
 const pairsOf = async (ctx: WorkerCtx): Promise<string[]> => {
@@ -136,13 +160,13 @@ async function mineOf(ctx: WorkerCtx): Promise<Mine | null> {
 
 // ---------------------------------------------------------------- changes and undo
 
-/** One contact in a change: what it was and what it became; null is "not there". */
+/** One contact in a change: what it was and what it became; null is "not there". A link is kept in a change the same way. */
 interface Step { id: string; before: Contact | null; next: Contact | null }
 
 interface Kept {
   change: Change;
   /** What was there before. A contact that is in `after` only was added. In `before/` keys instead when `parts` says how many. */
-  before: { id: string; value: Contact }[];
+  before: { id: string; value: Contact | Link }[];
   parts?: number;
   /** The `updatedAt` the change left each contact with; null: removed. Anything else there now was edited since. */
   after: { id: string; updatedAt: number | null }[];
@@ -187,9 +211,10 @@ async function dropChanges(ctx: WorkerCtx, gone: (id: string) => boolean): Promi
  * back. When a write fails, what was written is taken back here and the caller says that nothing was kept. `into`: the card
  * that a removed one was merged into, which takes over the mark of the person's own card.
  */
-async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], failure: string, into: string | null = null): Promise<Change> {
-  const change: Change = { id: changeId(at), at, label, count: steps.length };
-  const gone = steps.filter((s) => !s.next).map((s) => s.id);
+async function commit(ctx: WorkerCtx, at: number, label: string, cards: Step[], failure: string, links: LinkStep[] = [], into: string | null = null): Promise<Change> {
+  const steps: (Step | LinkStep)[] = [...cards, ...links];
+  const change: Change = { id: changeId(at), at, label, count: cards.length || links.length };
+  const gone = cards.filter((s) => !s.next).map((s) => s.id);
   const pairs = gone.length ? await pairsOf(ctx) : [];
   const loose = pairs.filter((p) => gone.some((id) => p.includes(id)));
   const mine = gone.length ? await mineOf(ctx) : null;
@@ -200,7 +225,7 @@ async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], 
     change, before: parts.length > 1 ? [] : before, ...(parts.length > 1 ? { parts: parts.length } : {}),
     after: steps.map((s) => ({ id: s.id, updatedAt: s.next?.updatedAt ?? null })), ...(loose.length ? { notsame: loose } : {}), ...(me ? { me } : {}),
   };
-  const started: Step[] = [];
+  const started: (Step | LinkStep)[] = [];
   try {
     if (kept.parts) for (const [n, part] of parts.entries()) await write(ctx, `${BEFORE}${change.id}/${n}`, part);
     await write(ctx, CHANGE + change.id, kept);
@@ -226,6 +251,54 @@ async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], 
   return change;
 }
 
+/**
+ * What an undo does to the links. A connection changed since stays, like a card that was edited. One whose other person was
+ * removed since waits with that removal, so both come back whichever is undone first; and a card that goes takes along the
+ * links it got since. A change of one connection alone says why it cannot be taken back.
+ */
+async function linksBack(ctx: WorkerCtx, kept: Kept, before: ReadonlyMap<string, Link>, cards: readonly Step[], stay: ReadonlySet<string>): Promise<LinkStep[]> {
+  const touched = kept.after.filter((a) => isLinkId(a.id));
+  const alone = touched.length === kept.after.length;
+  const gone = new Set(cards.filter((s) => !s.next).map((s) => s.id));
+  if (!touched.length && !gone.size) return [];
+  const now = await linksAt(ctx, touched.map((a) => a.id));
+  const steps = new Map<string, LinkStep>();
+  for (const { id, updatedAt } of touched) {
+    const old = before.get(id) ?? null;
+    const there = now.get(id) ?? null;
+    if ((there?.updatedAt ?? null) === (old?.updatedAt ?? null)) continue;
+    if ((there?.updatedAt ?? null) === updatedAt && !endsOf(id).every((end) => stay.has(end))) steps.set(id, { id, before: there, next: old });
+    else if (alone) throw changedSince("This connection was changed since, so it stays as it is.");
+  }
+  for (const link of await linksWith(ctx, gone)) if (!steps.has(link.id)) steps.set(link.id, { id: link.id, before: link, next: null });
+  const back = [...steps.values()].flatMap((s) => (s.next ? [s.next] : []));
+  const here = await contactsOf(ctx, [...new Set(back.flatMap((l) => endsOf(l.id)))]);
+  for (const c of cards) if (c.next) here.set(c.id, c.next); else here.delete(c.id);
+  for (const link of back) {
+    const missing = endsOf(link.id).find((end) => !here.has(end));
+    if (!missing) continue;
+    if (alone) throw problem("not_found", "One of these two is not in People any more, so the connection cannot come back.");
+    steps.delete(link.id);
+    await waitWith(ctx, missing, link);
+  }
+  return [...steps.values()];
+}
+
+/** Adds a link to the change that removed `who`, as if it had gone then. Once that change is too old to undo, the link is gone too. */
+async function waitWith(ctx: WorkerCtx, who: string, link: Link): Promise<void> {
+  for (const id of await liveChanges(ctx, Date.now())) {
+    const kept = await read(ctx, CHANGE + id) as Kept | null;
+    if (!kept?.after.some((a) => a.id === who && a.updatedAt === null)) continue;
+    if (kept.after.some((a) => a.id === link.id)) return;
+    const row = { id: link.id, value: link };
+    if (kept.parts) await write(ctx, `${BEFORE}${id}/${kept.parts}`, [row]);
+    await write(ctx, CHANGE + id, {
+      ...kept, ...(kept.parts ? { parts: kept.parts + 1 } : { before: [...kept.before, row] }), after: [...kept.after, { id: link.id, updatedAt: null }],
+    } satisfies Kept);
+    return;
+  }
+}
+
 async function undo(ctx: WorkerCtx, id: unknown): Promise<{ undone: number; kept: number }> {
   const kept = isChangeId(id) && madeAt(id) > Date.now() - LIMITS.changeDays * DAY_MS ? await read(ctx, CHANGE + id) as Kept | null : null;
   if (!kept) throw problem("not_found", `This change can no longer be undone. People keeps the last ${LIMITS.changes} for ${LIMITS.changeDays} days.`);
@@ -237,26 +310,33 @@ async function undo(ctx: WorkerCtx, id: unknown): Promise<{ undone: number; kept
     for (const k of keys) rows.push(...got.get(k) as Kept["before"]);
   }
   const before = new Map(rows.map((b) => [b.id, b.value]));
-  const now = await contactsOf(ctx, kept.after.map((a) => a.id));
+  const cards = kept.after.filter((a) => !isLinkId(a.id));
+  const now = await contactsOf(ctx, cards.map((a) => a.id));
   const steps: Step[] = [];
+  const stay = new Set<string>();
   let undone = 0;
-  let left = 0;
-  for (const { id: who, updatedAt } of kept.after) {
-    const old = before.get(who) ?? null;
+  for (const { id: who, updatedAt } of cards) {
+    const old = (before.get(who) ?? null) as Contact | null;
     const there = now.get(who) ?? null;
     // Already as it was: an undo that stopped half way goes on from here.
     if ((there?.updatedAt ?? null) === (old?.updatedAt ?? null)) undone++;
-    else if ((there?.updatedAt ?? null) !== updatedAt) left++;
+    else if ((there?.updatedAt ?? null) !== updatedAt) stay.add(who);
     else steps.push({ id: who, before: there, next: old });
   }
+  const left = stay.size;
+  // When every card of the change stays as it is now, so does what connects them.
+  const links = left && !undone && !steps.length ? [] : await linksBack(ctx, kept, before as Map<string, Link>, steps, stay);
   const more = steps.filter((s) => !s.before).length - steps.filter((s) => !s.next).length;
   if (more > 0) await room(ctx, more);
   try {
     await pool(steps, async (s) => { await put(ctx, s.id, s.next); undone++; });
+    await pool(links, (s) => put(ctx, s.id, s.next));
   } catch (e) {
     ctx.log("undo stopped", String((e as Error)?.message ?? e));
     throw failed("Undo stopped half way, and can still finish.", e, "half_done");
   }
+  // A change of nothing but a connection.
+  if (!cards.length) undone = 1;
   if (undone) {
     try {
       if (kept.notsame?.length) await write(ctx, NOTSAME, [...new Set([...await pairsOf(ctx), ...kept.notsame])]);
@@ -280,6 +360,37 @@ function tagged(value: unknown): string {
   try { return cleanTag(value ?? undefined); } catch (e) { throw problem("invalid_input", String((e as Error)?.message ?? e)); }
 }
 
+/** A name or a word for a connection, checked by `clean`. */
+function said<T>(clean: () => T, which = ""): T {
+  try { return clean(); } catch (e) { throw problem("invalid_input", which + String((e as Error)?.message ?? e)); }
+}
+
+const linkHow = (at: number, names: ReadonlyMap<string, Pick<Contact, "name">>): LinkHow => ({ at, nameOf: (id) => names.get(id)?.name, freshId: () => newId(random) });
+
+/** Refuses links beyond the limit. */
+async function linkRoom(ctx: WorkerCtx, steps: readonly LinkStep[]): Promise<void> {
+  const more = steps.filter((s) => !s.before).length - steps.filter((s) => !s.next).length;
+  if (more > 0 && (await linkIds(ctx)).length + more > LIMITS.links) throw problem("conflict", `People keeps up to ${LIMITS.links.toLocaleString("en")} connections, and these do not fit.`, "too_many");
+}
+
+/**
+ * The links an import makes of the names its cards give. A name becomes a link to a card only when exactly one person has it,
+ * in the file or here already; otherwise it stays a name.
+ */
+async function linksOfImport(ctx: WorkerCtx, at: number, steps: readonly Step[], related: ReadonlyMap<string, Related[]>): Promise<LinkStep[]> {
+  if (!related.size) return [];
+  const all = new Map((await everyone(ctx)).map((c) => [c.id, c]));
+  for (const s of steps) if (s.next) all.set(s.id, s.next);
+  const find = whoIsNamed(all.values());
+  const wanted = [...related].flatMap(([of, list]) => list.map(({ name, word }): Wanted => {
+    const to = find(name, of);
+    return { of, ...(to ? { to } : { name }), ...(word ? { word } : {}) };
+  }));
+  const links = connect(await linksWith(ctx, wanted.flatMap((w) => [w.of, w.to ?? w.of])), wanted, { ...linkHow(at, all), fill: true });
+  await linkRoom(ctx, links);
+  return links;
+}
+
 async function room(ctx: WorkerCtx, adding: number): Promise<Set<string>> {
   const ids = new Set((await keysOf(ctx, PERSON)).map((k) => k.slice(PERSON.length)));
   if (ids.size + adding > LIMITS.people) {
@@ -299,6 +410,15 @@ async function contactOf(ctx: WorkerCtx, id: unknown): Promise<Contact> {
   const found = isId(id) ? (await contactsOf(ctx, [id])).get(id) : undefined;
   if (!found) throw problem("not_found", "This contact is not in People any more. If it was removed by mistake, press Undo under Recent changes.");
   return found;
+}
+
+/** A link and what its two people are called. */
+async function linkOf(ctx: WorkerCtx, id: unknown): Promise<{ link: Link; of: string; name: string }> {
+  const link = isLinkId(id) ? (await linksAt(ctx, [id])).get(id) : undefined;
+  if (!link) throw problem("not_found", "This connection is not there any more.");
+  const who = await contactsOf(ctx, endsOf(link.id));
+  const called = (end: string | undefined) => { const c = end && who.get(end); return c ? nameOf(c) : "someone"; };
+  return { link, of: called(link.of), name: link.name ?? called(link.to) };
 }
 
 const changedSince = (message: string) => problem("conflict", message, "changed");
@@ -345,7 +465,8 @@ const actions: WorkerActions<Actions> = {
     const [first] = found;
     if (!first) throw problem("not_found", "These contacts are not in People any more.");
     const label = `Removed ${found.length === 1 ? nameOf(first) : people(found.length)}`;
-    return { change: await commit(ctx, Date.now(), label, found.map((c) => ({ id: c.id, before: c, next: null })), "Mini could not remove this, so nothing was changed.") };
+    const links = (await linksWith(ctx, found.map((c) => c.id))).map((l) => ({ id: l.id, before: l, next: null }));
+    return { change: await commit(ctx, Date.now(), label, found.map((c) => ({ id: c.id, before: c, next: null })), "Mini could not remove this, so nothing was changed.", links) };
   },
 
   async "people.tag.v1"(input, ctx) {
@@ -382,9 +503,15 @@ const actions: WorkerActions<Actions> = {
     if (!add.length && !fill.length) throw problem("invalid_input", "There is nothing new to keep in this file.");
     const taken = await room(ctx, add.length);
     const at = Date.now();
+    const related = new Map<string, Related[]>();
+    const named = (id: string, value: unknown, which: string) => {
+      const list = said(() => cleanRelated((value as Draft).related), which);
+      if (list.length) related.set(id, list);
+    };
     const steps = add.map((value, i): Step => {
       const draft = cleaned(value, `Card ${i + 1} of the file: `);
       const id = freshId(taken);
+      named(id, value, `Card ${i + 1} of the file: `);
       return { id, before: null, next: { ...draft, from: draft.from?.kind === "file" ? draft.from : { kind: "file", name: file }, id, createdAt: at, updatedAt: at } };
     });
     const ids = fill.map((c) => (isRecord(c) && isId(c.id) ? c.id : ""));
@@ -397,11 +524,12 @@ const actions: WorkerActions<Actions> = {
         throw changedSince("Your contacts changed since you looked this over. Start the import again to see what it would do now.");
       }
       const draft = cleaned(value, `${nameOf(old)}: `);
+      named(old.id, value, `${nameOf(old)}: `);
       const from = draft.from ?? old.from;
       steps.push({ id: old.id, before: old, next: { ...draft, ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: timeAfter(old) } });
     }
     const label = `${add.length ? "Imported" : "Updated"} ${people(steps.length)} from ${file}`;
-    return { added: add.length, filled: fill.length, change: await commit(ctx, at, label, steps, "Mini could not import this, so nothing was kept.") };
+    return { added: add.length, filled: fill.length, change: await commit(ctx, at, label, steps, "Mini could not import this, so nothing was kept.", await linksOfImport(ctx, at, steps, related)) };
   },
 
   async "people.merge.v1"(input, ctx) {
@@ -411,8 +539,47 @@ const actions: WorkerActions<Actions> = {
     const at = timeAfter(keep, drop);
     const from = draft.from ?? keep.from;
     const contact: Contact = { ...draft, ...(from ? { from } : {}), id: keep.id, createdAt: keep.createdAt, updatedAt: at };
-    const change = await commit(ctx, at, `Merged two cards for ${nameOf(contact)}`, [{ id: keep.id, before: keep, next: contact }, { id: drop.id, before: drop, next: null }], "Mini could not merge these, so both cards are as they were.", keep.id);
+    const old = await linksWith(ctx, [keep.id, drop.id]);
+    const names = (await contactsOf(ctx, [...new Set(old.flatMap((l) => endsOf(l.id)))])).set(keep.id, contact);
+    const links = moveLinks(old, drop.id, keep.id, linkHow(at, names));
+    const change = await commit(ctx, at, `Merged two cards for ${nameOf(contact)}`, [{ id: keep.id, before: keep, next: contact }, { id: drop.id, before: drop, next: null }], "Mini could not merge these, so both cards are as they were.", links, keep.id);
     return { contact, change };
+  },
+
+  async "people.links.v1"(_input, ctx) {
+    const ids = await linkIds(ctx);
+    return { links: [...(await linksAt(ctx, ids)).values()] };
+  },
+
+  async "people.connect.v1"(input, ctx) {
+    const word = said(() => cleanWord(input?.word));
+    const of = await contactOf(ctx, input.of);
+    const other = input.to === undefined || input.to === null ? undefined : await contactOf(ctx, input.to);
+    if (other?.id === of.id) throw problem("invalid_input", "Choose someone else to connect them with.");
+    const name = other ? nameOf(other) : said(() => cleanName(input.name));
+    const at = Date.now();
+    const had = await linksWith(ctx, [of.id, ...(other ? [other.id] : [])]);
+    const names = new Map([of, ...(other ? [other] : [])].map((c) => [c.id, c]));
+    const links = connect(had, [{ of: of.id, ...(other ? { to: other.id } : { name }), ...(word ? { word } : {}) }], linkHow(at, names));
+    if (!links.length) return { change: null };
+    await linkRoom(ctx, links);
+    const label = links.some((s) => s.before && s.next) ? `Changed how ${nameOf(of)} and ${name} are connected` : `Connected ${nameOf(of)} and ${name}`;
+    return { change: await commit(ctx, at, label, [], NOT_SAVED, links) };
+  },
+
+  async "people.disconnect.v1"(input, ctx) {
+    const { link, of, name } = await linkOf(ctx, input?.link);
+    return { change: await commit(ctx, Date.now(), `${of} and ${name} are no longer connected`, [], NOT_SAVED, [{ id: link.id, before: link, next: null }]) };
+  },
+
+  async "people.connect.card.v1"(input, ctx) {
+    const { link, name } = await linkOf(ctx, input?.link);
+    if (link.name === undefined) throw problem("invalid_input", `${name} has a card already.`);
+    const taken = await room(ctx, 1);
+    const at = Date.now();
+    const contact: Contact = { ...cleaned({ name: link.name, from: { kind: "typed" } }), id: freshId(taken), createdAt: at, updatedAt: at };
+    const links = connect([link], [{ of: link.of, to: contact.id }], linkHow(at, new Map([[contact.id, contact]])));
+    return { contact, change: await commit(ctx, at, `Added ${name}`, [{ id: contact.id, before: null, next: contact }], NOT_SAVED, links) };
   },
 
   async "people.notsame.v1"(input, ctx) {

@@ -745,7 +745,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg, used?.id),
+      ...boardOptions(cfg, { asks: ctx.actor?.kind === "user", model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -1017,7 +1017,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg, used?.id),
+      ...boardOptions(cfg, { model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
@@ -1668,9 +1668,12 @@ function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunO
   return cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: () => syncSchedulesAfter(ctx, new AgentStore(createWorkerPlatform(ctx).store)) } : {};
 }
 
-/** Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. */
-function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0], model?: string): Pick<RunOptions, "liveBoard"> {
-  const liveBoard = liveBoardOptions(cfg);
+/**
+ * Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. `asks`: the
+ * person sent it themselves (Mini's message box, the command bar), so asking for a drawing in it is enough.
+ */
+function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0], { asks = false, model }: { asks?: boolean; model?: string } = {}): Pick<RunOptions, "liveBoard"> {
+  const liveBoard = liveBoardOptions(cfg, { asks });
   return liveBoard ? { liveBoard: { ...liveBoard, ...(model ? { model } : {}) } } : {};
 }
 
@@ -1773,7 +1776,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg, used?.id),
+      ...boardOptions(cfg, { model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
@@ -2518,7 +2521,7 @@ export default {
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg, used?.id),
+      ...boardOptions(cfg, { model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,

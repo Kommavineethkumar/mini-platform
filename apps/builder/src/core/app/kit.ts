@@ -44,10 +44,12 @@ const VARS_CSS = [
 const BASE_CSS = [
   "*,*::before,*::after{box-sizing:border-box}",
   'body{margin:0;background:var(--page);color:var(--text);font:400 14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}',
-  "h1{margin:0;font-size:28px;font-weight:700;line-height:1.2}",
+  "h1{margin:0;font-size:28px;line-height:1.2}",
   "h2{margin:0;font-size:16px;font-weight:600;line-height:1.3}",
   "p{margin:0}",
   ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
+  // The browser's own placeholder grey is under 3:1 on a card.
+  "::placeholder{color:var(--muted)}",
   "[hidden]{display:none!important}",
   "@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}}",
 ];
@@ -118,13 +120,13 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     "toast",
     [
       ".toast{position:fixed;left:50%;bottom:24px;z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--text);color:var(--page);box-shadow:0 12px 40px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:opacity 150ms,transform 150ms}",
-      ".toast[data-open]{opacity:1;pointer-events:auto;transform:translate(-50%,0)}",
+      ".toast[data-open]{opacity:1;pointer-events:auto;transform:translate(-50%)}",
       ".toast button{min-height:32px;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}",
     ],
   ],
   // ---- the five page structures (look.ts `frameFor` shows each one's markup) ----
   ["digits", [".digits{font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.01em}"]],
-  ["result", [".result{display:grid;gap:2px}", ".result>strong{font-size:28px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}"]],
+  ["result", [".result{display:grid;gap:2px}", ".result>strong{font-size:28px;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}"]],
   ["big", [".result.big>strong{font-size:clamp(44px,10vw,72px);line-height:1}"]],
   ["center", [".center{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}"]],
   ["fit", [".fit{width:min(100%,calc(100vh - 240px));min-width:min(100%,240px);aspect-ratio:1;margin-inline:auto}"]],
