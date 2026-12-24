@@ -513,6 +513,7 @@ export class LiveSession {
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
       start: () => h.onShowLast?.(this.id),
+      session: () => this.id,
       shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
     this.afterFail.schedule();

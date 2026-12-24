@@ -14,6 +14,10 @@
 .term .after-said[data-kind="danger"] { color: var(--danger-ink); }
 .term .after-said[data-kind="ok"] { color: var(--ok-ink); }
 .term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* When it passed before, and what changed since: under the line, part of it. */
+.term .after-since { display: flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); background: var(--sheet); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.term .after-since > :is(svg, .btn) { flex: none; }
+.term .after-since > .btn { margin-inline-start: var(--sp-05); }
 .term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 /* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
 @container (max-width: 520px) { .term .after-fold { display: none; } }

@@ -6,10 +6,12 @@
 // `again` never presses Enter: it brings the session of that very run forward and puts its command at the prompt, and only when
 // the shell sits at an empty one, in the folder the command ran in. It takes the run's id and nothing else.
 //
+// `ended` is the Editor's word that a command it ran itself is over, for "It passed before": the files are looked at, nothing runs.
+//
 // `read` is for the Agent, on the person's press there: the run as "Ask the Agent about it" hands it over (askLast.ts), so what
 // looks like a secret is covered. Nothing is sent by it.
 import { mini } from "@mini/sdk";
-import { LAST_RUN_AGAIN, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords } from "@mini/sdk/last-run";
+import { LAST_RUN_AGAIN, LAST_RUN_ENDED, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords, parseRunEnded, type RunSince } from "@mini/sdk/last-run";
 import type { LastRuns } from "./lastRun";
 import type { LiveSession } from "./live";
 import { projectFiles } from "./projectFiles";
@@ -24,6 +26,8 @@ export interface LastRunLinkDeps {
   agent(id: string): boolean;
   /** Bring Terminal and this session forward. */
   show(id: string): void;
+  /** What to do after a command fails (Labs) is on: passes are remembered. */
+  remembers(): boolean;
 }
 
 export interface LastRunLink {
@@ -61,6 +65,14 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
     return said ? { ok: true, title: said.title, text: said.text, ...(said.ran ? { ran: said.ran } : {}) } : no("Terminal could not read that command");
   };
 
+  /** A command the Editor ran itself: no session of this view need show it (since/passes.ts). */
+  const ended = async (args: unknown): Promise<RunSince | null> => {
+    const e = d.remembers() ? parseRunEnded(args) : null;
+    if (!e) return null;
+    const { endedNow, sinceData } = await import("./since/passes"), s = await endedNow(e)?.catch(() => null), since = s && sinceData(e.command, s);
+    return s ? { passedAt: s.passedAt, changed: s.changed ? s.changed.length : null, ...(since ? { since } : {}) } : null;
+  };
+
   const begin = async () => {
     const mine = ++turn;
     const [{ LastRuns }, { placeGoTests }] = await Promise.all([import("./lastRun"), import("@mini/kit/src/goPackages")]);
@@ -82,6 +94,7 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
     },
     onCall: (name, args, from) => {
       if (name === LAST_RUN_READ && from.appId === AGENT_APP) return read((args as { id?: unknown } | null)?.id);
+      if (name === LAST_RUN_ENDED && from.appId === EDITOR_APP) return ended(args);
       if (name !== LAST_RUN_AGAIN || from.appId !== EDITOR_APP) return no("Only the Editor can ask for that");
       return again((args as { id?: unknown } | null)?.id);
     },
