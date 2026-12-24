@@ -1,6 +1,6 @@
 // The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications. Beside it
 // stand the teammates who are here (PeopleHere.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts; answering a row
-// where it is, InboxAnswer.tsx; snoozing and muting it, InboxMore.tsx, and what is away, InboxSnoozed.tsx and InboxMuted.tsx.
+// where it is, InboxAnswer.tsx; snoozing and muting it, InboxMore.tsx; what is away, InboxSnoozed.tsx and InboxMuted.tsx, and what others have, InboxGiven.tsx.
 
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
@@ -21,6 +21,7 @@ import { focusOrigin, returnFocus } from "./focusReturn";
 import { InboxAnswer, InboxSaid, answerState, answerable } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
+import { GivenGroup } from "./InboxGiven";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
 import { FramePeopleHere, PresenceStack } from "./PeopleHere";
@@ -269,8 +270,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         </div>
                       </div>
                       <div class="inbox-actions">
-                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
                         <MoreButton it={v.item} title={v.title} />
+                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
                         <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
                       </div>
                     </li>
@@ -280,7 +281,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
             ))}
           </>
         )}
-        {tab === "team" && team && <><SnoozedGroup back={() => rowEls()[0]?.focus()} /><MutedGroup back={() => rowEls()[0]?.focus()} /></>}
+        {tab === "team" && team && <><GivenGroup /><SnoozedGroup back={() => rowEls()[0]?.focus()} /><MutedGroup back={() => rowEls()[0]?.focus()} /></>}
       </div>
     </div>
   );

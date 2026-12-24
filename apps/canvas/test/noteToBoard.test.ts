@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { boardOps, holdsBesides, readBoardWords } from "../src/copyBoard";
 import { editNote, noteSide, readNote, sameInNote } from "../src/copyNote";
 import { COPIES_KEY, readCopies, type CopyLine } from "../src/copies";
-import { rowSub } from "../src/copyWords";
+import { NOTE_WORDS, rowSub } from "../src/copyWords";
 import { boardEdits, changeCount, changeSign, compare, firstPicks, nextBase, otherEdits, type Picks } from "../src/inStep";
 import { headingsOf, inPart, LAY_LIMITS, layNote, planEmpty, planNote, planSize, readForBoard } from "../src/noteToBoard";
 import { transact, type BoxShape, type Doc, type Rect, type Shape, type ShapeId } from "../src/model";

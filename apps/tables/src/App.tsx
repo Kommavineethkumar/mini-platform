@@ -226,7 +226,7 @@ export function App() {
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
               : view && <>
-                {view.shown.columns.length > 0 && view.shown.rows > 0 && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t) }} />}
+                {view.shown.columns.length > 0 && view.shown.rows > 0 && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
                 <div class="table-side">
                   <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>

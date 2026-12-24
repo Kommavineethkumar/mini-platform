@@ -114,6 +114,58 @@ describe("a lane in the order people give it", () => {
     expect(room.places).toEqual({});
   });
 
+  it("goes in at the gap under the pointer in another lane, and Undo puts it back where it was", async () => {
+    const room = await open([...rows(), card("e", 5, "decided")]);
+    await lift("b");
+    const to = root.querySelector('section.lane[aria-label="Decided"]') as HTMLElement;
+    const decided = () => [...to.querySelectorAll<HTMLElement>(".card")].map((c) => c.dataset.card);
+    for (const [i, id] of ["d", "e"].entries()) el(id).getBoundingClientRect = () => ({ top: i * 40, bottom: i * 40 + 40, height: 40, left: 0, right: 200, width: 200, x: 0, y: i * 40, toJSON: () => ({}) });
+    await fire(to, "dragover", 30);
+    expect(to.textContent).toContain("Drop here");
+    expect(line()).not.toBeNull();
+    await fire(to, "drop", 30);
+    await flush();
+    expect(decided()).toEqual(["d", "b", "e"]);
+    expect(undoText()).toContain("Card moved to Decided");
+    await undo();
+    expect(decided()).toEqual(["d", "e"]);
+    expect(ideas()).toEqual(["a", "b", "c"]);
+    expect(room.places).toEqual({});
+  });
+
+  it("needs no place of its own where the lane's order puts it anyway", async () => {
+    const room = await open(rows());
+    await lift("b");
+    const to = root.querySelector('section.lane[aria-label="Decided"]') as HTMLElement;
+    await fire(to, "dragover", -10);
+    await fire(to, "drop", -10);
+    await flush();
+    expect(room.patch).toHaveBeenCalledTimes(1);
+    expect(room.arrange).not.toHaveBeenCalled();
+  });
+
+  it("takes every selected card along, says how many under the pointer, and puts them together", async () => {
+    const room = await open([...rows(), card("e", 5, "decided")]);
+    for (const id of ["a", "c", "e"]) await key(id, "x");
+    const frame = vi.spyOn(globalThis, "requestAnimationFrame").mockReturnValue(0);
+    await lift("a");
+    expect(el("a").querySelector(".drag-count")?.textContent).toBe("3 cards");
+    expect(["a", "b", "c", "e"].map((id) => el(id).classList.contains("dragging"))).toEqual([true, false, true, true]);
+    frame.mockRestore();
+    const to = root.querySelector('section.lane[aria-label="Decided"]') as HTMLElement;
+    const decided = () => [...to.querySelectorAll<HTMLElement>(".card")].map((c) => c.dataset.card);
+    for (const [i, id] of ["d", "e"].entries()) el(id).getBoundingClientRect = () => ({ top: i * 40, bottom: i * 40 + 40, height: 40, left: 0, right: 200, width: 200, x: 0, y: i * 40, toJSON: () => ({}) });
+    await fire(to, "dragover", 5);
+    await fire(to, "drop", 5);
+    await flush();
+    expect(decided()).toEqual(["a", "c", "e", "d"]);
+    expect(undoText()).toContain("3 cards moved to Decided");
+    await undo();
+    expect(decided()).toEqual(["d", "e"]);
+    expect(ideas()).toEqual(["a", "b", "c"]);
+    expect(room.places).toEqual({});
+  });
+
   it("goes one place at a time with Alt and an arrow, the keyboard with it, and back in one step", async () => {
     const room = await open(rows());
     await key("c", "ArrowUp", { altKey: true });

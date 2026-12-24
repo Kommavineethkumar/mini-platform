@@ -1,6 +1,6 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
 // evidence is. Every row is a view over existing records — the project's board tasks, what the team
-// keeps or discusses here (TeamItems.tsx) and the snapshots shared to it — and opens in the app that
+// keeps or discusses here (TeamItems.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
 // owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
 // files never reach this view: the tasks and the team's items are the project's own and the server
 // only lists snapshots the caller may see in this project.
@@ -17,15 +17,15 @@ import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projec
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
-import { sinceVisit, useLastVisit } from "../lastVisit";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
+import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
 
-export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
+export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "updates" | "milestones") => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -49,10 +49,6 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
     [pid, tasks, evidence.items, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
-  const lastVisit = useLastVisit(s.account, pid);
-  // Said once everything it counts is here, so that the line does not grow while it is read.
-  const news = lastVisit !== undefined && tasks !== undefined && !(shared.data === undefined && shared.loading)
-    ? sinceVisit(lastVisit, { tasks, shared: evidence.items ?? [], checkIn: row.latestUpdate, meId: s.me.user.id }) : "";
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
   // An approval is decided in its row (TaskApproval), by whoever may; the row stays until it is done.
   const reviews = useKeptRows(useMemo(() => home.reviews.map(r => ({ ...r, key: r.task.id })), [home.reviews]));
@@ -60,7 +56,6 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      {news && lastVisit !== undefined && <p class="muted portal-since">Since your last visit {ago(lastVisit)}: {news}.</p>}
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
@@ -80,6 +75,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
             : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</ul>}
       </Section>
+
+      <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
