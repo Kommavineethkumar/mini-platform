@@ -9,5 +9,3 @@ export function peopleOf({ team }: Trip, c: Pick<Contents, "bookings" | "bring">
   for (const p of [...team.going, ...c.bookings.map((b) => (b.open ? undefined : (b.who ?? b.by))), ...c.bring.map((b) => b.who)]) if (p && !all.has(p.id)) all.set(p.id, { id: p.id, name: p.name });
   return [...all.values()];
 }
-/** The start of a sentence about someone: "You", "Asha". */
-export const nameOf = (p: Someone | undefined): string => (p?.you ? "You" : (p?.name ?? "Someone"));

@@ -62,6 +62,8 @@ export interface StudyDeps {
   tell(text: string): void;
   /** Say it to a screen reader too. */
   say(text: string): void;
+  /** The words selected in the reading view, with their boxes on the drawn page (readingExcerpt.ts); null with none. */
+  selectedInText?(): Promise<{ page: number; quote: string; rects: Box[] } | null>;
   /** Find these words from this page and light them: where the kept boxes do not apply, as in the reading view. */
   seek?(quote: string, page: number, path: string): void;
 }
@@ -82,7 +84,7 @@ export interface StudyApi {
   setFocus(id: string | null): void;
   /** The id that just arrived, for its card's arrival motion; cleared after a moment. */
   fresh: string | null;
-  /** Keep the words selected on the page as an excerpt. */
+  /** Keep the words selected on the page, or in the reading view, as an excerpt. */
   excerpt(): void;
   /** Change the study, read fresh from storage first so another Reader pane's excerpts are kept. */
   change(fn: (s: Study) => Study): void;
@@ -104,7 +106,7 @@ export interface StudyApi {
 const FRESH_MS = 900;
 
 /** `also`: another lab that is on needs the excerpts (Team highlights), whatever Study's own switch says. */
-export function useStudy(deps: StudyDeps, s: { path: string; pages: number; generation: number; status: string; rotation: Rotation; outline: OutlineItem[]; title: string; name: string }, also = false): StudyApi {
+export function useStudy(deps: StudyDeps, s: { path: string; pages: number; generation: number; status: string; rotation: Rotation; outline: OutlineItem[]; title: string; name: string }, also = false, moves = 0): StudyApi {
   const lab = useStudyLab(), on = lab || also;
   const workspace = workspaceNow();
   const key = on && s.status === "ready" && s.path && workspace ? studyKey(workspace, s.path) : null;
@@ -129,6 +131,8 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     setFocus(e.id);
     if (d.view() !== "page" || !handle) { d.session.goto(e.page); d.seek?.(e.quote, e.page, sRef.current.path); return; }
     const lit = excerptLight(e, sRef.current.rotation);
+    // Kept without boxes (words the page draws another way): they are looked for instead.
+    if (!lit && d.seek) { d.session.goto(e.page); d.seek(e.quote, e.page, sRef.current.path); return; }
     handle.scrollToPage(e.page, lit ? { y: Math.max(0, lit.y - 0.08) } : undefined);
     if (lit && handle.light) {
       const generation = sRef.current.generation;
@@ -150,13 +154,14 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
       if (live && keyRef.current === key) setLoaded({ key, study: readStudy(raw, sRef.current.pages) });
     }).catch(() => { if (live) depsRef.current.tell("Couldn't read this PDF's study. Try opening it again."); });
     return () => { live = false; };
-  }, [key, workspace, s.generation]);
+  }, [key, workspace, s.generation, moves]);
   // Canvas's "Open in Reader": once the study of that PDF is read, open its card and light its passage.
   const [arrivals, setArrivals] = useState(0);
   const ready = loaded !== null && loaded.key === key;
   useEffect(() => {
     const a = arrival.current;
-    if (!a || !ready || a.path !== sRef.current.path) return;
+    // (`askedFor`: the map names the path the PDF had before it was renamed.)
+    if (!a || !ready || (a.path !== sRef.current.path && a.path !== depsRef.current.session.askedFor)) return;
     arrival.current = null;
     if (!studyRef.current.excerpts.some((e) => e.id === a.id)) { depsRef.current.tell("That excerpt is no longer in this PDF's study."); return; }
     setOpen(true);
@@ -181,16 +186,17 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     }).catch(() => { depsRef.current.tell("Couldn't save this change to the study. Try again."); });
   }, []);
 
-  const excerpt = useCallback(() => {
+  const excerpt = useCallback(async () => {
     const d = depsRef.current, st = sRef.current;
     if (!keyRef.current) {
       d.tell(st.path ? "Study keeps excerpts once the workspace is ready." : "Study keeps excerpts of PDFs in your workspace. Save this one there to study it.");
       return;
     }
-    if (d.view() !== "page") { d.tell("Excerpts are made on the pages. Switch to the page view to excerpt."); return; }
-    const got = d.pages.current?.excerpt?.();
+    const inText = d.view() !== "page", at = keyRef.current;
+    const got = inText ? await d.selectedInText?.() : d.pages.current?.excerpt?.();
+    if (keyRef.current !== at) return; // another PDF was opened meanwhile
     if (!got) { d.tell("Select some words on the page first."); return; }
-    const n = { page: got.page, quote: got.quote, rects: got.rects as Box[], rot: st.rotation, chapter: chapterAt(st.outline, got.page)?.title ?? "" };
+    const n = { page: got.page, quote: got.quote, rects: got.rects as Box[], rot: inText ? (0 as const) : st.rotation, chapter: chapterAt(st.outline, got.page)?.title ?? "" };
     const there = sameExcerpt(studyRef.current, n);
     if (there) { setOpen(true); setFocus(there.id); d.say("Already in your study."); return; }
     const no = cannotAdd(studyRef.current, n);
@@ -205,6 +211,7 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     d.say(`Excerpted from page ${got.page}.`);
   }, [change]);
 
+  const press = useCallback(() => { void excerpt(); }, [excerpt]);
   const map = useMemo(() => studyMap(study, s.outline), [study, s.outline]);
 
   const mapInCanvas = useCallback(() => {
@@ -241,6 +248,6 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
 
   return {
     goTo, storedAt, lab,
-    on, keeps: !!key, study, loaded: ready, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt, change, go, mapInCanvas, arrive, scroller,
+    on, keeps: !!key, study, loaded: ready, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt: press, change, go, mapInCanvas, arrive, scroller,
   };
 }

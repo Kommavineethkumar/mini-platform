@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addBring, giveBring, tickBring, updateBring } from "../src/bring";
 import type { TripRow } from "../src/core";
+import { addDays } from "../src/days";
 import { type Made, TeamTrips } from "../src/teamRooms";
 import worker, { type Actions, type TripOut, type Undo } from "../src/worker";
 import { misfit, type Schema } from "./schema";
@@ -149,6 +150,17 @@ describe("a change", () => {
     await seen(ben);
     expect((await ben.rows())[0]?.name).toBe("Lisbon and Porto");
     expect(JSON.stringify([...team.room("trips").values()])).toContain("Lisbon and Porto");
+  });
+  it("of the dates takes the plan along for both, and Undo brings it back", async () => {
+    const { from } = (await asha.full(lisbon)).trip as { from: string }, daysOf = async (who: Mini) => (await who.full(lisbon)).days.filter((d) => d.entries.length).map((d) => d.day);
+    await asha.here("trips.plan.add.v1", { trip: lisbon, text: "Castle", day: from });
+    const next = addDays(from, 7);
+    const { undo } = await asha.here("trips.update.v1", { trip: lisbon, from: next, to: addDays(next, 3), movePlan: true });
+    await seen(ben);
+    expect([await daysOf(asha), await daysOf(ben)].map((d) => d.includes(next) && !d.includes(from))).toEqual([true, true]);
+    await asha.here(undo.action as "trips.update.v1", undo.input as never);
+    await seen(ben);
+    expect(await daysOf(ben)).toContain(from);
   });
   it("by two at the same moment keeps both, also in one entry", async () => {
     const item = idOf(await asha.full(lisbon), "Tram 28");

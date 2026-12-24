@@ -46,6 +46,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- shared */
 .ch-wait { display: grid; gap: var(--sp-4); }
 .ch-main > .mini-seg { align-self: flex-start; }
+.mini-seg .ch-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .mini-seg .ch-yours { margin-inline-start: var(--sp-15); }
 .chores .ch-notice { color: var(--muted); }
 /* Whose turn it is reads as words; one's own is only heavier, so it needs no colour to be told apart. */

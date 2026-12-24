@@ -43,7 +43,7 @@ const Uses = ({ list }: { list: ReviewUse[] }) => <ul class="rf-list">{list.map(
 
 /** What an input of the recipe holds or takes, everything the file says of it. */
 const inputSays = (i: RecipeInput): string => [
-  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : i.type === "note" ? "You choose a note" : i.type === "folder" ? "You choose a folder" : "You fill it in",
+  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : i.type === "note" || i.type === "folder" || i.type === "task" ? `You choose a ${i.type}` : i.type === "event" ? "You choose an event" : "You fill it in",
   i.type === "choice" ? `One of: ${(i.options ?? []).join(", ")}` : "",
   i.placeholder ? `Hint: ${i.placeholder}` : "",
 ].filter(Boolean).join("\n");

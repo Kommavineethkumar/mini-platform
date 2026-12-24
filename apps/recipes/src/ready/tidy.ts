@@ -7,14 +7,14 @@ import type { Recipe, RecipeStep } from "../core";
 
 const FILES = "dev.mini.files", NOTES = "dev.mini.notes";
 /** Only when step 1 found something, by its count. */
-const IF_ANY: Pick<RecipeStep, "when"> = { when: { value: "{{steps.0.output.count}}", is: "some" } };
+export const IF_ANY: Pick<RecipeStep, "when"> = { when: { value: "{{steps.0.output.count}}", is: "some" } };
 /** A list in a note of its own, written again each time. */
-const listNote = (title: string, label: string): RecipeStep =>
+export const listNote = (title: string, label: string): RecipeStep =>
   ({ label, action: "notes.append.v1", input: { title, heading: "The latest list", text: "Looked on {{today}}.\n\n{{steps.0.output.text}}", replace: true }, ...IF_ANY });
 
 type Ready = Omit<Recipe, "prompt" | "actions" | "mode" | "builtin"> & Partial<Pick<Recipe, "mode">>;
 /** Steps only, allowed no more than its own steps, and in Ask: the most any of them does is change something in Mini. */
-const ready = (r: Ready): Recipe => ({ ...r, prompt: "", actions: [...new Set(r.steps.map((s) => s.action))], mode: r.mode ?? "ask", builtin: true });
+export const ready = (r: Ready): Recipe => ({ ...r, prompt: "", actions: [...new Set(r.steps.map((s) => s.action))], mode: r.mode ?? "ask", builtin: true });
 
 export const TIDY: Recipe[] = [
   ready({
