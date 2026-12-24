@@ -9,7 +9,11 @@ export const ASK_KINDS: { kind: AskKind; label: string; hint: string }[] = [
   { kind: "fix", label: "Fix", hint: "Find what is wrong and correct it" },
 ];
 
-export interface CodeSelection { path: string; startLine: number; endLine: number; code: string; /** Fence language tag, e.g. "ts". */ lang?: string }
+export interface CodeSelection {
+  path: string; startLine: number; endLine: number; code: string; /** Fence language tag, e.g. "ts". */ lang?: string;
+  /** Run and fix (Labs, ./run): what to ask in place of the usual words, and what a command said about this place. */
+  about?: { ask: string; said: { title: string; text: string } };
+}
 
 /** The most code handed over in one ask. The rest is cut and the prompt says so. */
 export const MAX_ASK_CHARS = 40_000;
@@ -27,6 +31,7 @@ export function fenced(code: string, lang = ""): string {
 }
 
 function instruction(kind: AskKind, s: CodeSelection): string {
+  if (s.about) return s.about.ask;
   const where = `${lineRange(s.startLine, s.endLine)} of \`${s.path}\``;
   switch (kind) {
     case "explain": return `Explain ${where}: what the code does, step by step, and anything surprising about it.`;
@@ -40,7 +45,7 @@ const clip = (code: string): { code: string; cut: boolean } => (code.length > MA
 /** The whole request as one message: instruction, then the fenced code. Used where there are no attachments (`agent.ask.v1`). */
 export function askPrompt(kind: AskKind, s: CodeSelection): string {
   const c = clip(s.code);
-  return `${instruction(kind, s)}\n\n${fenced(c.code, s.lang)}${c.cut ? `\n\n(The selection is longer; only its first ${MAX_ASK_CHARS.toLocaleString("en-US")} characters are shown.)` : ""}`;
+  return `${instruction(kind, s)}\n\n${s.about ? `${s.about.said.title}:\n${s.about.said.text}\n\n` : ""}${fenced(c.code, s.lang)}${c.cut ? `\n\n(The selection is longer; only its first ${MAX_ASK_CHARS.toLocaleString("en-US")} characters are shown.)` : ""}`;
 }
 
 /** The `ask.agent` intent: the instruction is prefilled (not sent), the fenced code rides along as a file attachment titled `path:start–end`. */
@@ -50,7 +55,7 @@ export function askIntent(kind: AskKind, s: CodeSelection) {
     intent: "ask.agent" as const,
     data: {
       prompt: instruction(kind, s) + (c.cut ? ` (Only the first ${MAX_ASK_CHARS.toLocaleString("en-US")} characters of the selection are attached.)` : ""),
-      attachments: [{ kind: "file", title: locationOf(s), text: fenced(c.code, s.lang) }],
+      attachments: [{ kind: "file", title: locationOf(s), text: fenced(c.code, s.lang) }, ...(s.about ? [{ kind: "file", ...s.about.said }] : [])],
     },
   };
 }

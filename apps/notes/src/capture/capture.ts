@@ -170,12 +170,13 @@ export function sourceLine(c: Capture): string {
   return who ? `From ${who}${host ? ` · ${host}` : ""}` : host ? `From ${host}` : "";
 }
 
-const cleanLine = (line: string): string => oneLine(line, MAX_LINE);
+export const cleanLine = (line: string): string => oneLine(line, MAX_LINE);
 const quote = (s: string): string => s.trim().split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
-const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c) });
+/** What `provenanceLine` cites it by. */
+export const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c) });
 
 /** What is kept of the capture itself for a choice: the quote, the page's text, or nothing more than its source. */
-function kept(c: Capture, mode: CaptureMode): string {
+export function kept(c: Capture, mode: CaptureMode): string {
   return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
 }
 

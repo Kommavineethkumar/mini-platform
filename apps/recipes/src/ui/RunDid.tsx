@@ -26,7 +26,7 @@ function Row({ c }: { c: DidStep }) {
         <span>{c.label}</span>{c.name && !c.label.includes(c.name) ? <b> {c.name}</b> : null}
         {c.undone && <span class="rc-sub"> · Undone</span>}
         {c.note && <span class="rc-sub"> · {c.note}</span>}
-        {c.left && <span class="rc-sub rdid-left">Not undone. {c.left}</span>}
+        {c.left && <span class="rc-sub rdid-left">{c.partly ? "Partly undone." : "Not undone."} {c.left}</span>}
       </span>
       {open && <Button size="sm" kind="ghost" label={`Open ${c.name ?? c.label}`} onClick={() => mini.ui.openView({ app: open.app, view: "main", params: open.params })}>Open</Button>}
     </li>

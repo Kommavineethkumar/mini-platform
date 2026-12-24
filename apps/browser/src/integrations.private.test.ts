@@ -73,6 +73,16 @@ describe("a public tab's hand-off", () => {
   });
 });
 
+describe("a public tab handed to Recipes", () => {
+  it("carries exactly its address and title: nothing is read from the page, and none of the tab's own state goes", async () => {
+    await sharePageAction("pub", "recipe", PRIVATE_TEXT);
+    expect(openView.mock.calls).toEqual([[{ app: "dev.mini.recipes", view: "main", slot: "pane", params: { forThing: { kind: "page", url: "https://public.example/post", title: "Public post" } } }]]);
+    expect(evalIn).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    for (const marker of [PRIVATE_TEXT, ...Object.values(OWN)]) expect(everythingSent()).not.toContain(String(marker));
+  });
+});
+
 describe("a research packet", () => {
   it("leaves a private page out of the packet and out of the message that carries it, with only a label in the left-out list", () => {
     const candidates = [
