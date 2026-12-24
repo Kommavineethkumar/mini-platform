@@ -114,15 +114,15 @@ it("starts from the day in view when the line names neither a day nor a time, an
 
 it("closing the filled form asks first, as it does about what is typed in the form; with nothing typed it just closes", async () => {
   await start();
-  const escape = () => act(async () => { field("Title").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const pressEscape = () => act(async () => { field("Title").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await press("New event");
   await enter();
-  await escape();
+  await pressEscape();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await press("New event");
   await type(LINE, "Design review Tue 3pm with asha");
   await enter();
-  await escape();
+  await pressEscape();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Discard unsaved changes to this event?");
   await press("Keep editing");
   expect(field("Title").value).toBe("Design review");
