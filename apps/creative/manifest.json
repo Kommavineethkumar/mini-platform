@@ -84,6 +84,13 @@
       "default": false
     },
     {
+      "key": "labsActivity",
+      "type": "boolean",
+      "title": "Labs: What's happening in a session",
+      "description": "While a session is on, one calm line at the top says the newest thing someone else did there (who joined, which card landed, who voted, who raised a hand) and counts a burst up in place instead of stacking it. Press it for the last few happenings; one about a card brings that card into view. Under a lane, Kenji is writing shows while someone types in its Add box, and a card someone is changing wears their colour and name. Coming back after a while, the line says what happened meanwhile. On the list, Live now shows the sessions others are in right now, who is there and what they are doing, with Hop in. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFanOut",
       "type": "boolean",
       "title": "Labs: Fan out in Builder",
