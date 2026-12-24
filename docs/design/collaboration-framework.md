@@ -177,6 +177,13 @@ Unread rows are in two groups. **Waiting on you** holds what is given to the rea
 
 **What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
 
+### Waiting on others
+
+The other side of "Waiting on you" is at the end of the inbox, folded: "Waiting on others · 5, 1 past its date" (`frame/InboxGiven.tsx`, `state/inboxGiven.ts`, words in `state/inboxGivenLogic.ts`). It lists the open tasks the reader gave a teammate (`GET /orgs/{o}/tasks/given`), with where each stands: not answered, taken, or who wrote last. The ones past their date come first, then the ones that have waited longest.
+
+- **Ask** opens the same box as Reply with "How is this going?" in it, to send as it is or write over. It is a comment on the task that mentions whoever has it now. After asking, the row offers it again a day later, and never while the teammate says that the task is finished or ready for a look.
+- **It only answers when it is looked at.** The list is read while the inbox is open. It never rings, is not counted on the bell, and is left out with an older Portal.
+
 ### One catch-up on coming back
 
 While no Mini window is in front, what arrives is only counted on the bell. When the person comes back after 15 minutes or more, one notice says all of it: "While you were away: 2 things wait on you, and 3 more are new." Its button opens the inbox, or the item when there is only one. Going from one Mini window to another is not being away. Nothing is said when the inbox is open, when nothing came, or in a focus block, whose digest says it. Code: `state/inboxCatchUp.ts`, words in `state/inboxCatchUpLogic.ts`.
