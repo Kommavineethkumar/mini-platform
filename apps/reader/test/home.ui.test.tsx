@@ -21,6 +21,7 @@ const fx = vi.hoisted(() => ({
 }));
 const stub = vi.hoisted(() => ({ props: null as PageScrollerProps | null, shown: [] as number[], lit: [] as unknown[] }));
 vi.mock("@mini/sdk", async () => {
+  const WS_ROOT = `$${"{workspace}"}`;
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   const gone = () => Object.assign(new Error("not found"), { code: "not_found" });
   return {
@@ -45,10 +46,10 @@ vi.mock("@mini/sdk", async () => {
         stat: async (p: string) => {
           // The workspace folder is /home/pat/mini on this computer; the host answers for it by either name, and for nothing above it.
           const root = "/home/pat/mini";
-          if (p === "${workspace}" || p === root) return { kind: "dir", exists: true, name: "mini", size: 0, mtime: 1 };
+          if (p === WS_ROOT || p === root) return { kind: "dir", exists: true, name: "mini", size: 0, mtime: 1 };
           if (p.startsWith("/") && !p.startsWith(`${root}/`)) throw Object.assign(new Error("refused"), { code: "forbidden" });
           fx.stats.push(strip(p)); const f = fx.disk.get(strip(p)); if (!f) throw gone(); return { kind: "file", size: f.byteLength, mtime: 1 }; },
-        list: async (p: string) => { const at = strip(p).replace("${workspace}", ""), names = [...fx.disk.keys()].filter((k) => !at || k.startsWith(`${at}/`)).map((k) => (at ? k.slice(at.length + 1) : k)); return [...new Set(names.map((n) => n.split("/")[0] ?? ""))].map((name) => ({ name, kind: names.includes(name) ? "file" : "dir", size: fx.disk.get(at ? `${at}/${name}` : name)?.byteLength ?? 0, mtime: 1 })); },
+        list: async (p: string) => { const at = strip(p).replace(WS_ROOT, ""), names = [...fx.disk.keys()].filter((k) => !at || k.startsWith(`${at}/`)).map((k) => (at ? k.slice(at.length + 1) : k)); return [...new Set(names.map((n) => n.split("/")[0] ?? ""))].map((name) => ({ name, kind: names.includes(name) ? "file" : "dir", size: fx.disk.get(at ? `${at}/${name}` : name)?.byteLength ?? 0, mtime: 1 })); },
         read: async (p: string) => { const f = fx.disk.get(strip(p)); if (!f) throw gone(); return Buffer.from(f).toString("base64"); },
       },
       kv: {
