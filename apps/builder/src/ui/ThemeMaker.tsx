@@ -71,6 +71,8 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   };
 
   const t = made ? made[mode] : null;
+  // A theme's radius is a scale on Mini's own corners (0 sharp, 1 as now, 2 very round), not a number of pixels.
+  const corner = (size: "sm" | "lg") => `calc(var(--r-${size}) * ${made?.radius ?? 1})`;
   return (
     <div class="stack" data-testid="start-theme">
       <Field label={made ? "Try another way" : "Your theme"} value={ask} autoFocus
@@ -96,17 +98,17 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
           </div>
           {/* style-ok: the preview is painted with the made theme's own colours, which are data */}
           <div class="tm-preview" aria-hidden="true" style={{ background: t.ground, color: t.ink }}>
-            <div class="tm-rail" style={{ background: t.wash, borderRadius: `${made.radius}px` }}>
+            <div class="tm-rail" style={{ background: t.wash }}>
               <span class="tm-bar" style={{ background: t.accent }} />
               <span class="tm-bar" style={{ background: t.muted }} />
               <span class="tm-bar" style={{ background: t.faint }} />
             </div>
             <div class="tm-main">
-              <div class="tm-card" style={{ background: t.raised, boxShadow: `inset 0 0 0 1px ${t.hair}`, borderRadius: `${made.radius}px` }}>
+              <div class="tm-card" style={{ background: t.raised, boxShadow: `inset 0 0 0 1px ${t.hair}`, borderRadius: corner("lg") }}>
                 <b>Good morning</b>
                 <span style={{ color: t.muted }}>Here is what is next.</span>
-                <span class="tm-field tm-card" style={{ background: t.field, borderRadius: `${made.radius}px`, color: t.faint }}>Search</span>
-                <span class="tm-btn" style={{ background: t.accent, color: t["on-accent"], borderRadius: `${made.radius}px` }}>Continue</span>
+                <span class="tm-field tm-card" style={{ background: t.field, borderRadius: corner("sm"), color: t.faint }}>Search</span>
+                <span class="tm-btn" style={{ background: t.accent, color: t["on-accent"], borderRadius: corner("sm") }}>Continue</span>
               </div>
             </div>
           </div>
