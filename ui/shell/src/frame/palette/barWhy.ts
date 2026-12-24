@@ -14,6 +14,7 @@ import { BYTIME_GROUP_KEY } from "./byTime";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
+import { ELSEWHERE_GROUP_KEY, IN_PROJECT_GROUP_KEY } from "./inProjects";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
@@ -115,6 +116,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   const out: string[] = [];
   const add = (...s: (string | null | undefined | false)[]) => { for (const x of s) if (x && out.length < WHY_MAX) out.push(x); };
 
+  if (ctx.groupKey?.startsWith(IN_PROJECT_GROUP_KEY)) { add("What you typed names the project it is in.", "It is looked up on this device, and no app is asked."); return out; }
   switch (ctx.groupKey) {
     case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY:
       return [];
@@ -151,6 +153,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       return out;
     case OPEN_NOW_GROUP_KEY:
       add("It is open already, so going to it comes before opening it again.");
+      return out;
+    case ELSEWHERE_GROUP_KEY:
+      add("Nothing in this workspace matched, and a project in another one of yours does.");
       return out;
     case MAKE_GROUP_KEY:
       add("What you typed asks for something new.", "Nothing is made until you press it.");
