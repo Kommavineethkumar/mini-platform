@@ -48,5 +48,9 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
     },
+    keeps(name, waiting) {
+      a.init();
+      a.post("collab.keeps", { room: name, waiting });
+    },
   };
 }
