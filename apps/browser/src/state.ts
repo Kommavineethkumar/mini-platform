@@ -6,6 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ow
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { returnsAt } from "./core/snooze";
 import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
@@ -64,6 +65,9 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
   if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
+  if (typeof raw.labsPartCode === "boolean") s.labsPartCode = raw.labsPartCode;
+  if (typeof raw.labsEditWords === "boolean") s.labsEditWords = raw.labsEditWords;
+  if (typeof raw.labsPageLook === "boolean") s.labsPageLook = raw.labsPageLook;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;
   if (typeof raw.labsMarkup === "boolean") s.labsMarkup = raw.labsMarkup;
   if (typeof raw.labsCollect === "boolean") s.labsCollect = raw.labsCollect;
@@ -79,6 +83,10 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
   if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
+  if (typeof raw.labsTyped === "boolean") s.labsTyped = raw.labsTyped;
+  if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
+  if (typeof raw.labsHideParts === "boolean") s.labsHideParts = raw.labsHideParts;
+  if (typeof raw.labsVideoNotes === "boolean") s.labsVideoNotes = raw.labsVideoNotes;
   if (typeof raw.labsSameTab === "boolean") s.labsSameTab = raw.labsSameTab;
   if (typeof raw.labsWorkspaceHistory === "boolean") s.labsWorkspaceHistory = raw.labsWorkspaceHistory;
   return s;
@@ -909,9 +917,17 @@ const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil 
  * a tab the person opened early is not reported.
  */
 export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil && t.snoozedUntil <= now)) await dispatch({ type: "wakeDue", now });
+  // By the clock where the person is now: a repeating tab's time moves with it, so it can be due before the time noted here.
+  const due = new Set<string>();
+  let moved = false;
+  for (const t of tabs.value.tabs) {
+    const at = returnsAt(t);
+    if (at !== null && at <= now) due.add(t.id);
+    else if (at !== null && at !== t.snoozedUntil) moved = true;
+  }
+  if (due.size || moved) await dispatch({ type: "wakeDue", now });
   const cur = snoozedNow();
-  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && snoozedSeen.get(t.id)! <= now + 2000);
+  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && (due.has(t.id) || snoozedSeen.get(t.id)! <= now + 2000));
   snoozedSeen = cur;
   return back;
 }

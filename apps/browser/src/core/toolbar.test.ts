@@ -95,6 +95,12 @@ describe("toolbarState", () => {
   });
 });
 
+it("lists Answers under Collections once Mini was given a job from the address field, and not before", () => {
+  const ids = toolbarMenu({ ...base, answers: true }).map((m) => m.id);
+  expect(ids[ids.indexOf("menu:collections") + 1]).toBe("menu:answers");
+  expect(toolbarMenu(base).some((m) => m.id === "menu:answers")).toBe(false);
+});
+
 it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu({ ...base, tables: true }).find((m) => m.id === "menu:tables")).toEqual({ id: "menu:tables", label: "Get a table from this page…", icon: "grid" });
   expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);
@@ -263,6 +269,9 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, print: "Print…" }).find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…", shortcut: "Mod+P" });
     expect(ids({ ...base, print: "Print…", web: false })).not.toContain("menu:print");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
+    expect(ids(base)).toContain("snooze:pick");
+    expect(ids(base)).not.toContain("snooze:stop");
+    expect(toolbarMenu({ ...base, repeats: "every weekday at 9:00 AM" }).find((e) => e.id === "snooze:stop")).toMatchObject({ label: "Stop repeating", sub: "every weekday at 9:00 AM" });
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     for (const id of ["menu:copyLink", "menu:openSystem"]) expect(ids({ ...base, web: false })).not.toContain(id);
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
@@ -288,6 +297,13 @@ describe("toolbarMenu", () => {
     expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "page:askPage") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
+  });
+  it("offers the code of a part only on a page of the person's own computer, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:partCode");
+    expect(ids({ ...base, partCode: true })).toContain("menu:partCode");
+    expect(toolbarItems({ ...base, partCode: true }).find((x) => x.id === "partCode")).toMatchObject({ icon: "code", default: "band", title: "Open the code for a part of this page" });
+    expect(toolbarItems(base).some((x) => x.id === "partCode")).toBe(false);
+    for (const off of [{ web: false }, { standalone: true }]) { expect(ids({ ...base, partCode: true, ...off })).not.toContain("menu:partCode"); expect(toolbarItems({ ...base, partCode: true, ...off }).some((x) => x.id === "partCode")).toBe(false); }
   });
   it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
     expect(ids(base).filter((id) => /pageCheck|recordCheck/.test(id))).toEqual([]);
@@ -355,7 +371,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     // The shell cuts from the end: the row that closes the private tabs is still there, and in no group.
     expect(full.slice(-2).map((x) => x.id)).toEqual(["s6", "menu:closePrivate"]);

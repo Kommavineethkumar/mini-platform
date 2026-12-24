@@ -25,7 +25,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .bar-search .kbd { pointer-events: none; }
 @container sched-app (max-width: 1060px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
-  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
+  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit); }
   .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 /* Narrower still: the dates and the views come first, and Search takes the line under them with the buttons at its end, so none of
@@ -35,8 +35,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .bar-search { order: 2; flex: 1 1 0; max-width: none; }
   .schedule-app .bar > .bar-search ~ :not(.mini-seg) { order: 2; }
 }
-/* On a phone the "/" key is not there to press, and the word needs its room. */
-@container sched-app (max-width: 420px) { .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
+/* On a phone the "/" key is not there to press, and the word needs its room. The views begin where the lines above and under them do. */
+@container sched-app (max-width: 420px) { .schedule-app .bar > .grow { display: none; } .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
@@ -187,6 +187,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
+/* An empty week stands in the middle of the room it has. */
+.schedule-app .agenda:has(> .mini-empty-panel:only-child) { display: flex; flex-direction: column; }
 .schedule-app .agenda-free { display: inline-block; margin: var(--sp-05) 0 var(--sp-15); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-pill); font-weight: var(--fw-regular); color: var(--muted); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
@@ -311,6 +313,74 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* On a phone the letters of the title say more than the icon of the app it comes from. */
 .schedule-app .allday-cell { container: sched-allday / inline-size; }
 @container sched-allday (max-width: 64px) { .schedule-app .ov-chip { padding-inline: var(--sp-05) 0; } .schedule-app .ov-chip > svg { display: none; } .schedule-app .ov-chip .t { text-overflow: clip; } }
+/* Who is away, one line over the days it is about. A press says the rest. */
+.schedule-app .grid-away { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.schedule-app .grid-away .allday-label { top: 50%; transform: translateY(-50%); }
+.schedule-app .away-days { flex: 1; min-width: 0; display: grid; }
+.schedule-app .away-run { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: var(--hit-sm); margin: var(--sp-05); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-micro); text-align: start; cursor: pointer; }
+.schedule-app .away-run:hover { background: var(--sel); }
+.schedule-app .away-run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .away-run .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .away-few { display: none; align-items: center; gap: var(--sp-05); font-variant-numeric: tabular-nums; }
+/* No room for words over a single day: how many, and the words are its name. */
+@container sched-app (max-width: 640px) {
+  .schedule-app .away-run.short { justify-content: center; padding-inline: 0; }
+  .schedule-app .away-run.short .away-few { display: inline-flex; }
+  .schedule-app .away-run.short .t { display: none; }
+}
+/* The same of one day: a mark beside its number in the Month, and a line under its name in the Agenda. */
+.schedule-app .month-top { display: flex; min-width: 0; }
+.schedule-app .month-top .month-open { flex: 1; min-width: 0; }
+.schedule-app :is(.month-mark, .day-says) { display: inline-flex; align-items: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.schedule-app .month-mark { flex: none; justify-content: center; min-width: var(--sp-5); padding: 0; }
+.schedule-app :is(.month-mark, .day-says) svg { flex: none; }
+.schedule-app :is(.month-mark, .day-says):hover { background: var(--hover); color: var(--ink); }
+.schedule-app :is(.month-mark, .day-says):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .agenda-says { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); min-width: 0; margin: 0 0 var(--sp-05); }
+.schedule-app .day-says { flex: 0 1 auto; gap: var(--sp-1); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
+.schedule-app .day-says:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
+.schedule-app .day-says .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* On a phone a cell has room for its number and one mark. A day with both keeps who is away: the times to take are in the day itself. */
+@container sched-app (max-width: 480px) { .schedule-app .month-mark + .month-mark { display: none; } }
+@container sched-app (max-width: 374px) { .schedule-app .month-top .month-open { padding-inline: 0; } }
+.team-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.team-list li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.team-list p { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.team-list .away-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.team-list .away-name { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.team-list .away-words { color: var(--ink); }
+.away-about { padding: var(--sp-2) var(--sp-25); }
+.away-own-days { display: flex; flex-direction: column; gap: var(--sp-3); }
+.away-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--sp-2); align-items: start; }
+.away-none { margin: 0; color: var(--muted); }
+/* Most of those invited are away on a date of a series: said by its times, with the two ways on. */
+.event-form .away-most { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-2); }
+.event-form .away-most span { color: var(--ink); overflow-wrap: anywhere; }
+.away-said { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+/* The name of a place can be long: the button says all of it. */
+.btn.away-share { flex: 0 1 auto; min-width: 0; height: auto; min-height: var(--hit); padding-block: var(--sp-1); white-space: normal; overflow-wrap: anywhere; text-align: center; }
+/* Open hours: the times of a day as a row of small buttons that wraps. */
+.open-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--sp-2); align-items: start; }
+.open-times { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.open-times > section { display: flex; flex-direction: column; gap: var(--sp-1); max-width: 100%; }
+.open-times .away-name { margin: 0; color: var(--ink); font-weight: var(--fw-medium); }
+.open-slots { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.open-slots .open-slot { display: inline-flex; align-items: center; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font-size: var(--fs-sm); }
+/* Time kept free of meetings (kept.ts): a quiet band behind the events of Week and Day, that a press goes through; the days to choose in its form. */
+.schedule-app .kept-band { position: absolute; inset-inline: 0; z-index: 0; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; padding: var(--sp-05) var(--sp-15); overflow: hidden; border-block: 1px dashed var(--muted); background: var(--fill); color: var(--ink2); font-size: var(--fs-micro); pointer-events: none; }
+.schedule-app .kept-band .t { flex: none; max-width: var(--kept-word, none); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app :is(.river-side, .river-compact) .agenda-says { flex-direction: column; align-items: flex-start; margin: 0; }
+.schedule-app :is(.river-side, .river-compact) .day-says { max-width: 100%; margin-inline-start: calc(-1 * var(--sp-15)); }
+.schedule-app .kept-month { flex: none; display: flex; min-width: 0; padding: var(--sp-05) var(--sp-2); }
+/* Up to three times in one line: on a narrow screen it goes on in the next. */
+.schedule-app .kept-month .day-says { max-width: 100%; margin-inline-start: 0; }
+.schedule-app :is(.kept-month, .river-side, .river-compact) .day-says .t { overflow-wrap: anywhere; white-space: normal; }
+.kept-days { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.kept-form .which-wrong { margin: var(--sp-1) 0 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+.kept-form .which-wrong:empty { display: none; }
+.turns-away { display: flex; align-items: baseline; gap: var(--sp-15); margin: 0; color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.turns-away svg { flex: none; align-self: center; }
+
 .schedule-app .ov-chip { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-15); border: 1px dashed var(--muted); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-micro); text-align: left; cursor: pointer; }
 .schedule-app .portfolio-milestone { display: block; cursor: default; overflow-wrap: anywhere; }
 .schedule-app .ov-chip .t, .schedule-app .ov-body .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -531,6 +601,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-failed { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.late { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+.late-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
 .who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
@@ -882,6 +954,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ns-words { overflow-wrap: anywhere; }
 .ns-row.done .ns-words, .talk-step-words.done { color: var(--muted); text-decoration: line-through; }
 .ns-late { color: var(--warn-ink); }
+/* The next steps the Agent found, to look over (MeetingStepsDialog.tsx). */
+/* The event it was asked from stays open under it, out of sight: two rows of buttons would read as one dialog. */
+.schedule-app:has(.ms-list) .mini-dialog:not(.ms-list) { visibility: hidden; }
+.ms-body { flex: 1; min-width: 0; }
+.ms-person { font-size: var(--fs-body); }
+.ms-sub { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.ms-from, .ms-mark { display: block; overflow-wrap: anywhere; }
+.ms-mark { color: var(--warn-ink); }
+.ms-under { margin-top: var(--sp-2); margin-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+.ms-reach { color: var(--muted); font-size: var(--fs-sm); text-align: start; }
 /* Which meeting something sent here is for (ReadyForDialog.tsx). */
 .ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ready-thing { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -910,6 +992,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app :is(.together-names, .together-body) { display: flex; min-width: calc(var(--gutter) + var(--people) * 112px); /* style-ok: the narrowest a column still reads at */ }
 .schedule-app .together-names { position: sticky; top: 0; z-index: 5; /* style-ok: the names stay over the events that scroll under them, inside this area only */ border-bottom: 1px solid var(--hair); background: var(--ground); }
 .schedule-app .together-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-05); min-height: var(--hit); padding: 0 var(--sp-05) 0 var(--sp-15); border-left: 1px solid var(--hair); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.schedule-app .together-who { min-width: 0; display: flex; flex-direction: column; }
+.schedule-app .together-gone { color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-regular); }
 /* Leaving someone out rests out of sight like "Join link": the name reveals it on hover or focus. */
 .schedule-app .together-name .ib { opacity: 0; }
 .schedule-app .together-name:hover .ib, .schedule-app .together-name:focus-within .ib { opacity: 1; }
@@ -1048,6 +1132,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-said:empty { margin-bottom: calc(-1 * var(--sp-15)); }
 .schedule-app .fit-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .schedule-app .fit-do { display: flex; gap: var(--sp-15); }
+
+/* ---------------------------------------------------------------- move the rest of the day (Labs: labsRestOfDay), in the same place */
+/* Beside its panel the days are narrow: the date stays readable, and how many events there are is in sight below it. */
+.schedule-app .grid-side:has(> .rest-panel) .day-count { display: none; }
+/* A dashed block has that edge alone, also one that is on now. */
+.schedule-app .ev.proposed:is(.live, .upcoming, .soon, .past) .ev-body { box-shadow: none; }
+/* Where a block was, under the dashed one: a trace of its shape, with nothing to read or press. */
+.schedule-app .ev-was { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
+.schedule-app .rest-step { display: flex; flex-direction: column; gap: var(--sp-15); }
+.schedule-app .rest-step .mini-seg, .fit-foot .rest-short .mini-seg { align-self: flex-start; max-width: 100%; font-variant-numeric: tabular-nums; }
+.schedule-app .rest-to { color: var(--ink); font-weight: var(--fw-semibold); }
+.schedule-app .rest-was { margin-inline-start: var(--sp-1); }
+.schedule-app .rest-short { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); overflow-wrap: anywhere; }
+.schedule-app .rest-short p { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
 
 /* What a task's block offers, under the line that names the task. */
 .known .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
@@ -1210,3 +1308,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .away-go { max-width: 100%; margin-top: var(--sp-1); }
 .away-go-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (forced-colors: active) { .place-dot { border: 1px solid CanvasText; } }
+/* In the river the word stands on the far bank, where no free time is named; a narrow bank has no room, and the head of the day says it. */
+.schedule-app .river-channel .kept-band { --kept-word: var(--bank); align-items: flex-end; }
+.schedule-app .river-view.across .kept-band { --kept-word: 100%; inset-block: 0; inset-inline: auto; justify-content: flex-end; align-items: flex-start; border-block: 0; border-inline: 1px dashed var(--muted); }
+@container sched-app (max-width: 760px) { .schedule-app .river-view:not(.across) .kept-band .t { display: none; } }

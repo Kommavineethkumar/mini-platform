@@ -2,7 +2,8 @@
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { COMING_UP, SOURCES } from "./coming-up";
-import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
+import { RECEIPT_REVIEW } from "./receipt";
+import { RECIPE_FIND, RECIPES_APP } from "./recipeOffer";
 import { isTableRead } from "./tableAsks";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
@@ -55,6 +56,8 @@ export const RECALL_TOOLS = new Set(["agent.conversations.search.v1", "agent.con
  * exposes (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
  */
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1", COMING_UP, ...RECALL_TOOLS]);
+/** Offered like an app's action: found and loaded when a job needs it, and only in a chat, where the person can see the card it makes. */
+const CARD_TOOLS = new Set([RECEIPT_REVIEW]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
 export const CONNECT_TOOL = "mini_connect";
@@ -62,7 +65,7 @@ export const CONNECT_TOOL = "mini_connect";
  * Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything.
  * Not the look at the days ahead: with every step of every chat it cost 3% (`pnpm eval:agent`), and `find_tools` brings it when a day or a week is asked about.
  */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && a.id !== COMING_UP) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && a.id !== COMING_UP) || isPlatformGuide(a) || (a.appId === RECIPES_APP && a.id === RECIPE_FIND);
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
@@ -76,6 +79,8 @@ export interface ToolFilter {
   memory?: boolean;
   /** Leave out the earlier-chat search and read (`RECALL_TOOLS`): they are for the person's own chats, not a bot's or a mail chat's run. */
   recall?: boolean;
+  /** Offer what answers with a card in the chat (`CARD_TOOLS`). Not to a helper, whose steps are not in it, nor in a Room: it reads three apps in one call. */
+  cards?: boolean;
   /**
    * Leave out the look at the days ahead (`COMING_UP`). It reads several apps in one call, so what is held back app by app would
    * not be: a run in a Room (Customs) reads the apps themselves, whose results are walled one by one.
@@ -229,7 +234,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       const memoryOk = f.memory !== false || !a.id.startsWith("agent.memory.");
       const recallOk = (f.memory !== false && f.recall !== false) || !RECALL_TOOLS.has(a.id);
       const aheadOk = a.id !== COMING_UP || (joins && (f.allowedActions === undefined || matchesAllowedAction(a, f.allowedActions)));
-      const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk && aheadOk;
+      const ownTool = a.appId === AGENT_APP_ID && ((OWN_TOOLS.has(a.id) && memoryOk && recallOk && aheadOk) || (CARD_TOOLS.has(a.id) && f.cards === true));
       if (!ownTool) return false;
     }
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
@@ -263,6 +268,32 @@ export function toObjectSchema(schema: unknown): unknown {
   return { type: "object", properties: {} };
 }
 
+/** Inputs a model has no value for: no id of a workspace or a run is ever told to it, and Mini puts the run's own in (core/guard.ts `scope`). */
+const MINIS_OWN = new Set(["expectedWorkspace", "runId", "runName"]);
+/** An input that is not the model's to give, as its own words say: Mini or the calling app fills it in. Not "leave it out for today", which is a choice. */
+const NOT_THE_MODELS = /(?:^|[.;,] )(?:agents )?leave it out(?:\.? ids only)?\.?$/i;
+type Fields = Record<string, unknown>;
+const isFields = (v: unknown): v is Fields => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * An action's input as the model needs it. The request carries it with every step, so it goes without what only a form or
+ * another app reads: a label beside a description, and the inputs that Mini fills in or that a model is told to leave out. The host still takes all of them: its own schema does not change.
+ */
+export function schemaForModel(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(schemaForModel);
+  if (!isFields(schema)) return schema;
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  return Object.fromEntries(Object.entries(schema).flatMap(([k, v]): [string, unknown][] => {
+    if (k === "title" && typeof v === "string" && typeof schema.description === "string") return [];
+    if (k === "properties" && isFields(v)) {
+      const own = Object.entries(v).filter(([name, p]) => required.includes(name)
+        || !(MINIS_OWN.has(name) || (isFields(p) && typeof p.description === "string" && NOT_THE_MODELS.test(p.description))));
+      return [[k, Object.fromEntries(own.map(([name, p]) => [name, schemaForModel(p)]))]];
+    }
+    return [[k, k === "items" || k === "oneOf" || k === "anyOf" || k === "allOf" || k === "additionalProperties" ? schemaForModel(v) : v]];
+  }));
+}
+
 export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
   const byName = new Map<string, ActionInfo>();
   const nameOf = new Map<string, string>();
@@ -277,7 +308,7 @@ export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
     const app = a.appName ? `${a.appName}: ` : "";
     const note = `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`.trim();
     const head = [`${app}${a.title}.`, a.description ?? ""].filter(Boolean).join(" ").slice(0, Math.max(0, MAX_DESCRIPTION - note.length - 1));
-    specs.push({ name, description: [head, note].filter(Boolean).join(" "), inputSchema: toObjectSchema(a.input) });
+    specs.push({ name, description: [head, note].filter(Boolean).join(" "), inputSchema: schemaForModel(toObjectSchema(a.input)) });
   }
   specs.sort((a, b) => a.name.localeCompare(b.name));
   return { specs, byName, nameOf };

@@ -120,7 +120,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
     await a.cap("storage.kv", "set", { key: own, value: [{ id: "x", title: "Security review", reviewedAt: 5, reviewer: "Asha" }] });
 
     const pages3 = [await pageOf(a), await pageOf(b), await pageOf(v)] as const, [pa, pb, pv] = pages3;
-    for (const p of pages3) { const tab = await until("Release gates", () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === "Release gates")); await act(async () => { tab.click(); }); }
+    for (const p of pages3) { const tab = await until("Milestones", () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === "Milestones")); await act(async () => { tab.click(); }); }
     await pa.says("Nothing to sign yet. Add what has to be checked");
     await pa.says("kept only on this computer: “Security review”");
     await pv.says("Your access to this project is view only");
@@ -429,7 +429,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release on one person’s screen open
     for (const title of ["Alpha", "Beta"]) await t.admin("POST", `/projects/${t.project}/milestones`, { title });
     const spy = (m: Mini) => { const shown: ({ key: string; title: string } | null)[] = [], to: { open?: (key: string) => void } = {}; Object.defineProperty(m, "shared", { value: { show: (i: { key: string; title: string } | null) => { shown.push(i); }, onOpen: (cb: (key: string) => void) => { to.open = cb; return () => {}; } } }); return { shown, to }; };
     const sa = spy(a), sb = spy(b), [pa, pb] = [await pageOf(a), await pageOf(b)];
-    await viewOf(pa, "Release gates");
+    await viewOf(pa, "Milestones");
     const select = await until("the milestones", () => { const s = pa.root.querySelector<HTMLSelectElement>("select"); return s && s.options.length === 2 ? s : undefined; });
     const other = [...select.options].find(o => o.value !== select.value);
     await act(async () => { select.value = other?.value ?? ""; select.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -559,7 +559,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     await pa.press("Ask Cara about “API keys”");
     await see("the ask at Cara’s", pc, () => asked(pc).includes("Asha needs you: API keys"));
     await see("the viewer", pv, () => row(pv, "API keys").includes("Asked Cara, no answer yet"));
-    expect(pv.button(/^(On it|Not me|Ask|Stop asking)/)).toBeUndefined();
+    expect(pv.button(/^(On it|Not me|Ask (?!for access)|Stop asking)/)).toBeUndefined();
 
     // A few words, then on it. The words stay.
     await pc.press("Answer in a few words: “API keys”");
@@ -642,3 +642,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("whoever comes back is told what came si
     expect(vic.button("Post as a project update")).toBeUndefined();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate’s check-in shows on the others’ screens as it is written, and what they were typing stays", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP, BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    const pb = await pageOf(b);
+    await pb.says("No check-ins yet");
+    const box = await until("Completed", () => pb.root.querySelector<HTMLTextAreaElement>(".composer textarea"));
+    await act(async () => { box.value = "Half a line"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await a.portal.request(asha.account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: "## Completed\n- Sent the invites\n\n## Up next\nNone\n\n## Blockers\nNone", syncProjectHealth: false });
+    // Ben presses nothing, and does not leave the page and come back.
+    await pb.says("Sent the invites");
+    expect(box.isConnected && box.value).toBe("Half a line");
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 60_000);

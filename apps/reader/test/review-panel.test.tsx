@@ -1192,6 +1192,23 @@ describe("review panel", () => {
     } finally { await act(() => render(null, peer)); }
   });
 
+  it("lets \"Comment added.\" go after a few seconds, announced all the same", async () => {
+    const hash = "a".repeat(64), reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const request = vi.fn(async (_account: string, method: string, _path: string, body?: unknown) => method === "POST"
+      ? { requestId:(body as {requestId: string}).requestId, comment:{ id:"posted-note", revision:1, contentHash:hash, anchor:{ page:2 } } }
+      : reviewed);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      await act(() => render(<ReviewPanel {...base} client={new ReviewClient({ request } as unknown as PortalApi, "acct")} draftKv={draftDevice()} draftWorkspace="fixture" active={active({ view:reviewed })} selection={() => ""} />, host));
+      const field = must(host.querySelector<HTMLTextAreaElement>("#note-body")), said = () => [...host.querySelectorAll("[role=status]")].map((e) => e.textContent);
+      await type(field, "New public review comment");
+      await submit(must(field.form));
+      await vi.waitFor(() => expect(said()).toContain("Comment added."));
+      await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+      expect(host.textContent).not.toContain("Comment added.");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("does not claim Reader comment cleanup failed after its exact private check was cleared", async () => {
     const hash = "a".repeat(64);
     const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };

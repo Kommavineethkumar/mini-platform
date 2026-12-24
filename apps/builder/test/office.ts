@@ -56,7 +56,8 @@ export function office(d: Draft) {
     };
     const send = (data: Record<string, unknown>) => win.dispatchEvent(new win.MessageEvent("message", { source: shell as never, data: { mini: 1, ...data } }));
     const files = unzipStored(installPackage(d)), page = files["ui/index.html"] ?? "", scripts = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((s) => !/json/.test(s[1] ?? "")).map((s) => s[2] ?? "");
-    win.document.write(page.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ""));
+    // What the app declares about its tables stays in the page: its script reads it there.
+    win.document.write(page.replace(/<script\b(?![^>]*json)[^>]*>[\s\S]*?<\/script>/g, ""));
     const env = { window: win, globalThis: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, MutationObserver: win.MutationObserver, WebSocket: undefined, navigator: win.navigator };
     const more = { Blob: win.Blob, URL: { createObjectURL: (b: { text(): Promise<string> }) => { saved.push(b); return "blob:x"; }, revokeObjectURL: () => {} } };
     // As in a page, what one script puts on the window is there for the next.

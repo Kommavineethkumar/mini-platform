@@ -520,3 +520,18 @@ describe("agent.ask.v1 files (files out)", () => {
     expect(Object.keys(out).sort()).toEqual(["conversationId", "runId", "status", "steps", "text"]);
   });
 });
+
+describe("a run the Browser shows itself", () => {
+  const islands = async (actor: Actor, triggerSource?: string) => {
+    const { ctx, calls } = fakeCtx([answer("Open 9 to 5.")], { actor });
+    await ask({ prompt: "Find the hours.", ...(triggerSource ? { triggerSource } : {}) }, ctx);
+    return calls.filter((c) => c.cap === "notify" && c.op === "island").length;
+  };
+  it("is not said a second time on the island, for a job from the Browser's address bar alone", async () => {
+    expect(await islands({ kind: "app", appId: "dev.mini.browser" }, "addressbar:j1")).toBe(0);
+    expect(await islands({ kind: "app", appId: "dev.mini.browser" })).toBeGreaterThan(0);
+    // No other app can start a run nobody is shown.
+    expect(await islands({ kind: "app", appId: "com.example.other" }, "addressbar:j1")).toBeGreaterThan(0);
+    expect(await islands({ kind: "user" }, "addressbar:j1")).toBeGreaterThan(0);
+  });
+});

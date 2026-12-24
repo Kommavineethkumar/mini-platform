@@ -500,6 +500,7 @@ const out = await ctx.invoke("spending.limit.set.v1", { limit: 1 });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `limit` | number or null |  |
 | `category` | string |  |
 | `message` | string |  |

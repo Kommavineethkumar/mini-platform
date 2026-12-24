@@ -1,7 +1,7 @@
 // Lines of files and notes: what typed words ask for them, what is asked of Files and Notes, and what is said to be left out.
 import { describe, expect, it } from "vitest";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
-import { FIRST, MORE, canLook, findLines, holdsPhrase, leftOutWords, linesIn, listed, readLines, type LineGroup, type LinesAsk, type LinesDeps, type LinesFound } from "./fileLines";
+import { shownLine, FIRST, MORE, canLook, findLines, holdsPhrase, leftOutWords, linesIn, listed, readLines, type LineGroup, type LinesAsk, type LinesDeps, type LinesFound } from "./fileLines";
 
 const read = (t: string, place?: string) => { const a = readLines(t, place); return a && `${a.phrase}|${a.folder}|${a.files ? "f" : ""}${a.notes ? "n" : ""}${a.quoted ? "q" : ""}${a.sure ? "s" : ""}`; };
 
@@ -124,6 +124,12 @@ describe("looking", () => {
     expect(canLook(ASK, ACTIONS)).toBe(true);
     expect(canLook({ ...ASK, notes: false }, [A("files.list.v1", "dev.mini.files"), A("files.search.v1", "dev.mini.files", "local"), A("files.read.v1", "dev.mini.files")])).toBe(false);
   });
+});
+
+it("cuts a long line beside a picture letter, never through it", () => {
+  const line = `${"\u{1f389}".repeat(30)} terrace ${"\u{1f389}".repeat(200)}`, { text, marks } = shownLine(line, [[61, 68]]);
+  expect(text).not.toMatch(/\p{Cs}/u);
+  expect(marks.map(([a, b]) => text.slice(a, b))).toEqual(["terrace"]);
 });
 
 describe("what is listed and said", () => {

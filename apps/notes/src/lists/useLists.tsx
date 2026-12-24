@@ -181,7 +181,7 @@ export function useLists(
     /** `named`: the menu button of a narrow pane says its name already, with `beside` after it. */
     head: (count: number | undefined, named: boolean) => (on ? <ListHead list={on} count={count} changed={changed} naming={naming} setNaming={setNaming} acts={acts} named={named} /> : null),
     beside: (count: number | undefined) => (on && !naming ? <ListMore list={on} count={count} setNaming={setNaming} acts={acts} /> : null),
-    looks: (shown: readonly NoteView[] | null) => (anything ? <LookActs look={look} kept={!!on && !changed} changed={changed} acts={acts} also={tagsOn.length && shown?.length ? () => tagCounts([...shown]).filter((t) => !tagsOn.includes(t.tag)) : undefined} /> : null),
+    looks: (shown: readonly NoteView[] | null, empty: boolean) => (anything ? <LookActs look={look} empty={empty} kept={!!on && !changed} changed={changed} acts={acts} also={tagsOn.length && shown?.length ? () => tagCounts([...shown]).filter((t) => !tagsOn.includes(t.tag)) : undefined} /> : null),
     nothing: on && !changed ? <ListNothing list={on} missing={whole && all.notes ? nowhere(on, all.notes) : []} tagLine={tagged ? tagLine : undefined} onNew={startNew} /> : null,
     startNew, newLabel: tagged ? `New note tagged ${tagLine}` : undefined,
     /** Tags have other names in every note now (`now` says which): the lists, and what is showing, look for those. A tag that was

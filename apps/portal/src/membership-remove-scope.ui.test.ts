@@ -38,7 +38,7 @@ it.each(["scope", "account", "none"] as const)("binds member-removal confirmatio
       if (change === "account") setAccount("replacement-account");
       confirm.click();
     });
-    if (change === "none") expect(remove).toHaveBeenCalledExactlyOnceWith("workspace", "original-workspace", "alice");
+    if (change === "none") expect(remove).toHaveBeenCalledExactlyOnceWith("workspace", "original-workspace", "alice", "member");
     else expect(remove).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
