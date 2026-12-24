@@ -186,8 +186,8 @@ function held(b: Booking, { team }: Trip, onlyMe: boolean | undefined, was?: Boo
   // A code typed beside a phone number that everyone sees, or the other way round, is a new one of the person's own.
   const added = was && !was.mine ? (["code", "phone"] as const).filter((k) => b[k] && !was[k]) : [], beside = added.length === 1 && b.code && b.phone ? added[0] : undefined;
   const own = onlyMe ?? (was && (was.code || was.phone) && !added.length ? !!was.mine : true);
-  // Who else has the code still does, whatever becomes of the phone number.
-  const theirs = !b.code && keeper && keeper.id !== team.self.id ? { keeper } : {};
+  // Who else has the code still does, whatever becomes of the phone number. So does the person, on another computer of theirs, when this one never had it.
+  const theirs = !b.code && keeper && (keeper.id !== team.self.id || (was && !was.code && !was.phone)) ? { keeper } : {};
   if (!own || (!b.code && !b.phone)) return { ...next, ...theirs };
   if (beside) return { ...next, keeper: team.self, ...theirs, mine: beside };
   // Of the two, one that the team knows already and that stays as it is stays with the team.

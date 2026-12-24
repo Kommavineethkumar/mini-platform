@@ -101449,8 +101449,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.25.0",
-    "sha256": "26cbe7d61c6a4f3346fd61ad34b9633466e2359d9fb30e78ef645e30aec1d7e7",
-    "size": 427066,
+    "sha256": "1ddd07e6af943db8688157349381b860c016ea766f68298b6baa24d2aa57b024",
+    "size": 427153,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
