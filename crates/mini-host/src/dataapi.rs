@@ -256,14 +256,14 @@ pub fn sealed_description() -> Value {
             { "id": "memory", "label": "Agent memory", "where": "app storage (Agent)" },
             { "id": "terminal", "label": "Terminal snapshots and saved scrollback", "where": "app storage (Terminal)" },
             { "id": "voice", "label": "Voice transcripts", "where": "app storage (Voice)" },
-            { "id": "apps", "label": "Everything else apps save with storage.kv", "where": "app storage" },
+            { "id": "apps", "label": "Notes, tasks and everything else your apps keep", "where": "app storage" },
             { "id": "history", "label": "Browsing history (address, title)", "where": "browsing history" },
             { "id": "activity", "label": "Activity and request details (text, inputs)", "where": "activity log, requests" }
         ],
         "visible": [
             "Settings, installed apps, permissions, rules and layouts",
             "Names of stored items (keys), their sizes and times, who did what and when (actor, kind, result)",
-            "Notes (plain Markdown files by design) and files you save",
+            "Files you save, the pictures and PDFs in notes among them",
             "Website data kept by the web engine (cookies, cache): clear it in the Browser"
         ],
         "notProtected": ["Malware running as you while Mini is unlocked", "Swap, hibernation and crash files: use disk encryption"]

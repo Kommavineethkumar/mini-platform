@@ -1,7 +1,7 @@
 //! Bringing a `.minibackup` back (docs/design/data-protection.md § 9, DP8): look inside, restore, and undo.
 //!
 //! * `POST /data/restore/preview` opens the file and counts, for each app, what a restore would add, what is here
-//!   already and what differs. Nothing is written; names of apps and counts leave, never content.
+//!   already and what differs. Nothing is written; names of apps and workspaces and counts leave, never content.
 //! * `POST /data/restore` opens the file with the same secret and writes the chosen parts, sealed again under *this*
 //!   computer's keys, so a backup restores onto a new machine that has none of the old keys. What is here stays, unless
 //!   the caller asks for `whenDifferent: "newer"`.
@@ -309,6 +309,13 @@ fn workspace_suffix(id: &str) -> Option<&str> {
     })
 }
 
+/// The names of the workspaces that are not here yet.
+fn new_names(s: &S, workspaces: &[LocalWorkspace]) -> MiniResult<Vec<String>> {
+    let ids: Vec<&str> = workspaces.iter().map(|w| w.id.as_str()).collect();
+    let here = s.store.restore_ids_here(RestoreTable::Workspaces, &ids)?;
+    Ok(workspaces.iter().filter(|w| !here.contains(&w.id)).take(20).map(|w| w.name.clone()).collect())
+}
+
 /// The vault here: whether it is locked, and the ids it holds with their times.
 struct VaultHere {
     locked: bool,
@@ -411,6 +418,8 @@ fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
         "history": count(RestoreTable::History, ids("history"))?,
         "vault": null,
     });
+    // The one thing named besides apps: the person has to switch to these to find what came back.
+    seen["workspaces"]["names"] = json!(new_names(s, &workspaces)?);
     if doc.get("vault").is_some() {
         let ids = ids("vault");
         let here = vault_here(s)?;
@@ -495,6 +504,7 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
         };
         let total = |section: &str| if choice.section(section) { list(doc, section).len() } else { 0 };
         let workspace_total = input.workspaces.len();
+        let workspace_names = new_names(s, &input.workspaces)?;
         let done = s.store.restore_apply(input, &options)?;
         let of = |state: RowState| done.kv.iter().filter(|k| **k == state).count();
         let replaced = if choice.newer_wins { of(RowState::BackupNewer) } else { 0 };
@@ -506,7 +516,7 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
             .map(|(id, l)| json!({ "appId": id, "name": names.of(id), "reason": l.reason, "why": l.why }))
             .collect();
         Ok(json!({
-            "workspaces": part(done.workspaces, workspace_total),
+            "workspaces": { "restored": done.workspaces, "skipped": workspace_total - done.workspaces, "names": workspace_names },
             "kv": {
                 "restored": added + replaced,
                 "skipped": done.kv.len() - added - replaced,

@@ -111,9 +111,12 @@ async fn only_what_was_chosen_comes_back() {
     let file = backup(&a).await;
 
     let mut b = T::start().await;
+    let places = preview(&b, &file).await["workspaces"]["names"].to_string();
+    assert!(places.contains("Writing") && places.contains("Recovered workspace (ws_1)"), "{places}");
     let r = restore(&b, &file, json!({ "apps": ["dev.test.tasks"], "sections": ["kv"] })).await;
     assert_eq!((&r["kv"]["added"], &r["workspaces"]["restored"]), (&json!(1), &json!(1)), "{r}");
     assert_eq!((&r["activity"]["restored"], &r["history"]["restored"], r.get("vault")), (&json!(0), &json!(0), None), "{r}");
+    assert_eq!(r["workspaces"]["names"], json!(["Recovered workspace (ws_1)"]), "{r}");
     assert!(kv(&b, TASKS, "t:1").is_some());
     assert!(kv(&b, NOTES, "note:1").is_none() && kv(&b, AGENT_NS, "conv:a").is_none());
     let (_, contexts) = b.get("/api/v1/contexts").await;

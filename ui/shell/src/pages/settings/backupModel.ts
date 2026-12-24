@@ -44,6 +44,16 @@ export function undoneLine(r: RestoreUndone): string {
   ]);
 }
 
+/** Where restored data is found: a backup keeps its own workspaces, and nobody looks for their notes in another one unasked. */
+export function workspaceLine(w: { names?: string[] } | undefined): string | undefined {
+  const names = w?.names ?? [];
+  if (!names.length) return undefined;
+  const shown = names.slice(0, 3).join(", ");
+  const more = names.length - 3;
+  return names.length === 1 ? `Your data comes back in its own workspace: ${shown}. Switch workspaces at the top of the sidebar.`
+    : `Your data comes back in its own workspaces: ${shown}${more > 0 ? ` and ${more} more` : ""}. Switch workspaces at the top of the sidebar.`;
+}
+
 // ---------------------------------------------------------------- choosing what comes back
 
 export type WhenDifferent = "keep" | "newer";
@@ -59,7 +69,7 @@ export function restoreLines(p: RestorePreview): { lines: RestoreLine[]; sameHer
   for (const a of p.apps) {
     if (a.add + a.differ === 0) { sameHere++; continue; }
     const words = [a.add > 0 && `${a.add.toLocaleString("en-US")} to add`, a.differ > 0 && `${a.differ.toLocaleString("en-US")} ${a.differ === 1 ? "differs" : "differ"} from here`, a.same > 0 && `${a.same.toLocaleString("en-US")} here already`].filter(Boolean);
-    lines.push({ id: `app:${a.id}`, name: a.name, note: `${words.join(", ")}${a.installed ? "" : ". Not installed here"}`, add: a.add, backupNewer: a.backupNewer, hereNewer: a.hereNewer });
+    lines.push({ id: `app:${a.id}`, name: a.name, note: `${a.id === "core" ? "Schedules, lists and other things Mini keeps. " : ""}${words.join(", ")}${a.installed ? "" : ". Not installed here"}`, add: a.add, backupNewer: a.backupNewer, hereNewer: a.hereNewer });
   }
   const kind = (id: keyof typeof KINDS, add: number, here: number) => {
     if (add > 0) lines.push({ id, name: KINDS[id], note: `${add.toLocaleString("en-US")} to add${here > 0 ? `, ${here.toLocaleString("en-US")} here already` : ""}`, add, backupNewer: 0, hereNewer: 0 });
@@ -127,6 +137,7 @@ export function restoreSummary(r: RestoreReport): string {
     replaced > 0 && `Replaced ${count(replaced, "older entry", "older entries")}.`,
     kept > 0 && `${count(kept, "entry differs and stays", "entries differ and stay")} as ${kept === 1 ? "it was" : "they were"} here.`,
     ...(r.kv?.appsLeftOut ?? []).map((l) => l.why),
+    workspaceLine(r.workspaces),
   ]);
 }
 

@@ -420,7 +420,8 @@ export type RestoreSection = { restored: number; skipped: number };
 export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
 /** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
 export interface RestoreReport {
-  workspaces?: RestoreSection;
+  /** `names`: the workspaces that were added. */
+  workspaces?: RestoreSection & { names?: string[] };
   kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
   activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
   undo?: string | null;
@@ -433,7 +434,8 @@ export interface RestorePreview {
   madeAt: number | null;
   apps: RestorePreviewApp[];
   leftOut: RestoreLeftOut[];
-  workspaces: RestorePreviewCount; activity: RestorePreviewCount; requests: RestorePreviewCount; history: RestorePreviewCount;
+  /** `names`: the workspaces that would be added. */
+  workspaces: RestorePreviewCount & { names?: string[] }; activity: RestorePreviewCount; requests: RestorePreviewCount; history: RestorePreviewCount;
   vault: RestorePreviewCount | { count: number; locked: true } | null;
   wayBack: { keep: boolean; newer: boolean; days: number };
 }

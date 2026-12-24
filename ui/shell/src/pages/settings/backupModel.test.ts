@@ -1,7 +1,7 @@
 // The words and choices of a backup, a restore and its undo (backupModel.ts).
 import { describe, expect, it } from "vitest";
 import type { RestorePreview, RestorePreviewApp } from "../../api/client";
-import { differWords, lastBackupLine, olderLeftOutLine, restoreChoice, restoreLines, restoreSummary, restoreTotals, undoLine, undoneLine } from "./backupModel";
+import { differWords, lastBackupLine, olderLeftOutLine, restoreChoice, restoreLines, restoreSummary, restoreTotals, undoLine, undoneLine, workspaceLine } from "./backupModel";
 
 const app = (id: string, name: string, o: Partial<RestorePreviewApp> = {}): RestorePreviewApp => ({ id, name, installed: true, add: 0, same: 0, differ: 0, backupNewer: 0, hereNewer: 0, ...o });
 const preview = (o: Partial<RestorePreview> = {}): RestorePreview => ({
@@ -46,6 +46,18 @@ describe("the lines to tick", () => {
     const { lines } = restoreLines(preview({ vault: { count: 7, locked: true } }));
     expect(lines).toEqual([expect.objectContaining({ id: "vault", disabled: true, note: "7 in the backup. Unlock the vault to bring them back." })]);
     expect(restoreTotals(lines, new Set(["vault"])).chosen).toBe(0);
+  });
+});
+
+describe("where it is found afterwards", () => {
+  it("names the workspaces that come along, and says nothing when none do", () => {
+    expect(workspaceLine(undefined)).toBeUndefined();
+    expect(workspaceLine({ names: [] })).toBeUndefined();
+    expect(workspaceLine({ names: ["Writing"] })).toBe("Your data comes back in its own workspace: Writing. Switch workspaces at the top of the sidebar.");
+    expect(workspaceLine({ names: ["A", "B", "C", "D"] })).toContain("workspaces: A, B, C and 1 more.");
+  });
+  it("says what Mini's own part is", () => {
+    expect(restoreLines(preview({ apps: [app("core", "Mini itself", { add: 2 })] })).lines[0]?.note).toBe("Schedules, lists and other things Mini keeps. 2 to add");
   });
 });
 

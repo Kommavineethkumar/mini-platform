@@ -84,6 +84,7 @@ describe("the restore", () => {
     await open(seen());
     expect(restore, "nothing is restored by looking").not.toHaveBeenCalled();
     expect(all()).toContain("Notes12 to add");
+    expect(document.activeElement, "the first box has the focus, not Restore").toBe(labelled("Notes")?.querySelector("input"));
     expect(all()).toContain("5 entries are different here");
     expect(labelled("Keep what is here")?.querySelector("input")?.checked).toBe(true);
     expect(all()).toContain("You can undo this for 30 days.");
@@ -103,7 +104,7 @@ describe("the restore", () => {
   });
   it("says so when everything is here already, and names an app that cannot come back", async () => {
     await open(seen({ apps: [], history: { add: 0, here: 3 }, leftOut: [{ id: "a", name: "Notes", entries: 4, reason: "updating", why: "Notes is updating. Restore again when it is done to bring its data back." }] }));
-    expect(all()).toContain("Everything in this backup is here already");
+    expect(all()).toContain("Everything else in this backup is here already.");
     expect(all()).toContain("Notes is updating.");
     expect((button("Restore") as HTMLButtonElement).disabled).toBe(true);
   });
