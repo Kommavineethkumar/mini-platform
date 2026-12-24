@@ -31,7 +31,7 @@ const press = async (name: string, times = 1) => { const b = find(name); if (!b)
 const choose = async (name: string) => { await press("Write it up…"); await press(name); };
 const reads = (part: string) => w.request.mock.calls.filter((c) => String(c[2]).includes(part)).length;
 const sent = () => w.send.mock.calls[0]?.[0];
-const show = async (o?: Partial<ProjectRow>, tasks: OrgTask[] | undefined = [late]) => { await act(async () => { render(<><ProjectHome row={row(o)} tasks={tasks} today={TODAY} /><ToastHost /></>, root); }); await settle(); };
+const show = async (o?: Partial<ProjectRow>, tasks: OrgTask[] | undefined = [late]) => { await act(async () => { render(<><ProjectHome row={row(o)} tasks={tasks} today={TODAY} onTab={() => {}} /><ToastHost /></>, root); }); await settle(); };
 
 beforeEach(() => {
   document.body.append(root); setAccount("acct"); clearPortalGetCache(); forgetTeamItems(); w.instance = "v1";
@@ -78,7 +78,7 @@ it("opens a question in the Agent, and says that nothing is asked yet", async ()
 it("names what could not be read, but takes a portal without milestones as having none", async () => {
   milestones = async () => { throw new Error("offline"); };
   rooms = async () => { throw new Error("offline"); };
-  await act(async () => { render(h(ProjectHome, { row: row(), tasks: undefined, today: TODAY }), root); });
+  await act(async () => { render(h(ProjectHome, { row: row(), tasks: undefined, today: TODAY, onTab: () => {} }), root); });
   await settle();
   await choose("Agenda in Notes");
   expect(sent().data.text).toMatch(/^Tasks could not be read\. Milestone dates could not be read\. Discussions could not be read\.\n\n## Decisions/);
