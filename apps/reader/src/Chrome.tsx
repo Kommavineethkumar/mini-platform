@@ -276,7 +276,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
           <div class="pop-row"><span>Text size</span>
             <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
           <div class="pop-row"><span>Line spacing</span>
-            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} tabIndex={i === Math.max(0, lineIndex) ? 0 : -1} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Cosy", "Airy"][i]}</button>)}</span></div>
+            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} tabIndex={i === Math.max(0, lineIndex) ? 0 : -1} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Normal", "Wide"][i]}</button>)}</span></div>
         </div>
       )}
       <details class="more-opts" open={moreAtOpen || undefined}>
@@ -364,7 +364,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
     : p.textFailed ? "No usable PDF bookmarks. Reader couldn’t check the text for headings."
-    : "This PDF has no outline and no headings could be found.";
+    : "This PDF has no contents list.";
   const outlineRows = useRows(p.outline.length, p.chapter ? p.outline.indexOf(p.chapter) : -1);
   const hitRows = useRows(p.hits.length, -1);
   const onTabKey = (e: KeyboardEvent) => {
