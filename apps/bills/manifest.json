@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -83,7 +83,7 @@
       "key": "tellAtOnce",
       "type": "boolean",
       "title": "Tell me at once what is for me",
-      "description": "A notice when a teammate asks the team to pay for something and you look after the workspace, answers what you asked for, or decides about a subscription you look after or use. Only while Bills is open behind another app.",
+      "description": "A notice when a teammate asks the team to pay for something and you look after the workspace, answers what you asked for, asks if you use a subscription, or decides about one you look after or use. Only while Bills is open behind another app.",
       "default": true
     }
   ],
@@ -3529,6 +3529,27 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "askedWhoUsesIt": {
+                  "type": "object",
+                  "description": "Somebody asked everyone whether they use it, and it is not decided yet",
+                  "properties": {
+                    "by": {
+                      "type": "string"
+                    },
+                    "on": {
+                      "type": "string"
+                    },
+                    "waitsForThePerson": {
+                      "type": "boolean",
+                      "description": "The person has not answered yet"
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "on",
+                    "waitsForThePerson"
+                  ]
                 }
               },
               "required": [

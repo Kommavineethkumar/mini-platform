@@ -28,6 +28,8 @@ export interface Typed {
   until: string;
   /** What the person should know about how the line was read, in sentences. */
   notes: string[];
+  /** The last of several whole days, when the line names them (stretch.ts `readTyped`). */
+  last?: number | undefined;
 }
 
 export interface Reading { now: number; weekStart: WeekStart; /** Names of the people a "with" may match. */ names: string[] }
@@ -419,7 +421,7 @@ export function typedDraft(base: Draft, t: Typed): Draft {
   const at = (minute: number) => timeInput(new Date(2000, 0, 1, 0, minute).getTime());
   return {
     ...base, title: t.title, date: dayKey(day), start: at(start), end: at(end), people: t.people.join(", "),
-    repeat: t.repeat, every: String(t.every), until: t.until,
+    repeat: t.repeat, every: String(t.every), until: t.until, ...(t.last === undefined ? {} : { lastDay: dayKey(t.last) }),
   };
 }
 
@@ -437,7 +439,7 @@ export function chipsOf(t: Typed, now: number, hour12: boolean): Chip[] {
   const chips: Chip[] = [];
   // Any ordinary day tells a clock time: the real one may be a day on which clocks change.
   const at = (minute: number) => new Date(2001, 0, 1, 0, minute).getTime();
-  if (t.day !== null && t.dayNamed) chips.push({ icon: "clock", text: daySaid(t.day, now) });
+  if (t.day !== null && t.dayNamed) chips.push({ icon: "clock", text: `${daySaid(t.day, now)}${t.last === undefined ? "" : ` to ${daySaid(t.last, now)}`}` });
   if (t.start !== null) chips.push({ icon: "clock", text: t.ends && t.length !== null ? rangeLabel(at(t.start), at(t.start + t.length), hour12) : clock(at(t.start), hour12) });
   if (t.length !== null && !t.ends) chips.push({ icon: "clock", text: lengthSaid(t.length) });
   if (t.people.length) chips.push({ icon: "users", text: `With ${listed(t.people)}` });
@@ -456,7 +458,8 @@ export const NOTHING_FOUND = "No day, time, length, person or repeat was recogni
 
 /** When the form would open, in full, so that a guess is never hidden: "Opens as Thu, Feb 8, 9:30 – 9:45 AM." */
 export function opensAs(d: Draft, now: number, hour12: boolean): string {
-  const day = dayFromKey(d.date), from = minuteOfInput(d.start), to = minuteOfInput(d.end);
+  const day = dayFromKey(d.date), from = minuteOfInput(d.start), to = minuteOfInput(d.end), last = d.lastDay ? dayFromKey(d.lastDay) : null;
+  if (day !== null && last !== null) return `Opens as ${daySaid(day, now)}${last > day ? ` to ${daySaid(last, now)}` : ""}, all day.`;
   if (day === null || from === null || to === null) return "";
   const start = atMinute(day, from), end = atMinute(to > from ? day : addDays(day, 1), to);
   return `Opens as ${daySaid(day, now)}, ${rangeLabel(start, end, hour12)}${to > from ? "" : " the next day"}.`;
