@@ -356,6 +356,30 @@ text before Post. An app that is not installed is not listed; one that does not 
 | Notes to Check-ins: `notes.todos.dated.v1` | words, date and note title of open to-dos dated today or before | the check-in form under Today, unpicked | later dates, to-dos without a date, Trash | `apps/checkin/test/your-day.test.ts` |
 | Focus to Check-ins: `focus.digest.list.v1` | title and minutes, blocks of one title added up | the check-in form under Done, unpicked | categories, links and summaries; blocks finished before the last check-in | `apps/checkin/test/your-day.test.ts` |
 | Check-ins to Board: `teamboard.task.create.v1` (`apps/checkin/src/BlockerLines.tsx`, on the person's press) | the blocker's line as `title`, the lines written under it as `notes` | the board of the same workspace or project; which one and who sees it is said beside the button | nothing else of the check-in, no assignee; once per line (kept task id under a fingerprint of the words, a task with that title, and the host's retry key); Undo on a personal board only while the task is unchanged | `apps/checkin/test/blocker-lines.ui.test.tsx`, `blocker-tasks.test.ts` |
+## Linked work on a Board task
+
+**Add to a task…** (Board's icon, `kanban`) is the same menu entry in Notes, Canvas and Creative. It opens Board with the thing
+under one key, `addWork`; Board asks which task it belongs to, and the task then shows it under **Linked work**, with a way to
+open it again. Nothing is written until the person presses a task or makes a new one. A sender checks first that Board is
+installed and on, as for the hand-offs above, and so does Board before it opens a link.
+
+| Exit | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }` | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
+| Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
+
+Board reads it strictly (`readAddWork`): an unknown version, app, `back` key or shape, a title that is not one line, and what was
+sent more than 10 minutes ago or offered before are refused in plain words that name the app to try again from. The last 20 ids
+offered are kept on the device (`mini.teamboard.addwork.v1`), so a layout that comes back does not ask again.
+
+A link is one entry, `{ t: "work", v: 1, task, from, title, back, at }`, in Board's own room `board.work`, in the same scope as the
+board: shared with the team for a shared board, on this device for a personal one. Tasks in the portal do not change. The key is
+`w:<task>:<hash>`, the hash made from what the link points to (the note, the session whatever its title, or the shapes in any
+order and their board), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
+its value is ignored. A task holds 20 links and a room 2,000 entries, and both limits are said in words. People who can only view
+the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
+when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
+that the task is gone. A task moved to another project's board leaves its links behind.
 
 ## What the script drives, and what stood in
 
