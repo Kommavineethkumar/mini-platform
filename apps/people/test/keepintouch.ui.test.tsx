@@ -54,6 +54,14 @@ it("says when they last talked and how often, notes a talk on a press, and opens
   expect(call.mock.calls.filter(([x]) => String(x).startsWith("people.save"))).toEqual([]);
 });
 
+it("does not say whose talks they are when two people here have that name, until a birthday tells", async () => {
+  await kit.add("Asha Rao", { lastTalked: "2026-12-05" });
+  const a = asha();
+  await mount(App, [a, person("Asha Rao", { company: "Kite" })], { left: { person: a.id, top: 0 } }); await flush();
+  expect(line()).toBe("You know more than one Asha Rao, and it is not clear which one is there. A birthday on both cards tells them apart.");
+  expect(maybe("We talked today")).toBeUndefined();
+});
+
 it("takes the talk back with Undo, there and on the page, and says why when it cannot", async () => {
   await kit.add("Asha Rao", { lastTalked: "2026-12-05" });
   await open();

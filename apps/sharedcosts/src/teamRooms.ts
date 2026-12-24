@@ -226,8 +226,11 @@ export class TeamGroups {
   }
   /** What was deleted in a shared group. Null where Mini does not say who the person is. */
   past(id: string): Past<Kept> | null {
+    return this.copies.has(id) ? this.pastOf(id) : null;
+  }
+  private pastOf(id: string): Past<Kept> | null {
     const { scope } = this, self = scope?.self;
-    if (!self || !this.copies.has(id)) return null;
+    if (!self) return null;
     const there = this.pasts.get(id);
     if (there) return there;
     const past = createPast<Kept>({ self: { id: self.id, name: self.name }, same, room: async () => {
@@ -473,6 +476,8 @@ export class TeamGroups {
       let done = false;
       try {
         await this.sendAll(r, [...stale.map((e): Op => ({ op: "del", id: e.id })), ...rows.map((x): Op => ({ op: "set", id: x.id, value: JSON.parse(JSON.stringify(x.value)) as Value }))]);
+        // What was deleted in an earlier sharing went with it. An older Shared costs, or a lost connection, may have left it.
+        await this.pastOf(id)?.empty();
         await this.sendAll(list, [{ op: "set", id, value: listedFrom(next.group, self, Date.now()) as unknown as Value }]);
         const whole = this.wholeOf(id, r);
         done = !!whole && await this.inLine(() => putInPlace(this.ctx(), was, whole));

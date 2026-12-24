@@ -354,11 +354,12 @@ export function NoteEditor({
             <Segmented items={MODES} value={mode} onChange={setMode} label="Editor mode" />
             <div class="editor-actions">
               <OutlineButton outline={outlineShown} />
-              <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
+              {current && <IconButton icon="pin" label={current.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current.pinned} color={current.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />}
               <KindMenu current={current} disabled={deleting !== null} fixed={readOnly ? "View only: you can't change kinds here" : undefined} onChange={(k) => void changeKind(k)} />
-              <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || (!!room && !history.shared)} title={room && !history.shared ? "History is kept for the team's own notes, not for your copy" : "History"}>
+              {/* History is kept for saved notes and the team's own ones, not for your copy: no greyed-out button there. */}
+              {current && (!room || history.shared) && <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} title="History">
                 <Icon name="history" size={14} /><span class="hist-label">History</span>
-              </button>
+              </button>}
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
                 surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSteps={workThrough} onMakeApp={makeApp} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} layOut={layOutRow(ownNote, onBoards, hasBody(draft), flush, () => selRef.current.kind === "note" && selRef.current.id === ownNote)} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
                 onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} going={previewing ? undefined : going} selected={selected} sendTo={(words) => void sendTo(words)} />
@@ -477,7 +478,7 @@ export function NoteEditor({
           <span class="sr-only" role="status">{saveWords}</span>
           <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
-            {(blank || (sel.kind === "new" && save === "idle")) && <>Saves as you type</>}
+            {(blank || (sel.kind === "new" && save === "idle" && pending.current === null)) && <>Saves as you type</>}
             {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>
               : <span class="err">{checkSavedNote ? saveErr : `Not saved: ${saveErr}`} <button type="button" class="btn sm" onClick={checkSavedNote ?? (() => void flush())}>{checkSavedNote ? "Check saved note" : "Retry"}</button></span>)}

@@ -48,9 +48,11 @@ export function parseEmails(text: string, existing: string[] = []): { emails: st
   const seen = new Set(existing.map((e) => e.toLowerCase()));
   const emails: string[] = [];
   const invalid: string[] = [];
-  for (const raw of text.split(/[\s,;]+/)) {
-    // "Ana <ana@x.com>" pastes leave angle brackets behind.
-    const t = raw.replace(/^[<"']+|[>"']+$/g, "").trim();
+  // "Ana Reyes <ana@x.com>", as mail programs copy it: the name before the brackets is not a wrong address. A word with an @ or
+  // a dot inside is one, so it is still looked at.
+  const plain = text.replace(/([^<>;\n]*)<([^<>]*)>/g, (_, before: string, inside: string) => `${before.split(/[\s,]+/).filter((w) => /@|\w\.\w/.test(w)).join(" ")} ${inside} `);
+  for (const raw of plain.split(/[\s,;]+/)) {
+    const t = raw.replace(/^(?:[<("']|mailto:)+|[>)"'.]+$/gi, "").trim();
     if (!t) continue;
     if (!isEmail(t)) { invalid.push(t); continue; }
     const k = t.toLowerCase();
@@ -59,6 +61,20 @@ export function parseEmails(text: string, existing: string[] = []): { emails: st
     emails.push(k);
   }
   return { emails, invalid };
+}
+
+/** What is wrong with one address, in words that say how to mend it. */
+const emailProblem = (t: string): string => {
+  const [name, domain, ...more] = t.split("@");
+  if (domain === undefined) return `“${t}” has no @.`;
+  if (more.length) return `“${t}” has more than one @.`;
+  if (!name) return `“${t}” has nothing before the @.`;
+  if (!/\.[^.]{2,}$/.test(domain)) return `“${t}” needs an ending, like .com.`;
+  return `“${t}” is not an email address.`;
+};
+/** The addresses that cannot be used, up to three by name. */
+export function badEmails(list: string[]): string {
+  return [...list.slice(0, 3).map(emailProblem), ...(list.length > 3 ? [`${list.length - 3} more cannot be used either.`] : [])].join(" ");
 }
 
 export function slugify(s: string): string {

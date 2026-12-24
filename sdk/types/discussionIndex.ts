@@ -133,7 +133,7 @@ export type DiscussionChange =
   | { kind: "done"; by?: Actor; at?: number; via?: string }
   /** A message is what was decided, in place of the decision `instead` when that one still stands. */
   | { kind: "decide"; decision: Decision; instead?: string }
-  /** A message is so no more. `back`: the decision it had taken the place of, which stands again. */
+  /** A message is so no more. `back`: the decision it had taken the place of, which stands again if it still says so. */
   | { kind: "undecide"; id: string; back?: Decision };
 
 /** One more decision does not fit. One that is there already does, and so does one in the place of another. */
@@ -173,7 +173,7 @@ export function applyChange(current: DiscussionEntry | null, base: { app: string
   if (c.kind === "undecide") {
     // A decision whose message is gone is no earlier one of another either.
     const left = had.filter((d) => d.id !== c.id).map((d) => (d.was?.id === c.id ? alone(d) : d));
-    next.decided = c.back && left.length < had.length && !left.some((d) => d.id === c.back?.id) ? newestFirst([...left, c.back]) : left;
+    next.decided = c.back && had.some((d) => d.id === c.id && d.was?.id === c.back?.id) && !left.some((d) => d.id === c.back?.id) ? newestFirst([...left, c.back]) : left;
   }
   if (!next.decided?.length) delete next.decided;
   return next;

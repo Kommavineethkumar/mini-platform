@@ -34,7 +34,7 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
     const button = e.currentTarget as HTMLElement, r = button.getBoundingClientRect(), row = button.closest(".msg-item");
     const sel = window.getSelection?.(), from = sel && !sel.isCollapsed ? sel.anchorNode : null;
     const said = from && row?.contains(from) && sel?.focusNode && row.contains(sel.focusNode) ? String(sel) : "";
-    setAt(at ? null : { x: r.right - WIDTH, y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
+    setAt(at ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)), y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
   };
   return <>
     <button type="button" class="msg-add" data-add="add" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
