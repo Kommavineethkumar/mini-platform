@@ -986,6 +986,16 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-inspector { display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; background: var(--side); border-left: 1px solid var(--hair); }
 .ag-inspector-sheet { display: flex; flex-direction: column; min-height: 0; background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border-radius: var(--c-dlg-r, var(--r-xl)); }
 .ag-inspector-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); }
+/* A fold's own children do not get the panel's gap: each step's diff stands off the one above it. */
+.ag-step-diffs > * { margin-block: var(--sp-2) 0; }
+.ag-step-diffs > summary { margin-block: 0; }
+/* What the run left going: the command, the end of its output in a quiet box, and its button, task by task. */
+.ag-bgtasks, .ag-bgtasks > div:not(.cap) { display: flex; flex-direction: column; min-width: 0; }
+.ag-bgtasks { gap: var(--sp-2); }
+.ag-bgtasks > div:not(.cap) { gap: var(--sp-1); overflow-wrap: anywhere; }
+.ag-bgtasks pre { margin: 0; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.ag-bgtasks pre:empty { display: none; }
+.ag-bgtasks .btn { align-self: flex-start; }
 .ag-ctx-breakdown { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ag-ctx-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
