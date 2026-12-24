@@ -203,7 +203,7 @@ try {
     for (let i = 0; i < 1000; i++) put(`Archive/scan ${String(i).padStart(4, "0")}.txt`, `page ${i}`);
     const { page: p, frame } = await open();
     await go(frame, "Archive");
-    await frame.locator(".file-row").nth(999).waitFor({ state: "attached" });
+    await frame.locator('.file-row[aria-setsize="1000"]').first().waitFor(); // a long folder draws only the rows in sight
     await row(frame, "scan 0003").click({ modifiers: ["Control"] });
     await p.keyboard.press("Control+a");
     await frame.getByText("1000 picked").waitFor();
@@ -211,7 +211,7 @@ try {
     await frame.getByRole("menuitem", { name: "Mark…" }).click();
     let began = Date.now();
     await frame.getByRole("dialog", { name: "Mark the picked items" }).getByRole("button", { name: "Mark", exact: true }).click();
-    await frame.waitForFunction(() => document.querySelectorAll(".flag-on").length === 1000, undefined, { timeout: 60_000 });
+    await frame.waitForFunction(() => ((rows) => rows.length > 5 && rows.every((row) => row.querySelector(".flag-on")))([...document.querySelectorAll(".file-row")]), undefined, { timeout: 60_000 });
     console.log(`  marked in ${Date.now() - began} ms`);
     began = Date.now();
     await more(frame, /^Marked/);
