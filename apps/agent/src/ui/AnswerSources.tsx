@@ -18,7 +18,8 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
+const ICON = { document: "book", file: "file", note: "note", chat: "chat" } as const;
+const iconOf = (ref: NonNullable<Source["ref"]>) => (ref.kind === "file" && /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i.test(ref.path) ? "image" : ICON[ref.kind]);
 
 /** Tables at the answer, with the rows behind it marked. It checks the question against the file as it is now. */
 const tableView = ({ path, sheet, ask }: NonNullable<Source["table"]>) => ({ app: TABLES_APP, view: "main", slot: "pane", params: { path, ...(sheet ? { sheet } : {}), ...(ask ? { ask } : {}) } });
@@ -36,7 +37,7 @@ export function SourceLink({ s, c, class: cls, children }: { s: Source; c?: Pick
     : <a class={cls} href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>{children}</a>;
 }
 
-const lead = (s: Source) => (s.table ? <Icon name="grid" size={12} /> : s.ref ? <Icon name={ICON[s.ref.kind]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
+const lead = (s: Source) => (s.table ? <Icon name="grid" size={12} /> : s.ref ? <Icon name={iconOf(s.ref)} size={12} /> : <SourceIcon url={s.url ?? ""} />);
 
 /** A name cut to fit a chip; a PDF keeps its page, which is what the chip goes to. */
 function chipName(s: Source): string {

@@ -3,12 +3,13 @@
 // person has not read stays unread. Writing asks the person first, in every mode, and the message carries the agent's name; so does
 // correcting what an agent wrote for them, and taking a message of theirs back.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { byRecent, canWrite, conversationTitle, encodeMentions, others, previewText, readSeqOf, unreadOf, whoText, type Names } from "@mini/sdk/conversations";
+import { HANDOVER_SUBJECT, byRecent, canWrite, conversationTitle, encodeMentions, others, previewText, readSeqOf, unreadOf, whoText, type Names } from "@mini/sdk/conversations";
 import { parseAddress, parseConversation, parseMessage, userAddress, type Address, type MailItem, type Message } from "@mini/types";
-import { parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { discussionEntryId, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { QUESTION_SUBJECT } from "@mini/types/itemQuestion";
 import { bounded, coded } from "./core";
-import { TEAM_WORDS, isObj, messagesOf, named, orgPath, personNamed, placeOf, portal, refusedFor, whereabouts, words, type Place, type TeamMessage, type Untrusted } from "./team";
-import { COMMENT_MAX, flat, mentioned, newId, saidBy, seqOf } from "./teamWrite";
+import { TEAM_WORDS, askedItem, channelOf, isObj, messagesOf, named, notOpened, orgPath, personNamed, placeOf, portal, refusedFor, whereabouts, words, type Place, type TeamMessage, type Untrusted } from "./team";
+import { COMMENT_MAX, flat, itemOf, mentioned, messageAt, newId, saidBy, saysStill, seenBy, seqOf } from "./teamWrite";
 
 export interface ConversationRow {
   conversation: string; kind: "direct" | "channel" | "mail"; title: string; /** The workspace or project of a channel. */ where?: string;
@@ -101,18 +102,6 @@ async function calledSo(ctx: WorkerCtx, at: Place, c: MailItem, me: Address, to:
   if (![title, full(c)].some((n) => same(n, to)) || twice(to)) throw coded("invalid_input", `That conversation is called “${name}”. Ask again with that as to.`);
 }
 
-/** One message of a conversation by its number, as it stands now. */
-async function messageAt(ctx: WorkerCtx, at: Place, c: MailItem, seq: number): Promise<Message> {
-  const r = await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(c.id)}/messages?since=${seq - 1}&limit=1`));
-  const m = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).find((x) => x?.conversation === c.id && x.seq === seq);
-  if (!m) throw coded("not_found", `There is no message ${seq} in this conversation.`);
-  return m;
-}
-/** The words the card shows of a message have to be what it says now. */
-function saysStill(m: Message, c: MailItem, said: unknown, field: string): void {
-  if (flat(String(said ?? "")) !== flat(words(m.body, c.names ?? {}))) throw coded("invalid_input", `That is not what the message says now. Read the conversation again, and give ${field} exactly as it stands there.`);
-}
-
 /** Write to a teammate, or in a conversation the person is in. `to` is what the card shows, so it has to be who gets it. */
 export async function sendMessage(ctx: WorkerCtx, input: { to?: unknown; conversation?: unknown; text?: unknown; mention?: unknown; replyTo?: unknown; answering?: unknown }): Promise<{ sent: true; to: string; conversation: string; seq: number }> {
   const text = saidBy(input.text, "The message", COMMENT_MAX, true), to = saidBy(input.to, "to", 200, true);
@@ -147,15 +136,29 @@ export async function sendMessage(ctx: WorkerCtx, input: { to?: unknown; convers
   } catch (e) { throw refusedFor(e, "read_only") ? coded("forbidden", `${at.me.name} may read there but not write.`) : e; }
 }
 
-interface OneMessage { to?: unknown; conversation?: unknown; seq?: unknown; was?: unknown }
+interface OneMessage { to?: unknown; conversation?: unknown; /** In place of `conversation`: the item it is beside. */ app?: unknown; key?: unknown; seq?: unknown; was?: unknown }
+/** The discussion of an item, for a comment in it. `to` is the item's title: the card shows it. */
+async function besideItem(ctx: WorkerCtx, at: Place, input: OneMessage, to: string, seq: number): Promise<MailItem> {
+  const asked = askedItem(input), seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item = itemOf({ ...asked, title: to }, seen);
+  const c = await channelOf(ctx, at, item);
+  if (!c) throw seen.entry ? notOpened(at) : coded("not_found", "Nobody has written about this item yet.");
+  // What was agreed is kept beside the item in the words it had. Other words under it would make it say what nobody agreed to.
+  if (seen.entry?.decided?.some((d) => d.seq === seq)) throw coded("conflict", "The team marked this comment as decided. Take the decision off first, with platform.team.discussion.undecide.v1.");
+  return c;
+}
 /** The message the person was asked about: their own, saying what the card said it says. */
 async function ownMessage(ctx: WorkerCtx, input: OneMessage): Promise<{ at: Place; c: MailItem; m: Message; path: string }> {
   const to = saidBy(input.to, "to", 200, true), seq = seqOf(input.seq), at = await placeOf(ctx), me = userAddress(at.me.id) as Address;
-  const c = await conversationAt(ctx, at, me, idOf(input.conversation));
-  if (!isTalk(c)) throw coded("invalid_input", "That is the discussion of an item. It is changed in Mini, beside the item.");
-  await calledSo(ctx, at, c, me, to);
+  if ((input.conversation === undefined) === (input.app === undefined)) throw coded("invalid_input", "Give conversation for a message in Messages, or app and key for a comment beside an item.");
+  const c = input.app === undefined ? await conversationAt(ctx, at, me, idOf(input.conversation)) : await besideItem(ctx, at, input, to, seq);
+  if (input.app === undefined) {
+    if (!isTalk(c)) throw coded("invalid_input", "That is the discussion of an item. Give the item's app and key in place of conversation.");
+    await calledSo(ctx, at, c, me, to);
+  }
   const m = await messageAt(ctx, at, c, seq);
   if (m.from !== me) throw coded("forbidden", `Only the person who wrote a message can change it, and ${at.me.name} did not write that one.`);
+  if (m.subject === HANDOVER_SUBJECT) throw coded("conflict", "That is the note of a hand-over, and it stays as it was given. Write a comment to add to it.");
+  if (m.subject === QUESTION_SUBJECT) throw coded("conflict", "That is a question, and people may have picked an answer to what it says. Close it with platform.team.question.close.v1, and ask again.");
   if (!m.removed) saysStill(m, c, input.was, "was");
   return { at, c, m, path: orgPath(at, `conversations/${enc(c.id)}/messages/${enc(m.id)}`) };
 }
@@ -166,7 +169,7 @@ const cannotChange = (e: unknown): unknown => ([404, 405].includes((e as { statu
 export async function correctMessage(ctx: WorkerCtx, input: OneMessage & { text?: unknown; mention?: unknown }): Promise<{ changed: boolean; seq: number }> {
   const text = saidBy(input.text, "The message", COMMENT_MAX, true), { at, c, m, path } = await ownMessage(ctx, input);
   if (m.removed) throw coded("not_found", "That message was taken back.");
-  if (!m.via) throw coded("forbidden", `${at.me.name} wrote that message themselves, so they change it in Mini, in Portal's Messages. You can take it back for them, or write another one.`);
+  if (!m.via) throw coded("forbidden", `${at.me.name} wrote that message themselves, so they change it in Mini. You can take it back for them, or write another one.`);
   const names: Names = c.names ?? {};
   // Whoever it named before and still names stays told, without being listed again.
   const still = m.mentions.map((address) => ({ address, name: whoText(address, names) })).filter((p) => text.includes(`@${p.name}`));

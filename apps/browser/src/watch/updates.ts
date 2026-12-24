@@ -3,7 +3,7 @@
 // look. It runs after every check and at the time it asked for, whichever comes first.
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
-import { noticeText as summaryText, plan, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
+import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
 import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { get, readEvents, readWatches } from "./store";
 import { noticeText, type TellCtx } from "./tell";
@@ -94,10 +94,17 @@ export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boo
   throw Object.assign(new Error("What you looked at kept changing. Try again."), { code: "conflict" });
 }
 
+/** Mini's own Do Not Disturb. A host without `notify/dnd` still holds native notices back itself. */
+const dndNow = (ctx: UpdatesCtx): Promise<Dnd> => ctx.cap("notify", "dnd", {}).then((d) => ({ on: d?.on === true, until: typeof d?.until === "number" ? d.until : null }), () => ({ on: false, until: null }));
+/** When quiet hours and Do Not Disturb are both over, or when to ask again where the latter has no end. Null: a notice may go out now. */
+export async function silentUntil(ctx: UpdatesCtx): Promise<number | null> {
+  const now = Date.now(), quiet = quietUntil(now, readPrefs(ctx.settings).quiet), dnd = await dndNow(ctx);
+  return dnd.on ? Math.max(quiet ?? 0, dnd.until !== null && dnd.until > now ? dnd.until : now + DND_AGAIN_MS) : quiet;
+}
+
 /** Tells the person what is due and asks to be woken for the next. What was told is kept before it is sent: twice is worse than a notice lost to a crash. `also`: another time to be woken at. */
 export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): Promise<{ sent: number; wakeAt: number | null }> {
-  // A host without `notify/dnd` still holds native notices back itself.
-  const dnd: Dnd = await ctx.cap("notify", "dnd", {}).then((d) => ({ on: d?.on === true, until: typeof d?.until === "number" ? d.until : null }), () => ({ on: false, until: null }));
+  const dnd = await dndNow(ctx);
   for (let i = 0; i < TRIES; i++) {
     const { watches, news } = await readNews(ctx), raw = await get<unknown>(ctx, UPDATES_KV.told), now = Date.now();
     const watching = news.length > 0 || watches.some((w) => w.status === "on" && tellsPerson(w));

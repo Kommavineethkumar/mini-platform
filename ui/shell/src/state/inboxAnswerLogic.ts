@@ -111,7 +111,7 @@ export const NO_ANSWERS: Answers = { reply: false, take: false, back: false };
 export function answersFor(n: OrgNotification, me: string | undefined): Answers {
   if (!me) return NO_ANSWERS;
   if (n.kind === "message" || n.kind === "task") {
-    const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || handedOver(n, me) !== null;
+    const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || asked === "change" || handedOver(n, me) !== null;
     // Only for words that ask nothing: a question, or work to take, needs more than a thumbs up.
     const nod = asked || take || came === "taken" || came === "returned" || came === "stuck" || !showsMarks(n) ? undefined : came === "finished" || came === "looked" ? "Thanks" as const : isQuestion(n) ? undefined : "Got it" as const;
     return { reply: true, take, back: asked === "return", ...(asked === "review" ? { good: true as const } : {}), ...(asksHowOf(n, me) ? { how: true as const } : {}), ...(nod ? { nod } : {}) };
@@ -209,8 +209,8 @@ export function commentTarget(n: Extract<OrgNotification, { kind: "task" }>, com
   const c = comments.find((x) => x.id === n.commentId);
   if (!c) return { reads: "", closed: "This comment is no longer on the task." };
   const to = c.author.id && c.author.id !== me ? c.author : undefined;
-  // Said after the giver asked for it back, "I have this" answers that; what was said before does not.
-  const about = wantsBack(c) ? comments.filter((x) => x.createdAt > c.createdAt) : isHandoverNote(c.body) ? comments : [];
+  // Said after the giver asked for it back, or sent the work back, "I have this" answers that; what was said before does not.
+  const about = wantsBack(c) || askedOf(n, me)?.asks === "change" ? comments.filter((x) => x.createdAt > c.createdAt) : isHandoverNote(c.body) ? comments : [];
   if (readyNote(c) !== undefined) return { to, reads: tells(to), parentId: c.id, taken: saidLooksGood(comments, c, me) };
   if (asksHow(c.body) === me) return { to, reads: tells(to), parentId: c.id, taken: howAsked(comments, me) === undefined };
   return { to, reads: tells(to), parentId: c.id, taken: handoverState(about, me).answer === "taken" };

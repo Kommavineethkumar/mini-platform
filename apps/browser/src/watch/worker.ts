@@ -18,10 +18,10 @@ import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type S
 import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { loadPage, type Loaded } from "./load";
-import { forgetLog, logCheck } from "./log/log";
+import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
-import { readUpdates, setSeen, tellPerson, UPDATES_ACTION } from "./updates";
+import { readUpdates, setSeen, silentUntil, tellPerson, UPDATES_ACTION } from "./updates";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
 
@@ -256,10 +256,12 @@ const quietNow = (ctx: Ctx): number | null => quietUntil(Date.now(), readPrefs(c
 async function follow(ctx: Ctx): Promise<void> {
   await tellDue(ctx).catch((e) => ctx.log?.("page watch: telling failed", String((e as { code?: string })?.code ?? "error")));
 }
-/** Pages that cannot be checked are told of when quiet hours end, not the next time one of them happens to be looked at. */
+/** Pages that cannot be checked and logs that cannot go on are told of when the quiet ends, not the next time one of them happens to be looked at. */
 async function tellDue(ctx: Ctx) {
-  const quiet = quietNow(ctx);
-  return tellPerson(ctx, quiet !== null && (await inTrouble(ctx, await troubleState(ctx))).length ? quiet : null);
+  const quiet = quietNow(ctx), wakes = quiet !== null && (await inTrouble(ctx, await troubleState(ctx))).length ? [quiet] : [];
+  const logs = await tellLogs(ctx, await readWatches(ctx), () => silentUntil(ctx)).catch((e) => { ctx.log?.("page watch: telling of a log failed", String((e as { code?: string })?.code ?? "error")); return null; });
+  if (logs !== null) wakes.push(logs);
+  return tellPerson(ctx, wakes.length ? Math.min(...wakes) : null);
 }
 /** Mini itself: its schedule, or the person in the Browser's own view. */
 function onlyMini(ctx: Ctx): void {
@@ -408,7 +410,7 @@ export const watchActions = {
     if (!r.ran) throw fail("conflict", "This watch was changed while Mini looked. Try again.", { reason: "changed" });
     await follow(ctx);
     await tellSinks(ctx, r.ran.events, r.ran.watch);
-    await logCheck(ctx, r.ran.watch, r.ran.check);
+    if (await logCheck(ctx, r.ran.watch, r.ran.check)) await follow(ctx);
     if (r.ran.watch.status !== w.status) await syncSchedule(ctx, await readWatches(ctx));
     return { watch: shown(r.ran.watch), check: r.ran.check };
   },
