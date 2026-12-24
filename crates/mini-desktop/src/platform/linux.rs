@@ -31,6 +31,14 @@ impl Backend for Linux {
     fn full_screen(window: &Window) -> bool {
         crate::gtk_window::full_screen(window)
     }
+    fn set_alpha(window: &Window, alpha: f64) {
+        use tao::platform::unix::WindowExtUnix;
+        window.gtk_window().set_opacity(alpha);
+    }
+    /// "Animations" in the desktop's own settings.
+    fn reduces_motion() -> bool {
+        gtk::Settings::default().is_some_and(|s| !s.is_gtk_enable_animations())
+    }
     fn places_windows() -> bool {
         Self::display() != Display::Wayland
     }
