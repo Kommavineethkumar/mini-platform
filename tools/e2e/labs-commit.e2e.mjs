@@ -321,7 +321,7 @@ try {
     assert.match(await frame.locator(".gc-msg").inputValue(), /^Merge branch 'spring'/);
     await snap(page, "commit-14-merge");
     await frame.click('.gc-go .btn:has-text("Finish the merge")');
-    await answer(frame, "Finished the merge as");
+    await answer(frame, "Finished the merge.");
     assert.equal(git("log", "-1", "--format=%P").trim().split(" ").length, 2);
     assert.deepEqual(status(), []);
   });

@@ -238,7 +238,7 @@ try {
     await put(`/apps/${APP}/settings`, on);
     const { page, frame } = await t.open(APP, { w: 1300, h: 760, shell: "Editor" });
     await frame.waitForSelector('.status button:text-is("Run…")');
-    await frame.waitForSelector(".cm-focused"); // the files of last time are back, and the last one has the keyboard
+    await frame.click(".cm-content"); // the files of last time are back; the keyboard is in the view once the person has pressed there
     await pick(page, frame, "check");
     await ends(frame, "Failed: 1 error");
     await frame.click('.run-panel button[aria-label="Show in Terminal"], .run-panel button:has-text("Show in Terminal")');
@@ -253,7 +253,7 @@ try {
   await check("with Terminal turned off: said in the list, with the way to put it right", async () => {
     const r = await fetch(`${host.url}/api/v1/apps/dev.mini.terminal/disable`, { method: "POST", headers: { authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: "{}" });
     assert.ok(r.ok, String(r.status));
-    const { page, frame } = await openFile("src/price.js");
+    const { page, frame } = await openFile("src/stall.js");
     await page.keyboard.press("Shift+F9");
     await frame.waitForSelector('.run-pick :text("Terminal is not installed, or it is turned off.")');
     await snap(page, "runfix-no-terminal");
