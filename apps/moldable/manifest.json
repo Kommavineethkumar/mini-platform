@@ -526,6 +526,12 @@
       ],
       "mode": "r",
       "reason": "Let scripts and the Code view read files in your workspace folder"
+    },
+    {
+      "id": "shell.sidebar",
+      "create": "New page",
+      "reason": "Show the notebook pages you have open in Mini's sidebar",
+      "privacy": "private"
     }
   ],
   "widgets": [
