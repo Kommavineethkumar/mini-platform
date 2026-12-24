@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import { KEY, type Recipe, type Routine, type RunRecord, type ScheduleForm, nextRoutinesWidget, nextRuns } from "../src/core";
 import { ended, nextRunOf } from "../src/skip";
-import { coverId, coverList, coverable, coveringWith, coversId, offerId, offerList, readCover, readCovers, readOffer, spentCover, timesWords } from "../src/teamCover";
+import { type Cover, coverId, coverList, coverWord, coverable, coveringWith, coversId, coversValue, offerId, offerList, readCover, readCovers, quiet, readOffer, spentCover, timesWords } from "../src/teamCover";
 import { spent, suggestionList } from "../src/suggestions";
 import { askList } from "../src/teamAsks";
 import { type TeamRecipes, openTeamRecipes, teamKey, teamList } from "../src/teamRecipes";
@@ -28,6 +28,16 @@ const entry = (id: string, by: string, value: unknown, seq = 1) => ({ id, by, at
 const open: TeamRecipes[] = [];
 afterEach(() => { for (const r of open.splice(0)) r.close(); vi.useRealTimers(); });
 const tick = () => new Promise((r) => setTimeout(r, 5));
+
+const as = async (net: ReturnType<typeof relay>, id: string, name: string, role?: "viewer") => { const r = (await openTeamRecipes(collabOf(teamScope(id, name, role), net).collab)) as TeamRecipes; open.push(r); return r; };
+async function three() {
+  const net = relay();
+  const [sam, kim, lee] = [await as(net, "usr_sam", "Sam"), await as(net, "usr_kim", "Kim"), await as(net, "usr_lee", "Lee")];
+  await sam.share(recipe(), { defaults: false });
+  await tick();
+  const live = () => [...net.entries].filter(([, e]) => !e.tomb).map(([id]) => id);
+  return { net, sam, kim, lee, live };
+}
 
 describe("what counts", () => {
   it("an ask holds an end that fits its day, and times anyone can run at", () => {
@@ -82,15 +92,6 @@ describe("what counts", () => {
 });
 
 describe("in one room", () => {
-  const as = async (net: ReturnType<typeof relay>, id: string, name: string, role?: "viewer") => { const r = (await openTeamRecipes(collabOf(teamScope(id, name, role), net).collab)) as TeamRecipes; open.push(r); return r; };
-  async function three() {
-    const net = relay();
-    const [sam, kim, lee] = [await as(net, "usr_sam", "Sam"), await as(net, "usr_kim", "Kim"), await as(net, "usr_lee", "Lee")];
-    await sam.share(recipe(), { defaults: false });
-    await tick();
-    const live = () => [...net.entries].filter(([, e]) => !e.tomb).map(([id]) => id);
-    return { net, sam, kim, lee, live };
-  }
   it("an offer, an ask, a yes and a skip, each seen by everybody; only the times and the day go", async () => {
     const { net, sam, kim, lee } = await three();
     await kim.offerCover(ITEM, "usr_sam");
@@ -183,6 +184,64 @@ describe("in one room", () => {
     const viewer = await as(net, "usr_vi", "Vi", "viewer");
     expect(viewer.covers()).toHaveLength(1);
     await expect(viewer.coverFor(viewer.covers()[0]!)).rejects.toThrow("not change it");
+  });
+});
+
+describe("a cover that stops or fails", () => {
+  const cover = { item: ITEM, person: "usr_sam", name: "Sam", ask: "c_1", day: inDays(3).day };
+  const covers = (over: Partial<Routine> & { held?: object; history?: Pick<RunRecord, "status" | "at">[] } = {}) => ({ ...routine({ id: "rt_cover", endsAt: inDays(3).until, cover }), ...over });
+  const said = (value: unknown, at = Date.now(), me = "usr_kim") => coverList([entry(coverId(ITEM, "usr_sam"), "usr_sam", ask({ skips: true })), { ...entry(coversId(ITEM, "usr_sam"), "usr_kim", value, 2), at }], me)[0] as Cover;
+  it("tells only what the yes agreed to, and only from the computer the routine is or was on", () => {
+    const yes = said(coversValue("Kim", "c_1", { on: true })), now = Date.now();
+    expect(coverWord(yes, [covers()], [], now)).toBeNull();
+    expect(coverWord(yes, [covers({ history: [{ status: "error", at: now }] })], [], now)).toEqual({ on: true, trouble: "fails" });
+    expect(coverWord(yes, [covers({ history: [{ status: "ok", at: now }, { status: "error", at: now - 1 }] })], [], now)).toBeNull();
+    expect(coverWord(yes, [covers({ held: {} })], [], now)).toEqual({ on: true, trouble: "paused" });
+    expect(coverWord(yes, [covers({ enabled: false, updatedAt: now - 5 })], [], now)).toEqual({ on: false, at: now - 5 });
+    // Mini turned it off after a run that failed.
+    expect(coverWord(yes, [covers({ enabled: false, updatedAt: 1, pausedReason: "PRIVATE reason", history: [{ status: "error", at: now - 9 }] })], [], now)).toEqual({ on: false, at: now - 9, trouble: "fails" });
+    expect(coverWord(yes, [], [{ cover, keptAt: now - 7 }], now)).toEqual({ on: false, at: now - 7 });
+    expect(coverWord(yes, [covers({ enabled: false, updatedAt: 1 }), covers({ id: "rt_2", updatedAt: 2 })], [], now)).toBeNull();
+    // Another computer of Kim's, another person, and a yes from before anything was told.
+    expect(coverWord(yes, [], [], now)).toBeNull();
+    expect(coverWord(said(coversValue("Kim", "c_1", { on: true }), now, "usr_sam"), [covers({ enabled: false })], [], now)).toBeNull();
+    expect(coverWord(said({ v: 1, kind: "covers", by: "Kim", to: "c_1" }), [covers({ enabled: false })], [], now)).toBeNull();
+    // One that is on says so again once a day.
+    expect(coverWord(said(coversValue("Kim", "c_1", { on: true }), now - DAY), [covers()], [], now)).toEqual({ on: true });
+    expect([quiet(yes, now), quiet(said(coversValue("Kim", "c_1", { on: true }), now - 4 * DAY), now)]).toEqual([false, true]);
+  });
+  it("what comes from the room is checked, and an older Recipes reads a stopped one as no cover", () => {
+    const now = Date.now(), off = coversValue("Kim", "c_1", { on: false, at: now - 60_000, trouble: "fails" });
+    expect(off.to).not.toBe("c_1"); // all that an older one compares
+    expect(said(off, now, "usr_sam")).toMatchObject({ stopped: { by: "Kim", at: now - 60_000, trouble: "fails" } });
+    expect(said(off, now, "usr_sam")).not.toHaveProperty("who");
+    for (const at of [now + DAY, 5, "soon", null]) expect(said({ ...off, at }, now, "usr_sam").stopped).not.toHaveProperty("at");
+    expect(readCovers({ ...off, trouble: "<b>", note: "x", at: Number.NaN })).toEqual({ v: 1, kind: "covers", by: "Kim", to: "off", off: "c_1", tells: true });
+    expect(said({ ...off, off: "c_0" })).not.toHaveProperty("stopped");
+    const entries = [entry(coverId(ITEM, "usr_sam"), "usr_sam", ask()), entry(coversId(ITEM, "usr_sam"), "usr_kim", off, 2)];
+    expect(spentCover(entries, "usr_kim", new Set([ITEM]))).toEqual([]);
+    expect(spentCover(entries.slice(1), "usr_kim", new Set([ITEM]))).toEqual([coversId(ITEM, "usr_sam")]);
+  });
+  it("Sam hears that Kim’s stopped, and Lee can say yes then", async () => {
+    const { net, sam, kim, lee } = await three();
+    await sam.askCover(ITEM, times, inDays(3));
+    await tick();
+    await kim.coverFor(kim.covers()[0]!);
+    await tick();
+    await sam.skipsOwn(sam.covers()[0]!);
+    await tick();
+    await expect(lee.tellCover(lee.covers()[0]!, { on: false, at: 1 })).rejects.toThrow("You do not cover for Sam any more.");
+    await kim.tellCover(kim.covers()[0]!, { on: true, trouble: "fails" });
+    await tick();
+    expect(sam.covers()[0]).toMatchObject({ who: { by: "Kim" }, word: { trouble: "fails" }, skips: true });
+    await kim.tellCover(kim.covers()[0]!, { on: false, at: Date.now() });
+    await tick();
+    expect(sam.covers()[0]).toMatchObject({ stopped: { by: "Kim", mine: false }, skips: true });
+    expect(JSON.stringify(net.log)).not.toMatch(/private|rt_|secret label/);
+    await lee.coverFor(lee.covers()[0]!);
+    await tick();
+    expect(sam.covers()[0]).toMatchObject({ who: { by: "Lee" } });
+    expect(sam.covers()[0]).not.toHaveProperty("stopped");
   });
 });
 
