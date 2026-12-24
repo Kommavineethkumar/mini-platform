@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
+import { isOffice, officeText, OFFICE_LIMITS } from "../src/finder/inside";
 import { kindOf } from "../src/kinds/kind";
 import { clock, keepPlace, placeKey, placeOf, spoken } from "../src/kinds/media";
 import { codeOf, isDateCode, writeCell } from "../src/kinds/numbers";
 import { clean, LIMITS, openPack, PackError, parseXml, resolvePart } from "../src/kinds/pack";
+import { countIn } from "../src/kinds/SheetView";
 import { columnName, cutRows, openBook, sharedWords, sheetText } from "../src/kinds/sheet";
 import { readDeck, slideText } from "../src/kinds/slides";
 import { type Block, counted, readWord, runsText, wordText } from "../src/kinds/word";
@@ -155,6 +157,23 @@ describe("an Excel workbook", () => {
     expect(cutRows("<x:worksheet xmlns:x='u'><x:sheetData><x:row><x:c/></x:row><x:row><x:c/></x:row></x:sheetData></x:worksheet>", 1)).toMatchObject({ more: 1, xml: "<x:worksheet xmlns:x='u'><x:sheetData><x:row><x:c/></x:row></x:sheetData></x:worksheet>" });
     expect(cutRows("<worksheet><sheetData/></worksheet>", 5).more).toBe(0);
   });
+  it("a sheet that ends in 200,000 rows with nothing but a height, or in marks that never close, is read at once", async () => {
+    const filled = '<row r="1"><c r="A1"><v>1</v></c></row>', empty = '<row r="9" spans="1:9" ht="15" customHeight="1"/>';
+    const began = performance.now();
+    expect(cutRows(`<worksheet><sheetData>${filled.repeat(500)}${empty.repeat(200_000)}${filled}</sheetData></worksheet>`, 500).more).toBe(1);
+    const open = book([{ name: "a", before: "<col ".repeat(50_000), rows: filled, after: "<mergeCell ".repeat(50_000) }]);
+    await openBook(await pack(open)).then((got) => got.read(nth(got.sheets, 0)));
+    expect(performance.now() - began).toBeLessThan(3000);
+  });
+  it("a sheet that could not be read is read again when asked, and shows its dates as dates", async () => {
+    const b = office(book([{ name: "Plan", rows: '<row r="1"><c r="A1" s="1"><v>46097</v></c></row>' }], { styles: STYLES }));
+    let down = false;
+    const got = await openBook(await openPack(b.length, async (at, n) => { if (down) throw new Error("the disk is busy"); return b.slice(at, at + n); }));
+    down = true;
+    await expect(got.read(nth(got.sheets, 0))).rejects.toThrow("the disk is busy");
+    down = false;
+    expect(nth((await got.read(nth(got.sheets, 0))).rows, 0).cells[0]?.text).toBe("2026-03-16");
+  });
   it("names hidden sheets, rows and columns, merges cells, and knows a sheet that is a chart", async () => {
     const parts = book([{ name: "Plan", before: '<cols><col min="2" max="2" hidden="1"/></cols>', rows: '<row r="1"><c r="A1"><v>1</v></c></row><row r="2" hidden="1"><c r="A2"><v>2</v></c><c r="B2"><v>3</v></c><c r="C2"><v>4</v></c></row>', after: '<mergeCells><mergeCell ref="A1:C1"/><mergeCell ref="A2:B2"/><mergeCell ref="XFD1:XFD9"/></mergeCells>' }, { name: "Rates", state: "veryHidden", rows: "" }, { name: "Graph", rows: "" }]);
     parts["xl/_rels/workbook.xml.rels"] = rels(["r1", "worksheet", "worksheets/sheet1.xml"], ["r2", "worksheet", "worksheets/sheet2.xml"], ["r3", "chartsheet", "worksheets/sheet3.xml"]);
@@ -164,6 +183,14 @@ describe("an Excel workbook", () => {
     expect(nth(sheet.rows, 0).cells).toEqual([{ text: "1", right: true, across: 3 }, null, null]);
     expect(nth(sheet.rows, 1).cells.map((c) => c?.text)).toEqual(["2", "3", "4"]); // never hides a value under a merge
     expect((await got.read(nth(got.sheets, 1))).columns).toBe(0);
+  });
+  it("a search leaves out sheets that are too much to unpack for it, and says how many, so that they can still be opened", async () => {
+    const cell = (w: string) => `<row r="1"><c r="A1" t="inlineStr"><is><t>${w}</t></is></c></row>`;
+    const got = await openBook(await pack(book([{ name: "a", rows: cell("tea") }, { name: "b", rows: cell(`tea ${"x".repeat(9000)}`) }, { name: "c", rows: cell("tea and tea") }])));
+    expect(await countIn(got, got.sheets, 0, "tea", () => true, 5000)).toEqual({ each: [1, 0, 2], unread: 1, cut: false });
+    expect(nth((await got.read(nth(got.sheets, 1))).rows, 0).cells[0]?.text).toContain("tea x");
+    expect(await countIn(got, got.sheets, 0, "tea", () => true, 5000)).toMatchObject({ each: [1, 1, 2], unread: 0 });
+    expect(await countIn(got, got.sheets, 0, "tea", () => false)).toBeUndefined();
   });
   it("counts columns the way Excel does", () => { expect([0, 25, 26, 701, 702].map(columnName)).toEqual(["A", "Z", "AA", "ZZ", "AAA"]); });
 });
@@ -181,6 +208,24 @@ describe("PowerPoint slides", () => {
     parts["ppt/slides/slide1.xml"] = '<!DOCTYPE a [<!ENTITY b SYSTEM "file:///etc/passwd">]><p:sld/>';
     const got = await readDeck(await pack(parts));
     expect(got.slides.map((s) => [s.n, s.title, !!s.damaged])).toEqual([[1, "", true], [2, "Two", false]]);
+  });
+});
+
+describe("the words of an Office file, for Find a file", () => {
+  const say = (path: string, parts: Record<string, string>, limits = OFFICE_LIMITS) => { const b = office(parts); return officeText(path, b.length, from(b), limits); };
+  const rows = (n: number, word: string) => Array.from({ length: n }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${word} ${i}</t></is></c></row>`).join("");
+  it("takes the words of a document, of every sheet with its name, and of the slides with their notes", async () => {
+    expect(await say("a.docx", word(p("The rent") + p("is due")))).toEqual({ text: "The rent\n\nis due" });
+    expect(await say("a.xlsx", book([{ name: "Costs", rows: rows(1, "Paint") }, { name: "Old", state: "hidden", rows: rows(1, "Tiles") }]))).toEqual({ text: "Costs\nPaint 0\nOld\nTiles 0\n" });
+    expect((await say("a.pptx", deck([{ shapes: shape("title", ["Trip"]), notes: ["Say hello"] }]))).text).toContain("Notes: Say hello");
+  });
+  it("is held to its limits, and says when it read only a part", async () => {
+    expect((await say("a.xlsx", book([{ name: "Long", rows: rows(700, "n") }]))).partly).toBe(true);
+    const some = await say("a.xlsx", book([{ name: "Small", rows: rows(1, "Paint") }, { name: "Huge", rows: rows(400, "x") }, { name: "Last", rows: rows(1, "Tiles") }]), { ...OFFICE_LIMITS, part: 5000 });
+    expect(some).toEqual({ text: "Small\nPaint 0\nHuge\nLast\nTiles 0\n", partly: true });
+    expect(await say("a.docx", word(p("word ".repeat(100))), { ...OFFICE_LIMITS, letters: 9 })).toEqual({ text: "word word", partly: true });
+    await expect(say("a.docx", word(p("x".repeat(9000))), { ...OFFICE_LIMITS, part: 5000 })).rejects.toThrow("too big");
+    expect(["a.docx", "b.PPTX", "a.doc", "a.xlsm", "a.mp3", "a.txt"].map(isOffice)).toEqual([true, true, false, false, false, false]);
   });
 });
 

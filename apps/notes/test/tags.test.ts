@@ -82,6 +82,10 @@ describe("taking off", () => {
     ["Call the #shop tomorrow", "Call the shop tomorrow"],
     ["  indented #shop", "  indented"],
     ["| milk | #shop | today |", "| milk | | today |"],
+    ["Buy milk **#shop**", "Buy milk"],
+    ["Buy ~~#shop~~", "Buy"],
+    ["**#shop** #home", "#home"],
+    ["Buy **milk #shop**", "Buy **milk**"],
   ])("%s", (before, after) => { expect(line(before, off("shop"))).toBe(after); });
   it("inside a sentence takes the word too when asked", () => { expect(line("Call the #shop tomorrow", off("shop"), false)).toBe("Call the tomorrow"); });
   it("a line that held only the tag goes, with one of the empty lines around it", () => {
@@ -217,6 +221,12 @@ describe("the writes", () => {
     const end = await runWrites(writes, deps, () => {}, never);
     expect(db.get("a")?.text).toBe("#x a, theirs");
     expect(end.left).toEqual([{ title: "A", why: "changed" }]);
+  });
+  it("typed in while it was being written: the note is not counted as changed, since its next save has the old tag", async () => {
+    const { deps } = rig(all, { wrote: (n) => n.id !== "b" });
+    const end = await runWrites(writes, deps, () => {}, never);
+    expect(end.written.map((w) => w.id)).toEqual(["a", "c", "d", "e"]);
+    expect(end.left).toEqual([{ title: "B", why: "open" }]);
   });
   it("only pinned in between: it is still written", async () => {
     const { db, deps } = rig(all);

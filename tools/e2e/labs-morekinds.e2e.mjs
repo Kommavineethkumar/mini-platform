@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { check, done, setup, snap } from "./lib.mjs";
 
-const t = await setup();
+let t = await setup();
 const APP = "dev.mini.files", ON = { labsKinds: true };
 /** Two seconds of one colour, VP8. */
 const VIDEO = "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALDEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEfTbuMU6uEHFO7a1OsggKt7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfQAAAAAAAFlSua8KuAQAAAAAAADnXgQFzxYj4bsaIFYqI/5yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhB3NZQDgirCCAUC6gbSagQISVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PWY8CLY8WI+G7GiBWKiP9nyKFFo4dFTkNPREVSRIeUTGF2YzYwLjMxLjEwMiBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwMDAwMDAwMAAfQ7Z1QQfngQCjQKCBAACAkA8AnQEqQAG0AABHCIWFiIWEiAICAnWqA/gCBoaE9waBZJ9r25snOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnLgD+/SFF/9QZ8gz5Bn6qX/z8zu3F/OYAo6GBAfQAMQMAARAQABgAGFgv9Bf6BgYACIAEM1+tck+VgACjnYED6ACxAgABEBAAGAAYWC/0AAiABDNfrXJPlYAAo52BBdwAsQIAARAQABgAGFgv9AAIgAQzX61yT5WAABxTu2uRu4+zgQC3iveBAfGCAaDwgQM=";
@@ -46,7 +46,7 @@ const S = `xmlns="${O}/spreadsheetml/2006/main" ${R}`;
 const WHAT = ["Poster printing", "Room hire", "Train tickets", "Translation", "Lunch for the workshop", "Microphone"], WHO = ["Amara", "Jonas", "Priya", "Mateo"];
 const said = (ref, text, s = 0) => `<c r="${ref}" t="inlineStr" s="${s}"><is><t>${text}</t></is></c>`;
 const budget = (n) => `<row r="1">${["Date", "What", "Who", "Cost", "Share"].map((h, i) => said(`${"ABCDE"[i]}1`, h, 3)).join("")}</row>${Array.from({ length: n }, (_, i) => `<row r="${i + 2}"><c r="A${i + 2}" s="1"><v>${46027 + i}</v></c>${said(`B${i + 2}`, WHAT[i % 6])}${said(`C${i + 2}`, WHO[i % 4])}<c r="D${i + 2}" s="2"><v>${((i * 7919) % 90000) / 100 + 12}</v></c><c r="E${i + 2}" s="4"><v>${((i * 13) % 100) / 100}</v></c></row>`).join("")}`;
-const SHEETS = [["Budget", budget(900)], ["People", budget(4)], ["Rooms", budget(6)], ["Travel", budget(3)], ["Food", budget(5)], ["Day rates", budget(2), "hidden"], ["Archive 2025", ""]];
+const SHEETS = [["Budget", budget(900)], ["People", budget(4)], ["Rooms", `${budget(6)}<row r="8">${said("B8", "The key is with the neighbour")}</row>`], ["Travel", budget(3)], ["Food", budget(5)], ["Day rates", budget(2), "hidden"], ["Archive 2025", ""]];
 const BOOK = zip({
   "[Content_Types].xml": "<Types/>",
   "xl/workbook.xml": `<workbook ${S}><sheets>${SHEETS.map(([name, , state], i) => `<sheet name="${name}" sheetId="${i + 1}"${state ? ` state="${state}"` : ""} r:id="r${i}"/>`).join("")}</sheets></workbook>`,
@@ -125,6 +125,60 @@ await check("an Excel workbook: dates, sums, 500 rows of 901, sheets by keyboard
   await page.close();
 });
 
+await check("Find goes through every sheet of a workbook, to the one a match is in, and back", async () => {
+  for (const [theme, w] of [["light", 1100], ["dark", 380]]) {
+    const { page, frame } = await view(ON, "Workshop budget.xlsx", { theme, w });
+    await frame.getByText("Showing the first 500 rows.").waitFor();
+    await frame.locator(".kd-grid").focus();
+    await page.keyboard.press("Control+f");
+    await page.keyboard.type("neighbour");
+    await frame.getByText("1 of 1", { exact: true }).waitFor();
+    assert.equal(await frame.getByRole("tab", { name: "Rooms" }).getAttribute("aria-selected"), "true");
+    assert.equal(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Find in this file");
+    await snap(page, `excel-find-${theme}-${w}`);
+    await frame.getByLabel("Find in this file").fill("microphone");
+    await frame.getByText("84 of 84", { exact: true }).waitFor();
+    await page.keyboard.press("Enter");
+    await frame.getByText("1 of 84", { exact: true }).waitFor();
+    assert.equal(await frame.getByRole("tab", { name: "Budget" }).getAttribute("aria-selected"), "true");
+    await page.keyboard.press("Shift+Enter");
+    await frame.getByText("84 of 84", { exact: true }).waitFor();
+    await frame.getByLabel("Find in this file").fill("nobody");
+    await frame.getByText("No matches in the rows shown", { exact: true }).waitFor();
+    await snap(page, `excel-find-none-${theme}-${w}`);
+    await page.close();
+  }
+});
+
+await check("Find a file looks inside them, says what it read, and opens one at the word", async () => {
+  for (const [theme, w] of [["light", 1100], ["dark", 380]]) {
+    const { page, frame } = await t.open(APP, { w, h: 700, theme, settings: { ...ON, labsFinder: true } });
+    await frame.locator(".file-row", { hasText: "Studio lease.docx" }).waitFor();
+    await frame.getByRole("button", { name: "More", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "Find a file…" }).click();
+    const panel = frame.getByRole("region", { name: "Find a file" });
+    await panel.getByRole("combobox").fill("breakfast");
+    await panel.locator(".finder-row", { hasText: "Spring trip.pptx" }).waitFor();
+    await panel.getByRole("combobox").fill("neighbour");
+    const hit = panel.locator(".finder-row", { hasText: "Workshop budget.xlsx" });
+    await hit.waitFor();
+    await panel.getByText("(3 Word, Excel or PowerPoint)", { exact: false }).waitFor();
+    assert.match(await hit.locator(".finder-line").textContent(), /The key is with the neighbour/);
+    await snap(page, `finder-office-${theme}-${w}`);
+    await hit.click();
+    await frame.getByText("1 of 1", { exact: true }).waitFor();
+    assert.equal(await frame.getByRole("tab", { name: "Rooms" }).getAttribute("aria-selected"), "true");
+    await snap(page, `finder-opened-${theme}-${w}`);
+    await page.close();
+  }
+});
+
+// A fresh host for the rest: one app may watch 16 folders at a time, and each page opened here watches one.
+const early = [...t.errors];
+await t.close();
+t = await setup();
+for (const [name, body] of Object.entries(FILES)) writeFileSync(join(t.host.workspace, name), body);
+
 await check("PowerPoint slides are cards with their notes", async () => {
   const { page, frame } = await view(ON, "Spring trip.pptx");
   await frame.getByRole("heading", { name: "Where we stay" }).waitFor();
@@ -190,4 +244,4 @@ await check("dark and narrow", async () => {
 
 for (const [name, body] of Object.entries(FILES)) assert.ok(readFileSync(join(t.host.workspace, name)).equals(body), `${name} was not touched`);
 await t.close();
-done(t.errors);
+done([...early, ...t.errors]);

@@ -164,6 +164,27 @@ describe("a change", () => {
     expect(text("n_1")).toBe("Kickoff with Asha\nAgenda #meeting");
     expect(host.textContent).toContain("Left alone: “Venue” (changed since).");
   });
+  it("a note that is opened and typed in while Undo writes it is named, not counted as put back", async () => {
+    await start(); await press(way());
+    await menuFor("proj", /^Rename/);
+    await type(dialog()?.querySelector("input"), "client");
+    await press(button("Rename in 2 notes"));
+    const write = mocks.api.update.getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
+    let go = () => {};
+    const gate = new Promise<void>((r) => { go = r; });
+    mocks.api.update.mockImplementation(async (id: string, ...rest: unknown[]) => { if (id === "n_1" && rest[2] !== undefined) await gate; return write(id, ...rest); });
+    await press(button("Undo"));
+    await press(host.querySelector('button.item[data-row="n_1"]'));
+    const box = host.querySelector<HTMLTextAreaElement>("textarea.body");
+    await act(async () => { if (box) { box.value = `${box.value}\nRing Asha`; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    go(); await tick();
+    expect(box?.value).toBe("Kickoff with Asha\nAgenda #meeting #client\nRing Asha");
+    await act(async () => { await new Promise((r) => setTimeout(r, 750)); }); await tick();
+    expect(text("n_1")).toBe("Kickoff with Asha\nAgenda #meeting #client\nRing Asha");
+    await press(way());
+    expect(host.textContent).toContain("Put back in 1 note.");
+    expect(host.textContent).toContain("“Kickoff with Asha” (being written in)");
+  });
   it("Undo leaves alone what was written since", async () => {
     await start(); await press(way());
     await menuFor("proj", /^Take it off/);

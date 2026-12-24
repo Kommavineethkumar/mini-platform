@@ -2,7 +2,7 @@
 // question is kept, never what it found.
 import { normalizePath } from "../policy";
 import type { Clock } from "./dates";
-import { KINDS, SIZES, kindWord, whenOf, type KindPick, type WhenPick } from "./model";
+import { KINDS, SIZES, kindWord, plainName, whenOf, type KindPick, type Query, type WhenPick } from "./model";
 import { understand } from "./phrases";
 
 /** What is asked: the text as typed, and what was chosen beside it. */
@@ -14,6 +14,16 @@ export const MAX_NAME = 80;
 const MAX_TEXT = 300;
 
 export const noFilters = (a: Asked): boolean => !a.text.trim() && !a.kinds.length && !a.when && !a.size;
+/** What is looked for: what the text says, and beside it what was chosen. */
+export function queryOf(a: Asked, clock: Clock): Query {
+  const p = understand(a.text, clock);
+  // A word that was read as a kind, a time or a size may be a word of the file's name after all ("Video script.docx").
+  const named = p.taken.length && p.words.length && !a.kinds.length && !a.when && !a.size ? plainName(a.text) : "";
+  return {
+    words: p.words.map((w) => w.text), kinds: p.kinds.length ? p.kinds : a.kinds, when: p.when ?? (a.when && whenOf(a.when, clock)), size: p.size ?? SIZES.find((s) => s.id === a.size)?.size,
+    ...(named ? { named } : {}),
+  };
+}
 const shape = (a: Asked & { root: string }) => JSON.stringify([a.text.replace(/\s+/g, " ").trim().toLowerCase(), [...a.kinds].sort(), a.when ?? null, a.size ?? null, a.root]);
 export const sameSearch = (a: Asked & { root: string }, b: Asked & { root: string }): boolean => shape(a) === shape(b);
 /** The list with one more, the newest first; nothing when it is full. */
