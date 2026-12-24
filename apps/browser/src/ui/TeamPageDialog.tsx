@@ -2,8 +2,8 @@
 // parts already out, and a line for each thing worth a look first. The same dialog changes a page the person added, and for one that a
 // teammate added already it says who and why in place of adding it twice.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Icon, IconButton, TextArea } from "@mini/kit";
-import { neededProblem, neededWords } from "../core/teamNeeded";
+import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, TextArea } from "@mini/kit";
+import { isNeeded, neededProblem, neededWords } from "../core/teamNeeded";
 import { WHY_MAX, teamPageName, type Offer } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
 import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
@@ -55,14 +55,16 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
       <div class="tp-has">
         <b dir="auto">{teamPageName(row)}</b>
         {row.why && <p dir="auto">{row.why}</p>}
+        {isNeeded(row, Date.now()) && <span class="tp-needed">{neededWords(row.needed, Date.now())}</span>}
         <span class="muted">{`Added by ${row.by.name || "a teammate"}, ${addedWords({ ...row, mine: false }, Date.now()).split(", ").at(-1)}`}</span>
       </div>
     </Dialog>
   );
 
-  const dayBox = () => body.current?.querySelector<HTMLElement>("[name=needed]");
+  const dayBox = () => body.current?.querySelector<HTMLInputElement>("[name=needed]");
   const save = () => {
-    const wrong = neededProblem(needed, row?.needed, Date.now());
+    // A date box half typed says it is empty: the page would go up with no day, and nobody would know.
+    const wrong = dayBox()?.validity?.badInput ? "Type the whole day, or clear it." : neededProblem(needed, row?.needed, Date.now());
     setBadDay(wrong);
     if (wrong) { dayBox()?.focus(); return; }
     void run(() => (row ? changeTeamPage(row.id, title, why, needed) : send ? addAndSend(offer, title, why, needed) : addTeamPage(offer, title, why, needed)));
@@ -83,9 +85,8 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
           <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
         </div>
         <TextArea label="Why it’s worth reading" value={why} onInput={setWhy} rows={2} maxLength={WHY_MAX} disabled={busy} hint="Optional. Teammates see it when they open the page." />
-        <Field label="Needed by" name="needed" type="date" value={needed} error={badDay} onInput={(day) => { setNeeded(day); setBadDay(""); }} onEnter={save} disabled={busy}
-          trailing={needed && !busy ? <IconButton icon="x" size={12} label="Clear the day" onClick={() => { setNeeded(""); setBadDay(""); dayBox()?.focus(); }} /> : undefined}
-          hint={needed && !neededProblem(needed, row?.needed, Date.now()) ? `${neededWords(needed, Date.now())}. It stands first on the list of whoever has not read it.` : "Optional. The day teammates should have read it."} />
+        <Field label="Needed by (optional)" name="needed" type="date" value={needed} error={badDay} onInput={(day) => { setNeeded(day); setBadDay(""); }} onEnter={save} disabled={busy}
+          hint={needed && !neededProblem(needed, row?.needed, Date.now()) ? <>{`${neededWords(needed, Date.now())}. It stands first on the list of whoever has not read it. `}<LinkButton size="inline" disabled={busy} onClick={() => { setNeeded(""); dayBox()?.focus(); }}>Clear the day</LinkButton></> : "The day teammates should have read it."} />
         <OfferNotes offer={offer} />
         {error && <ErrorNote error={error} />}
       </div>
