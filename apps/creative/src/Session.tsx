@@ -41,6 +41,7 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
+import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
@@ -3425,6 +3426,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     sameStack: stacks ? (a, b) => (stacks.under.get(a) ?? a) === (stacks.under.get(b) ?? b) : undefined,
     onLift: onDrag, onDrop, onStack: stacks ? onStackDrop : undefined, onCancel: holdCancel,
   });
+  // Without that lab, a finger that rests on a card selects it.
+  useHoldPick(lanesRef, !(holdLab && writable) && room !== null && !loading, (id) => { const c = cardsRef.current.get(id); if (c) act.pick(c, false); });
   // Life on the lane tabs (Labs; LaneLifeWatch.tsx): with one lane at a time, each hidden lane's tab shows who is on a card
   // there and how many cards others added there since you last had it open.
   const lifeLab = useLaneLifeLab();

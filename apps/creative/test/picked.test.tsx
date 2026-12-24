@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HOLD_PICK_MS } from "../src/holdPick";
 import { boardOf, voteId, type Item } from "../src/model";
 import { NO_PICKS, pickedCards, pickedStay, pickedText, pickRange, togglePick } from "../src/picked";
 import { Session } from "../src/Session";
@@ -232,6 +233,38 @@ describe("several cards on the board", () => {
     expect(picked()).toEqual(["b"]);
     await press("c");
     expect(picked()).toEqual(["b", "c"]);
+  });
+
+  it("selects a card a finger rests on, not one it scrolls over or a button, and letting go is not a second press", async () => {
+    await open(rows());
+    vi.useFakeTimers();
+    try {
+      const touch = (id: string, type: string, y = 40, on = ".card-text") => act(async () => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, "touches", { value: type === "touchend" ? [] : [{ clientX: 40, clientY: y }] });
+        el(id).querySelector(on)?.dispatchEvent(e);
+      });
+      const rest = () => act(async () => { vi.advanceTimersByTime(HOLD_PICK_MS); });
+      await touch("a", "touchstart");
+      await touch("a", "touchmove", 60);
+      await rest();
+      await touch("a", "touchend");
+      await touch("a", "touchstart", 40, ".vote");
+      await rest();
+      await touch("a", "touchend");
+      expect(picked()).toEqual([]);
+      await touch("b", "touchstart");
+      await rest();
+      expect(picked()).toEqual(["b"]);
+      await touch("b", "touchend");
+      await press("b");
+      expect(picked()).toEqual(["b"]);
+      // The next tap is a press of its own.
+      await touch("c", "touchstart");
+      await touch("c", "touchend");
+      await press("c");
+      expect(picked()).toEqual(["b", "c"]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("does not act on a selected card that a deletion by someone else took away", async () => {

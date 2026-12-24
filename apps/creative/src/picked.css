@@ -15,6 +15,14 @@
 .creative-app .work:has(> .lane-switch) > .picked-bar { grid-row: auto; position: sticky; bottom: calc(var(--safe-bottom, 0px) + var(--sp-2)); z-index: 5; /* style-ok: above the cards it floats over, below menus */ }
 .creative-app .work:has(> .picked-bar) > .thumb-dock { display: none; }
 @media (max-height: 560px) { .creative-app .work > .picked-bar { position: sticky; bottom: var(--sp-2); z-index: 5; /* style-ok: above the cards it floats over, below menus */ } }
+/* A finger resting on a card (holdPick.ts) selects the card, not its words. */
+.creative-app .card[data-hold-pick] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* On a phone: how many and the X on one line, and the steps under them, sharing the width. */
+@media (max-width: 560px) {
+  .creative-app .picked-bar { justify-self: stretch; padding-inline: var(--sp-2); }
+  .creative-app .picked-n { flex: 1 1 calc(100% - 60px); margin-inline: var(--sp-1) 0; }
+  .creative-app .picked-bar > .btn { order: 1; flex: 1 1 0; justify-content: center; padding-inline: var(--sp-1); }
+}
 @media (pointer: coarse) { .creative-app .picked-bar :is(.btn, .ib) { min-height: 44px; min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .picked-bar { animation: none; } }
 :root[data-motion="reduced"] .creative-app .picked-bar { animation: none; }
