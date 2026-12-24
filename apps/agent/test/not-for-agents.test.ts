@@ -24,7 +24,8 @@ const STAY = [
   ...["bills", "chores", "habits", "cookbook", "trips", "keepintouch", "belongings"].map((app) => `${app}.reminder.set.v1`),
   "checkin.list.v1", "checkin.update.v1", "checkin.delete.v1", "checkin.restore.v1", "teamboard.task.get.v1", "recipes.routine.update.v1",
   "recipes.routine.restore.v1", "dashboard.widgets.available.v1", "dashboard.tile.update.v1", "dashboard.tile.restore.v1", "capital.hour.update.v1",
-  "focus.together.start.v1",
+  "focus.together.start.v1", "platform.settings.get.v1", "platform.settings.set.v1", "chores.team.change.v1", "chores.team.add.v1",
+  "sharedcosts.team.cost.add.v1", "sharedcosts.team.cost.update.v1", "sharedcosts.team.payment.add.v1",
 ];
 
 describe("notForAgents", () => {

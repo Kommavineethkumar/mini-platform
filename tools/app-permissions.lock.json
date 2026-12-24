@@ -507,6 +507,7 @@
       "portal.api": {},
       "schedule": {},
       "shell.launcher": {},
+      "shell.settings": {},
       "storage.kv": {}
     }
   },
