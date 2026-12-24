@@ -21,3 +21,16 @@ export type LabPart = keyof typeof LAB_PARTS;
 /** Apps with labs whose switches are all Mini's own, so they are not in `LAB_APP_NAMES` (state/labs.ts). */
 export const LAB_GUEST_APPS = {} as const;
 export type LabGuestApp = keyof typeof LAB_GUEST_APPS;
+
+/** The apps with labs, by the last word of their id, for Settings search, which cannot read state/labs.ts (it needs a window). */
+const APPS_WITH_LABS = {
+  agent: "Agent", teamboard: "Board", browser: "Browser", builder: "Builder", canvas: "Canvas", capital: "Capital", checkin: "Check-ins", creative: "Creative",
+  dashboard: "Dashboard", editor: "Editor", files: "Files", focus: "Focus", moldable: "Moldable", notes: "Notes", portal: "Portal", reader: "Reader",
+  recipes: "Recipes", remote: "Remote", schedule: "Schedule", sysmon: "System Monitor", terminal: "Terminal", voice: "Voice",
+} as const;
+
+/** What Settings search finds each group of labs by ("Canvas experiments"), and the row it opens. A test keeps it whole. */
+export const LAB_GROUP_WORDS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...Object.entries(LAB_PARTS).map(([id, p]) => [`${p.name} experiments`, `labs-in-${id}`]),
+  ...Object.entries(APPS_WITH_LABS).map(([id, name]) => [`${name} experiments`, `labs-in-${id}`]),
+]);
