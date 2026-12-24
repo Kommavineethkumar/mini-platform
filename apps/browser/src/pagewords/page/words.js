@@ -5,33 +5,45 @@
 // It draws in a layer of its own, and what it does to an element for the typing is undone when the typing ends. Presses, and keys while
 // typing, do not reach the page. Fields and areas the page itself lets people write in are left alone and never read.
 //
-// `ask.do`: "start" ({ x, y } begins with the words there; { color }), "take", "undo" ({ n }: the old words back), "stop".
+// `ask.do`: "start" ({ x, y } begins with the words there; { color }), "take", "undo" ({ n }: the old words back), "stop", and
+// "say" ({ n, text, act }: what became of a change, with one button; a press on it is told as `acts: [n]`).
 //
 // Loaded as text (`?raw`) and evaluated: one expression, a function of the ask.
 ((ask) => {
   const KEY = "__miniWords";
   if (ask.do !== "start") return window[KEY] ? window[KEY](ask) : null;
-  window[KEY]?.({ do: "stop" });
+  // On already: only the words to begin with are new.
+  const there = window[KEY]?.({ ...ask, do: "at" });
+  if (there?.live) return there;
 
   const MAX = 2000, color = ask.color || "Highlight", calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const flat = (s) => String(s).replace(/[\s\u00a0]+/g, " ").trim();
   const host = document.createElement("mini-words"), root = host.attachShadow({ mode: "closed" });
   host.style.cssText = "all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none";
-  const box = document.createElement("div"), pill = document.createElement("div"), say = document.createElement("span"), done = document.createElement("button");
+  const box = document.createElement("div"), pill = document.createElement("div"), say = document.createElement("span"), act = document.createElement("button"), done = document.createElement("button");
   const FONT = "font:500 13px/1.35 system-ui,sans-serif";
   box.style.cssText = `position:fixed;box-sizing:border-box;display:none;border-radius:6px;border:2px solid ${color}`;
-  pill.style.cssText = `position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:6px 6px 6px 14px;border-radius:999px;background:#1f1f22;color:#fff;${FONT};box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:auto`;
-  done.type = "button";
+  pill.style.cssText = `position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:6px 6px 6px 14px;border-radius:999px;background:#1f1f22;color:#fff;${FONT};box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:auto`;
+  act.type = done.type = "button";
   done.textContent = "Done";
-  done.style.cssText = `all:initial;cursor:pointer;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;${FONT}`;
+  act.style.cssText = done.style.cssText = `all:initial;flex:none;cursor:pointer;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;${FONT}`;
   pill.setAttribute("role", "status");
-  pill.append(say, done);
+  say.style.marginRight = "4px";
+  pill.append(say, act, done);
   root.append(box, pill);
-  const tell = (editing) => { say.textContent = editing ? "Enter keeps it · Esc puts it back" : "Press any words to change them"; };
+  let edit = null, n = 0, off = false;
+  const NOTE_MS = 8000;
+  let note = null, wait = 0;
+  const tell = () => {
+    say.textContent = edit ? "Enter keeps it · Esc puts it back" : note ? note.text : "Press any words to change them";
+    act.textContent = (!edit && note?.act) || "";
+    act.style.display = act.textContent ? "" : "none";
+    done.style.display = off ? "none" : "";
+  };
+  const forget = () => { clearTimeout(wait); note = null; if (off) host.remove(); else tell(); };
 
   /** Changes to take, and all that were taken, for the way back. */
-  const queue = [], made = new Map();
-  let edit = null, n = 0, off = false;
+  const queue = [], acts = [], made = new Map();
 
   const CLOSED = "script,style,noscript,textarea,input,select,option,iframe,object,svg,canvas,mini-words";
   /** The piece of text at a point: the words themselves, not the room beside them. */
@@ -65,7 +77,7 @@
       if (editable === null) at.removeAttribute("contenteditable"); else at.setAttribute("contenteditable", editable);
     }
     getSelection()?.removeAllRanges();
-    tell(false);
+    tell();
     redraw();
     return now;
   };
@@ -73,7 +85,7 @@
   const keep = () => {
     if (!edit) return;
     // Drawn anew under the person's hands: what they typed went with it.
-    if (!edit.at.isConnected) { edit = null; tell(false); redraw(); return; }
+    if (!edit.at.isConnected) { edit = null; tell(); redraw(); return; }
     const { node, raw } = edit, r = rectOf(edit.at), was = flat(raw), now = close();
     if (!now || now === was || now.length > MAX) { node.data = raw; return; }
     const lead = /^[\s\u00a0]*/.exec(raw)[0], tail = /[\s\u00a0]*$/.exec(raw)[0];
@@ -92,9 +104,11 @@
     at.focus({ preventScroll: true });
     const sel = getSelection(), spot = document.caretRangeFromPoint?.(x, y);
     if (spot && at.contains(spot.startContainer)) { sel.removeAllRanges(); sel.addRange(spot); } else sel?.selectAllChildren(at);
-    tell(true);
+    forget();
     redraw();
   };
+
+  const start = (a) => { const t = typeof a.x === "number" ? textAt(a.x, a.y) : null; if (t) { keep(); if (t.isConnected) begin(t, a.x, a.y); } };
 
   const inEdit = (e) => !!edit && e.composedPath().includes(edit.at);
   const ours = (e) => e.composedPath().includes(host);
@@ -133,19 +147,30 @@
     keep();
     off = true;
     for (const k of Object.keys(on)) window.removeEventListener(k, on[k], true);
-    host.remove();
+    box.style.display = "none";
+    if (note) tell(); else host.remove();
   };
   done.addEventListener("click", stop);
+  act.addEventListener("click", () => { if (note) acts.push(note.n); forget(); });
   window[KEY] = (a) => {
     if (a.do === "stop") stop();
+    if (a.do === "at") { if (off) { forget(); return null; } start(a); }
     if (a.do === "undo") { const m = made.get(a.n); made.delete(a.n); if (m && m.node.data === m.mine) m.node.data = m.raw; }
+    if (a.do === "say") {
+      clearTimeout(wait);
+      note = { n: a.n, text: String(a.text), act: a.act ? String(a.act) : "" };
+      wait = setTimeout(forget, NOTE_MS);
+      // Also when it is over: the last change is told in the same place.
+      if (!host.isConnected) document.documentElement.append(host);
+      tell();
+    }
     // Asked for after the end too: the last words typed are still to be taken, and to be put back when they could not be kept.
-    const changes = queue.splice(0);
-    return { on: !off, editing: !!edit, changes };
+    const takes = a.do === "take" || a.do === "stop";
+    return { on: !off || !!note, live: !off, editing: !!edit, changes: takes ? queue.splice(0) : [], acts: takes ? acts.splice(0) : [] };
   };
-  tell(false);
+  tell();
   document.documentElement.append(host);
   if (!calm) pill.animate([{ opacity: 0, transform: "translateX(-50%) translateY(8px)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: 180, easing: "ease-out" });
-  if (typeof ask.x === "number") { const t = textAt(ask.x, ask.y); if (t) begin(t, ask.x, ask.y); }
-  return { on: true, editing: !!edit, changes: [] };
+  start(ask);
+  return { on: true, live: true, editing: !!edit, changes: [], acts: [] };
 })

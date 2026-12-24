@@ -58,6 +58,26 @@ describe("typing into the words of a page", () => {
     el("#b").click(); expect(seen).toEqual(["b"]);
   });
 
+  it("says what became of a change, also when it is over, and tells a press on its button once", () => {
+    const attach = Element.prototype.attachShadow; let shadow: ShadowRoot | null = null;
+    Element.prototype.attachShadow = function (o) { shadow = attach.call(this, { ...o, mode: "open" }); return shadow; };
+    ask({ do: "start" }); Element.prototype.attachShadow = attach;
+    const pill = () => (shadow as ShadowRoot | null)?.querySelector("[role=status]");
+    expect(pill()?.textContent).toBe("Press any words to change themDone");
+    press(el("#b")); el("#b").textContent = "Order"; key(el("#b"), "Enter");
+    // Said while another change waits: that one is still there to take.
+    expect(ask({ do: "say", n: 1, text: "Changed in a.jsx", act: "Undo" })?.changes).toEqual([]); expect(ask({ do: "stop" })?.changes).toHaveLength(1);
+    expect(document.querySelector("mini-words")).toBeTruthy(); expect(pill()?.textContent).toBe("Changed in a.jsxUndoDone");
+    pill()?.querySelectorAll("button")[0]?.click();
+    expect(ask({ do: "take" })).toMatchObject({ on: false, acts: [1] }); expect(ask({ do: "take" })).toMatchObject({ acts: [] }); expect(document.querySelector("mini-words")).toBeNull();
+  });
+
+  it("started once more with words under the pointer goes on with those", () => {
+    ask({ do: "start" }); press(el("#b")); el("#b").textContent = "Order"; over = el("#a");
+    expect(ask({ do: "start", x: 5, y: 5 })).toMatchObject({ on: true, editing: true }); expect(document.querySelectorAll("mini-words")).toHaveLength(1);
+    expect(ask({ do: "take" })?.changes).toMatchObject([{ was: "Buy", now: "Order" }]);
+  });
+
   it("emptied words, and words typed as they were, change nothing", () => {
     ask({ do: "start" });
     for (const t of ["", " Buy "]) { press(el("#b")); el("#b").textContent = t; key(el("#b"), "Enter"); expect(el("#b").innerHTML).toBe("Buy"); }

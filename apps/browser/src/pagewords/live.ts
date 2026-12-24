@@ -17,7 +17,7 @@ export const CHANGE = "editor.words.change.v1";
 export const wordsScript = (ask: Record<string, unknown>): string => `${bodyOf(source)}(${asData(ask)})`;
 
 export interface Change { n: number; was: string; now: string; x: number; y: number }
-interface Told { on: boolean; editing: boolean; changes: Change[] }
+interface Told { on: boolean; editing: boolean; changes: Change[]; /** Changes whose button was pressed. */ acts: number[] }
 const words = (v: unknown): string => (typeof v === "string" ? v.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 2000) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 /** What the page answered, checked: a page can patch anything the script uses. */
@@ -28,7 +28,7 @@ function toldBy(v: unknown): Told | null {
     const c = x as Record<string, unknown> | null, was = words(c?.was), now = words(c?.now);
     return was && now && was !== now ? [{ n: num(c?.n), was, now, x: num(c?.x), y: num(c?.y) }] : [];
   });
-  return { on: o.on, editing: o.editing === true, changes };
+  return { on: o.on, editing: o.editing === true, changes, acts: (Array.isArray(o.acts) ? o.acts : []).slice(0, 20).map(num) };
 }
 
 export interface WordsDeps {
@@ -52,7 +52,7 @@ const defaults: WordsDeps = {
 
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
 const nameOf = (path: string): string => path.split("/").at(-1) ?? path;
-/** Why it was not written, as the end of "Nothing was changed." */
+/** Why it was not written, after "Not changed." */
 function why(e: unknown): string {
   const { code, message = "" } = (e ?? {}) as { code?: string; message?: string };
   if (code === "not_found" && /installed app|no action/i.test(message)) return "Turn on the Editor to change your code from the page.";
@@ -73,10 +73,13 @@ export async function changeWords(tabId: string, at?: { x: number; y: number }, 
   if (!told) { d.toast("This page can't be changed here."); return; }
   // One after the other: a second change may be in the same file.
   let line: Promise<void> = Promise.resolve();
+  const page: Page = { ask, acts: new Map() };
   going.add(tabId);
   while (told) {
-    for (const c of told.changes) line = line.then(() => keep(tabId, c, d, ask));
-    if (!told.on) break;
+    for (const c of told.changes) line = line.then(() => keep(tabId, c, d, page));
+    for (const n of told.acts) { page.acts.get(n)?.(); page.acts.delete(n); }
+    // Over, and nothing is being written that the page would still say.
+    if (!told.on && !told.changes.length) { await line; told = await ask({ do: "take" }); if (!told?.on) break; }
     await d.sleep(POLL_MS);
     if (!may()) { await ask({ do: "stop" }); break; }
     told = await ask({ do: "take" });
@@ -87,31 +90,37 @@ export async function changeWords(tabId: string, at?: { x: number; y: number }, 
 /** Tabs in which it is on. */
 const going = new Set<string>();
 
-type Ask = (o: Record<string, unknown>) => Promise<Told | null>;
-async function keep(tabId: string, c: Change, d: WordsDeps, ask: Ask): Promise<void> {
+interface Page { ask(o: Record<string, unknown>): Promise<Told | null>; acts: Map<number, () => void> }
+async function keep(tabId: string, c: Change, d: WordsDeps, page: Page): Promise<void> {
   const where = { x: c.x, y: c.y }, file = (await d.part(tabId, where, d).catch(() => null))?.file;
-  const back = () => ask({ do: "undo", n: c.n });
+  const back = () => page.ask({ do: "undo", n: c.n });
+  /** Where the person looks: on the page. When that went on, as any message of the Browser. */
+  const say = async (text: string, act?: { label: string; run(): void }) => {
+    if (act) page.acts.set(c.n, act.run);
+    if (!(await page.ask({ do: "say", n: c.n, text, ...(act ? { act: act.label } : {}) }))) d.toast(text, act);
+  };
   try {
     const r = (await d.invoke(CHANGE, { was: c.was, now: c.now, ...(file ? { file: file.path, ...(file.line ? { line: file.line } : {}) } : {}) })) as { state?: unknown; path?: unknown; line?: unknown; count?: unknown } | null;
     if (r?.state === "changed" && typeof r.path === "string") {
       const { path, line } = r;
-      d.toast(`Changed in ${nameOf(path)}`, { label: "Undo", run: () => { void undo(c, path, num(line), d, back); } });
+      await say(`Changed in ${nameOf(path)}`, { label: "Undo", run: () => { void undo(c, path, num(line), d, back, say); } });
       return;
     }
     await back();
     const show = { label: "Show the code", run: () => d.showCode(tabId, where) };
-    if (r?.state === "several") d.toast(`Your code has these words in ${num(r.count)} places. Nothing was changed.`, show);
-    else d.toast("Your code doesn't have these words as they are. They may be put together there, or come from data.", show);
+    if (r?.state === "several") await say(`Not changed: your code has these words in ${num(r.count)} places`, show);
+    else await say("Not changed: your code doesn't have these words as they are", show);
   } catch (e) {
     await back();
-    d.toast(`Nothing was changed. ${why(e)}`);
+    await say(`Not changed. ${why(e)}`);
   }
 }
 
-async function undo(c: Change, path: string, line: number, d: WordsDeps, back: () => Promise<unknown>): Promise<void> {
+async function undo(c: Change, path: string, line: number, d: WordsDeps, back: () => Promise<unknown>, say: (text: string) => Promise<void>): Promise<void> {
   try {
     const r = (await d.invoke(CHANGE, { was: c.now, now: c.was, file: path, line, exact: true })) as { state?: unknown } | null;
-    if (r?.state !== "changed") { d.toast(`${nameOf(path)} was changed since. It stays as it is.`); return; }
+    if (r?.state !== "changed") { await say(`${nameOf(path)} was changed since, and stays as it is`); return; }
     await back();
-  } catch (e) { d.toast(why(e)); }
+    await say("Put back as it was");
+  } catch (e) { await say(why(e)); }
 }
