@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.95.0",
-    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
-    "size": 3144686,
+    "version": "1.96.0",
+    "sha256": "5ad818c0af8c3b39eca1cea90daaf40e7c3271caeadf1a06cfa9b1ec907cb763",
+    "size": 3051370,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.95.0",
+      "version": "1.96.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.89.2",
-    "sha256": "4c72f9eb4f8621e40b2e5758375c69444f7c557972b46325558af6212aa22533",
-    "size": 1952452,
+    "version": "1.90.0",
+    "sha256": "312fd396225bf21c6b4bd89aacbb15dadbbde1397cd32e6d1f4a70461ff58e1b",
+    "size": 1789197,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.89.2",
+      "version": "1.90.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26132,8 +26132,8 @@
         {
           "key": "labsLookAgain",
           "type": "boolean",
-          "title": "Labs: What changed on a page",
-          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+          "title": "Show what changed since your last visit",
+          "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
           "default": false
         },
         {
@@ -26414,14 +26414,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.18.0",
-    "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
-    "size": 1376431,
+    "version": "1.19.0",
+    "sha256": "016846d4a4fd5c3d56f8aa91ce5a4cca05163af55897d85b8d14c7f9abdac0ad",
+    "size": 1309919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43363,14 +43363,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.28.0",
-    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
-    "size": 1555589,
+    "version": "1.29.0",
+    "sha256": "be7be50d443f806497a0ba0ee182de7fd1868901ccf66cb7cff819e9da86af72",
+    "size": 1452226,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65792,14 +65792,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.71.1",
-    "sha256": "6d1039e3d2381801c0d9de1e11b2d75fd13c418cb5591b2337b2edbe6a2a8106",
-    "size": 1211693,
+    "version": "1.72.0",
+    "sha256": "889340d6bf9c8f4c632a61dd5ff8324e113c8740834c5d10a6023bc0c5ce9797",
+    "size": 1095439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.71.1",
+      "version": "1.72.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83992,14 +83992,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.34.2",
-    "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
-    "size": 674259,
+    "version": "1.35.0",
+    "sha256": "d9666b2c4cc3a716ffa469deda73395afe041f99d2ba64eec003a728cb54013e",
+    "size": 662069,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.34.2",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84347,6 +84347,10 @@
               "inputs": {
                 "type": "object",
                 "description": "Input values by name"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -86331,6 +86335,10 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -101692,14 +101700,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.14.0",
-    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
-    "size": 596185,
+    "version": "0.15.0",
+    "sha256": "7a5ada07b6d176302515f7307620ca5fa7f7385a673c487240e8884b03bfc849",
+    "size": 567499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102288,6 +102296,10 @@
                 "type": "string",
                 "description": "Where the table is, or nothing when it could not be made"
               },
+              "why": {
+                "type": "string",
+                "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet"
+              },
               "words": {
                 "type": "string"
               }
@@ -102319,6 +102331,10 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "why": {
+                "type": "string",
+                "description": "noFolder: the workspace has no folder, so there are none"
               }
             },
             "required": [
@@ -102592,14 +102608,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.49.0",
-    "sha256": "25824d210342736a1f6fcb71b1856cac84e42880b6c7780d832d52f9ea143a89",
-    "size": 928498,
+    "version": "1.50.0",
+    "sha256": "abc9ee17a957b364abf81c37574169163cc0d2f5140b641bd8bfd9c131fcc486",
+    "size": 796563,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -104993,7 +105009,7 @@
           "key": "labsWhoHasRoom",
           "type": "boolean",
           "title": "Labs: Who has room",
-          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in 7 days, overdue and blocked. Beside each name stand the next two weeks: days away, hours busy and tasks due, as people share them in Schedule, and never what an event is about. Press a number or a day to see more. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

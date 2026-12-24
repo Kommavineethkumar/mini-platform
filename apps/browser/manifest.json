@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.89.2",
+  "version": "1.90.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
