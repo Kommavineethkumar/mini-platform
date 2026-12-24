@@ -2,7 +2,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
-import { logAnswer, logPlan, type LogAsk } from "./commits";
+import { logAnswer, logPlan, type LogAsk, noProject } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
@@ -25,7 +25,7 @@ import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, t
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** What it is about, to open again. */ about?: ReminderAbout };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** What it is about, to open again. */ about?: ReminderAbout; /** Takes away one that was just made. */ undo?: { action: string; input: { id: string }; title: string } };
 
 type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
@@ -218,7 +218,7 @@ export default defineWorker<Actions>({
   },
   async "platform.git.log.v1"(input, ctx) {
     const plan = logPlan(input, Date.now());
-    return logAnswer(await ctx.cap<Json>("host.git", "log", { limit: plan.ask }), plan);
+    return logAnswer(await ctx.cap<Json>("host.git", "log", { limit: plan.ask }).catch((e: unknown) => { throw noProject(e); }), plan);
   },
   async "platform.git.commit.v1"(input, ctx) {
     const message = text(input.message, "A commit message", 5000);
@@ -298,12 +298,14 @@ export default defineWorker<Actions>({
     if (input.about != null && !about) throw coded("invalid_input", "about is what the reminder opens: the app, and its params or a web address.");
     const id = reminderId(input.id, Date.now());
     await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(about ? { about } : {}), ...(at === null ? repeats(when) : { at, ...(again ? { again } : {}) }) } });
+    // One that took the place of another can't be taken back: what it was before is not kept.
+    const back = input.id ? {} : { undo: { action: "platform.reminder.remove.v1", input: { id }, title: `Remove the reminder “${words.length > 40 ? `${words.slice(0, 39).trimEnd()}…` : words}”` } };
     if (at !== null) {
       await waitFor(ctx, id, words, at);
-      return forMoment(id, words, at, again, about);
+      return { ...forMoment(id, words, at, again, about), ...back };
     }
     const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
-    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when), ...(about ? { about } : {}) };
+    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when), ...(about ? { about } : {}), ...back };
   },
   async "platform.reminder.list.v1"(_input, ctx) {
     return { reminders: await remindersOf(ctx) };
