@@ -9,11 +9,11 @@ import type { Asker } from "./asker";
 import { groupOf, placeOfGroup, questionOf } from "./asking";
 import { copyTable } from "./clipboard";
 import type { Desk, OpenFile, SheetView } from "./desk";
-import { answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
+import { answerNote, answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
 import { gathered, modelLine } from "./words";
 
 const NO_STARTERS: Question[] = [];
-type Say = { toast(text: string): void; error(text: string): void };
+type Say = { toast(text: string): void; error(text: string): void; /** Hands an answer to Notes; Mini asks the person which app, and says how it went. */ note(note: { title: string; text: string }): void };
 
 export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, onAway, onRow, say }: {
   desk: Desk; asker: Asker; file: OpenFile; view: SheetView; canSave: boolean; fieldRef: Ref<HTMLInputElement>; answerRef: Ref<HTMLElement>; onAway: () => void; onRow: (row: number, column?: number) => void; say: Say;
@@ -42,9 +42,9 @@ export function caveat(v: SheetView): string | undefined {
   if (!base.whole) out.push(`${base.notes.find((n) => /^Only the first/.test(n)) ?? "Not all of the file is open."} The figures cover only what is open.`);
   // "The 5 highest" are judged by a column too: a line of totals would be the first of them.
   const column = m.of === "rows" ? a.question.pick?.column : m.column;
-  if (column !== undefined && a.rows.includes(base.rows - 1)) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
+  if (column !== undefined && a.rows.includes(v.lastRow())) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
   // Only when the figure is made of such cells: a note about another column would cast doubt where there is none.
-  if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => r < base.rows && base.formula(r, column) !== null)) out.push(...note); }
+  if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => v.shown.formula(r, column) !== null)) out.push(...note); }
   return out.join(" ") || undefined;
 }
 
@@ -53,12 +53,14 @@ function AnswerTools({ desk, file, view: v, canSave, onAway, say }: { desk: Desk
   const [at, setAt] = useState<{ x: number; y: number }>();
   const a = v.answer, pick = (go: () => void) => () => { setAt(undefined); go(); };
   const copy = async () => { if (a) { if (await copyTable(forms(answerTable(v.shown, a), true))) say.toast("Copied. Paste it into a spreadsheet, a letter or a chat."); else say.error("This device did not let Mini copy. Save the answer as a file instead."); } };
+  const toNote = () => { const sheets = file.table?.sheets ?? []; if (a) say.note(answerNote(v.shown, a, { file: file.name, sheet: sheets.length > 1 ? sheets[file.sheet]?.name : undefined, when: new Date(), caveat: caveat(v) })); };
   return (
     <span class="answer-tools">
       {!!a?.rows.length && <IconButton icon="more" label="More for this answer" haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />}
       <IconButton icon="x" label="Close the answer" onClick={onAway} />
       {at && <Popover x={at.x} y={at.y} width={MENU_W} label="More for this answer" onClose={() => setAt(undefined)}>
         <MenuItem icon="copy" onClick={pick(() => void copy())}>Copy as a table</MenuItem>
+        <MenuItem icon="note" onClick={pick(toNote)}>Put in a note</MenuItem>
         {canSave && <MenuItem icon="download" onClick={pick(() => void desk.saveAnswer(file, v))}>Save as a CSV file</MenuItem>}
       </Popover>}
     </span>

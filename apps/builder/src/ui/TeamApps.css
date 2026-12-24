@@ -45,6 +45,17 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 /* What the team asks for, on Start. */
 .bd-team-asks > p { margin: 0; }
 
+/* What all the apps made there have in common, and the window to change it. */
+.bd-team-rules > p { margin: 0; overflow-wrap: anywhere; }
+.bd-rules { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bd-rules > li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
+.bd-rules p { margin: 0; }
+.bd-rules-add { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-3); }
+.bd-rules-add > :first-child { flex: 1; min-width: 0; }
+.bd-rules-gone { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); overflow-wrap: anywhere; }
+.bd-rules-ideas { margin: var(--sp-2) 0 0; }
+.bd-rules-app { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-4); }
+
 /* The comments, here and in the maker's dialog. */
 .bd-says { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .bd-say { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
@@ -60,7 +71,7 @@ button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
-.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); }
+.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); scroll-margin-block: var(--sp-4); }
 .bd-say-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 .bd-team-dialog { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-team-dialog > p { margin: 0; }
@@ -74,3 +85,7 @@ button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline
   .bd-team-frame { flex: none; height: 60vh; }
   .bd-team-list { overflow: visible; }
 }
+/* A teammate has an app like the one being described. The words take the room; on a narrow screen the buttons go under them. */
+.bd-team-same { display: none; }
+.bd-team-same[data-on] { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.bd-team-same-text { flex: 1 1 14em; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }

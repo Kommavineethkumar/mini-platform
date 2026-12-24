@@ -172,8 +172,9 @@ describe("a one-time routine", () => {
     expect(w.items?.[0]).toMatchObject({ tint: "danger", subtitle: expect.stringContaining("Failed.") });
     expect(w.actions?.[0]).toMatchObject({ id: "recipes.routine.run.v1", label: "Run again" });
   });
-  it("a Run now before its day leaves it on", async () => {
+  it("a Run now before its day leaves it on, and its one run cannot be skipped", async () => {
     const r = await onceRoutine();
+    await expect(worker["recipes.routine.skip.v1"]({ id: r.id }, r.ctx)).rejects.toThrow("runs one time only");
     vi.setSystemTime(NOW - 3_600_000);
     await r.fire({ manual: true });
     expect(r.kept()).toMatchObject({ enabled: true });

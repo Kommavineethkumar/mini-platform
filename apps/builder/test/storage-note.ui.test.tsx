@@ -52,7 +52,7 @@ describe("when a change can't be saved", () => {
     const d = await keptApp(store);
     await open(store, d);
     expect(banners()).toHaveLength(1);
-    expect(banners()[0]).toContain("Builder needs a model");
+    expect(banners()[0]).toContain("Connect a model to change this app in words.");
     broken.write = true;
     await act(async () => { await store.save({ ...d, name: "Tally two" }); });
     expect(banners()).toHaveLength(1);
@@ -62,7 +62,7 @@ describe("when a change can't be saved", () => {
     expect(banners()[0]).toContain("Your latest changes still aren't saved.");
     broken.write = false;
     await press("Try again");
-    expect(banners()[0]).toContain("Builder needs a model");
+    expect(banners()[0]).toContain("Connect a model to change this app in words.");
     expect((await new Store(kv).projects()).map((p) => p.name)).toEqual(["Tally two"]);
   });
 });
@@ -79,7 +79,8 @@ describe("when the apps can't be read", () => {
     expect(root.textContent).not.toContain("Apps you make are kept here");
     broken.read = false;
     await press("Try again");
-    expect(banners()[0]).toContain("Builder needs a model");
+    expect(banners()).toEqual([]);
+    expect(root.textContent).toContain("Builder needs a model to write it.");
     expect(root.querySelector(".bd-app-name")?.textContent).toBe("Tally");
   });
 

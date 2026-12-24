@@ -2,10 +2,10 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
-import { sentKey } from "./board/send";
+import { sentKey, wayKey } from "./board/send";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
@@ -14,6 +14,7 @@ import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
+import { rewordIn, undoReword } from "./todos/move";
 import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
@@ -452,9 +453,11 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board and where it came from. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
-  try { await ctx.cap("storage.kv", "delete", { key: sentKey(id) }); } catch (e) { ctx.log("board record not removed", String((e as Error)?.message ?? e)); }
+  for (const key of [sentKey(id), wayKey(id)]) {
+    try { await ctx.cap("storage.kv", "delete", { key }); } catch (e) { ctx.log("board record or way back not removed", String((e as Error)?.message ?? e)); }
+  }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
 }
 
@@ -597,15 +600,21 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   // endregion
 
   async "notes.list.v1"(input, ctx) {
-    const limit = clampLimit(input?.limit, LISTED, 500);
+    const limit = clampLimit(input?.limit, LISTED, LISTED_MOST);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
     // The index orders by recency only, so a title sort ranks the library itself. It can narrow to a kind, so that
     // `limit` counts the notes of that kind and not the newest notes of any kind; where it cannot (an older host),
     // `indexedLive` says so and the library is ranked here, to the same answer.
-    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
-    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
+    // The index answers at most 500 rows; a longer list is ranked here too.
+    const order = pinnedOnly ? "pinnedOnly" : "pinnedFirst";
+    const indexed = by === "recent" && limit <= 500 ? await indexedLive(ctx, order, limit, true, kind) : undefined;
+    const notes = indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind));
+    if (input?.total !== true) return { notes: notes.map(view) };
+    // How many there are in all, so that a list can say it is not all of them.
+    const total = indexed?.total ?? (notes.length < limit ? notes.length : (await indexedLive(ctx, order, 1, false, kind))?.total ?? (kind ? undefined : (await newestLive(ctx, 1, pinnedOnly)).total));
+    return { notes: notes.map(view), ...(total === undefined ? {} : { total }) };
   },
 
   async "notes.search.v1"(input, ctx) {
@@ -782,6 +791,17 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     return { note, undo: undoTick(input, text) };
+  },
+
+  /** Change the words of one open to-do, found by what it said: how the widget moves its date to another day, and moves it back. */
+  async "notes.todo.reword.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error("That note is no longer here.");
+    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    const text = rewordIn(cur.text, input);
+    const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+    return { note, undo: undoReword(input, text) };
   },
 
   /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */

@@ -7,12 +7,13 @@ import type { EditorView } from "@codemirror/view";
 import { formatShortcut } from "@mini/kit";
 import { type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab, mini } from "@mini/sdk";
 import { basename } from "../paths";
+import { nameShared } from "../sharedItem";
 import { textHash } from "../undo";
 import { type Anchor, capture, locateAll, type Place, stillSays } from "./anchor";
 import { type Placed, placedNow, showComments, showLines } from "./commentsField";
 import * as m from "./model";
 import { mayHaveComments, mayHoldSecret, pathKey } from "./policy";
-import { fileHere, NO_FILE, notHere, openPlainly, sharedApi, sharedFileOf } from "./sharedFile";
+import { fileHere, NO_FILE, notHere, openPlainly, sharedFileOf } from "./sharedFile";
 import * as sg from "./suggest";
 import { NEXT_NEW_KEY } from "./useComments";
 import "./comments.css";
@@ -130,7 +131,7 @@ export class Desk {
     this.gen++;
     this.stopScope();
     this.stopUndo();
-    sharedApi()?.show(null);
+    nameShared("comments", null);
     this.leave();
     for (const t of Object.values(this.timers)) clearTimeout(t);
     const v = this.host.view();
@@ -315,7 +316,7 @@ export class Desk {
   }
 
   /** Tell Mini which shared item is open: the file in front while it has comments, else none. It is sent only when it changed. */
-  private nameFile(): void { const path = this.front(); sharedApi()?.show(sharedFileOf(path, this.threadsIn(path).length)); }
+  private nameFile(): void { const path = this.front(); nameShared("comments", sharedFileOf(path, this.threadsIn(path).length)); }
 
   goTo(reader: m.Reader): void {
     const v = this.host.view(), path = this.front();

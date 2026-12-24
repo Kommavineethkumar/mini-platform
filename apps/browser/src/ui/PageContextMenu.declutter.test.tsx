@@ -113,6 +113,26 @@ it("offers selection rows only with a selection: Copy and Ask at rest, the rest 
   for (const l of ["Save selection to Notes", "Open selection in Editor", "Read selection aloud"]) expect(labels()).toContain(l);
 });
 
+it("offers Send to… for the selected words: at rest where there is room, else under More…, and never in a private tab", () => {
+  const send = () => labels().find((l) => l.startsWith("Send to…"));
+  show();
+  expect(send()).toBeUndefined();
+  show({ selectionText: "tides" });
+  expect(send()).toBe("Send to…, The words you selected");
+  expect(labels().length).toBeLessThanOrEqual(10);
+  more();
+  expect(labels().filter((l) => l.startsWith("Send to…"))).toHaveLength(1);
+  render(null, root);
+  show({ selectionText: "tides", linkUrl: "https://link.example/" });
+  expect(send()).toBeUndefined();
+  more();
+  expect(send()).toBeDefined();
+  render(null, root);
+  tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
+  show({ selectionText: "tides" }); more();
+  expect(send()).toBeUndefined();
+});
+
 it("offers Translate page under More… only where the Browser says it may (Labs)", async () => {
   show();
   more();
@@ -191,4 +211,11 @@ it("marks a page that agents can only read from under More…, and not in a priv
   tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
   show(); more();
   expect(row()).toBeUndefined();
+});
+
+it("every row has an icon, so the words line up and a row is found at a glance", () => {
+  show({ linkUrl: "https://harbourline.example/a", selectionText: "winter train", srcUrl: "https://harbourline.example/a.png", mediaType: "image" }, { onTranslate: vi.fn() });
+  more();
+  expect(rows().length).toBeGreaterThan(12);
+  expect(rows().filter((r) => !r.querySelector("svg")).map((r) => r.textContent)).toEqual([]);
 });

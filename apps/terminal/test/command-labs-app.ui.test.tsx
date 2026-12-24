@@ -421,7 +421,8 @@ it("takes the address away when its command ends", async () => {
   f.slot = "dock";
   await boot({ labsLocalSite: true });
   await feed(`${start("npm run dev")}  Local: http://localhost:5173/\r\n`); await pause(200);
-  expect(by("button", "Open localhost:5173")?.textContent).toBe("localhost:5173");
+  expect(by("button", "Open localhost:5173")?.textContent).toBe("Open"); // beside the pill, which says where in a narrow bar (servers.tsx)
+  expect(root.querySelector(".cmdpill")?.textContent).toBe("localhost:5173");
   await feed(`${osc("133;D;130")}${prompt()}`);
   expect(by("button", "Open localhost:5173")).toBeUndefined();
 });

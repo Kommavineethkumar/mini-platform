@@ -8,6 +8,7 @@ import { secretName } from "../core/secrets";
 import type { Blank, PageRef, Req } from "../core/types";
 import type { Tests } from "../model";
 import { Mark, More, Waiting } from "./parts";
+import { RowBar } from "./Rows";
 
 export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req; page: PageRef; outcome?: Outcome; narrow: boolean }) {
   const sending = m.state.sending[req.id], live = m.state.pages?.find((p) => p.id === page.check), gone = !!m.state.pages?.length && !live;
@@ -23,6 +24,7 @@ export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req
           <MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Take out of this collection</MenuItem>
         </>}</More>
       </header>
+      <RowBar m={m} />
       <section class="ts-ask" aria-label="Page check">
         <form class="ts-line" onSubmit={(e) => { e.preventDefault(); if (!sending) void m.send(req.id); }}>
           <span class="ts-page-what"><Icon name="globe" size={16} /><span class="ell" title={sayPage(page)}>{sayPage(page)}</span>{!narrow && <span class="muted">Recorded in the Browser</span>}</span>

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.12.0",
+  "version": "0.15.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
@@ -49,7 +49,7 @@
     { "id": "portal.api", "reason": "Manage your organisations" },
     { "id": "notify", "reason": "Show pending approvals in the island" },
     { "id": "shell.views", "reason": "Open project boards and apps in their workspace" },
-    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule from a message when you ask" },
+    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask" },
     { "id": "collab.messages", "reason": "Read and send your channels, direct messages and mail in Messages" },
     { "id": "storage.kv", "reason": "Keep the messages you send offline until the portal can be reached, and the conversations you put aside in Messages" }
   ],
@@ -64,7 +64,7 @@
     {
       "key": "labsFloor",
       "type": "boolean",
-      "title": "Labs: The org at a glance",
+      "title": "Labs: Your organisation as a floor plan",
       "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
       "default": false
     },

@@ -29,7 +29,7 @@ const INLINE = new RegExp([
   String.raw`(?<ticks>\x60+)(?<code>.+?)\k<ticks>(?!\x60)`,
   String.raw`!\[(?<picture>[^\]\n]*)\]${ADDRESS}`,
   String.raw`!?\[\[(?<page>[^\]|\n]+)(?:\|(?<shown>[^\]\n]+))?\]\]`,
-  String.raw`\[(?<link>[^\]\n]+)\]${ADDRESS}`,
+  String.raw`\[(?<link>[^\]\n]+)\](?<to>${ADDRESS})`,
   String.raw`<(?<bare>https?://[^>\s]+)>`,
   String.raw`\*\*(?<bold>[^\n]+?)\*\*(?!\*)`,
   String.raw`(?<![\w_])__(?<boldU>[^\n]+?)__(?!\.?\w)`,
@@ -47,18 +47,25 @@ function push(out: Span[], t: string, look: Look): void {
   else out.push({ t, ...look });
 }
 
-function inline(text: string, look: Look, out: Span[], deep: number): Span[] {
+/** Given for words that somebody else's app wrote: a link then says where it goes as well, in the words this answers. */
+type SayAddress = ((address: string) => string) | undefined;
+
+function inline(text: string, look: Look, out: Span[], deep: number, addresses: SayAddress): Span[] {
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
     const g = m.groups ?? {};
     push(out, text.slice(at, m.index), look);
     at = m.index + m[0].length;
-    const inside = (t: string, more: Look = {}) => { if (deep > 4) push(out, t, { ...look, ...more }); else inline(t, { ...look, ...more }, out, deep + 1); };
+    const inside = (t: string, more: Look = {}) => { if (deep > 4) push(out, t, { ...look, ...more }); else inline(t, { ...look, ...more }, out, deep + 1, addresses); };
     if (g.plain !== undefined) push(out, g.plain, look);
     else if (g.code !== undefined) push(out, g.code.trim() || g.code, { ...look, code: true });
     else if (g.picture !== undefined) push(out, g.picture.trim() ? `Picture: ${g.picture.trim()}` : "Picture", look);
     else if (g.page !== undefined) push(out, (g.shown ?? g.page).trim(), look);
-    else if (g.link !== undefined) inside(g.link);
+    else if (g.link !== undefined) {
+      inside(g.link);
+      const to = addresses ? (g.to ?? "").slice(1, -1).trim().split(/\s/)[0] : "";
+      if (to && to !== g.link.trim()) push(out, ` (${addresses?.(to)})`, look);
+    }
     else if (g.bare !== undefined) push(out, g.bare, look);
     else if (g.bold !== undefined || g.boldU !== undefined) inside(g.bold ?? g.boldU ?? "", { bold: true });
     else if (g.struck !== undefined) inside(g.struck, { struck: true });
@@ -69,7 +76,7 @@ function inline(text: string, look: Look, out: Span[], deep: number): Span[] {
 }
 
 /** One line's words, with their looks and without the marks that made them. */
-export const spansOf = (text: string): Span[] => inline(text.slice(0, LINE_MAX), {}, [], 0);
+export const spansOf = (text: string, addresses?: SayAddress): Span[] => inline(text.slice(0, LINE_MAX), {}, [], 0, addresses);
 /** One line's words alone. */
 export const wordsOf = (text: string): string => spansOf(text).map((s) => s.t).join("");
 
@@ -82,8 +89,8 @@ const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
 const TASK = /^\[([ xX])\](?:[ \t]+(.*))?$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
-const cells = (line: string): Span[][] =>
-  line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => spansOf(c.trim()));
+const cells = (line: string, addresses: SayAddress): Span[][] =>
+  line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => spansOf(c.trim(), addresses));
 
 /** The settings some tools keep between two `---` lines at the top of a note. They are not its words. */
 function withoutSettings(lines: string[]): string[] {
@@ -93,8 +100,8 @@ function withoutSettings(lines: string[]): string[] {
   return lines.slice(end + 1);
 }
 
-/** `text`, written in Markdown, as blocks a person can read. */
-export function readable(text: string): PeekBlock[] {
+/** `text`, written in Markdown, as blocks a person can read. `addresses`: each link says where it goes, after its words. */
+export function readable(text: string, addresses?: SayAddress): PeekBlock[] {
   // A pasted picture is kept in the note itself as one very long address: out before anything is cut to length.
   const lines = withoutSettings(text.replace(/\(data:[^)\s]*\)/g, "(data:)").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/, LINES_MAX));
   const out: PeekBlock[] = [];
@@ -114,12 +121,12 @@ export function readable(text: string): PeekBlock[] {
     if (!line.trim()) { apart = true; continue; }
     const last = apart ? undefined : out[out.length - 1];
     const h = HEADING.exec(line);
-    if (h) { add({ is: "head", level: Math.min(3, h[1]?.length ?? 1) as 1 | 2 | 3, spans: spansOf(h[2] ?? "") }); apart = true; continue; }
+    if (h) { add({ is: "head", level: Math.min(3, h[1]?.length ?? 1) as 1 | 2 | 3, spans: spansOf(h[2] ?? "", addresses) }); apart = true; continue; }
     if (UNDERLINE.test(line) && last?.is === "text") { out[out.length - 1] = { is: "head", level: 1, spans: last.spans }; apart = true; continue; }
     if (RULE.test(line)) { add({ is: "rule" }); apart = true; continue; }
     const quote = QUOTE.exec(line);
     if (quote) {
-      const words = spansOf((quote[1] ?? "").replace(/^(?:>[ \t]?)+/, "").replace(/^\[!\w+\][-+]?[ \t]*/, "").replace(/^#{1,6}[ \t]+/, ""));
+      const words = spansOf((quote[1] ?? "").replace(/^(?:>[ \t]?)+/, "").replace(/^\[!\w+\][-+]?[ \t]*/, "").replace(/^#{1,6}[ \t]+/, ""), addresses);
       if (last?.is === "quote") last.spans.push({ t: "\n" }, ...words); else add({ is: "quote", spans: words });
       continue;
     }
@@ -128,18 +135,18 @@ export function readable(text: string): PeekBlock[] {
       const task = TASK.exec(item[3] ?? "");
       const depth = Math.min(4, Math.floor((item[1] ?? "").replace(/\t/g, "  ").length / 2));
       const mark = /\d/.test(item[2] ?? "") ? (item[2] ?? "").replace(")", ".") : "•";
-      add({ is: "item", depth, mark, ...(task ? { done: task[1] !== " " } : {}), spans: spansOf(task ? task[2] ?? "" : item[3] ?? "") });
+      add({ is: "item", depth, mark, ...(task ? { done: task[1] !== " " } : {}), spans: spansOf(task ? task[2] ?? "" : item[3] ?? "", addresses) });
       continue;
     }
     if (line.includes("|") && TABLE_RULE.test(lines[i + 1] ?? "") && (lines[i + 1] ?? "").includes("-")) {
-      const rows = [cells(line)];
-      for (i += 2; i < lines.length && (lines[i] ?? "").includes("|"); i++) rows.push(cells(lines[i] ?? ""));
+      const rows = [cells(line, addresses)];
+      for (i += 2; i < lines.length && (lines[i] ?? "").includes("|"); i++) rows.push(cells(lines[i] ?? "", addresses));
       i--;
       add({ is: "table", rows });
       apart = true;
       continue;
     }
-    const words = spansOf(line.trim());
+    const words = spansOf(line.trim(), addresses);
     if (last && (last.is === "text" || last.is === "quote" || last.is === "item")) last.spans.push({ t: "\n" }, ...words);
     else add({ is: "text", spans: words });
   }

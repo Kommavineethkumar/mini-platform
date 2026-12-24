@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { defaultCatchUp, deviceTzOffset, deviceZone, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
 import { type CalendarKind, isCalendarKind } from "../calendar";
 import { CalendarFields, MoreChoices, useCalendarFields } from "./CalendarFields";
+import { focusFell } from "./focus";
 import { DayPicker, EventTrigger } from "./parts";
 
 export type ScheduleKind = "interval" | "daily" | "weekdays" | "days" | "cron" | CalendarKind;
@@ -66,6 +67,13 @@ export function useScheduleFields(
 }
 
 export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> }) {
+  // "Use a custom schedule" goes away with the press: the keyboard goes on in the field it opened.
+  const custom = useRef<HTMLDivElement>(null);
+  const was = useRef(s.kind);
+  useLayoutEffect(() => {
+    if (was.current !== "cron" && s.kind === "cron" && focusFell()) custom.current?.querySelector("input")?.focus();
+    was.current = s.kind;
+  }, [s.kind]);
   return (
     <>
       <div>
@@ -104,7 +112,7 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
           />
         </div>
       ) : s.kind === "cron" ? (
-        <div>
+        <div ref={custom}>
           <Field label="Custom schedule" value={s.cron} onInput={s.setCron} mono />
           <div class="rc-sub">Cron format: minute hour day month weekday</div>
         </div>
