@@ -6,7 +6,7 @@
 // Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, } from "@mini/kit";
 import { labHyper } from "../../state/labs";
 import { launcherApps } from "../../state/launcher";
 import {
@@ -369,7 +369,7 @@ export function Shortcuts(props: PageProps) {
               <Segmented<Os> label="Notes for" value={notesOs} onChange={setNotesOs} items={(["mac", "windows", "linux"] as Os[]).map((v) => ({ value: v, label: OS_NAME[v] }))} />
               <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
                 {HYPER_NOTES[notesOs].map((n) => <p key={n}>{n}</p>)}
-                <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it belongs to Copy as call" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>
+                <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it shows the command behind an action" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>
               </div>
             </div>
             <Setting id="hyper-hold" title="Show the shortcut map" sub="Every Hyper shortcut lights up on the part of this window it acts on, while you hold this or the Hyper key."

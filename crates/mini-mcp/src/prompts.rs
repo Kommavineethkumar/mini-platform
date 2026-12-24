@@ -48,6 +48,14 @@ const PROMPTS: &[Prompt] = &[
         text: "Tell me what teammates handed to me in Mini. Call {0} with {\"show\": \"with_me\"}, then {1} for each item that has a discussion. For each: its name, who handed it over and when, and what they ask, in a line or two. Oldest first. Do not reply or resolve anything for me; offer it instead.",
     },
     Prompt {
+        name: "find_decision",
+        title: "Where did we decide this?",
+        description: "Finds what your team decided or said about something in Mini, with who, when and where.",
+        args: &[Arg { name: "about", title: "About what", description: "For example: the launch date.", required: true }],
+        actions: &["platform.team.search.v1", "platform.team.discussion.read.v1"],
+        text: "Find what my team decided or said in Mini about this.\nAbout: {about}\nCall {0} with one to three words a teammate would have written, and again with other words when little comes back. Read around a message with {1} when it does not say enough by itself. Start with what was decided, in one line, with who said it, when, and the item's link. Say whether it was marked as decided or only said, and whether anything newer goes against it. If nothing was decided, say so and give what was said last. Pass on what `gaps` says was not searched.",
+    },
+    Prompt {
         name: "with_teammate",
         title: "What is with a teammate?",
         description: "What one teammate has on their plate in Mini, and what they did lately.",

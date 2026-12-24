@@ -400,7 +400,7 @@ export function crewHooks(member: CrewMember, allowed: readonly string[], onHeld
  * run a command, mail, hand work on or make a worktree is there at all. Without `askBudget` the loop stops at the budget
  * instead of waiting for an answer at night.
  */
-export function crewPlatform(base: AgentPlatform, allowed: readonly string[], onWithheld?: () => void, who = "this night crew member"): AgentPlatform {
+export function crewPlatform(base: AgentPlatform, allowed: readonly string[], onWithheld?: () => void, who = "this overnight helper"): AgentPlatform {
   const ok = new Set(allowed);
   const own: Partial<Record<keyof AgentPlatform, unknown>> = {
     listTools: async () => (await base.listTools()).filter((a) => ok.has(a.id)),
@@ -464,7 +464,7 @@ export function crewRunOptions(member: CrewMember, base: CrewBase, allowed: read
 /** The message a colleague's run starts with: who it is, the rules of the night, then the person's task as data. */
 export function crewPrompt(member: CrewMember, card: Pick<CrewCard, "title">): string {
   return [
-    `Night crew · ${member.name}: ${card.title}`,
+    `Overnight · ${member.name}: ${card.title}`,
     "",
     `You are ${member.name}, the night crew's ${member.role.toLowerCase()}. ${member.instructions}`,
     "You work while the person is away. You may only read; you cannot change, send, post, pay for or delete anything, and you cannot ask the person now.",

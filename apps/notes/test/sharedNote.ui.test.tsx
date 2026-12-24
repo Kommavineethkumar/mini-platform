@@ -7,12 +7,13 @@ import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, shown: null as { key: string; title: string } | null, did: [] as string[] }));
 vi.mock("../src/api", () => ({ api: { list: async () => [], trash: async () => [], search: async () => [], revisions: async () => [] }, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     context: { workspace: "ws_1", account: "acc_1", org: "org_1" }, get collab() { return mocks.collab; },
+    shared: { show: (i: { key: string; title: string } | null) => { mocks.shown = i; }, did: (w: string) => { mocks.did.push(`${mocks.shown?.key}: ${w}`); }, onOpen: () => () => {} },
     request: async () => ({}), kv: { get: async () => undefined, list: async () => [], set: async () => {}, delete: async () => {} },
     settings: {}, view: { params: {}, slot: "pane" }, on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
@@ -27,7 +28,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const host = document.createElement("div");
 document.body.append(host);
 const rooms: { close(): void }[] = [];
-afterEach(() => { render(null, host); rooms.splice(0).forEach((r) => { r.close(); }); vi.clearAllMocks(); });
+afterEach(() => { render(null, host); rooms.splice(0).forEach((r) => { r.close(); }); vi.clearAllMocks(); mocks.did.length = 0; });
 
 const PLAN = "Plan\n\nFood\n- bread\n\nPlaces\n- park";
 const tick = (ms = 10) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -83,6 +84,18 @@ describe("a team note two people write in", () => {
     await saved(net, `${both} or later`);
     expect(banner()).toBeNull();
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
+  });
+
+  it("tells the team that I edited it once it is saved, and not of what a teammate did", async () => {
+    const { net } = await open();
+    net.teammate("n_a", (t) => t.replace("- bread", "- bread\n- cheese"));
+    await tick();
+    expect(mocks.shown).toEqual({ key: "n_a", title: "Plan" });
+    expect(mocks.did).toEqual([]);
+    await typeAfter("- park", ", noon");
+    expect(mocks.did).toEqual([]);
+    await saved(net, "Plan\n\nFood\n- bread\n- cheese\n\nPlaces\n- park, noon");
+    expect(mocks.did).toEqual(["n_a: edited the text"]);
   });
 
   it("keeps a selection, and a caret when nothing of mine waits", async () => {

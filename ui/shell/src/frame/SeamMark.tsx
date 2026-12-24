@@ -330,7 +330,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
     const grip = dock ? ref.current?.parentElement?.querySelector<HTMLElement>(".grip.h") : ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[(seam as DividerSeam).index];
     grip?.focus();
     clearSeams();
-    announce("Seams cleared for this window.");
+    announce("The list of what moved is cleared for this window.");
   };
 
   return (
@@ -341,7 +341,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
       <span key={seam.count} class={`seam-line${fresh ? " fresh" : ""}`} aria-hidden="true" />
       {/* The bead: one dot across the seam the way the newest crossing went; keyed on the count so each crossing plays once. */}
       {bead && <span key={`bead:${seam.count}`} class="seam-bead" data-dir={bead} aria-hidden="true" />}
-      <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Seam between ${words.between}: ${seam.count} crossed this session${changed ? `, ${changed} changed where ${changed === 1 ? "it" : "they"} came from` : ""}`}
+      <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Between ${words.between}: ${seam.count} moved this session${changed ? `, ${changed} changed where ${changed === 1 ? "it" : "they"} came from` : ""}`}
         aria-describedby={`${id}-line`} aria-expanded={open} aria-controls={id}
         data-open={open ? "" : undefined}
         onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()}
@@ -350,7 +350,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
         <Icon name="move" size={11} /><span class="n">{seam.count}</span>
       </button>
       {/* biome-ignore lint/a11y/useSemanticElements: a small panel of buttons beside the count, not a form; the approval card is a role="group" div the same way */}
-      <div id={id} role="group" aria-label={`Seam ledger, ${words.between}`} class="seam-ledger" hidden={!open}
+      <div id={id} role="group" aria-label={`What moved between ${words.between}`} class="seam-ledger" hidden={!open}
         onMouseEnter={enter} onMouseLeave={leave} onPointerDown={(e) => e.stopPropagation()}>
         <div id={`${id}-line`} class="lg-line">{words.line}</div>
         {kinds && <div class="lg-sub">{kinds}</div>}
@@ -409,7 +409,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
         )}
         <div class="lg-foot">
           <span class="lg-total">{sessionLine(total)}</span>
-          <button type="button" class="lg-clear" onClick={clear}>Clear seams</button>
+          <button type="button" class="lg-clear" onClick={clear}>Clear this list</button>
         </div>
         <div class="lg-note">Kinds only, never what crossed.</div>
       </div>

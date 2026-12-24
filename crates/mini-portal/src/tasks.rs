@@ -12,6 +12,8 @@
 
 #[path = "task_discussion.rs"]
 pub mod discussion;
+#[path = "task_given.rs"]
+pub mod given;
 #[path = "task_work.rs"]
 pub mod work;
 #[path = "task_run_control.rs"]
