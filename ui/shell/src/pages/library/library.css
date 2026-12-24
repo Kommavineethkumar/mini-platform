@@ -17,7 +17,7 @@
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Get, so the minimum leaves a whole word such as "Dashboard" room beside it. */
 .lib-grid-wait,
-.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
+.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--lb-card-min)), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
 .lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -83,6 +83,7 @@
   border: var(--bw) solid var(--line);
   transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }
+.grow-tile:hover { border-color: var(--hair3); }
 .grow-tile[data-size="3"] { grid-column: span 2; }
 .grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
 .grow-open {
@@ -160,7 +161,7 @@
   background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: default;
   transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
-.st-shop:hover { border-color: var(--sel-strong); }
+.st-shop:hover { border-color: var(--hair3); }
 .st-shop[aria-expanded="true"] { border-color: var(--accent); background: var(--sel); }
 .st-shop:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .st-aw {
@@ -259,7 +260,7 @@
   color: var(--ink);
   font: inherit;
   font-weight: var(--fw-semibold);
-  cursor: pointer;
+  cursor: default;
   overflow-wrap: anywhere;
   text-align: start;
 }
@@ -295,7 +296,7 @@
 .lib-host-body { min-height: var(--sp-10); display: grid; place-items: center; font-size: var(--fs-sm); border-radius: var(--r-md); background: var(--raised); }
 
 /* LIB-16: the Themes shelf. Each preview is drawn in its pack's own colours (the --tp-* values are set from the pack's data). */
-.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); }
+.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); }
 .tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
 .tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }

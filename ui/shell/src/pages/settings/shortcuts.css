@@ -34,3 +34,5 @@
 .sc-count-row > .btn { margin: 0 calc(-1 * var(--sp-2)) 0 auto; }
 .set-group > .sc-where { border-top: 0; }
 .sc-where > ul { margin: 0; padding: 0 0 var(--sp-2) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+/* In a narrow Settings a row's keys go under its words, at the left: the headings would name nothing. */
+@container (max-width: 620px) { .sc-head { display: none; } }

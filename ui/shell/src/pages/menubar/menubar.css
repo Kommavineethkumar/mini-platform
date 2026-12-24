@@ -176,6 +176,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
+  max-width: 100%;
+}
+
+/* The menu cannot put "…" after a box that holds a picture and a name, so the name ends in its own. */
+.mb-who-bot > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mb-hello {
