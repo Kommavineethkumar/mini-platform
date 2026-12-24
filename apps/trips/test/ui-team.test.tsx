@@ -459,6 +459,45 @@ describe("a teammate", () => {
     expect(text()).not.toContain("no way there yet");
     await says("For you");
   });
+  it("offers free seats in a car, and a teammate takes one with one press", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    await press("Bookings");
+    await says("Hotel Alma");
+    await act(async () => { await worker["trips.booking.add.v1"]({ trip: lisbon, type: "car", title: "Van", from: "2030-09-12", fromTime: "08:00", for: ["me"], freeSeats: 2 }, asha.trips.ctx()); });
+    await until("the seats", () => names().some((n) => n.startsWith("AshaPick up Thu 12 Sep, 08:00") && n.includes("2 seats free")));
+    await press("Ride with Asha: Van");
+    await says("You ride with Asha: Van");
+    await says("For you and Asha");
+    expect(text()).toContain("1 seat free");
+    expect(text()).not.toContain("no way there yet");
+    await press("Undo");
+    await says("You have no way there yet.");
+    // The same from the menu of the booking, and the driver's form.
+    await press("More for Van");
+    await press("Take a free seat");
+    await says("For you and Asha");
+    await press("More for Van");
+    await press("Edit…");
+    const seats = () => document.querySelector<HTMLInputElement>('.mini-dialog input[type="number"]');
+    expect(seats()?.value).toBe("1");
+    await type("Free seats", "3");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await says("3 seats free");
+    await press("More for Van");
+    await press("Edit…");
+    // Only a car has them, and only when it is for some of the group.
+    await press("Everyone");
+    expect(seats()).toBeNull();
+    await press("Cancel");
+    // Whoever does not go gives the seat up, and the driver keeps theirs.
+    await press("More"); await press("I’m not going");
+    await says("For Asha");
+    expect(text()).toContain("4 seats free");
+  });
   it("starts the costs with those who go, and is told how everyone gets to add to them", async () => {
     await ashaShares();
     shell.apps = [{ id: "dev.mini.sharedcosts" }];
