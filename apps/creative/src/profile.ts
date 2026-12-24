@@ -69,9 +69,12 @@ const personOf = (x: unknown): Person | null =>
  */
 export function remixFrom(info: unknown): RemixFrom | null {
   const f = isRecord(info) ? info.from : undefined;
-  if (!isRecord(f) || typeof f.id !== "string" || f.id === "" || typeof f.title !== "string") return null;
+  if (!isRecord(f) || typeof f.title !== "string") return null;
+  // Remix a session (Labs) names the original in `from.session` (model.ts, `RemixFrom`); `from.id` is read as well.
+  const id = typeof f.id === "string" && f.id !== "" ? f.id : typeof f.session === "string" && f.session !== "" ? f.session : null;
+  if (id === null) return null;
   const makers = Array.isArray(f.makers) ? f.makers.map(personOf).filter((p): p is Person => p !== null) : [];
-  return { id: f.id, title: f.title, makers };
+  return { id, title: f.title, makers };
 }
 
 /** What one person did in one room's entries: counts, the times they did it at, and who else did something there. */
