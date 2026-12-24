@@ -13444,6 +13444,13 @@
           "title": "Labs: Live sessions from the Schedule",
           "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsAsks",
+          "type": "boolean",
+          "title": "Labs: Open asks",
+          "description": "Open asks on Creative's home: say what you need help with and what kind (ideas, a co-builder, a second look or a quick talk), and others press to hop in. A small meter fills as people join, and once enough have, the asker starts a session of the right kind with the ask as its first question card; everyone who hopped in sees it go live and can join with one press. The asker can mark an ask sorted or take it down, with undo. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
