@@ -103,6 +103,9 @@ const UNDO_FAILED = "The card was not moved back";
 const MOVE_FAILED = "The card was not moved";
 const LIST_UNDO_FAILED = "The cards were not taken off the board";
 const LABEL_FAILED = "The label was not changed";
+const LABEL_UNDO_FAILED = "The label was not put back";
+/** Undo of a label, when someone has changed the card's label or deleted the card meanwhile: their change stays. */
+export const LABEL_PASSED = "Someone changed this card after you labelled it, so it stays as it is.";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
 /** Writing round (Labs): no card turning over. */
@@ -2394,6 +2397,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   /** A card the keyboard goes with once its lane is on screen: one just moved, if nothing else has taken the keyboard, or
    *  one moved back by Undo (`sure`), which takes it from wherever the notice left it. */
   const followFocus = useRef<{ id: string; sure?: boolean } | null>(null);
+  /** The labels being stepped through on one card, while their Undo is offered: the label it had before the first. */
+  const labelRun = useRef<{ id: string; from: Label | null; to: Label | null; offered: () => boolean } | null>(null);
   const laneTitles = useRef(laneOptions);
   laneTitles.current = laneOptions;
   // A vote pressed with none left says why near the cards, and once to a screen reader; the line goes quiet again.
@@ -2426,8 +2431,33 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if ((c.card.label ?? null) === label) return;
       const short = oneLine(c.card.text, 40);
       setSaid("");
+      const r = ctxRef.current.room;
+      // Labels stepped through on one card (L pressed again) are one step to take back: to the label before the first.
+      const last = labelRun.current, had = c.card.label ?? null;
+      const run = last?.id === c.id && last.to === had && last.offered() ? last : null;
+      const from = run ? run.from : had;
+      labelRun.current = null;
+      let offered: (() => boolean) | null = null;
+      if (from === label) dropUndo();
+      else if (r && !r.readOnly) {
+        offered = offerUndo(r, {
+          text: label ? `Labelled as ${LABEL_TEXT[label]}` : "Label taken off", items: [], said: true,
+          restore: async () => {
+            const now = r.get(c.id)?.value;
+            if (now?.t !== "card" || (now.label ?? null) !== label) { setNotice({ text: LABEL_PASSED, tone: "ok" }); return false; }
+            followFocus.current = { id: c.id, sure: true };
+            setSaid("");
+            const ok = await patchCard({ ...c, card: now }, { label: from }, LABEL_UNDO_FAILED);
+            if (ok) setSaid(from ? `Labelled ${short} as ${LABEL_TEXT[from]} again` : `Took the label off ${short} again`);
+            return ok;
+          },
+        });
+        labelRun.current = { id: c.id, from, to: label, offered };
+        setNotice((n) => (n?.tone === "ok" || (n?.what === LABEL_FAILED && n.of === c.id) ? null : n));
+      }
       void patchCard(c, { label }, LABEL_FAILED).then((ok) => {
         if (ok) setSaid(label ? `Labelled ${short} as ${LABEL_TEXT[label]}` : `Took the label off ${short}`);
+        else if (offered?.()) dropUndo();
       });
     },
     react(c, kind) {
