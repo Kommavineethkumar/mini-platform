@@ -677,7 +677,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .laser-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; overflow: visible; } /* style-ok: z-index 4 sits under the peer cursors (5) and their bubbles (6) */
 .canvas-app .laser-line { stroke: var(--peer, var(--accent)); stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 3px var(--peer, var(--accent))); }
 .canvas-app .laser-ring { fill: none; stroke: var(--peer, var(--accent)); stroke-width: 3; filter: drop-shadow(0 0 4px var(--peer, var(--accent))); }
-.canvas-app .laser-pill { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); } /* style-ok: z-index 7 keeps the pill over the bubbles (6), under the toasts (10) */
+.canvas-app .laser-pill { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; max-width: calc(100% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); } /* style-ok: z-index 7 keeps the pill over the bubbles (6), under the toasts (10) */
 
 /* Edge marks (Labs, EdgeTabs.tsx): a round tab in a teammate's colour on the edge of the view, with their initial and a
    small arrow on the side facing them. Pressing it glides the view to their pointer. While they point, talk or move
@@ -695,14 +695,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    seconds. Neither takes the board's pointer except the note's button. */
 .canvas-app .follow-ring { position: absolute; inset: 0; z-index: 7; border: 2px solid var(--peer, var(--accent)); border-radius: inherit; pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; } /* style-ok: z-index 7 draws the ring over the bubbles (6), under the toasts (10) */
 .canvas-app .follow-pill { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: max-content; max-width: calc(100% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
-.canvas-app .follow-dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--accent)); }
+.canvas-app .follow-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--accent)); }
 
 /* Spotlight (Labs, SpotlightNote.tsx): a note at the top of the board. Mine says how many are following, with Stop; someone
    else's asks, in their colour, whether to follow, and nobody's view moves until they press Follow. When the Follow note is
    up too, this one sits just under it. My dot breathes while the spotlight is on. */
 .canvas-app .spotlight-pill { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: max-content; max-width: calc(100% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
 .canvas-app .follow-pill ~ .spotlight-pill { top: calc(var(--sp-3) + var(--sp-10)); }
-.canvas-app .spotlight-dot { position: relative; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--accent)); }
+.canvas-app .spotlight-dot { position: relative; flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--accent)); }
 .canvas-app .spotlight-pill[data-mine] .spotlight-dot { background: var(--accent); }
 .canvas-app .spotlight-pill[data-mine] .spotlight-dot::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: canvas-pin-pulse var(--dur-loop) var(--ease) infinite; }
 
@@ -782,6 +782,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The timer has the corner: the vote note keeps clear of it, beside it where there is room and under it where there is not. */
 .canvas-app:has(.timer-pill) .vote-pill { max-width: calc(100% - 23rem); }
 @media (max-width: 760px) { .canvas-app:has(.timer-pill) .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); max-width: calc(100% - 2 * var(--sp-3)); } }
+/* On a phone the room kept clear at both ends left these two less than their own buttons need: with no timer in the corner they take the row. */
+@media (max-width: 560px) { .canvas-app:not(:has(.timer-pill)) :is(.vote-pill, .focus-pill) { max-width: calc(100% - 2 * var(--sp-3)); } }
 .canvas-app .focus-pill ~ .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
 .canvas-app .vote-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--peer, var(--accent)); }
 .canvas-app .vote-title { color: var(--ink); font-weight: 600; white-space: nowrap; }
@@ -793,7 +795,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .vote-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-motion="reduced"] .canvas-app .vote-pill { animation: none; }
 /* Line up (Labs): the note after a line-up offers the other ways as one quiet track, the way in use raised on it. */
-.canvas-app .lineup-note { min-width: 0; max-width: min(560px, calc(100% - var(--sp-4))); }
+.canvas-app .lineup-note { min-width: 0; max-width: min(560px, 100%); }
+/* On a phone the ways and Put back take a row of their own, or the words beside them are a letter wide. */
+@media (max-width: 560px) { .canvas-app .lineup-note { flex-wrap: wrap; row-gap: var(--sp-1); } .canvas-app .lineup-note > .tt { flex-basis: calc(100% - 5rem); } .canvas-app .lineup-note > :is(.lineup-ways, .lineup-back) { order: 1; } }
 .canvas-app .lineup-ways { flex: none; display: inline-flex; min-inline-size: 0; margin: 0; border: 0; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--hover); }
 .canvas-app .lineup-way, .canvas-app .lineup-back { flex: none; min-height: calc(var(--row) - var(--sp-1)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out), color var(--dur-fast) var(--ease, ease-out), box-shadow var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .lineup-way:hover, .canvas-app .lineup-back:hover { color: var(--ink); }
