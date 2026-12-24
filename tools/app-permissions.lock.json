@@ -226,7 +226,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.15.0",
+    "version": "1.15.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -425,7 +425,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.13.0",
+    "version": "0.13.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
