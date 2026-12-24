@@ -7,6 +7,11 @@ const NOT_OPEN = /(\S[^.:;“”]*?) did not answer within \d+ s\. Is its view o
 const appOf = (action: string): string => `dev.mini.${action.split(".")[0] ?? ""}`;
 const nameOf = (action: string): string => appInfo(appOf(action)).name;
 
+/** What the computer says of a full disk or a folder it may not change, in words. */
+export const diskWhy = (text: string): string => text
+  .replace(/(?:\b(?:file|folder|path): )?(?:No space left on device|There is not enough space on the disk)\.?(?: \(os error \d+\))?\.?/g, "There is no space left on the disk.")
+  .replace(/(?:\b(?:file|folder|path): )?(?:Read-only file system(?: \(os error \d+\))?|permission denied by the operating system)\.?/g, "This folder can’t be changed.");
+
 /** The same sentence without an action's id in it, or a question about a view. */
 export const plainWhy = (text: string): string => text
   .replace(NOBODY, (_, action: string) => `${nameOf(action)} is turned off or not installed.`)

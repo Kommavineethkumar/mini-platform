@@ -27,8 +27,9 @@ import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, waitsFor } fro
 import { startNext } from "./chainStart";
 import { within } from "./clock";
 import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
+import { safeOutput, safeWords } from "./keepSafe";
 import { changeKv } from "./kvChange";
-import { EVENT_KEY, type SentEvent, eventStarts, takeEvent, waitingEvent } from "./eventStart";
+import { EVENT_KEY, type SentEvent, eventStarts, isFresh, takeEvent, waitingEvent } from "./eventStart";
 import { FINISHED, answersFromEvent, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
   BOT_TRIGGER,
@@ -71,6 +72,7 @@ import {
   digestActivity,
   ASK_SKIPPED,
   gateReason,
+  missedOf,
   needsFailed,
   handoffFor,
   isHeartbeat,
@@ -116,9 +118,10 @@ import { gateStep } from "./stepGate";
 import { activityOfRun, showRun } from "./runActivity";
 import { type EachOutput, runEach } from "./runEach";
 import { fitInput, schemaOf } from "./fitInput";
+import { maskSecrets } from "./readable";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
-import { plainWhy } from "./whyFailed";
+import { diskWhy, plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
@@ -459,7 +462,10 @@ async function startForEvent(ctx: WorkerCtx, id: string, sent: SentEvent): Promi
   if (await waitingEvent(kv, ctx, id)) return "busy";
   const routine = await kv.get<Routine>(ctx, KEY.routine + id);
   if (routine) await keepNotStarted(ctx, routine).catch(() => undefined);
-  await kv.set(ctx, EVENT_KEY + id, sent);
+  // One of two that come at the same moment gets the place: the other would take away what the first one is about to be given.
+  let taken = false;
+  await changeKv<SentEvent>(ctx, EVENT_KEY + id, (now) => { taken = isFresh(now); return taken ? undefined : sent; });
+  if (taken) return "busy";
   try {
     const res = await ctx.cap<{ started?: boolean; skipped?: boolean }>("schedule", "run", { id });
     if (!res?.skipped) return "started";
@@ -477,6 +483,7 @@ async function claimStart(ctx: WorkerCtx, routine: Routine): Promise<boolean> {
   const key = `event-cooldown:${routine.id}`;
   const now = Date.now();
   const windowMs = Math.max(0, routine.cooldownSec ?? 30) * 1000;
+  if (!windowMs) return true; // no rest between two: one that comes while another is about to start is "busy" (startForEvent), not left out
   const last = await kv.get<number>(ctx, key);
   if (last !== null && within(last, now, windowMs)) return false;
   try {
@@ -888,7 +895,7 @@ async function hostActions(ctx: WorkerCtx): Promise<(ListedAction & { sideEffect
 }
 
 const errCode = (e: unknown) => (e as { code?: string })?.code ?? "";
-const errText = (e: unknown) => ((e as { message?: string })?.message ?? String(e)).slice(0, 500);
+const errText = (e: unknown) => maskSecrets(diskWhy(((e as { message?: string })?.message ?? String(e)).slice(0, 2000))).slice(0, 500);
 
 async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } | undefined, ctx: WorkerCtx) {
   const day = input?.day === "today" ? "today" : "yesterday";
@@ -1182,8 +1189,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const t = await doOnce(vars);
     const again = t.tries > 1 ? { tries: t.tries } : {};
     if (t.ok) {
-      const note = failNote({ tries: t.tries, worked: true });
-      steps.push({ ...base, status: "ok", output: t.output, ...(note ? { note } : {}), ...again, ms: Date.now() - t0 });
+      const short = side !== "none" ? missedOf(t.output) : undefined;
+      const note = [short?.note, failNote({ tries: t.tries, worked: true })].filter(Boolean).join(" ");
+      steps.push({ ...base, status: "ok", output: t.output, ...(note ? { note } : {}), ...(short ? { missed: short.missed } : {}), ...again, ms: Date.now() - t0 });
       done.push({ output: t.output });
       if (side !== "none") changed = true;
       continue;
@@ -1201,7 +1209,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const failed = steps.some((s) => (s.status === "error" || s.status === "denied") && !s.passedOver)
     // Every step was passed over or needed one that was, and there is no agent part: nothing was done.
     || (steps.some((s) => s.passedOver) && !steps.some((s) => s.status === "ok") && !recipe.prompt.trim());
-  const skipped = steps.some((s) => (s.status === "skipped" && !s.quiet) || s.passedOver || (s.times && s.times.done < s.times.of));
+  const skipped = steps.some((s) => (s.status === "skipped" && !s.quiet) || s.passedOver || s.missed || (s.times && s.times.done < s.times.of));
   let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok" || s.times?.done) ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: runId, recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
@@ -1242,7 +1250,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
-  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
+  const safe = safeWords<RunRecord>(plain);
+  const slim: RunRecord = { ...safe, steps: safe.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(safeOutput(withoutHint(s.output))) })) };
   await changeKv<RunRecord[]>(ctx, key, (list) => {
     const runs = [slim, ...(list ?? [])];
     return lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now());
@@ -1254,7 +1263,7 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   // A run that went on without a step, as it was told to, did finish.
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
   if (!tells(how, rec, finished, news)) return;
-  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`;
+  const text = maskSecrets(finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`);
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
     const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};

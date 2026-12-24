@@ -5,6 +5,7 @@ import { KEY, type RunRecord } from "../src/core";
 import { CUT_OFF, NOT_STARTED } from "../src/cutOff";
 import { EVENT_KEY } from "../src/eventStart";
 import { FINISHED } from "../src/events";
+import { didOf } from "../src/runDid";
 import worker from "../src/worker";
 import { type FakeOpts, fakeCtx } from "./fake-ctx";
 
@@ -103,6 +104,25 @@ describe("a clock put back", () => {
   });
 });
 
+it("keeps no password or key in the history, though the next step gets it, and says none in a pop-up", async () => {
+  const said = { token: "abc123", headers: [{ name: "Authorization", value: "Basic x" }], content: `${"x".repeat(1990)} password=hunter2secret sk-abcdefghijklmnopqrstuvwx` };
+  const t = await rig({ invoke: (_a, i) => { if (i.text === "last") throw new Error("https://me:hunter2secret@x.test: folder: Read-only file system (os error 30)"); return said; } });
+  await worker["recipes.save.v1"]({ recipe: rec("s", { steps: [{ action: "notes.append.v1", input: { text: "first" } }, { action: "notes.append.v1", input: { text: "{{steps.0.output.content}}" } }, { action: "notes.append.v1", input: { text: "last" } }] }) as never }, t.ctx);
+  const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "s", daily: "09:00" } as never, t.ctx);
+  await worker["recipes.routine.run.v1"]({ id: routine.id }, t.ctx);
+  await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, t.ctx);
+  expect(t.invoked[1]?.input.text).toContain("hunter2secret");
+  const kept = JSON.stringify([t.history(routine.id), t.caps.filter((c) => c.capability === "notify")]);
+  expect(t.history(routine.id)[0]?.steps[0]?.output).toBeDefined();
+  expect(t.history(routine.id)[0]?.steps[2]?.error).toBe("https://me:(hidden)@x.test: This folder can’t be changed.");
+  expect(kept).not.toMatch(/hunter2|abc123|sk-abc|Basic x/);
+});
+
+it("says that the app is gone, not that it has no undo, when that is why a step stays", () => {
+  const run = { id: "r", recipeId: "a", at: Date.now(), durationMs: 1, via: "manual", status: "ok", summary: "", steps: [{ action: "notes.append.v1", status: "ok", ms: 1, undo: { action: "notes.delete.v1", input: {} } }] } as unknown as RunRecord;
+  expect(didOf(run, [{ id: "files.list.v1", appId: "dev.mini.files", sideEffect: "none" }] as never, Date.now())?.changed[0]?.stays).toBe("Notes is turned off or not installed");
+});
+
 it("never hands the host half an emoji where a text is cut, or the run would not be kept", async () => {
   const t = await rig({ invoke: () => ({ text: `a${"😀".repeat(3000)}` }) });
   await worker["recipes.save.v1"]({ recipe: rec("c", { inputs: [{ name: "t", label: "T", type: "text" }], steps: [{ action: "notes.append.v1", input: { title: "Log", text: "{{t}}" } }] }) as never }, t.ctx);
@@ -113,3 +133,44 @@ it("never hands the host half an emoji where a text is cut, or the run would not
   expect(t.recent()[0]?.id).toBe(out.id);
 });
 const texts = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(texts) : []);
+
+describe("what an app could not do", () => {
+  const FILES = [{ id: "files.write.many.v1", appId: "dev.mini.files", sideEffect: "local" }, { id: "files.write.many.undo.v1", appId: "dev.mini.files", sideEffect: "local" }];
+  const wrote = { path: "B", text: "Wrote 8 files in “B”.\n22 files could not be written:", written: 8, skippedCount: 22, skipped: [{ name: "n8.md", reason: "There is no space left on the disk." }], undo: { action: "files.write.many.undo.v1", input: { id: "x" } } };
+  const save = (t: Awaited<ReturnType<typeof rig>>) => worker["recipes.save.v1"]({ recipe: rec("w", { actions: ["files.write.many.v1"], steps: [{ action: "files.write.many.v1", label: "Save them", input: {} }] }) as never }, t.ctx);
+
+  it("a backup that some files are missing from is partly done, says so, and starts nothing after it", async () => {
+    const t = await rig({ actions: FILES, invoke: () => wrote });
+    await save(t);
+    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "w", daily: "09:00", label: "Backup", notify: "when-needed" } as never, t.ctx);
+    await worker["recipes.routine.create.v1"]({ recipeId: "a", triggerOnEvent: FINISHED, after: { routineId: routine.id } } as never, t.ctx);
+    await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, t.ctx);
+    const says = "Wrote 8 files in “B”. 22 were left out, first “n8.md”: There is no space left on the disk.";
+    expect(t.history(routine.id)[0]).toMatchObject({ status: "partial", summary: says, steps: [{ status: "ok", missed: 22 }] });
+    expect(t.history(routine.id)[0]?.started).toBeUndefined();
+    expect(t.caps.find((c) => c.capability === "notify" && c.op === "toast")?.args.text).toBe(`Backup did not finish: ${says}`);
+  });
+
+  it("an undo that left some of it says which, and is not called undone", async () => {
+    let left = { putAway: 5, leftCount: 3, left: [{ name: "a.md", reason: "It was changed since" }] };
+    const t = await rig({ actions: FILES, invoke: (a) => (a === "files.write.many.v1" ? wrote : left) });
+    await save(t);
+    const run = await worker["recipes.run.v1"]({ id: "w" }, t.ctx), person = { ...t.ctx, actor: { kind: "user" } as never };
+    const undo = () => worker["recipes.run.undo.v1"]({ runId: run.id, recipeId: "w" }, person);
+    expect(await undo()).toMatchObject({ undone: [], left: [{ step: 0, partly: true, why: "3 files stayed, first “a.md”: It was changed since." }] });
+    left = { putAway: 3, leftCount: 0, left: [] };
+    expect((await undo()).undone).toEqual([0]);
+  });
+});
+
+it("two things that happen at the same moment: one starts it, with its own words, and the other is told to come again", async () => {
+  let fired = 0;
+  const t = await rig({ schedule: { onRun: () => (fired++ ? { started: false, skipped: true } : { started: true }) } });
+  await worker["recipes.save.v1"]({ recipe: rec("h", { inputs: [{ name: "what", label: "What", type: "text", required: true }], steps: [{ action: "notes.append.v1", input: { title: "Log", text: "{{what}}" } }] }) as never }, t.ctx);
+  const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "h", triggerOnEvent: "platform.item.handed", eventInputs: { what: "title" } } as never, t.ctx);
+  const tell = (title: string) => worker["recipes.trigger.event.v1"]({ event: "platform.item.handed", payload: { title } }, { ...t.ctx, actor: { kind: "user" } as never });
+  const out = await Promise.all([tell("one"), tell("two"), tell("three")]);
+  expect(out.map((o) => [o.started, (o as { busy?: number }).busy ?? 0])).toEqual([[1, 0], [0, 1], [0, 1]]);
+  await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, t.ctx);
+  expect(t.invoked.map((i) => i.input.text)).toEqual(["one"]);
+});

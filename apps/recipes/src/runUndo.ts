@@ -75,6 +75,16 @@ function unchanged(output: unknown): boolean {
   return flags.length > 0 && flags.every((v) => v === false);
 }
 
+/** What an app's own undo of many things left as it was (`leftCount`, `left`: Files' ways back), or undefined when that was nothing. */
+function stayed(output: unknown): Omit<LeftStep, "step"> | undefined {
+  const o = (typeof output === "object" && output !== null ? output : {}) as { leftCount?: unknown; left?: unknown; putAway?: unknown; putBack?: unknown };
+  if (typeof o.leftCount !== "number" || !(o.leftCount > 0)) return undefined;
+  const first = (Array.isArray(o.left) ? o.left[0] : undefined) as { name?: unknown; reason?: unknown } | undefined;
+  const name = plainLine(first?.name, 60), reason = plainLine(first?.reason, 200)?.replace(/[.\s]+$/, "");
+  const some = [o.putAway, o.putBack].some((n) => typeof n === "number" && n > 0);
+  return { why: `${o.leftCount} ${o.leftCount === 1 ? "file" : "files"} stayed${name ? `, ${o.leftCount === 1 ? "" : "first "}“${name}”` : ""}${reason ? `: ${reason}` : ""}.`, ...(some ? { partly: true as const } : {}) };
+}
+
 /** Why an undo did not go through, in words, and whether another try could help. */
 function whyLeft(e: unknown): Omit<LeftStep, "step"> {
   const err = e as { code?: unknown; message?: unknown; detail?: Record<string, unknown> | null } | null;
@@ -130,7 +140,8 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     /** Do one way back. Why it did not go through, or undefined when it did. */
     const back = async (undo: StepUndo): Promise<Omit<LeftStep, "step"> | undefined> => {
       try {
-        return unchanged(await ctx.invoke(undo.action, undo.input)) ? { why: "There was nothing left to undo.", final: true } : undefined;
+        const said = await ctx.invoke(undo.action, undo.input);
+        return unchanged(said) ? { why: "There was nothing left to undo.", final: true } : stayed(said);
       } catch (e) { return whyLeft(e); }
     };
     /** Take back what a step did for each thing in a list, the last one first. Undefined when all of it was. */
