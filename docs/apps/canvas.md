@@ -129,7 +129,7 @@ Paste a web address and it becomes a card: a plain sticky with the page's title 
 
 - One address pasted while one shape with words is selected, and that shape came from nowhere yet, becomes where that shape came from. A notice says `This now opens en.wikipedia.org. Undo takes the link off.` `Paste here` in the right-click menu always makes a card.
 - An address pasted while you are typing in a shape is text, as before, and so is an address among other words.
-- Drop a link from a page, or a Mini Browser tab where the drag reaches the board, and it becomes a card where you let go. Drop selected words and they become a sticky note, with the page they came from when the drag names it. Files are not taken, and a private tab's drag names no address, so it is never taken.
+- Drop a link from a page and it becomes a card where you let go. A Mini Browser tab does too: drag it over the board and let go on `Add to this board`, or choose `Add to the open board` in the tab's menu in the sidebar, which puts the card in the middle of the view. The edges of the pane still open the tab beside the board. Drop selected words and they become a sticky note, with the page they came from when the drag names it. Files are not taken, and a private tab's drag names no address, so it is never taken.
 - While an agent runs on a session board, a drop there is for the agent (see Running the agent from its board).
 - Each of these is one step of `Undo`. A view-only board, Board history and a presentation take none of them.
 

@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
+  let inWord = false;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
     const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
     if (ws) inWord = false;
     else if (!inWord) { inWord = true; count++; }
-  }
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,8 +146,8 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
+  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
   return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
-}
 ```
 
 ### 7. Errors in plain words

@@ -493,7 +493,7 @@ function PageDropZone({ item }: { item: ViewItem }) {
   const [hot, setHot] = useState(false);
   const into = pageTakers.value.get(item.id);
   if (!into) return null;
-  return <div class={`tab-drop-zone take${hot ? " hot" : ""}`} data-tab-drop={TAKE_WORDS[into]}
+  return <div role="presentation" class={`tab-drop-zone take${hot ? " hot" : ""}`} data-tab-drop={TAKE_WORDS[into]}
     onDragOver={(e) => { if (!tabDrag.value) return; e.preventDefault(); e.stopPropagation(); setHot(true); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }}
     onDragLeave={() => setHot(false)}
     onDrop={(e) => {
@@ -985,7 +985,8 @@ export function Panes() {
           onDblClick={() => setLayout(setDockHeight(layout.value, dockFor(dock.appId)))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
 
-      {tabDrag.value && Array.from({ length: vis }, (_, i) => {
+      {/* Not under the slots of a row out of the sidebar, which say the same places in their own words. */}
+      {tabDrag.value && !extOn && Array.from({ length: vis }, (_, i) => {
         const drag = tabDrag.value;
         const item = slots[i];
         const full = allCols.length >= 3;

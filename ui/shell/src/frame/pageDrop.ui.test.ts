@@ -47,6 +47,7 @@ const labels = () => [...root.querySelectorAll<HTMLElement>("[data-tab-drop]")].
 const area = () => root.querySelector<HTMLElement>('[data-tab-drop="Add to this note"]');
 // Preact names the drop listener after the event only where the element has `ondrop`, which happy-dom does not.
 const fire = (el: Element, type: string, x = 900) => act(() => { const e = new Event(type === "drop" && el !== root && !("ondrop" in el) ? "Drop" : type, { bubbles: true, cancelable: true }); Object.assign(e, { clientX: x, clientY: 300, dataTransfer: { dropEffect: "" } }); el.dispatchEvent(e); });
+const drop = () => { const a = area(); if (!a) throw new Error("no drop area"); fire(a, "drop"); };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 describe("from the Browser's tab strip", () => {
@@ -58,11 +59,11 @@ describe("from the Browser's tab strip", () => {
   it("sends that one view the cleaned page on the drop, and the layout stays as it is", async () => {
     show();
     const before = layout.value;
-    fire(area()!, "drop");
+    drop();
     await settle();
     expect(call).toHaveBeenCalledTimes(1);
     expect(call.mock.calls[0]?.slice(1, 3)).toEqual(["pages.take", { pages: [PAGE] }]);
-    expect((call.mock.calls[0]?.[0] as { itemId: string }).itemId).toBe("n");
+    expect(call.mock.calls[0]?.[0]).toMatchObject({ itemId: "n" });
     expect(layout.value).toBe(before);
     expect(tabDrag.value).toBeNull();
     expect(toasts.value).toEqual([]);
@@ -79,15 +80,15 @@ describe("from the Browser's tab strip", () => {
   });
   it("shows the app's own words when it cannot take the page, and plain words when it says nothing", async () => {
     call.mockResolvedValueOnce({ output: { ok: false, reason: "This note is view only, so the page was not added." } });
-    show(); fire(area()!, "drop"); await settle();
+    show(); drop(); await settle();
     expect(toasts.value.at(-1)?.text).toBe("This note is view only, so the page was not added.");
     call.mockResolvedValueOnce({ error: { code: "timeout" } });
-    show(); fire(area()!, "drop"); await settle();
+    show(); drop(); await settle();
     expect(toasts.value.at(-1)?.text).toBe("Notes could not take that page. Try again.");
   });
   it("is a crossing on the seam with Living seams on, by kind only", async () => {
     labSeams.value = true;
-    show(); fire(area()!, "drop"); await settle();
+    show(); drop(); await settle();
     expect(seamLog.value).toHaveLength(1);
     expect(seamLog.value[0]).toMatchObject({ kind: "drop", content: "link", from: { app: B, item: "b" }, to: { app: N, item: "n" } });
     expect(JSON.stringify(seamLog.value)).not.toContain("tides.example");
