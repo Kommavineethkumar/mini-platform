@@ -1057,13 +1057,14 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
 }
 
 /**
- * Where an overlay puts focus when it opens, in this order: a control in its body (the first on the page), else the
- * footer's main button, else any footer button; never the close button first. Separate selectors because one list
- * would match in page order, and a footer's secondary button ("Back", "Cancel") comes before its main one.
+ * Where an overlay puts focus when it opens, in this order: the field in its body that asks for it (`autoFocus`), the first
+ * control there, else the footer's main button, else any footer button; never the close button first. Separate selectors
+ * because one list would match in page order: a switch above the field that asks, or a footer's secondary button ("Back",
+ * "Cancel") before its main one.
  */
-const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
+const OVERLAY_FIRST = [".db [autofocus]", '.db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 /** The same for a sheet that is read rather than filled in: its footer first, so opening it does not start far down the body. */
-const FOOTER_FIRST = [OVERLAY_FIRST[1], OVERLAY_FIRST[2], OVERLAY_FIRST[0]] as const;
+const FOOTER_FIRST = [OVERLAY_FIRST[2], OVERLAY_FIRST[3], OVERLAY_FIRST[0], OVERLAY_FIRST[1]] as const;
 
 /**
  * A long body with nothing in it to stop on (terms, a log, a list to read) becomes a Tab stop itself while it overflows, so the
@@ -1278,7 +1279,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   useQuietTitles();
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
-    : role === "dialog" ? { first: "[autofocus],input,select,textarea", restore: false, trap: modal }
+    : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal }
     : { menu: true, restore: false, trap: modal });
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
