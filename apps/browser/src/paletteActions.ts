@@ -23,12 +23,13 @@ import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
 import { activate, newTab, switchableTabs } from "./tabActions";
 import { isWebUrl } from "./core/url";
+import { readingOfTab, takeNotesBeside } from "./readingNote";
 import { translateOn, translateTab } from "./translateLab";
 
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.keepMoment.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.keepMoment.v1", "browser.page.takeNotes.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -125,6 +126,11 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to add from it.");
       if (!mayUsePage(tab, pages.peek()[tab.id], engineInfoOfTab(tab.id))) throw refuse("Mini can't read this page here.");
       offersTab.value = tab.id;
+      return { ok: true };
+    case "browser.page.takeNotes.v1":
+      if (tab?.private) throw refuse("Private pages are not shared with other apps.");
+      if (!tab || !readingOfTab(tab)) throw refuse("Open a web page first.");
+      takeNotesBeside(tab.id);
       return { ok: true };
     case "browser.tabs.compare.v1":
       if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");

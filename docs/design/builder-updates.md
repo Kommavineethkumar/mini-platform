@@ -33,7 +33,9 @@ as a file.
    package (`core/app/news.ts`). Someone who used an earlier version reads them once, in one line at the top of the app, until they press
    **Got it**; who missed versions reads up to three notes. A person who is new to the app is told nothing, and its maker does not learn who read
    what. Which version a person read of is kept in the app's own storage, so an app that keeps nothing tells nothing. The words are not part
-   of what makes a version new: one that was added here first goes out under the same number with them. Other words later make a new version.
+   of what makes a version new: one that was only added here goes out under the same number with them. Once a version was given to someone,
+   or waits for an admin who was asked, its number stands for exactly that package, and other words make a new version. What the maker wrote is
+   kept until a version goes out with it. After an earlier version was put back, the notes of what was taken out are left behind.
 7. **Earlier versions**, in Publish, lists the last eight that went out, with when and where. **Put back** puts one on screen as a new
    version, whatever the chat did since; Undo takes it back. It still has to be published, and goes out as the newest version, so
    everyone who has the app is offered it.

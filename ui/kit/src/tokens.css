@@ -751,6 +751,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: start; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
   border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
+/* A label keeps room for a word or two: with large text a long shortcut goes under it, at the end, instead of squeezing it to letters. */
+.mi:has(> .mi-k) { flex-wrap: wrap; row-gap: 0; }
+.mi:has(> .mi-k) > .t { flex-basis: 6em; }
+.mi:has(> .mi-k) > .mi-k { margin-left: auto; padding-left: 16px; }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A finger has no tooltip to read a cut label with, so there it takes a second line. */
 :root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
@@ -813,6 +817,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
+/* A question over a dialog (Take out, Leave without saving) has the dialog behind it too: dimmed, and not to be pressed. */
+.mini-dialog ~ .mini-scrim { z-index: calc(var(--z-dialog-scrim) + 1); }
 /* --dlg-top: the dialog's top edge (100% is the pane, which can be shorter than the window: its buttons must not end below it); its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
@@ -1223,10 +1229,12 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
 .collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
 /* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
-.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
-button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
+.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover { background: var(--hover); }
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
+/* The count stays where the words step back (compact), and keeps its width as it falls. */
+.collab-pill-waiting { flex: none; font-variant-numeric: tabular-nums; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
 /* The lock hangs 5 px over the icon's edge, so the words start after it, not against it. */
 .collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge) { margin-inline-end: var(--sp-1); }
@@ -1251,6 +1259,9 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .presence-stack > li:has(+ li .peer-chip) .peer-chip { padding-inline-end: 10px; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
 .presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
+/* Under a finger the count keeps its reach, not a ring that size: beside the faces it read as a big empty badge. */
+:root[data-pointer="coarse"] .presence-more { margin-left: 0; }
+:root[data-pointer="coarse"] .presence-more:not(:hover, :active) { border-color: transparent; background: transparent; }
 /* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */
 .peer-outline { position: relative; display: inline-block; border-radius: var(--r-sm); outline: 2px dotted var(--peer, var(--muted)); outline-offset: 4px; transition: outline-color var(--dur-fast) var(--ease); }
 .peer-outline[data-block] { display: block; }

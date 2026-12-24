@@ -4,19 +4,22 @@ import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Led
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type TabsState } from "../core/types";
+import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
 import { readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { isShopRule, readChoice, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
-import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck } from "./log/log";
-import { changeWatches, get, readChecks, readEvents, readMemory, readWatches, saveCheck, WATCH_KV } from "./store";
-import { isActionOf, notify, notifyTrouble, tellSinks, type TellCtx } from "./tell";
+import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, WATCH_KV } from "./store";
+import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
+import { readUpdates, setSeen, tellPerson, UPDATES_ACTION } from "./updates";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
 
@@ -51,7 +54,7 @@ const ownOne = (watches: readonly Watch[], id: unknown, who: WatchOwner): Watch 
 
 export interface WatchInput {
   url?: unknown; ask?: unknown; title?: unknown; every?: unknown; at?: unknown; once?: unknown; days?: unknown;
-  tell?: unknown; allowModel?: unknown; ref?: unknown; call?: unknown; private?: unknown; tabId?: unknown; check?: unknown;
+  tell?: unknown; allowModel?: unknown; ref?: unknown; call?: unknown; private?: unknown; tabId?: unknown; check?: unknown; shop?: unknown;
 }
 const textOf = (v: unknown, name: string, max: number): string => {
   if (v === undefined || v === null) return "";
@@ -81,9 +84,17 @@ function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every
   const once = flag(input.once, "once"), allow = flag(input.allowModel, "allowModel");
   if (once !== undefined) out.once = once;
   if (allow !== undefined) out.allowModel = allow;
-  if (input.tell !== undefined) { if (input.tell !== "notice" && input.tell !== "quiet") throw invalid('tell must be "notice" or "quiet".'); out.tell = input.tell; }
+  if (input.tell !== undefined) { if (input.tell !== "summary" && input.tell !== "notice" && input.tell !== "quiet") throw invalid('tell must be "summary", "notice" or "quiet".'); out.tell = input.tell; }
   if (input.days !== undefined) { if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > DAYS_MAX) throw invalid(`days must be a whole number from 1 to ${DAYS_MAX}.`); out.days = input.days; }
   return out;
+}
+
+/** Which size, or which of the page's numbers, a price is meant to be. Undefined when nothing was said, `{}` to take it back. */
+function choiceOf(input: WatchInput | undefined): ShopState | undefined {
+  if (input?.shop === undefined) return undefined;
+  const choice = input.shop === null ? {} : readChoice(input.shop);
+  if (!choice) throw invalid("shop must be { size } with the size as the shop writes it, or { pick } as Mini's price reader gives it.");
+  return choice;
 }
 
 /** A page Mini may look at by itself: public, not on the list of sites whose pages Mini never keeps, and not from a private tab. */
@@ -153,13 +164,16 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
 
 const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, title, lines, data, ...shop });
 
+/** A price that a script draws is not in the page's own text: then the page is worth opening, unless it sent on to where Mini may not look. */
+const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
+
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
-function blockedFor(ctx: Ctx, who: WatchOwner): (url: string) => boolean {
+export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): (url: string) => boolean {
   const policy = parsePolicy({ policy: ctx.policy });
   return (url) => !!blockedBy(url, { agent: who.kind === "agent" }, policy);
 }
 
-type Ran = { watch: Watch; check: Check; events: WatchEvent[]; notice: boolean };
+type Ran = { watch: Watch; check: Check; events: WatchEvent[] };
 /** A look that brought no answer, not saved yet: whether the site or the connection failed is known once others were asked. */
 type NoAnswer = { before: Watch; settled: Settled };
 const NO_ANSWER: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["offline", "no_site", "slow"]);
@@ -168,14 +182,14 @@ const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "no
 
 async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
   const saved = await saveCheck(ctx, before, s);
-  return saved && { watch: saved.watch, check: s.check, events: saved.events, notice: s.notice };
+  return saved && { watch: saved.watch, check: s.check, events: saved.events };
 }
 
 /** Read the page and judge it. A check that breaks is a failed one like any other: a watch never stays due without a word. */
 async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }): Promise<{ settled: Settled; bytes: number }> {
   const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
-  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed }).catch((e): Loaded => {
+  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed, ...enoughFor(w.rule, w.shop, blocked) }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false, problem: "mini_error", bytes: 0 };
   })]);
@@ -205,7 +219,7 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
 }
 
 /** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
   const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, await conditions(ctx));
   if (!may.go) return { held: may.retryAt, why: may.why };
@@ -226,15 +240,33 @@ async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Settled | 
 }
 const heldNow = (retryAt: number) => fail("conflict", "Mini is busy with other pages. Try again in a moment.", { reason: "held", retryAt });
 
+/** When the person's quiet hours end, if they are on now. */
+const quietNow = (ctx: Ctx): number | null => quietUntil(Date.now(), readPrefs(ctx.settings).quiet);
+/** The schedule and what the person is told follow every change to the watches. Failing to tell must not lose the change itself: the next look tells. */
+async function follow(ctx: Ctx): Promise<void> {
+  await tellDue(ctx).catch((e) => ctx.log?.("page watch: telling failed", String((e as { code?: string })?.code ?? "error")));
+}
+/** Pages that cannot be checked are told of when quiet hours end, not the next time one of them happens to be looked at. */
+async function tellDue(ctx: Ctx) {
+  const quiet = quietNow(ctx);
+  return tellPerson(ctx, quiet !== null && (await inTrouble(ctx, await troubleState(ctx))).length ? quiet : null);
+}
+/** Mini itself: its schedule, or the person in the Browser's own view. */
+function onlyMini(ctx: Ctx): void {
+  const a = ctx.actor;
+  if (ctx.task || !(a?.kind === "system" || a?.kind === "user" || (a?.kind === "app" && a.appId === BROWSER))) throw fail("forbidden", "Mini runs this by itself.");
+}
 async function checkOne(ctx: Ctx, w: Watch): Promise<{ ran: Ran | null } | { held: number }> {
   const s = await lookAt(ctx, w, true);
   return "held" in s ? s : { ran: await save(ctx, w, s) };
 }
 
-/** Tell of pages that cannot be checked, all in one notice, and remember who was named. */
+const inTrouble = async (ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> =>
+  was.at !== undefined && now >= was.at && now - was.at < APART ? [] : (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+/** Tell of pages that cannot be checked, all in one notice and never in quiet hours, and remember who was named. */
 async function tellTrouble(ctx: Ctx, waits: Waits | undefined): Promise<void> {
   const now = Date.now(), was = await troubleState(ctx);
-  const names = was.at !== undefined && now >= was.at && now - was.at < APART ? [] : (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+  const names = quietNow(ctx) !== null ? [] : await inTrouble(ctx, was, now);
   if (names.length) {
     await notifyTrouble(ctx, names);
     const ids = new Set(names.map((w) => w.id));
@@ -244,20 +276,22 @@ async function tellTrouble(ctx: Ctx, waits: Waits | undefined): Promise<void> {
   if (next.at !== was.at || next.waits !== was.waits) await ctx.cap("storage.kv", "set", { key: WATCH_KV.trouble, value: next });
 }
 
-const matchOf = (r: Ran) => { const event = r.events.find((e) => e.kind === "match"); return event && r.notice ? [{ event, watch: r.watch }] : []; };
-
 // ------------------------------------------------------------------ the actions
 
 export const watchActions = {
-  /** What Mini makes of the words, before anything is set up. */
+  /**
+   * What Mini makes of the words, before anything is set up. `quietUntil`: when the person's quiet hours end if they are on now, so an app
+   * that tells of its own watches can keep to them. Here and not with the list, which holds private content: another app's background run
+   * would raise a question to the person each time it read that.
+   */
   async "browser.watch.plan.v1"(input: { ask?: unknown } | undefined, ctx: Ctx) {
     const ask = textOf(input?.ask, "ask", ASK_MAX), rule = ruleOf(ask), needsModel = rule.kind === "meaning";
-    return { rule, means: ruleWords(rule, ask), needsModel, modelReady: needsModel ? await modelReady(ctx) : null };
+    return { rule, means: ruleWords(rule, ask), needsModel, modelReady: needsModel ? await modelReady(ctx) : null, quietUntil: quietNow(ctx) };
   },
 
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
-    const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60;
+    const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60, choice = choiceOf(input);
     let call: string | undefined;
     if (input?.call !== undefined) {
       if (who.kind !== "app" || typeof input.call !== "string" || !(await isActionOf(ctx, input.call, who.appId ?? ""))) throw invalid("call must be an action of the app that makes the watch.");
@@ -265,14 +299,15 @@ export const watchActions = {
     }
     const watch: Watch = {
       id: newId(), url, title: given.title ?? "", ask, rule, every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
-      once: given.once ?? rule.kind !== "change", tell: given.tell ?? "notice", allowModel: given.allowModel ?? false,
+      once: given.once ?? rule.kind !== "change", tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
+      ...(isShopRule(rule) && choice ? { shop: choice } : {}),
     };
     needYes(watch);
     // The same page, words and maker once: a second press gives back the first watch.
     const made = await changeWatches(ctx, (watches) => {
-      const twin = watches.find((w) => w.status !== "ended" && w.status !== "done" && w.url === url && w.ask === ask && w.ref === watch.ref && w.owner.kind === who.kind && w.owner.appId === who.appId);
+      const twin = watches.find((w) => w.status !== "ended" && w.status !== "done" && w.url === url && w.ask === ask && w.ref === watch.ref && w.shop?.size === watch.shop?.size && w.owner.kind === who.kind && w.owner.appId === who.appId);
       if (twin) return { watches, result: { watch: twin, created: false } };
       if (watches.length >= WATCHES_MAX) throw fail("conflict", `Mini can watch ${WATCHES_MAX} pages at a time. Remove one first.`, { reason: "too_many" });
       return { watches: [...watches, watch], result: { watch, created: true } };
@@ -283,22 +318,30 @@ export const watchActions = {
     const first = made.created && flag(input?.check, "check") !== false ? await checkOne(ctx, made.watch).catch(() => null) : null;
     const ran = first && "ran" in first ? first.ran : null;
     const latest = ran?.watch ?? made.watch;
+    await follow(ctx);
     return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: latest.rule.kind !== "change" && latest.met === true };
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), given = chosen(input ?? {});
+    const who = ownerOf(ctx), given = chosen(input ?? {}), choice = choiceOf(input);
     ownOne(await readWatches(ctx), input?.id, who);
     const url = input?.url === undefined ? undefined : await pageToWatch(ctx, input);
     const out = await changeWatches(ctx, (watches) => {
       const was = ownOne(watches, input?.id, who), now = Date.now(), { days, at, ...rest } = given;
+      // How the person is told says nothing about the page: no new look, and one that is done stays done.
+      if (rest.tell && !url && input?.at === undefined && !days && Object.keys(rest).length === 1) {
+        const told: Watch = { ...was, tell: rest.tell };
+        return { watches: watches.map((w) => (w.id === was.id ? told : w)), result: told };
+      }
       const every = rest.every ?? was.every, { at: _at, ...base } = was, keepAt = input?.at === undefined ? was.at : at;
       let next: Watch = { ...base, ...rest, every, ...(keepAt && every >= 1440 ? { at: keepAt } : {}), updatedAt: now, ...(url ? { url } : {}), ...(days ? { until: now + days * DAY } : {}) };
       const rule = ruleOf(next.ask), other = next.url !== was.url, words = next.ask !== was.ask;
-      if (other || words) {
+      if (other || words || choice) {
         // Another question starts from a first look again: what held for the old one says nothing about it.
-        const { met: _m, confirm: _c, problem: _p, noticed: _n, gap: _g, streak: _s, quietUntil: _q, lastMatch: _l, ...fresh } = next;
-        next = { ...fresh, rule, fails: 0, ...(other && rest.title === undefined ? { title: "" } : {}) };
+        const { met: _m, confirm: _c, problem: _p, noticed: _n, gap: _g, lastMatch: _l, ...fresh } = next;
+        // A size or a number the person pointed at holds for other words about the same page. The price a drop counts from starts again.
+        const { shop: _sh, ...plain } = fresh, { size, pick } = choice ?? (other ? {} : was.shop ?? {}), shop: ShopState = { ...(size ? { size } : {}), ...(pick ? { pick } : {}) };
+        next = { ...plain, ...(isShopRule(rule) && (size || pick) ? { shop } : {}), rule, fails: 0, ...(other && rest.title === undefined ? { title: "" } : {}) };
         if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
       }
       needYes(next);
@@ -308,6 +351,7 @@ export const watchActions = {
     });
     if (!out) throw fail("not_found", "This page is not being watched.");
     await syncSchedule(ctx, await readWatches(ctx));
+    await follow(ctx);
     return { watch: shown(out) };
   },
 
@@ -321,6 +365,7 @@ export const watchActions = {
     });
     if (!out) throw fail("not_found", "This page is not being watched.");
     await syncSchedule(ctx, await readWatches(ctx));
+    await follow(ctx);
     return { watch: shown(out) };
   },
 
@@ -330,7 +375,7 @@ export const watchActions = {
       const w = typeof input?.id === "string" ? watches.find((x) => x.id === input.id && visible(x, who)) : undefined;
       return w ? { watches: watches.filter((x) => x.id !== w.id), result: true, drop: [w.id] } : null;
     });
-    if (removed) { await forgetLog(ctx, String(input?.id)); await syncSchedule(ctx, await readWatches(ctx)); }
+    if (removed) { await forgetLog(ctx, String(input?.id)); await syncSchedule(ctx, await readWatches(ctx)); await follow(ctx); }
     return { removed: removed === true };
   },
 
@@ -347,17 +392,18 @@ export const watchActions = {
     const w = ownOne(await readWatches(ctx), input?.id, ownerOf(ctx)), r = await checkOne(ctx, w);
     if ("held" in r) throw heldNow(r.held);
     if (!r.ran) throw fail("conflict", "This watch was changed while Mini looked. Try again.", { reason: "changed" });
-    await notify(ctx, matchOf(r.ran)).catch(() => {});
+    await follow(ctx);
     await tellSinks(ctx, r.ran.events, r.ran.watch);
     await logCheck(ctx, r.ran.watch, r.ran.check);
     if (r.ran.watch.status !== w.status) await syncSchedule(ctx, await readWatches(ctx));
     return { watch: shown(r.ran.watch), check: r.ran.check };
   },
 
-  /** The kept checks of one watch, newest first. */
+  /** The kept checks of one watch, newest first, and how its price has moved, oldest first. */
   async "browser.watch.results.v1"(input: { id?: unknown; limit?: unknown } | undefined, ctx: Ctx) {
     const w = ownOne(await readWatches(ctx), input?.id, ownerOf(ctx)), limit = limitOf(input?.limit, 20);
-    return { watch: shown(w), checks: (await readChecks(ctx, w.id)).slice(-limit).reverse() };
+    const [checks, prices] = await Promise.all([readChecks(ctx, w.id), readPrices(ctx, w.id)]);
+    return { watch: shown(w), checks: checks.slice(-limit).reverse(), ...(prices.length ? { prices } : {}) };
   },
 
   /** What watches had to say, oldest first, after the event numbered `after`. `next` is what to ask with next time. */
@@ -385,8 +431,7 @@ export const watchActions = {
 
   /** The host calls it on the schedule: every watch that is due, one page at a time, within what background pages may cost. */
   async [TICK_ACTION](_input: unknown, ctx: Ctx) {
-    const a = ctx.actor;
-    if (ctx.task || !(a?.kind === "system" || a?.kind === "user" || (a?.kind === "app" && a.appId === BROWSER))) throw fail("forbidden", "Mini runs this by itself.");
+    onlyMini(ctx);
     const from = Date.now();
     // Those whose last day passed end first, and say so.
     await changeWatches(ctx, (watches) => {
@@ -394,13 +439,12 @@ export const watchActions = {
       return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.map((o) => o.event) } : null;
     });
     const due = (await readWatches(ctx)).filter((w) => w.status === "on" && (w.nextAt ?? 0) <= from + 30_000).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
-    const matched: { event: WatchEvent; watch: Watch }[] = [];
-    let checked = 0, last = "", answered = false, waits: Waits | undefined;
+    let checked = 0, matched = 0, last = "", answered = false, waits: Waits | undefined;
     const silent: NoAnswer[] = [], hosts = new Set<string>();
     const done = async (before: Watch, s: Settled) => {
       const ran = await save(ctx, before, s);
       if (!ran) return;
-      matched.push(...matchOf(ran));
+      if (ran.check.result === "match") matched++;
       await tellSinks(ctx, ran.events, ran.watch);
       await logCheck(ctx, ran.watch, ran.check);
     };
@@ -426,11 +470,36 @@ export const watchActions = {
       const lost = !answered && hosts.size > 1;
       for (const { before, settled } of silent) await done(before, lost ? failed(before, "no_connection", { now: settled.check.at, ms: settled.check.ms }) : settled);
     } finally {
-      await notify(ctx, matched).catch(() => {});
+      // After all of them, so what matched in one go is one notice.
       await tellTrouble(ctx, waits).catch(() => {});
+      await follow(ctx);
       await syncSchedule(ctx, await readWatches(ctx)).catch(() => {});
     }
-    return { checked, matched: matched.length, waiting: Math.max(0, due.length - checked) };
+    return { checked, matched, waiting: Math.max(0, due.length - checked) };
+  },
+
+  /** Pages with news the person has not looked at, one row a page, the newest first. What Mini's screens show and the summary counts. */
+  async "browser.watch.updates.v1"(_input: unknown, ctx: Ctx) {
+    const who = ownerOf(ctx);
+    return { updates: (await readUpdates(ctx)).filter((u) => who.kind !== "app" || u.appId === who.appId) };
+  },
+
+  /** The person looked at these pages' news, or at all of it. `seen: false` puts it back. Looked at in one place is looked at everywhere. */
+  async "browser.watch.seen.v1"(input: { ids?: unknown; seen?: unknown } | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx), ids = input?.ids;
+    if (ids !== undefined && (!Array.isArray(ids) || ids.length > WATCHES_MAX || ids.some((x) => typeof x !== "string"))) throw invalid(`ids must be a list of at most ${WATCHES_MAX} watches.`);
+    // An agent reading a page is not the person looking at it.
+    if (who.kind !== "person") throw fail("forbidden", "Only the person can say that they have looked.");
+    const known = (await readWatches(ctx)).map((w) => w.id), changed = await setSeen(ctx, ids ? known.filter((id) => ids.includes(id)) : known, flag(input?.seen, "seen") ?? true);
+    await follow(ctx);
+    return { changed };
+  },
+
+  /** The host calls it when a notice may be due: the summary's time, the end of quiet hours. The view calls it after a change of the times. */
+  async [UPDATES_ACTION](_input: unknown, ctx: Ctx) {
+    onlyMini(ctx);
+    await tellTrouble(ctx, (await troubleState(ctx)).waits).catch(() => {});
+    return tellDue(ctx);
   },
 };
 

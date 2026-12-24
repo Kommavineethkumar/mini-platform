@@ -19,6 +19,8 @@ import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { searchTeam, type TeamFound } from "./teamSearch";
+import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamMeetingChange";
+import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
 import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
 import { noteForAway, type Noted } from "./teamCover";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
@@ -70,7 +72,7 @@ export type Actions = {
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.widget.clock.v1": { input: Empty; output: ReturnType<typeof worldClock> };
-  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean }; output: { cities: City[] } };
+  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
@@ -82,7 +84,7 @@ export type Actions = {
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
-  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number }; output: { changed: boolean; seq?: number; note?: string } };
+  "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number; was?: string }; output: { changed: boolean; seq?: number; note?: string } };
   "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
   "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
   "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
@@ -106,6 +108,10 @@ export type Actions = {
   "platform.team.cover.note.v1": { input: { to: string; text: string }; output: Noted };
   "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
   "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
+  "platform.team.meetings.v1": { input: { show?: "all" | "asks"; person?: string; days?: number; limit?: number }; output: Meetings };
+  "platform.team.meeting.answer.v1": { input: { event: string; title: string; start: string; answer: string; note?: string }; output: Answered };
+  "platform.team.meeting.move.v1": { input: { event: string; title: string; to: string[]; was: string; start: string; minutes: number; anyway?: boolean }; output: Moved };
+  "platform.team.meeting.cancel.v1": { input: { event: string; title: string; to: string[]; start: string; onlyThisTime?: boolean }; output: CalledOff };
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
@@ -319,7 +325,8 @@ export default defineWorker<Actions>({
   },
   async "platform.clock.add.v1"(input, ctx) {
     const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
-    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, input.first === true);
+    const place = input.first === true ? 0 : Number.isSafeInteger(input.at) && Number(input.at) >= 0 ? input.at : undefined;
+    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, place, !!label);
     await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
     return { cities };
   },
@@ -405,5 +412,9 @@ export default defineWorker<Actions>({
   "platform.team.cover.note.v1": (input, ctx) => noteForAway(ctx, input),
   "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
   "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
+  "platform.team.meetings.v1": (input, ctx) => teamMeetings(ctx, input),
+  "platform.team.meeting.answer.v1": (input, ctx) => answerMeeting(ctx, input),
+  "platform.team.meeting.move.v1": (input, ctx) => moveMeeting(ctx, input),
+  "platform.team.meeting.cancel.v1": (input, ctx) => callOffMeeting(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });

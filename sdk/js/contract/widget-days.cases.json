@@ -1,0 +1,29 @@
+{
+  "doc": "Shared by crates/mini-contract (widgets.rs) and sdk/js/test/widgetDays.test.ts: a strip of days in WidgetData. problem is what the checker says of it on the widget itself, or null; on a row the same words follow items[0].",
+  "cases": [
+    {"name": "marks", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": null},
+    {"name": "bars that cross a month", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [0, 25, 50, 0, 90.5, 10, 5]}, "problem": null},
+    {"name": "a month of bars, today in the middle", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "today": 23}, "problem": null},
+    {"name": "today first, for days ahead", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [0, 25, 50, 0, 90.5, 10, 5], "today": 0}, "problem": null},
+    {"name": "nothing", "days": null, "problem": null},
+    {"name": "null for what is not there", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"], "bars": null, "today": null}, "problem": null},
+    {"name": "a list", "days": [1, 2], "problem": "days must be an object"},
+    {"name": "no sentence", "days": {"from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": "days.text must be a sentence of at most 120 characters"},
+    {"name": "an empty sentence", "days": {"text": "  ", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": "days.text must be a sentence of at most 120 characters"},
+    {"name": "a long sentence", "days": {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": "days.text must be a sentence of at most 120 characters"},
+    {"name": "no first day", "days": {"text": "5 of the last 7 days", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": "days.from must be a day such as 2026-12-24"},
+    {"name": "a day written another way", "days": {"text": "5 of the last 7 days", "from": "24.12.2026", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": "days.from must be a day such as 2026-12-24"},
+    {"name": "a month that is not one", "days": {"text": "5 of the last 7 days", "from": "2026-13-01", "marks": ["done", "missed", "done", "done", "partly", "done", "today"]}, "problem": "days.from must be a day such as 2026-12-24"},
+    {"name": "neither", "days": {"text": "5 of the last 7 days", "from": "2026-12-18"}, "problem": "days needs marks or bars, and not both"},
+    {"name": "both", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"], "bars": [1, 2]}, "problem": "days needs marks or bars, and not both"},
+    {"name": "one mark", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done"]}, "problem": "days.marks must be 2 to 14 of done, partly, missed, off, today"},
+    {"name": "fifteen marks", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done"]}, "problem": "days.marks must be 2 to 14 of done, partly, missed, off, today"},
+    {"name": "a mark that is not one", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "skipped"]}, "problem": "days.marks must be 2 to 14 of done, partly, missed, off, today"},
+    {"name": "one bar", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [1]}, "problem": "days.bars must be 2 to 31 numbers from 0"},
+    {"name": "thirty-two bars", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, "problem": "days.bars must be 2 to 31 numbers from 0"},
+    {"name": "a bar below 0", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [1, -1]}, "problem": "days.bars must be 2 to 31 numbers from 0"},
+    {"name": "a bar in words", "days": {"text": "3 h in the last 7 days", "from": "2026-11-28", "bars": [1, "2"]}, "problem": "days.bars must be 2 to 31 numbers from 0"},
+    {"name": "today past the end", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"], "today": 7}, "problem": "days.today must be the place of one of its days, from 0"},
+    {"name": "today between two", "days": {"text": "5 of the last 7 days", "from": "2026-12-18", "marks": ["done", "missed", "done", "done", "partly", "done", "today"], "today": 1.5}, "problem": "days.today must be the place of one of its days, from 0"}
+  ]
+}

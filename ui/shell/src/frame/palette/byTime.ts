@@ -37,7 +37,7 @@ const named = (s: Said, now: number): string => (s.day !== undefined ? dayName(s
 /** "from last week", "since Monday 21 Dec". */
 const fromSaid = (s: Said, now: number): string => `${s.prep === "since" ? "since" : "from"} ${named(s, now)}`;
 /** "last week", "on Monday 21 Dec", "in December". A day that is today or tomorrow takes no "on". */
-const atSaid = (s: Said, now: number): string => { const n = named(s, now); return s.prep && !/^(?:today|tomorrow|yesterday)$/.test(n) ? `${s.prep} ${n}` : n; };
+export const atSaid = (s: Said, now: number): string => { const n = named(s, now); return s.prep && !/^(?:today|tomorrow|yesterday)$/.test(n) ? `${s.prep} ${n}` : n; };
 
 const NOUN: Record<Exclude<ByKind, "any">, string> = { note: "Notes", file: "Files", pdf: "PDFs", picture: "Pictures", task: "Tasks", page: "Pages", bookmark: "Bookmarks", chat: "Agent chats", notebook: "Notebook pages", event: "Events", session: "Sessions" };
 const DID: Record<ByWhat, string> = { "": "", changed: "changed", made: "written", opened: "opened", done: "finished", due: "due" };

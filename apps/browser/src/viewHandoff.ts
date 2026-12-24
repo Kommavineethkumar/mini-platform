@@ -214,6 +214,13 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
   }
+  // The summary of watched pages (watch/updates.ts): all of them, on the page that lists them.
+  if (params.updates === true && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const open = tabs.value.tabs.find((t) => t.url === "mini://updates" && !t.private && !t.snoozedUntil);
+    await (open ? activate(open.id) : openTab("mini://updates"));
+    return;
+  }
   // The Team pages widget: the team's side of Read later.
   if (params.team === "pages" && params.tabId === undefined && params.url === undefined) {
     if (opts.resume) return;

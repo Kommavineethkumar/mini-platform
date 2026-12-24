@@ -128,6 +128,26 @@ it("makes an event or a note of the person's own", async () => {
   expect(world.tasks).toHaveLength(0);
 });
 
+it("copies the link to the message, for its own place and not the board picked, and says who it opens for", async () => {
+  const copied: string[] = [];
+  let refuse = false;
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => { if (refuse) throw new Error("no"); copied.push(t); });
+  await mount();
+  await press(adds()[0]);
+  await pick("On", "workspace:ws1");
+  await press(inForm("Copy link"));
+  expect(copied).toEqual([LINK()]);
+  expect(form()).toBeNull();
+  expect(document.body.textContent).toContain("Link copied. It opens only for people in this conversation.");
+  expect([world.tasks, world.sent, world.invoked]).toEqual([[], [], []]);
+
+  refuse = true;
+  await press(adds()[0]);
+  await press(inForm("Copy link"));
+  expect(form()?.querySelector('[role="alert"]')?.textContent).toContain("The link was not copied. Try again.");
+  write.mockRestore();
+});
+
 it("does not offer to show a task where someone reads on another portal, and lets a reader who is no member add their own", async () => {
   world.conv = { ...world.conv, kind: "dm", members: ["user:amy", "user:cy@other.example"] };
   await mount();

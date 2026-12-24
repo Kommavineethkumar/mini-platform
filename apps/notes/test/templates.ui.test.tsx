@@ -84,6 +84,7 @@ describe("your own templates", () => {
     expect(box().value).toMatch(/^# Meeting · .+\n\nWith: /);
     expect(mini.kv.getPrefix).not.toHaveBeenCalled(); // "way:" is how the open note was made, read whatever the switch says.
     expect(vi.mocked(mini.kv.get).mock.calls.map((c) => c[0]).filter((k) => !k.startsWith("way:"))).toEqual([]);
+    await later(800); // The new note is saved within this test, not in the next one.
   });
 
   it("makes one from a note compared with those like it, and leaves the note as it is", async () => {
