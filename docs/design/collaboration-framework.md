@@ -171,6 +171,15 @@ Added 2026-12-24. "Reply" beside a message in Portal's Messages answers that one
 - The portal tells the author of the answered message, in a channel too, as it already did for `replyTo`.
 - A notice, a message still being sent and a conversation someone may only read have no "Reply".
 
+### Answering with one press
+
+Added 2026-12-24. "React" beside a message in Portal's Messages puts one of five marks on it: Agree, Love it, Celebrate, Looking or Done, the same five as on a task's comments (`apps/portal/src/sections/MessageMarks.tsx` and `apps/portal/src/useMarks.ts`; the portal's side is in `crates/mini-portal/src/service/message_marks.rs`).
+
+- The marks stand under the message with how many put each, and who did in the tooltip. Pressing one adds yours or takes it back.
+- A mark tells nobody, moves no read mark and does not bring the conversation up. It is for what would otherwise be a message to everyone that says "ok".
+- A mark is seen as it is made. The event names the message only; the marks are read with the messages' own permission, so an app without it learns nothing of them.
+- There are none where someone in the conversation is on another portal or in another organisation, since they would not see them, and none to put where someone may only read. A portal from before them shows no "React".
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
