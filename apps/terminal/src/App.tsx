@@ -464,6 +464,7 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),

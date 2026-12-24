@@ -92,6 +92,8 @@ export interface LiveHooks {
   onRunAgain?(id: string): void;
   /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
   onRunOnly?(id: string, command: string, cwd: string): void;
+  /** Put this command at the prompt, for the person to start. */
+  onPutNext?(id: string, command: string, cwd: string): void;
   onAskLast?(id: string): void;
   /** ... and its words, which go to where the command started. */
   onShowLast?(id: string): void;
@@ -497,6 +499,7 @@ export class LiveSession {
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
       only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
+      put: (command, cwd) => h.onPutNext?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
       start: () => h.onShowLast?.(this.id),

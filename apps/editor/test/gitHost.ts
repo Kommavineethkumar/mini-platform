@@ -12,6 +12,8 @@ export function gitHost() {
   const dir = mkdtempSync(join(tmpdir(), "ed-githost-"));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_LITERAL_PATHSPECS: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (...args: string[]): string => execFileSync("git", ["-C", dir, "-c", "core.quotepath=off", ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  /** Without the literal path mode, as the host runs `stash` (crates/mini-caps/src/git/branches.rs). */
+  const free = (...args: string[]): string => execFileSync("git", ["-C", dir, "--no-literal-pathspecs", ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's own placeholder
   const at = (p: string) => join(dir, p.replace("${workspace}", ""));
   const put = (path: string, text: string) => { mkdirSync(dirname(at(path)), { recursive: true }); writeFileSync(at(path), text); };
@@ -60,7 +62,7 @@ export function gitHost() {
   };
 
   return {
-    dir, run, put, asked, refused,
+    dir, run, free, put, asked, refused,
     text: (path: string) => readFileSync(at(path), "utf8"),
     remove: (path: string) => rmSync(at(path)),
     commit: (subject = "x") => { run("add", "-A"); run("commit", "-qm", subject); },

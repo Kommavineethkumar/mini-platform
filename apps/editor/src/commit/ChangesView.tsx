@@ -25,6 +25,8 @@ import type { CommitHost, CommitState, PutBack, Said } from "./job";
 import { LeftoverAsk, LeftoverLine } from "./LeftoverLine";
 import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
 import { StoppedBox } from "./StoppedBox";
+import { SetAsideList } from "../setaside/SetAsideList";
+import type { SetAside } from "../setaside/useSetAside";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
 import { useLeftovers } from "./useLeftovers";
@@ -41,6 +43,8 @@ interface Props {
   /** Changes since your last commit, when that is on too: what was looked at, and the way into the review. */
   git?: GitChanges;
   host: CommitHost;
+  /** What was set aside, and setting more aside. */
+  aside?: SetAside;
   /** The person's ticks and the file they were on, kept while the view is closed. */
   memory: ViewMemory;
   /** The open files with edits that are not saved. */
@@ -146,7 +150,7 @@ function Send({ host, s }: { host: CommitHost; s: CommitState }) {
 
 const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
-export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
+export function ChangesView({ git, aside, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
   const s = useCommitState(host);
   const [ticks, paintTicks] = useState(memory.ticks);
   const [at, paintAt] = useState<string | null>(memory.at);
@@ -272,6 +276,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
 
   const queue = git?.look.queue ?? [], review = !!git && git.look.counted && queue.length > 0 && !shut;
   const seen = lookedLine(free, looked, (c) => ticked(c, ticks, doing)), same = came && s.counted ? came.paths.size - first : 0;
+  const canAside = !!aside?.list && !!s.head && !doing && chosen.length > 0 && !changes.some((c) => c.kind === "conflict");
   const acts = review && (
     <span class="gc-review">
       {reviewable(git.files).length > 0 && <Button size="sm" kind="ghost" icon="agent" disabled={git.handing} title="Puts the changes in the Agent's box, for you to read and send" onClick={() => void git.review()}>Review with the Agent</Button>}
@@ -328,6 +333,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
               {!s.head && changes.length > 0 && <p class="gc-line">Nothing is committed here yet. This will be the first commit.</p>}
               {doing === "merge" && <p class="gc-line">A merge is being finished. What it brought in goes into this commit.</p>}
               {changes.length > 0 && <div class="gc-sum"><span role="status">{s.total > changes.length ? `The first ${changes.length.toLocaleString("en-US")} of ${filesWord(s.total)}` : filesWord(changes.length)}{chosen.length < changes.length ? `, ${chosen.length.toLocaleString("en-US")} ticked` : ""}</span>
+                {canAside && <Button size="sm" kind="ghost" class="sa-put" disabled={!!s.busy} title="Out of the folder, and kept for later" onClick={() => aside?.open({ what: "save", files: chosen, all: changes.filter((c) => c.kind !== "repo"), total: s.total - changes.filter((c) => c.kind === "repo").length, idea: suggestMessage(chosen) })}>Set these aside…</Button>}
                 {free.length > 1 && !words && <Button size="sm" kind="ghost" onClick={() => tick(free, !allOn)}>{allOn ? "Untick all" : "Tick all"}</Button>}</div>}
               {s.total > changes.length && <p class="gc-line">There are more than {MOST_FILES} changed files, and only the ones listed go into a commit from here. If many are not meant for git, name them in .gitignore.</p>}
               {seen && <p class="gc-line gc-looked"><Icon name="eye" size={12} /><span role="status">{seen.words}</span>{seen.offer && <Button size="sm" kind="ghost" title="Only what you looked at goes into this commit" onClick={() => { tick(free, false); tick(seen.done, true); }}>{seen.done.length === 1 ? "Tick only that one" : "Tick only those"}</Button>}</p>}
@@ -341,6 +347,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
               ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at the last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
+              {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
               <div class="gc-foot">
                 <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>

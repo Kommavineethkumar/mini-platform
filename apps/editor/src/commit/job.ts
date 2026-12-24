@@ -83,6 +83,8 @@ export interface CommitHost {
   putBack(c: Change, undoable: boolean): Promise<void>;
   undo(id: string): Promise<void>;
   hush(): void;
+  /** Something else done to the changes (../setaside): one press at a time with the rest, and its answer is said where theirs is. */
+  during(run: () => Promise<Said | null>): Promise<void>;
 }
 
 const PUT_KEY = "mini.editor.putback.v1:", MESSAGE_KEY = "mini.editor.commitmessage.v1:";
@@ -408,6 +410,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         return { tone: "done", text: k.kind === "deleted" ? `${name} is deleted again.` : k.kind === "new" ? `${name} is back.` : `${name} has your changes again.` };
       });
     },
+    during: (run) => press("putting", run),
     hush: () => { if (!state.said?.stopped) tell({ said: null }); },
   };
 }
