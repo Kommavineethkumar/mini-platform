@@ -112,10 +112,10 @@ it("a routine opened from elsewhere brings the list back, even the one that was 
 });
 
 it("says when three start together, and opens them; shows events apart", async () => {
-  await show([row("a", "One"), row("b", "Two"), row("c", "Three", { triggerOnEvent: "teamboard.task.assigned" })]);
+  await show([row("a", "One"), row("b", "Two"), row("c", "Three", { triggerOnEvent: "notes.updated" })]);
   await press("Week");
   expect(root.querySelector(".wk-clash")?.textContent).toContain("start within five minutes of each other, at about 18:00 on 7 days this week.");
-  expect(root.querySelector('section[aria-label="When something happens"]')?.textContent).toContain("Board: a task is given to a bot");
+  expect(root.querySelector('section[aria-label="When something happens"]')?.textContent).toContain("Notes: a note changes");
   await press("Open Two");
   expect(button("Hide history of Two")).toBeTruthy();
 });

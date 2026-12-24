@@ -5,9 +5,10 @@
 import { Button, Icon, LinkButton, ListRow, Skeleton, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { KEY, type Recipe, eventLabel, formatWhen } from "../core";
-import { type When, whenWords } from "../when";
-import { eventValues, usesEvent } from "../whenFire";
+import { KEY, type Recipe, formatWhen } from "../core";
+import { fillFor } from "../events";
+import { eventOf, waitWords } from "../when";
+import { type Answering, eventAnswers } from "../whenFire";
 import { NO_SCHEDULE } from "../whenHost";
 import { TRY_FIRST, type TryDay, type TryLook, type TryStart, askAhead, lookAhead, lookAtFiles, madeUp, oneOf } from "../whenTry";
 import { explain } from "./api";
@@ -18,8 +19,7 @@ import { folderProblem } from "./When";
 /** The routine as it is in the form right now. */
 export interface TryGiven {
   recipe: Recipe;
-  when: When;
-  inputs: Record<string, string>;
+  routine: Answering;
   allow: string[];
   /** The routine's id, when it is saved already: an event it has started for is not to come again. */
   id?: string;
@@ -32,24 +32,25 @@ const notInstalled = (e: unknown) => /no installed app provides/i.test((e as { m
 
 async function look(g: TryGiven): Promise<TryLook> {
   const now = Date.now(), at = (ms: number) => formatWhen(ms, g.tz, now);
-  if (g.when.on === "file") {
-    const answer = await mini.call("files.list.v1", { path: g.when.folder }).catch((e: unknown) => {
-      throw new Error(notInstalled(e) ? "Files is not installed here, so there is no folder to look in." : folderProblem(e, g.when.on === "file" ? g.when.folder : "").text);
+  const { when } = g.routine;
+  if (when?.on === "file") {
+    const answer = await mini.call("files.list.v1", { path: when.folder }).catch((e: unknown) => {
+      throw new Error(notInstalled(e) ? "Files is not installed here, so there is no folder to look in." : folderProblem(e, when.folder).text);
     });
-    const found = lookAtFiles(g.when, answer, g.inputs, now, at);
+    const found = lookAtFiles(when, answer, g.routine.eventInputs, now, at);
     if (!found) throw new Error("Files could not read this folder.");
     return found;
   }
-  if (g.when.on === "meeting") {
+  if (when?.on === "meeting") {
     const [answer, told] = await Promise.all([
       mini.call("schedule.events.list.v1", askAhead(now)).catch((e: unknown) => { throw new Error(notInstalled(e) ? NO_SCHEDULE : explain(e)); }),
       g.id ? mini.kv.get<Record<string, number>>(KEY.told + g.id).catch(() => null) : null,
     ]);
-    const found = lookAhead(g.when, answer, told ?? {}, now, at);
+    const found = lookAhead(when, answer, told ?? {}, now, at);
     if (!found) throw new Error("Schedule could not read your events just now.");
     return found;
   }
-  return madeUp(g.when, g.recipe, g.inputs, now);
+  return madeUp(g.routine, g.recipe, now);
 }
 
 export function useWhenTry() {
@@ -94,7 +95,7 @@ export function useWhenTry() {
     start: (g: TryGiven) => { scrolled.current = body()?.scrollTop ?? 0; last.current = null; read(g); },
     back,
     title: picked ? `What it would do for ${picked.name}` : found?.title ?? "Try it",
-    sub: given ? whenWords(given.when, eventLabel) : "",
+    sub: given ? `When ${waitWords(given.routine)}` : "",
     body: given && (picked ? <Through key={picked.key} g={given} s={picked} madeUp={found?.madeUp === true} /> : <Look g={given} found={found} error={error} from={last.current} onPick={setPicked} onAgain={() => read(given)} />),
   };
 }
@@ -175,14 +176,15 @@ function Look({ g, found, error, from, onPick, onAgain }: { g: TryGiven; found: 
 /** One start, gone through step by step without changing anything. */
 function Through({ g, s, madeUp }: { g: TryGiven; s: TryStart; madeUp: boolean }) {
   const box = useArrive();
-  const p = usePractice(g.recipe, g.inputs, () => g.inputs, () => false, { allow: g.allow, facts: s.facts, context: s.context });
+  const inputs = g.routine.inputs;
+  const p = usePractice(g.recipe, inputs, () => inputs, () => false, { allow: g.allow, routine: g.routine, event: s.event });
   const start = useRef(p.start);
   useEffect(() => start.current(), []);
   /** The inputs that take their value from it, as this run would get them. */
   const filled = useMemo(() => {
     try {
-      const { values } = eventValues(g.recipe, g.inputs, s.facts);
-      return Object.fromEntries(g.recipe.inputs.filter((i) => usesEvent({ v: g.inputs[i.name] ?? "" })).map((i) => [i.label || i.name, values[i.name]]));
+      const { values } = eventAnswers(g.recipe, g.routine, s.event), fill = fillFor(eventOf(g.routine), g.recipe.inputs, g.routine.eventInputs);
+      return Object.fromEntries(g.recipe.inputs.filter((i) => fill[i.name] !== undefined).map((i) => [i.label || i.name, values[i.name]]));
     } catch { return {}; } // the preview says what is wrong
   }, []);
   const which = oneOf(s);

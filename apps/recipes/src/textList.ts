@@ -16,7 +16,8 @@ export const ITEMS_MOST = 20_000;
 export const TEXT_MOST = 18_000;
 const VALUE_MOST = 2_000;
 
-export type WhereIs = "some" | "none" | "equals" | "contains" | "after" | "before";
+export type WhereIs = "some" | "none" | "equals" | "not" | "contains" | "after" | "before";
+export interface Where { field: string; is: WhereIs; value?: unknown }
 export interface TextListInput {
   items: unknown;
   line?: string;
@@ -24,7 +25,8 @@ export interface TextListInput {
   sortBy?: string;
   newestFirst?: boolean;
   limit?: number;
-  where?: { field: string; is: WhereIs; value?: unknown };
+  /** One test, or several that must all fit. */
+  where?: Where | Where[];
   empty?: string;
   dateFields?: string[];
   tzOffsetMinutes?: number;
@@ -98,14 +100,16 @@ const num = (v: unknown): number | undefined => {
 
 function picker(where: unknown, tz: number): (item: unknown) => boolean {
   if (where === undefined || where === null || where === "") return () => true;
+  if (Array.isArray(where)) { const all = where.slice(0, 10).map((w) => picker(w, tz)); return (i) => all.every((fits) => fits(i)); }
   const field = isRecord(where) ? pathOf(where.field, "where.field") : undefined;
   if (!isRecord(where) || !field) throw bad('"where" needs the name of a field, like {"field": "due", "is": "some"}.');
   const { is, value } = where;
   if (is === "some") return (i) => some(at(i, field));
   if (is === "none") return (i) => !some(at(i, field));
-  if (is !== "equals" && is !== "contains" && is !== "after" && is !== "before") throw bad('"where.is" must be some, none, equals, contains, after or before.');
-  if (value === undefined || value === null || (value === "" && is !== "equals")) throw bad(`"where" is missing the value to compare with "${field}".`);
+  if (is !== "equals" && is !== "not" && is !== "contains" && is !== "after" && is !== "before") throw bad('"where.is" must be some, none, equals, not, contains, after or before.');
+  if (value === undefined || value === null || (value === "" && is !== "equals" && is !== "not")) throw bad(`"where" is missing the value to compare with "${field}".`);
   if (is === "equals") { const want = plain(value); return (i) => plain(at(i, field)) === want; }
+  if (is === "not") { const other = plain(value); return (i) => plain(at(i, field)) !== other; }
   if (is === "contains") { const want = plain(value); return (i) => { const v = at(i, field); return Array.isArray(v) ? v.some((x) => plain(x) === want) : plain(v).includes(want); }; }
   // Dates against dates (a time in milliseconds and "2026-12-24" compare too), else numbers. A thing without one is left out.
   const wantTime = timeOf(value, tz)?.ms;

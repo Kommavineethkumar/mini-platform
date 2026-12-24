@@ -1,4 +1,4 @@
-// What every list a team shares on the Dashboard needs of its room (Team links, notices): it is open only while something holds
+// What every list a team shares on the Dashboard needs of its room (Team links, notices, dates): it is open only while something holds
 // it and the Dashboard is on screen, what was read stays on screen until it is open again, the last known copy is kept on this
 // device for the same person in the same team, and a change never lands in a workspace the person has since left. No presence:
 // nobody is told who has it open.
@@ -10,9 +10,19 @@ import type { Store } from "./store";
 export type Room<T> = CollabRoom<T, never>;
 /** What a change came to: nothing to say, or the sentence that says why it was not made. */
 export type Said = string | null;
-const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+/** The rooms Mini gives this app; none where it is not hosted, or on an older Mini. */
+export const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Which room error it was (`CollabError`); a host error of another kind has none. */
 export const codeOf = (e: unknown): string => (e as { collabCode?: string } | null)?.collabCode ?? "";
+
+/** A room that would not open is tried again after this long, at the Dashboard's next minute tick (`tryAgain`). */
+const AGAIN_MS = 2 * 60_000;
+
+/** One of these for each Dashboard, made when it is first asked for. */
+export function perStore<T>(make: (store: Store) => T): (store: Store) => T {
+  const made = new WeakMap<object, T>();
+  return (store) => { const t = made.get(store) ?? make(store); made.set(store, t); return t; };
+}
 
 export interface RoomOf {
   name: string;
@@ -40,6 +50,8 @@ export abstract class TeamRoom<T> {
   private offs: (() => void)[] = [];
   private stop: (() => void) | undefined;
   private kept = "";
+  private triedAt = -Infinity;
+  private swept = new Set<string>();
 
   constructor(protected store: Store, private of: RoomOf, protected now: () => number = Date.now) {}
 
@@ -85,6 +97,7 @@ export abstract class TeamRoom<T> {
     this.failed.value = false; this.offline.value = false; this.shut.value = false;
     if (!api || !scope) { this.scope.value = null; this.canWrite.value = false; this.opening = Promise.resolve(null); return; }
     this.access(scope);
+    this.triedAt = this.now();
     this.entering(scope);
     if (!this.known()) void this.recall(scope, gen);
     this.opening = api.room<T, never>(this.of.name, { validate: this.of.validate, presenceMs: 0 }).then((r) => {
@@ -112,6 +125,9 @@ export abstract class TeamRoom<T> {
 
   /** Open it again after a failure; settles once it is open or has failed again. */
   async retry(): Promise<void> { if (this.holds && this.store.hiddenSince.peek() === null) this.open(); await this.opening; }
+
+  /** At a minute tick: a room that would not open is tried once more, now and then. */
+  protected tryAgain(): void { if (!this.room && this.failed.peek() && this.now() - this.triedAt >= AGAIN_MS) void this.retry(); }
 
   protected read(r: Room<T>): void {
     if (r !== this.room || r.status === "closed") return;
@@ -156,7 +172,10 @@ export abstract class TeamRoom<T> {
   }
   /** One change to the room. Null when it was made (or waits to be sent); otherwise why it was not. */
   protected async change(run: (r: Room<T>, self: { id: string; name: string }) => Promise<unknown>): Promise<Said> {
-    const key = this.scope.peek()?.key, r = this.room ?? await this.opening;
+    const key = this.scope.peek()?.key;
+    let r = this.room ?? await this.opening;
+    // It would not open before: a press is a reason to try once more, not to be told what happened then.
+    if (!r && key && this.failed.peek()) { await this.retry(); r = this.room; }
     if (!r) return key ? this.of.words.shut : this.of.words.personal;
     const self = r.scope.self;
     if (!self || r.readOnly) return this.whyNot({ collabCode: "collab_forbidden" });
@@ -167,5 +186,24 @@ export abstract class TeamRoom<T> {
       if (key !== this.scope.peek()?.key) { this.store.say(this.of.words.moved, "warn"); return null; }
       return this.whyNot(e);
     } finally { this.busy--; this.read(r); } // the Portal's answer says who and when, and comes with no event of its own
+  }
+
+  /** Say what was done, with an Undo that is never made in a workspace the person has gone to since. `done` is said once it is undone. */
+  protected offerUndo(said: string, back: (r: Room<T>, self: { id: string; name: string }) => Promise<unknown>, done: string, moved: string): void {
+    const key = this.scope.peek()?.key;
+    this.store.say(said, "check", undefined, () => {
+      if (key !== this.scope.peek()?.key) { this.store.say(moved, "warn"); return; }
+      const release = this.hold(); // what showed it may be gone by now
+      void this.change(back).then((why) => { release(); this.store.say(why ?? done, why ? "warn" : "check"); });
+    });
+  }
+
+  /** Clear entries nothing needs any more, so the room does not grow for ever: quietly, each asked for once, and only as it was read. */
+  protected sweep(old: readonly RoomEntry[]): void {
+    const r = this.room, due = old.filter((e) => !this.swept.has(`${e.id}:${e.seq}`));
+    if (!r || r.readOnly || r.status !== "live" || !due.length) return;
+    for (const e of due) this.swept.add(`${e.id}:${e.seq}`);
+    this.busy++;
+    void r.batch(due.map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))).catch(() => {}).then(() => { this.busy--; });
   }
 }

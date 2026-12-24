@@ -1,11 +1,12 @@
 // Seven days, each with what is planned. Things move by their menu, or by the keyboard: Alt with the up and down arrows takes
 // one to the day before or after, Delete takes it off, and the plain arrows go from row to row.
-import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, NumberField, Skeleton } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, NumberField, Skeleton, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call, type Desk, type ToastExtra, words } from "./api";
 import { addDays, dayAndMonth, rangeWords, weekName } from "./days";
 import { type DishRow, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
+import { weekNote } from "./note";
 import type { MealOut } from "./plan";
 import { PlanDialog } from "./PlanDialog";
 import { counted, leftOutText } from "./sentences";
@@ -15,6 +16,8 @@ import type { NeededMeal, WeekOut } from "./worker";
 export function WeekPage({ week, dishes, away, onWeek, desk, showList }: { week: WeekOut; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra }) {
   const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<MealOut | null>(null), [shopping, setShopping] = useState(false);
   const box = useRef<HTMLDivElement>(null), shown = weekName(week.from, desk.today), planned = week.to >= desk.today && week.days.some((d) => d.meals.some((m) => m.dish));
+  // A dish given another day travels there, and the days between make room. Other days are another view.
+  useListMotion(box, week.days.flatMap((d) => d.meals.map((m) => m.id)), { view: week.from, layout: week.days.map((d) => d.meals.length).join(" ") });
   /** What was just moved or changed: the focus goes with it once it is drawn in its new place. */
   const [moved, setMoved] = useState<{ id: string } | null>(null);
   useEffect(() => { if (moved) box.current?.querySelector<HTMLElement>(`[data-meal="${CSS.escape(moved.id)}"] .meal-main`)?.focus(); }, [moved]);
@@ -56,6 +59,7 @@ export function WeekPage({ week, dishes, away, onWeek, desk, showList }: { week:
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
         {planned && <Button kind="primary" label="Add this week to shopping" onClick={() => setShopping(true)}><span>Add <span class="wide">this week </span>to shopping</span></Button>}
+        {desk.toNote && week.days.some((d) => d.meals.length) && <More label="More" items={[{ label: "Put this week in a note", icon: "note", onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }]} />}
       </header>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed */}
       <div class="week" ref={box} onKeyDown={onKeyDown}>
@@ -67,7 +71,7 @@ export function WeekPage({ week, dishes, away, onWeek, desk, showList }: { week:
                 // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
                 <ul class="meals" role="list">
                   {d.meals.map((m) => (
-                    <li key={m.id} class="meal" data-meal={m.id}>
+                    <li key={m.id} class="meal" data-meal={m.id} data-flip-key={m.id}>
                       <button type="button" class="meal-main" data-stop data-dish={m.dish ?? undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete" title={m.dish ? `Open ${m.name}` : m.name} onClick={() => (m.dish ? desk.openDish(m.dish, m.servings ?? undefined) : undefined)}>
                         <Words class="meal-name">{m.name}</Words>
                         {m.servings !== null && <span class="muted num">{`for ${m.servings}`}</span>}

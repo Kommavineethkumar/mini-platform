@@ -13,6 +13,7 @@ import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
 import { Avatar, confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
+import { messagesFor } from "../messagesClient";
 import { bare, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
@@ -23,14 +24,10 @@ import {
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
+import { useFold } from "../fold";
+import { aboutWords, named, openItem, titleRefusal, useItemDiscussions, type About } from "../itemDiscussions";
 import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
-
-/** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
-export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
-  const m = mini.messages;
-  return typeof m.at === "function" ? m.at({ account: s.account, org: bare(s.org.id) }) : m;
-}
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
 const explain = (e: unknown): string => {
@@ -58,12 +55,15 @@ function when(at: number, now = Date.now()): string {
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+/** What to call a conversation of this kind; a channel Mini keeps for an item is its discussion. */
+const kindWord = (c: Pick<Conversation, "kind">, about: About | null | undefined): string => (about ? "Discussion" : KIND_LABEL[c.kind]);
+
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
 /** What stands for a conversation: the person's face in a direct message, as everywhere else in the Portal; else its kind. */
-function ConversationFace({ c, kind, title, me }: { c?: Conversation | undefined; kind: ConversationKind; title: string; me: Address }) {
+function ConversationFace({ c, kind, title, me, item = false }: { c?: Conversation | undefined; kind: ConversationKind; title: string; me: Address; item?: boolean }) {
   const other = kind === "dm" ? c?.members.find((a) => a !== me) : undefined;
   if (other && title && addressParts(other)?.kind === "user") return <Avatar name={title} size={26} />;
-  return <span class="msg-row-icon" aria-hidden="true"><Icon name={KIND_ICON[kind]} size={14} /></span>;
+  return <span class="msg-row-icon" aria-hidden="true"><Icon name={item ? "chat" : KIND_ICON[kind]} size={14} /></span>;
 }
 
 /** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
@@ -138,7 +138,8 @@ export function Messages() {
     return () => { live = false; };
   }, [org]);
 
-  const [convs, setConvs] = useState<MailItem[]>([]);
+  // As the portal has them. `convs` below is what is shown: an item's discussion reads as that item, never as its channel's title.
+  const [stored, setConvs] = useState<MailItem[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [extraNames, setExtraNames] = useState<Names>({});
@@ -149,6 +150,18 @@ export function Messages() {
     return n;
   }, [directory, extraNames, me]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
+
+  const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
+  const describe = useItemDiscussions(s, stored, openId);
+  const { convs, abouts } = useMemo(() => {
+    const abouts = new Map<string, About>();
+    const convs = stored.map((c) => {
+      const about = describe(c);
+      if (about) abouts.set(c.id, about);
+      return named(c, about);
+    });
+    return { convs, abouts };
+  }, [stored, describe]);
 
   const listRead = useRef(0);
   const [mailPreviewFailed, setMailPreviewFailed] = useState(false);
@@ -248,7 +261,6 @@ export function Messages() {
     return () => { live = false; };
   }, [convs, msgs, previewReads, brief]);
 
-  const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const pane = useRef<HTMLElement>(null);
   useShown(pane, openId ?? "none");
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);
@@ -382,6 +394,14 @@ export function Messages() {
     }
     return places;
   }, [displayed, me, names, s.account, s.org]);
+  // Discussions of items stand apart under the conversations people started, folded until someone wants them. A search or a
+  // filter shows what it found.
+  const people = displayed.filter((c) => !abouts.has(c.id)), items = displayed.filter((c) => abouts.has(c.id));
+  const filtering = !!q.trim() || unreadOnly || (brief && (attention !== "all" || triage.place !== "in"));
+  const [itemsUnfolded, foldItems] = useFold("messages-items", items.some((c) => c.id === openId) || !people.length, openId ?? "");
+  const itemsOpen = filtering || itemsUnfolded;
+  const itemsUnread = items.reduce((n, c) => n + unreadOf(c, me), 0);
+  const listed = itemsOpen ? [...people, ...items] : people;
   const unreadEmpty = !convs.length
     ? "No conversations loaded to check for unread messages."
     : unreadMatches.some(({ count }) => count === undefined) ? "Unread counts are unavailable for some matching conversations."
@@ -501,7 +521,7 @@ export function Messages() {
     triage.put(c, how, until);
     if (openIdRef.current === c.id) { listOrigin.current = undefined; setOpenId(null); }
   };
-  const shownIds = useMemo(() => displayed.map(c => c.id), [displayed]);
+  const shownIds = listed.map(c => c.id);
   const keys = useTriageKeys({ on: brief, root: () => rootEl.current, ids: shownIds, openId, blocked: !!creating, onDone: (id) => {
     const c = convs.find(x => x.id === id);
     if (!c || triage.away.get(id)?.how === "done") return false;
@@ -527,12 +547,11 @@ export function Messages() {
     const source = event.target;
     if (!(source instanceof HTMLButtonElement) || !source.matches(".msg-row[data-conversation]") ||
         source.ownerDocument.activeElement !== source || !source.ownerDocument.hasFocus()) return;
-    const row = source.parentElement, list = row?.parentElement;
-    if (!row || !list || list !== event.currentTarget) return;
-    const selector = "button.msg-row[data-conversation]:not(:disabled)";
-    const neighbor = key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
-    const visible = edge ? list.querySelectorAll<HTMLButtonElement>(`:scope > li > ${selector}`) : null;
-    const next = visible ? visible[key === "Home" ? 0 : visible.length - 1] : neighbor?.querySelector<HTMLButtonElement>(selector);
+    const list = source.parentElement?.parentElement;
+    if (!list || list !== event.currentTarget) return;
+    // Rows only: the arrows pass over the line above the discussions of items, which is a Tab stop of its own.
+    const rows = [...list.querySelectorAll<HTMLButtonElement>(":scope > li > button.msg-row[data-conversation]:not(:disabled)")];
+    const next = edge ? rows.at(key === "Home" ? 0 : -1) : rows[rows.indexOf(source) + (key === "ArrowDown" ? 1 : -1)];
     if (!next) return;
     event.preventDefault();
     next.focus();
@@ -540,7 +559,41 @@ export function Messages() {
   // The list is one Tab stop, so Tab goes from the search to the open conversation past any number of rows: the row last
   // focused, else the open conversation, else the first. The arrows above move between rows.
   const [rowStop, setRowStop] = useState<string | null>(null);
-  const tabStop = [rowStop, openId].find((id) => id && displayed.some((c) => c.id === id)) ?? displayed[0]?.id;
+  const tabStop = [rowStop, openId].find((id) => id && listed.some((c) => c.id === id)) ?? listed[0]?.id;
+  const row = (c: MailItem) => {
+    const unread = unreadOf(c, me);
+    const title = conversationTitle(c, names, me), about = abouts.get(c.id);
+    // A live head can be known before its excerpt arrives, even when a list refresh reports an older head.
+    const head = Math.max(c.head, observedHeads.get(c.id) ?? 0);
+    const mail = c.kind === "mail" && c.last?.seq === c.head ? c.last : undefined;
+    const cached = previews[c.id];
+    const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
+    const chip = brief ? (!triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c) : null;
+    const sent = message && !message.pending ? message : undefined;
+    const line = c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
+    const remote = c.members.some((a) => addressParts(a)?.host);
+    const place = distinctPlaces.get(c.id);
+    return (
+      <li key={c.id}>
+        <button type="button" class="msg-row" data-conversation={c.id} tabIndex={c.id === tabStop ? 0 : -1} onFocus={() => setRowStop(c.id)} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
+          aria-label={`${kindWord(c, about)}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${chip ? `. ${chip.words}` : ""}${line ? `. ${line}` : ""}`}>
+          {brief && c.kind === "mail" && sent && !sent.notice ? <MailMark from={sent.from} names={names} me={me} /> : <ConversationFace c={c} kind={c.kind} title={title} me={me} item={!!about} />}
+          <span class="msg-row-main">
+            <span class="msg-row-top">
+              <span class="msg-row-title ell">{about ? about.name ?? "Discussion" : c.kind === "channel" ? `# ${title}` : title}</span>
+              {about && <span class="msg-row-app ell">{about.app}</span>}
+              {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+              <span class="msg-row-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>
+            </span>
+            {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
+            {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
+              : <span class="msg-row-line ell">{line || (head > 0 ? " " : "No messages yet")}</span>}
+          </span>
+          {unread > 0 && <Badge kind="progress">{unread}</Badge>}
+        </button>
+      </li>
+    );
+  };
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
@@ -579,40 +632,16 @@ export function Messages() {
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}
       {state === "ready" && displayed.length > 0 && (
-        <Rows keys={displayed.map((c) => c.id)} view={JSON.stringify([kind, unreadOnly, ...(brief ? [attention, triage.place] : [])])} class="msg-rows" onKeyDown={focusConversationByKey}>
-          {displayed.map((c) => {
-            const unread = unreadOf(c, me);
-            const title = conversationTitle(c, names, me);
-            // A live head can be known before its excerpt arrives, even when a list refresh reports an older head.
-            const head = Math.max(c.head, observedHeads.get(c.id) ?? 0);
-            const mail = c.kind === "mail" && c.last?.seq === c.head ? c.last : undefined;
-            const cached = previews[c.id];
-            const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
-            const chip = brief ? (!triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c) : null;
-            const stored = message && !message.pending ? message : undefined;
-            const line = c.head !== head ? "" : brief && stored ? lastLine(lastWords(stored), names, me) : mail ? `${whoText(mail.from, names, me)}: ${mail.preview}` : lastLine(message, names, me);
-            const remote = c.members.some((a) => addressParts(a)?.host);
-            const place = distinctPlaces.get(c.id);
-            return (
-              <li key={c.id}>
-                <button type="button" class="msg-row" data-conversation={c.id} tabIndex={c.id === tabStop ? 0 : -1} onFocus={() => setRowStop(c.id)} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
-                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${chip ? `. ${chip.words}` : ""}${line ? `. ${line}` : ""}`}>
-                  {brief && c.kind === "mail" && stored && !stored.notice ? <MailMark from={stored.from} names={names} me={me} /> : <ConversationFace c={c} kind={c.kind} title={title} me={me} />}
-                  <span class="msg-row-main">
-                    <span class="msg-row-top">
-                      <span class="msg-row-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
-                      {remote && <Icon name="globe" size={11} color="var(--muted)" />}
-                      <span class="msg-row-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>
-                    </span>
-                    {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
-                    {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
-                      : <span class="msg-row-line ell">{line || (head > 0 ? " " : "No messages yet")}</span>}
-                  </span>
-                  {unread > 0 && <Badge kind="progress">{unread}</Badge>}
-                </button>
-              </li>
-            );
-          })}
+        <Rows keys={items.length ? [...people.map((c) => c.id), "about-items", ...(itemsOpen ? items : []).map((c) => c.id)] : listed.map((c) => c.id)} view={JSON.stringify([kind, unreadOnly, ...(brief ? [attention, triage.place] : [])])} class="msg-rows" data-grouped={items.length ? "" : undefined} onKeyDown={focusConversationByKey}>
+          {people.map(row)}
+          {items.length > 0 && <li key="about-items" class="msg-group">
+            {filtering ? <span class="msg-group-head">About items</span> : <button type="button" class="msg-group-head" aria-expanded={itemsOpen} onClick={foldItems}
+              aria-label={`About items, ${items.length} discussion${items.length === 1 ? "" : "s"}${itemsUnread ? `, ${itemsUnread} unread` : ""}`}>
+              <Icon name={itemsOpen ? "down" : "right"} size={12} />About items<span class="num">{items.length}</span>
+              {!itemsOpen && itemsUnread > 0 && <Badge kind="progress">{itemsUnread}</Badge>}
+            </button>}
+          </li>}
+          {itemsOpen && items.map(row)}
         </Rows>
       )}
       {brief && <TriageUndo t={triage} />}
@@ -621,7 +650,7 @@ export function Messages() {
 
   const thread = openId ? (
     <Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
-      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={open} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
+      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
@@ -659,12 +688,14 @@ interface Written { draft: string; subject: string; picked: Person[] }
 const unsent = new Map<string, Written>();
 const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked] });
 
-function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
   /** The pane's own element: it settles when another conversation is opened. */
   box: RefObject<HTMLElement>;
   receiptTarget: string;
   contextOwner: object;
+  /** What a channel is about, when Mini keeps it for an item. */
+  describe: (c: Conversation) => About | null;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
   focus: string | null; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: (event: MouseEvent) => void; onDm: (a: Address) => void;
   onLeft: () => void; onChanged: () => void;
@@ -673,7 +704,9 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, ms
   const displayedOwner = useRef(contextOwner);
   displayedOwner.current = contextOwner;
   const placeReceipt = useRef<{ owner: object; key: string }>();
-  const [conv, setConv] = useState<Conversation | null>(summary ?? null);
+  const [stored, setConv] = useState<Conversation | null>(summary ?? null);
+  const about = useMemo(() => stored && describe(stored), [stored, describe]);
+  const conv = useMemo(() => stored && named(stored, about), [stored, about]);
   const [items, setItems] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -969,22 +1002,24 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, ms
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
   return (
-    <section ref={box} class="msg-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
+    <section ref={box} class="msg-thread" aria-label={title ? `${conv ? kindWord(conv, about) : ""}: ${title}` : "Conversation"}>
       <header class="msg-thread-head">
         {onBack && <IconButton icon="left" label="All conversations" onClick={onBack} />}
-        <ConversationFace c={conv ?? undefined} kind={kind ?? "channel"} title={title} me={me} />
+        <ConversationFace c={conv ?? undefined} kind={kind ?? "channel"} title={title} me={me} item={!!about} />
         <div class="msg-thread-title">
-          <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
-          {conv && <span class="muted ell" title={place} id={historyScope && place ? `${historyId}-where` : undefined}>{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
+          <h2 class="ell">{about ? about.name ?? "Discussion" : kind === "channel" ? `# ${title}` : title || " "}</h2>
+          {conv && <span class="muted ell" title={place} id={historyScope && place ? `${historyId}-where` : undefined}>{about && `${about.name ? "Discussion in" : "In"} ${about.app} · `}{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${place ?? conv.scope.kind}` : ""}</span>}
         </div>
         {aside && status === "ready" && <>
           <LaterButton days={b.brief.days} aside={aside.is} onPick={(until) => aside.put("later", until)} onBack={aside.back} />
           <IconButton icon="check" label={aside.is?.how === "done" ? "Put it back in the Inbox" : "Done"} shortcut="E" pressed={aside.is?.how === "done"} onClick={() => (aside.is?.how === "done" ? aside.back() : aside.put("done"))} />
         </>}
+        {about?.key && !about.closed && <Button size="sm" label={`Open ${aboutWords(about)}`} onClick={() => openItem(s, about)}>{onBack ? "Open" : `Open in ${about.app}`}</Button>}
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
       </header>
+      {about?.closed && <p class="msg-note" role="note">{about.closed}</p>}
       {brief && conv && status === "ready" && <Facts b={b} turn={turn} conv={conv} names={names} me={me} />}
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`}
@@ -1026,7 +1061,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, ms
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} brief={brief} returned={returned} unsentKey={`${receiptTarget}/${id}`}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
-      {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} names={names} directory={directory}
+      {membersOpen && conv && <MembersPanel conv={conv} item={!!about} msgs={msgs} me={me} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
     </section>
   );
@@ -1536,6 +1571,8 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         const members = channelMembers.commit();
         if (!members) return;
         if (!title.trim()) { setError("Give the channel a title."); return; }
+        const refusal = titleRefusal(title);
+        if (refusal) { setError(refusal); return; }
         const [k, id] = scope.split(":");
         if (!id || !scopes.some(option => option.value === scope)) { setError("Pick the workspace or project the channel belongs to."); return; }
         const conversation = await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) });
@@ -1607,11 +1644,12 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
 
 // ---------------------------------------------------------------- members
 
-function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, onLeft }: {
-  conv: Conversation; msgs: MiniMessages; me: Address; names: Names; directory: Person[];
+function MembersPanel({ conv, item, msgs, me, names, directory, onClose, onChanged, onLeft }: {
+  conv: Conversation; /** It is an item's discussion, not a channel people made. */ item: boolean; msgs: MiniMessages; me: Address; names: Names; directory: Person[];
   onClose: () => void; onChanged: (c: Conversation) => void; onLeft: () => void;
 }) {
   const s = useSession();
+  const word = item ? "discussion" : "channel";
   const manage = conv.kind === "channel" && (conv.createdBy === s.me.user.id || s.isAdmin);
   const candidates = useMemo(() => directory.filter((p) => !conv.members.includes(p.address)), [directory, conv.members]);
   const add = useRecipients(candidates, { outside: false, remote: false, orgName: s.org.name });
@@ -1631,7 +1669,7 @@ function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, on
     const mine = conv.mine.map((m) => m.address);
     const yours = mine.filter((a) => a !== me);
     const ok = await confirmDialog({
-      title: `Leave ${conv.kind === "channel" ? "this channel" : "this mail"}?`,
+      title: `Leave ${conv.kind === "channel" ? `this ${word}` : "this mail"}?`,
       body: `You stop getting its messages${yours.length ? `, and so do ${yours.map((a) => whoText(a, names)).join(", ")}` : ""}. Someone in it can add you again.`,
       confirmLabel: "Leave", danger: true,
     });
@@ -1660,11 +1698,11 @@ function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, on
       </ul>
       {manage && (
         <div class="msg-members-add">
-          <RecipientPicker r={add} id="msg-add-member" label="Add people" hint="People in this channel's workspace or project." />
-          <Button disabled={busy || (!add.chips.length && !add.text.trim())} onClick={() => void addAll()}>Add to channel</Button>
+          <RecipientPicker r={add} id="msg-add-member" label="Add people" hint={`People in this ${word}'s workspace or project.`} />
+          <Button disabled={busy || (!add.chips.length && !add.text.trim())} onClick={() => void addAll()}>{`Add to ${word}`}</Button>
         </div>
       )}
-      {!manage && conv.kind === "channel" && <p class="hint">Only whoever started the channel, or an organisation admin, adds and removes people.</p>}
+      {!manage && conv.kind === "channel" && <p class="hint">Only whoever started the {word}, or an organisation admin, adds and removes people.</p>}
       <ErrorNote error={error || null} />
     </Sheet>
   );

@@ -1,9 +1,9 @@
 // What a routine that starts when something happens keeps of a run that did not finish, so the person can run it again on the
 // same thing, and the one line it keeps when it was not started on purpose (docs/design/recipes-when.md). Pure but for the
 // caller check; the worker reads, runs and writes (worker.ts).
-import { type EventContext, type RunRecord, APP_ID } from "./core";
-import { type EventFacts, FILE_EVENT, FLOOD_REASON, FLOOD_STARTS, MEETING_EVENT, type RunWhy, type When, shown } from "./when";
-import { contextOf, eventNameOf } from "./whenFire";
+import { type Routine, type RunRecord, APP_ID } from "./core";
+import { type EventFacts, FLOOD_REASON, FLOOD_STARTS, type When, eventOf, shown } from "./when";
+import { type Happened, contextOf } from "./whenFire";
 
 export const AGAIN_ACTION = "recipes.routine.again.v1";
 export const ONLY_YOU_AGAIN = "Only you can run a routine again on the same thing, from Recipes.";
@@ -42,7 +42,7 @@ export function thingOf(facts: EventFacts): string | undefined {
 /** Is there something left to do: it failed, or was partly done? */
 const unfinished = (r: Pick<RunRecord, "status">): boolean => r.status === "error" || r.status === "partial";
 
-export function keepAgain(rec: Pick<RunRecord, "status">, facts: EventFacts, context: EventContext): RunAgain | undefined {
+export function keepAgain(rec: Pick<RunRecord, "status">, { facts, context }: Happened): RunAgain | undefined {
   if (!unfinished(rec)) return undefined;
   const name = thingOf(facts);
   const again: RunAgain = { ...(name ? { name } : {}), event: context.event, from: context.from, facts };
@@ -55,20 +55,19 @@ export function againName<T extends Pick<RunRecord, "again">>(r: T): T {
 }
 
 /** The kept event, as a run gets it, if the routine still waits for such a thing. Throws in plain words when it can't run again. */
-export function eventAgain(when: When | undefined, rec: RunRecord | undefined): { facts: EventFacts; context: EventContext } {
+export function eventAgain(r: Pick<Routine, "when" | "triggerOnEvent">, rec: RunRecord | undefined): Happened {
   const { facts, event, from } = rec?.again ?? {};
   if (!facts || !event || !from) throw fail("not_found", "What this run was for is no longer kept, so it can’t run again on it.");
-  const waits = when?.on === "file" ? FILE_EVENT : when?.on === "meeting" ? MEETING_EVENT : when && eventNameOf(when);
-  if (waits !== event) throw fail("conflict", "This routine waits for something else now, so it can’t run again on this.");
+  if (eventOf(r) !== event) throw fail("conflict", "This routine waits for something else now, so it can’t run again on this.");
   return { facts, context: contextOf(event, facts, from) };
 }
 
-export const ranAgain = (facts: EventFacts): RunWhy => ({ kind: "you", text: `You ran it again on ${thingOf(facts) ?? "the same thing"}`, ...(facts.path ? { path: facts.path } : {}) });
+export const ranAgain = (facts: EventFacts): string => `You ran it again on ${thingOf(facts) ?? "the same thing"}`;
 
 // ---------------------------------------------------------------- not started, on purpose
 
-/** Why something that fits did not start it: it came too soon after the last, Mini had paused it, or it waits for something else. */
-export type MissedWhy = "soon" | "paused" | "changed";
+/** Why something that fits did not start it: it came too soon after the last or while that one was going, Mini had paused it, or it waits for something else. */
+export type MissedWhy = "soon" | "busy" | "paused" | "changed";
 export interface Missed { why: MissedWhy; count: number }
 
 /** Lines of one kind this close are one line with a count, whatever ran between them. */
@@ -79,6 +78,7 @@ const seconds = (n: number): string => (n % 60 === 0 && n >= 60 ? `${n / 60} ${n
 export function missedWords({ why, count }: Missed, thing: string | undefined, r: { cooldownSec?: number; pausedReason?: string; when?: When }): string {
   const many = count > 1;
   const because = why === "soon" ? `${many ? "each" : "it"} came less than ${seconds(r.cooldownSec ?? 30)} after the start before it`
+    : why === "busy" ? "it was still busy with the one before"
     : why === "changed" ? "it no longer waits for this"
       : r.pausedReason === FLOOD_REASON ? `it had started ${FLOOD_STARTS} times in 10 minutes, so Mini paused it` : "Mini had paused it";
   return `Not started ${many ? `${count.toLocaleString("en-US")} times` : thing ? `for ${thing}` : "again"}: ${because}.`;
@@ -88,6 +88,6 @@ export function missedWords({ why, count }: Missed, thing: string | undefined, r
 export function addMissed(history: readonly RunRecord[], why: MissedWhy, thing: string | undefined, r: { id: string; recipeId: string; cooldownSec?: number; pausedReason?: string; when?: When }, id: string, now: number, max: number): RunRecord[] {
   const at = history.findIndex((h, i) => h.missed?.why === why && (i === 0 || now - h.at < TOGETHER_MS));
   const missed: Missed = { why, count: (history[at]?.missed?.count ?? 0) + 1 };
-  const line: RunRecord = { id: history[at]?.id ?? id, recipeId: r.recipeId, routineId: r.id, at: now, durationMs: 0, via: "event", status: "skipped", summary: missedWords(missed, thing, r), steps: [], missed };
+  const line: RunRecord = { id: history[at]?.id ?? id, recipeId: r.recipeId, routineId: r.id, at: now, durationMs: 0, via: "manual", status: "skipped", summary: missedWords(missed, thing, r), steps: [], missed };
   return [line, ...history.filter((_, i) => i !== at)].slice(0, max);
 }

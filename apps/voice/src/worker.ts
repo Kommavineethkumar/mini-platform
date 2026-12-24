@@ -1,13 +1,18 @@
 // Headless actions for the Voice widgets. They read Voice's own settings and the keys it keeps in storage.kv.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { MESSAGE_TEXT_MAX, newMessageId, unheard, UNHEARD_MAX, updateMessages, type BoxStore } from "./core/messages";
+import { MAIN_AGENT } from "./core/call";
+import { changeMessage, MESSAGES_KEY, MESSAGE_TEXT_MAX, newMessageId, unheard, UNHEARD_MAX, updateMessages, type BoxStore } from "./core/messages";
 import { RECENT_KEY, readRecent } from "./core/recent";
+import { messagesWidget } from "./messagesWidget";
 import { keepsRecent, recentWidget, voiceWidget } from "./widgets";
 
 export type VoiceActions = {
   "voice.widget.status.v1": { input: Record<string, never>; output: ReturnType<typeof voiceWidget> };
   "voice.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
+  "voice.widget.messages.v1": { input: Record<string, never>; output: ReturnType<typeof messagesWidget> };
   "voice.message.v1": { input: { text: string; from?: string }; output: { id: string } };
+  "voice.message.send.v1": { input: { text: string }; output: { id: string } };
+  "voice.message.heard.v1": { input: { id: string; heard?: boolean }; output: { changed: boolean } };
 };
 
 /** How long the widget waits for the Agent to name its bots before it shows "A bot you chose". */
@@ -48,6 +53,11 @@ async function sender(ctx: WorkerCtx, from: string): Promise<{ botId: string; wh
   return bot ? { botId: bot[0], who: bot[1].trim() } : main;
 }
 
+/** The person's own messages: only they leave one in their name or say what they have heard. */
+function onlyThePerson(ctx: WorkerCtx): void {
+  if (ctx.actor.kind !== "user" || ctx.task) throw Object.assign(new Error("Only the person can do this with their voice messages."), { code: "forbidden" });
+}
+
 export default defineWorker<VoiceActions>({
   async "voice.widget.status.v1"(_input, ctx) {
     const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: "voice.target" });
@@ -75,5 +85,27 @@ export default defineWorker<VoiceActions>({
       return [{ id, ...from, text, at: Date.now(), state: "left" }, ...list];
     });
     return { id };
+  },
+
+  async "voice.widget.messages.v1"(_input, ctx) {
+    return messagesWidget((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: MESSAGES_KEY }))?.value, Date.now());
+  },
+
+  /** The person leaves a typed message for the main Agent. The Voice session takes it from the list, as it does a spoken one (session/messenger.ts). */
+  async "voice.message.send.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const text = typeof input?.text === "string" ? input.text.trim().slice(0, MESSAGE_TEXT_MAX) : "";
+    if (!text) throw Object.assign(new Error("Write a few words first."), { code: "invalid_input" });
+    const id = newMessageId();
+    await updateMessages(boxOf(ctx), (list) => [{ id, botId: MAIN_AGENT.id, who: MAIN_AGENT.title, text, at: Date.now(), state: "waiting" }, ...list]);
+    return { id };
+  },
+
+  async "voice.message.heard.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const id = typeof input?.id === "string" ? input.id : "";
+    if (!id) throw Object.assign(new Error("id must be the id of a voice message."), { code: "invalid_input" });
+    const heard = input.heard !== false;
+    return { changed: await changeMessage(boxOf(ctx), id, (m) => (heard ? unheard(m) : !!m.heard), (m) => ({ ...m, heard })) };
   },
 });

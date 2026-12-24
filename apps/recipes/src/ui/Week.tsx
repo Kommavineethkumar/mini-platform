@@ -85,18 +85,16 @@ const RAN: Record<RunRecord["status"], { word: string; icon: string }> = {
 /** How many entries a day shows before "Show all". */
 const DAY_FIRST = 8;
 
-const how = (e: WeekEntry): string => (e.byHand ? ", run by hand" : e.byEvent ? ", started by an event" : "");
-
 function Entry({ e, onOpen }: { e: WeekEntry; onOpen: (id: string) => void }) {
   const ran = e.ran ? RAN[e.ran] : undefined;
-  const said = [`${e.time} ${e.label}`, e.own, ran && `${ran.word}${how(e)}`].filter(Boolean).join(", ");
+  const said = [`${e.time} ${e.label}`, e.own, ran && `${ran.word}${e.byHand ? ", run by hand" : ""}`].filter(Boolean).join(", ");
   return (
     <button type="button" class={`wk-entry${ran ? " ran" : ""}`} data-ran={e.ran} title={`${e.label}: open it in the list`} aria-label={said} onClick={() => onOpen(e.id)}>
       <span class="wk-time">{e.time}</span>
       <span class="wk-what">
         <span class="wk-name">{e.label}</span>
         {e.own && <span class="wk-sub">{e.own}</span>}
-        {ran && <span class="wk-sub wk-ran"><Icon name={ran.icon} size={11} color={e.ran === "ok" ? "var(--ok-ink)" : undefined} />{ran.word}{how(e)}</span>}
+        {ran && <span class="wk-sub wk-ran"><Icon name={ran.icon} size={11} color={e.ran === "ok" ? "var(--ok-ink)" : undefined} />{ran.word}{e.byHand ? ", run by hand" : ""}</span>}
       </span>
     </button>
   );

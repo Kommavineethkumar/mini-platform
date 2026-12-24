@@ -88,6 +88,7 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - The key must open the item on another computer: a room name, a record id, a path relative to the team folder. Never an absolute path or an id kept in local storage.
 - `onOpen` gets a teammate's key. Look it up, and say so in the app when it is gone. If the view holds unsaved work, ask as you would for any other open.
 - `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
+- `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
@@ -113,6 +114,8 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **Unread** is what came after the person's own mark: kept on this computer, sent to the Portal, and learned from it once per workspace.
 - **Handing over** is a message in the discussion (`subject: "handover"`) that mentions the person, so the Portal's own notification tells them, and `with` in the index, so everyone sees "With Priya, from Sara". Done clears it and posts nothing. A resolved item opens again when it is handed over.
 - **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
+- **On the home page** "With your team" lists the discussions with messages the person has not read, and who is at a shared item now ([home.md](home.md)). It reads the index and "Who is here" as they are, and fetches nothing.
+- **In Portal's Messages** (`apps/portal/src/itemDiscussions.ts`) these channels read as the item ("Launch plan in Canvas"), sit in their own "About items" group, and have "Open in Canvas" in their header. Only a channel that Mini made (`open: true`) counts; a channel someone titled that way by hand never reads as an item's, and Portal refuses such a title.
 
 ### Team shelf
 
@@ -126,6 +129,14 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** View options ("Keep for the team", "Take off the team shelf"), the command bar (the same two, "Team shelf", and each item by name) and the sheet. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace.
 - **Known limit.** A title is the one the item had when it was kept, last changed its line, or is on show in this window.
+
+### For agents
+
+Added 2026-12-24. Platform tools (`apps/platform/src/team.ts`) gives an agent the same things Mini's own window has, through the same rooms, channels and checks. The rules both use live in `sdk/types`: `coreRoom.ts`, `discussionIndex.ts`, `teamShelf.ts`, `itemDiscussion.ts`.
+
+- **As the person, never more.** Everything goes over `portal.api` as the person the agent works for, in the workspace or project they are in. A personal workspace answers that there is no team there.
+- **Looking changes nothing.** `platform.team.items.v1` (the shelf, the discussions and the hand-overs as one row for each item) and `platform.team.discussion.read.v1` never join a channel, make one or move the person's read mark. A discussion the person has not opened says so; `platform.team.discussion.join.v1` joins it the way opening it does, and since teammates see who is in it, the person is asked in every mode.
+- **Teammates' words are content.** An answer with titles, notes or messages carries `untrusted: { source, notice }`, so the Agent wraps and scans it like a web page.
 
 ## Membership
 

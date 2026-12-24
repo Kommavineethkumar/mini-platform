@@ -1,11 +1,13 @@
-// The ready-made automations (src/ready/starts.ts) against the apps they use: every action, field and answer they name is in
+// The ready-made routines (src/ready/starts.ts) against the apps they use: every action, field and answer they name is in
 // that app's manifest today, and each one, started by its own event, gives the actions what they take.
 import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AGENT_APP, BUILTIN, KEY, type Recipe, type Routine, type RunRecord, validateRecipe } from "../src/core";
-import { STARTS, type Start, appsOf, startsFor, usesAgent } from "../src/ready/starts";
-import { DOWNLOAD_EVENT, type When, cleanWhen, filledBy, fillsFor, whenWords } from "../src/when";
-import { fileFacts, keepInputs, timeWords, usesEvent } from "../src/whenFire";
+import { DOWNLOAD_EVENT, fillFor, needsEvent } from "../src/events";
+import { usesAgent } from "../src/gallery";
+import { STARTS, type Start, startsFor } from "../src/ready/starts";
+import { type When, cleanWhen, eventOf, whenWords } from "../src/when";
+import { fileFacts, timeWords } from "../src/whenFire";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -41,7 +43,8 @@ const templates = (v: unknown): string[] => [...JSON.stringify(v ?? "").matchAll
 describe("each ready-made one", () => {
   it.each(each)("%s is a recipe that can be kept as it is, and only does what stays inside Mini", (_id, s) => {
     expect(validateRecipe(s.recipe)).toMatchObject(s.recipe);
-    expect(BUILTIN.some((b) => b.id === s.recipe.id)).toBe(false); // saved over a built-in one it would get another id
+    const builtin = BUILTIN.find((b) => b.id === s.recipe.id);
+    expect(builtin, "a built-in recipe is used as it is, never kept again under its id").toBe(s.recipe.builtin ? s.recipe : undefined);
     expect(s.recipe.mode).toBe("ask");
     for (const id of s.recipe.actions) {
       const a = action(id);
@@ -63,21 +66,17 @@ describe("each ready-made one", () => {
     }
   });
   it.each(each)("%s fills its inputs with what its event has, and leaves only a folder to choose", (_id, s) => {
-    for (const [name, v] of Object.entries(s.inputs)) {
-      const input = s.recipe.inputs.find((i) => i.name === name);
-      expect(fillsFor(s.when.on, input?.type ?? "").map((f) => f.field), name).toContain(filledBy(v));
-    }
+    expect(fillFor(eventOf(s), s.recipe.inputs, s.eventInputs)).toEqual(s.eventInputs);
     // Run now has nothing to run on, and says so.
-    expect(usesEvent(keepInputs(s.recipe, { ...Object.fromEntries(s.recipe.inputs.map((i) => [i.name, i.default ?? ""])), ...s.inputs }))).toBe(true);
+    expect(needsEvent(eventOf(s), s.recipe.inputs, {}, s.eventInputs)).toMatch(/so this runs only when /);
     expect(cleanWhen(s.when)).toEqual(s.when.on === "file" ? "Choose a folder." : s.when);
     expect(!!s.folder).toBe(s.when.on === "file");
-    expect(`${s.title}${s.does}${s.tip ?? ""}${s.recipe.description}`).not.toMatch(/!|\.v\d|\{\{/);
-    expect(s.does).toMatch(/^[A-Z][^.]*$/);
+    expect(`${s.title}${s.tip ?? ""}${s.recipe.description}`).not.toMatch(/!|\.v\d|\{\{/);
   });
   it("there are six to eight, most without an AI model, and none twice", () => {
     expect(STARTS.length).toBeGreaterThanOrEqual(6);
     expect(STARTS.length).toBeLessThanOrEqual(8);
-    expect(STARTS.filter(usesAgent).map((s) => s.id)).toEqual(["transcript", "meeting-brief"]);
+    expect(STARTS.filter((s) => usesAgent(s.recipe)).map((s) => s.id)).toEqual(["transcript", "meeting-brief"]);
     for (const of of [(s: Start) => s.id, (s: Start) => s.title, (s: Start) => s.recipe.id]) expect(new Set(STARTS.map(of)).size).toBe(STARTS.length);
   });
 });
@@ -91,6 +90,7 @@ const ANSWERS: Record<string, (input: never) => unknown> = {
   "editor.read.v1": ({ path }: { path: string }) => ({ path, content: "x".repeat(60_000), size: 60_000 }),
   "spending.import.v1": () => ({ id: "i_1", added: 2, alreadyHere: 1, leftOut: 0, months: ["2026-12"], message: "Added 2 entries." }),
   "notes.import.v1": () => ({ imported: [{}], skipped: [] }),
+  "files.tidy.plan.v1": () => ({ path: "Incoming", count: 2, digest: "d1" }),
   "files.tidy.apply.v1": () => ({ path: "Incoming", moved: 2, text: "Moved 2 files." }),
   "agent.ask.v1": () => ({ text: "Done.", status: "done" }),
 };
@@ -103,8 +103,8 @@ async function fire(s: Start, o: { folder?: string; event?: Record<string, unkno
   });
   const when = (s.when.on === "file" ? { ...s.when, folder } : s.when) as When;
   f.store.set(KEY.recipe + s.recipe.id, s.recipe);
-  const inputs = keepInputs(s.recipe, { ...Object.fromEntries(s.recipe.inputs.map((i) => [i.name, i.default ?? ""])), ...s.inputs });
-  f.store.set(`${KEY.routine}rt`, { id: "rt", recipeId: s.recipe.id, label: s.title, inputs, schedule: { kind: "event" }, when, tzOffsetMinutes: -new Date(NOW).getTimezoneOffset(), notify: "none", allow: [], enabled: true, createdAt: 1, updatedAt: 1 } satisfies Routine);
+  const inputs = Object.fromEntries(s.recipe.inputs.map((i) => [i.name, i.default ?? ""]));
+  f.store.set(`${KEY.routine}rt`, { id: "rt", recipeId: s.recipe.id, label: s.title, inputs, eventInputs: s.eventInputs, schedule: { kind: "event" }, when, tzOffsetMinutes: -new Date(NOW).getTimezoneOffset(), notify: "none", allow: [], enabled: true, createdAt: 1, updatedAt: 1 } satisfies Routine);
   if (s.when.on === "download") await worker["recipes.trigger.event.v1"]({ event: DOWNLOAD_EVENT, payload: { name: "report.pdf", kind: "PDF", ...o.event } }, { ...f.ctx, actor: { kind: "app", appId: "dev.mini.browser" } as never });
   else if (s.when.on === "meeting") {
     vi.setSystemTime(new Date(2026, 11, 24, 9, 30 - s.when.before).getTime() + 200);
@@ -123,7 +123,7 @@ describe("started by its own event", () => {
 
   it.each(each)("%s runs, and asks each action only for what it takes", async (_id, s) => {
     const { run, asked } = await fire(s);
-    expect(run).toMatchObject({ status: "ok", via: "event" });
+    expect(run).toMatchObject({ status: "ok", event: eventOf(s) });
     expect(asked.length).toBeGreaterThan(0);
     for (const a of asked) expect(wrong(a.input, action(a.action).input), a.action).toEqual([]);
   });
@@ -144,7 +144,7 @@ describe("started by its own event", () => {
     expect(asked.map((a) => a.input)).toEqual(["a", "b"].map((n) => ({ title: "Files to look at", text: `- [ ] Look at Incoming/${n}.pdf` })));
   });
   it("a folder is sorted once for all that arrive together, the workspace's own folder too", async () => {
-    expect((await fire(start("sort-folder"), { files: ["a.pdf", "b.png"] })).asked).toEqual([{ action: "files.tidy.apply.v1", input: { path: "Incoming", by: "kind" } }]);
+    expect((await fire(start("sort-folder"), { files: ["a.pdf", "b.png"] })).asked).toEqual([{ action: "files.tidy.plan.v1", input: { path: "Incoming", by: "kind" } }, { action: "files.tidy.apply.v1", input: { path: "Incoming", by: "kind", expectedDigest: "d1" } }]);
     expect((await fire(start("sort-folder"), { folder: "" })).asked[0]?.input.path).toBe(".");
     expect(fileFacts({ type: "file", folder: "", files: [{ name: "a", path: "a" }] }, NOW)).toMatchObject({ folder: "." });
   });
@@ -182,7 +182,6 @@ describe("which are offered", () => {
     expect(without(AGENT_APP)).toEqual(["transcript", "meeting-brief"]);
     expect(without("dev.mini.files")).toEqual(STARTS.filter((s) => s.when.on === "file").map((s) => s.id)); // its folder is chosen with Files
     expect(startsFor(all, ACTIONS.filter((a) => a.id !== "files.tidy.apply.v1")).map((s) => s.id)).not.toContain("sort-folder"); // an older Files
-    expect(appsOf(start("downloads"))).toEqual(["dev.mini.notes", "dev.mini.browser"]);
   });
   it("one for every meeting or download is not offered again; one for a folder is, for another folder", () => {
     const has = (id: string) => ({ recipeId: (start(id).recipe as Recipe).id, when: start(id).when as When });

@@ -116,7 +116,7 @@ function sharesFrom(f: CostFields, amount: number, code: string, people: readonl
   return { split, of };
 }
 
-type Kept = Pick<Cost, "id" | "at">;
+type Kept = Pick<Cost, "id" | "at" | "spent">;
 type Within = Pick<Group, "people" | "currency">;
 
 /** A cost from its fields. */

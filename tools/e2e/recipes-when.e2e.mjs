@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// "Start a recipe when something happens" (Recipes, Labs `labsWhen`) against the real binary: a routine is made in the real
-// sheet, a real file is dropped in a real folder, and the host starts it. `node tools/e2e/recipes-when.e2e.mjs [target/debug/mini]`
-// env: SHOTS=<dir> keeps pictures; CHROME=<path> (tools/chrome-path.mjs).
+// A file as what starts a routine (Recipes, Labs `labsWhen`; docs/design/recipes-when.md) against the real binary: with the lab
+// off the sheet offers only app events; with it on a ready-made routine and one of the person's own are made in the real sheet,
+// tried on what is in the real folder, and started by the host when a real file is dropped; and one waits for a bookmark, which is
+// everybody's mechanism (cross-app-flow.md). `node tools/e2e/recipes-when.e2e.mjs [target/debug/mini]`
+// env: SHOTS=<dir> keeps pictures, THEME=dark, WIDTH=<px> for a narrow window; CHROME=<path> (tools/chrome-path.mjs).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -38,7 +40,7 @@ try {
     return { status: r.status, body: text ? JSON.parse(text) : null };
   };
   const act = async (action, input = {}) => { const r = (await api("POST", "/api/v1/actions/invoke", { action, input })).body; return r?.output ?? r; };
-  for (const packageId of ["dev.mini.notes", "dev.mini.files", "dev.mini.schedule", "dev.mini.recipes"]) {
+  for (const packageId of ["dev.mini.notes", "dev.mini.files", "dev.mini.schedule", "dev.mini.browser", "dev.mini.recipes"]) {
     let r = await api("POST", "/api/v1/apps/install", { source: { kind: "catalog", from: "local", packageId }, scope: { kind: "user" } });
     const rev = r.body?.review;
     if (rev) r = await api("POST", "/api/v1/apps/install/confirm", { reviewId: rev.id ?? rev.reviewId, grants: (rev.capabilities ?? rev.requested ?? []).map((c) => c.id ?? c.capability).filter(Boolean) });
@@ -46,9 +48,9 @@ try {
   }
   const ws = (await api("GET", "/api/v1/contexts")).body?.local?.[0];
   check((await api("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(ws.id)}`, { folder: work })).status < 300, "the workspace has a folder");
-  const lab = await api("PUT", "/api/v1/apps/dev.mini.recipes/settings", { labsWhen: true });
-  check(lab.status < 300, "the Labs switch is on", lab);
+  const lab = async (on) => { const r = await api("PUT", "/api/v1/apps/dev.mini.recipes/settings", { labsWhen: on }); check(r.status < 300, `the Labs switch is ${on ? "on" : "off"}`, r); };
   await act("recipes.save.v1", { recipe: { id: "file-note", title: "Note each invoice", icon: "note", category: "notes", inputs: [{ name: "file", label: "File", type: "path", required: true }], prompt: "", steps: [{ label: "Write the note", action: "notes.create.v1", input: { text: "To pay: {{file}}" } }], apps: ["dev.mini.notes"], actions: ["notes.create.v1"], mode: "ask" } });
+  await act("recipes.save.v1", { recipe: { id: "read-later", title: "Keep for reading", icon: "bookmark", category: "notes", inputs: [{ name: "page", label: "Page", type: "url", required: true }], prompt: "", steps: [{ label: "Write the note", action: "notes.create.v1", input: { text: "To read: {{page}} ({{event.title}})" } }], apps: ["dev.mini.notes"], actions: ["notes.create.v1"], mode: "ask" } });
 
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: process.env.THEME ?? "light" });
@@ -56,26 +58,72 @@ try {
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => errors.push(e.message));
   const snap = async (name) => { if (SHOTS) { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); } };
-  await page.goto(`${H}/`);
-  await page.waitForSelector("aside.sidebar", { timeout: 10_000 });
-  await api("POST", "/api/v1/views/open", { appId: "dev.mini.recipes", viewId: "main", params: { recipeId: "file-note" } });
-  const app = await until(() => page.frames().find((f) => f.url().includes("dev.mini.recipes")));
+  /** Recipes on this view, in a Mini just loaded: its frame. */
+  const open = async (params) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${H}/`);
+    await page.waitForSelector("aside.sidebar", { timeout: 10_000 });
+    await api("POST", "/api/v1/views/open", { appId: "dev.mini.recipes", viewId: "main", params });
+    const frame = await until(() => page.frames().find((f) => f.url().includes("dev.mini.recipes")));
+    if (process.env.WIDTH) await page.setViewportSize({ width: Number(process.env.WIDTH), height: 900 });
+    return frame;
+  };
+  const waits = (app) => app.getByRole("radio", { name: "When something happens" }).click();
+  const button = (app, name) => app.getByRole("button", { name, exact: true });
+
+  let app = await open({ recipeId: "read-later" });
   check(!!app, "Recipes opens", page.frames().map((f) => f.url()));
-  await snap("0-recipe");
-  await app.getByRole("button", { name: "Make it a routine" }).click();
-  await app.getByRole("radio", { name: "When something happens" }).click().catch(() => app.getByText("When something happens").first().click());
+  await button(app, "Make it a routine").click();
+  await waits(app);
+  await app.getByText("A page is bookmarked").waitFor();
+  check(await app.getByText("A file arrives").count() === 0 && await button(app, "Try it").count() === 0, "with the lab off, only what apps say is offered");
+  await snap("0-lab-off");
+
+  await lab(true);
+  app = await open({ tab: "routines" });
+  await app.getByText("Put new files on your to-do list").waitFor();
+  check(await app.getByText("No routines yet").count() === 1, "one list to begin from, not two");
+  await snap("1-offers");
+  await app.getByText("Put new files on your to-do list").click();
+  await button(app, "New folder…").click();
+  await button(app, "Make and use it").click();
+  await app.getByText("arrives in To do").waitFor();
+  await snap("2-ready-made");
+  await button(app, "Save").click();
+  const routines = async () => (await act("recipes.routines.list.v1")).routines ?? [];
+  const todo = await until(async () => (await routines()).find((r) => r.when && r.host));
+  check(todo?.recipeId === "file-to-do" && todo.when.folder === "To do" && todo.eventInputs?.path === "path", "the ready-made one is kept with its recipe", todo);
+  writeFileSync(join(work, "To do", "lease.pdf"), "lease");
+  const did = await until(async () => (await routines()).find((r) => r.id === todo.id)?.history[0]);
+  check(did?.status === "ok" && did.why === "Because lease.pdf arrived in To do", "it puts a dropped file on the list", did);
+
+  app = await open({ recipeId: "file-note" });
+  await button(app, "Make it a routine").click();
+  await waits(app);
   await app.getByText("A file arrives").first().waitFor();
-  await snap("1-choose");
-  await app.getByRole("button", { name: "Money" }).click();
-  await app.getByRole("button", { name: "Invoices" }).click();
-  await app.getByRole("button", { name: "Use Invoices" }).click();
+  await snap("3-choose");
+  await button(app, "Money").click();
+  await button(app, "Invoices").click();
+  await button(app, "Use Invoices").click();
   await app.getByLabel("Name", { exact: true }).fill("Invoices to pay");
-  await snap("2-filled");
-  await app.getByRole("button", { name: "Save", exact: true }).click();
-  const made = await until(async () => (await act("recipes.routines.list.v1")).routines?.find((r) => r.when && r.host));
+  check(await app.getByRole("checkbox", { name: "Use the file that arrived" }).isChecked(), "the file goes into the recipe's file input by itself");
+  check(await button(app, "Run now").count() === 0, "there is no file yet to run it on now");
+  await snap("4-filled");
+  await button(app, "Try it").click();
+  await app.getByText("In the last 7 days this would have started once").waitFor();
+  await snap("5-try");
+  await app.getByRole("button", { name: /already-here\.pdf/ }).click();
+  await app.getByText("Would write 1 note").waitFor();
+  check(await app.getByText("Money/Invoices/already-here.pdf").count() > 0, "trying it shows the note for that very file");
+  await snap("6-would-do");
+  check(!JSON.stringify((await act("notes.list.v1")).notes ?? []).includes("already-here"), "and writes nothing");
+  await button(app, "Back").click();
+  await button(app, "Back").click();
+  await button(app, "Save").click();
+  const made = await until(async () => (await routines()).find((r) => r.label === "Invoices to pay" && r.host));
   check(made?.when?.on === "file" && made.when.folder === "Money/Invoices" && made.host?.spec?.kind === "arrives", "the routine is saved and the host watches the folder", made);
 
-  const runs = async () => (await act("recipes.routines.list.v1")).routines?.find((r) => r.id === made.id)?.history ?? [];
+  const runs = async () => (await routines()).find((r) => r.id === made.id)?.history ?? [];
   await sleep(2500);
   check((await runs()).length === 0, "a file that was there already starts nothing", await runs());
   writeFileSync(join(inbox, "invoice-88.pdf.part"), "half");
@@ -83,16 +131,42 @@ try {
   check((await runs()).length === 0, "a half-written file starts nothing");
   renameSync(join(inbox, "invoice-88.pdf.part"), join(inbox, "invoice-88.pdf"));
   const first = await until(async () => (await runs())[0]);
-  check(first?.status === "ok" && first.why?.text === "Because invoice-88.pdf arrived in Invoices", "the finished file starts it, and it says why", first);
+  check(first?.status === "ok" && first.why === "Because invoice-88.pdf arrived in Invoices", "the finished file starts it, and it says why", first);
   for (const n of ["a.pdf", "b.pdf"]) writeFileSync(join(inbox, n), n);
   check(!!(await until(async () => (await runs()).length === 3)), "two together are a run each", (await runs()).map((r) => r.summary));
   const notes = JSON.stringify((await act("notes.list.v1")).notes ?? []);
   check(["invoice-88.pdf", "a.pdf", "b.pdf"].every((n) => notes.includes(`Money/Invoices/${n}`)) && !notes.includes("already-here"), "each run used its own file", notes);
-  await page.reload();
-  await page.waitForSelector("aside.sidebar", { timeout: 10_000 });
-  await api("POST", "/api/v1/views/open", { appId: "dev.mini.recipes", viewId: "main", params: { tab: "routines", routineId: made.id } });
-  await sleep(1500);
-  await snap("3-history");
+  app = await open({ tab: "routines", routineId: made.id });
+  await app.getByText("Because invoice-88.pdf arrived in Invoices").first().waitFor();
+  await snap("7-history");
+
+  // everybody's mechanism, in the lab's sheet: kept and run as it is without the lab
+  app = await open({ recipeId: "read-later" });
+  await button(app, "Make it a routine").click();
+  await waits(app);
+  await app.getByText("Something in an app").click();
+  await app.getByText("A page is bookmarked").click();
+  await app.getByText("Runs at most once every minute.").waitFor();
+  await snap("8-app-event");
+  await button(app, "Try it").click();
+  await app.getByRole("button", { name: /^An example/ }).click();
+  await app.getByText("Would write 1 note").waitFor();
+  await button(app, "Back").click();
+  await button(app, "Back").click();
+  await button(app, "Save").click();
+  const reading = await until(async () => (await routines()).find((r) => r.recipeId === "read-later" && r.host));
+  check(reading?.triggerOnEvent === "browser.bookmarked" && !reading.when && reading.eventInputs?.page === "url" && reading.host.enabled === false, "an app's event is kept the one way there is", reading);
+  const marked = await act("browser.bookmark.add.v1", { url: "https://example.com/a", title: "A page to read" });
+  const read = await until(async () => (await routines()).find((r) => r.id === reading.id)?.history[0]);
+  check(read?.status === "ok" && read.event === "browser.bookmarked" && read.why === "Because a page was bookmarked: A page to read", "a bookmark starts it, and it says why", read ?? marked);
+  check(JSON.stringify((await act("notes.list.v1")).notes ?? []).includes("https://example.com/a (A page to read)"), "with that page, and its title in the step");
+  await act("browser.bookmark.add.v1", { url: "https://example.com/b", title: "Another" });
+  const left = await until(async () => (await routines()).find((r) => r.id === reading.id)?.history.find((h) => h.missed));
+  check(left?.summary === "Not started for Another: it came less than 1 minute after the start before it.", "one that comes too soon is said", left);
+  app = await open({ tab: "routines", routineId: reading.id });
+  await app.getByText("Because a page was bookmarked: A page to read").waitFor();
+  await snap("9-app-history");
+  await lab(false);
   check((await act("recipes.routine.pause.v1", { id: made.id })).routine?.enabled === false, "it can be paused");
   writeFileSync(join(inbox, "late.pdf"), "late");
   await sleep(3500);

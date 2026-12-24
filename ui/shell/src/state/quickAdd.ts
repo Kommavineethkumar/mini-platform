@@ -432,6 +432,24 @@ const FOCUS = new RegExp(`^(?:start\\s+)?(?:an?\\s+)?(?:${DURATION}[\\s-]+)?focu
 /** A question is for the agent or the web, whatever times are in it. */
 const QUESTION = /^(?:how|what|what['’]?s|why|when|who|where|which|is|are|was|were|can|could|does|did|do\s+(?:i|we|you|they)|should|would|will)\b|\?\s*$/i;
 
+const TIMER = new RegExp(`^(?:(?:set|start)\\s+)?(?:an?\\s+)?(?:${DURATION}[\\s-]+)?timer(?![\\w'’-])\\s*:?`, "i");
+
+/** "timer 5 min tea": a reminder that many minutes from now, named after what follows or after itself. */
+function timerFrom(line: string, r: Reading): QuickReminder | null {
+  const m = TIMER.exec(line);
+  if (!m) return null;
+  let minutes = minutesOf(m.slice(1, DURATION_GROUPS + 2)), rest = line.slice(m[0].length);
+  if (minutes === null) {
+    const d = new RegExp(`^\\s*(?:for\\s+)?${DURATION}`, "i").exec(rest);
+    if (!d) return null;
+    minutes = minutesOf(d.slice(1));
+    rest = rest.slice(d[0].length);
+  }
+  if (!minutes || minutes > DAY_MINUTES) return null;
+  const title = titleOf(rest, [], "for|to|on|called");
+  return { kind: "reminder", title: named(title) ? title : `${minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} timer is up`, at: Math.ceil(r.now / MINUTE + minutes) * MINUTE, needsTime: false, repeat: null, notes: [] };
+}
+
 function focusFrom(line: string): QuickFocus | null {
   const m = FOCUS.exec(line);
   if (!m) return null;
@@ -528,9 +546,19 @@ export function parseQuickAdd(typed: string, r: Reading): QuickAdd | null {
   if (line.length < 5 || line.length > QUICK_MAX || !line.includes(" ")) return null;
   const reminder = reminderFrom(line, r);
   if (reminder || REMIND.test(line)) return reminder;
+  const timer = timerFrom(line, r);
+  if (timer) return timer;
   const focus = focusFrom(line);
   if (focus) return focus;
   if (TASK.test(line)) return taskFrom(line, r);
   if (QUESTION.test(line)) return null;
   return (/\b(?:by|due)\s/i.test(line) ? taskFrom(line, r) : null) ?? eventFrom(line, r);
+}
+
+/** The day a line names when it says nothing else ("tomorrow", "next friday", "14 jan"), or null: a look at that day, never something to make. */
+export function dayAlone(typed: string, r: Reading): number | null {
+  const line = spaced(typed.replace(PRIVATE, " "));
+  if (!line || line.length > 40) return null;
+  const w = readWhen(line, r, { explicit: false, length: false, clock: false, relative: "days", repeat: false });
+  return w.day && !w.part && !w.repeat && w.text.trim() === DAY ? dayOf(w.day, r.now, null) : null;
 }

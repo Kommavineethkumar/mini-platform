@@ -1,24 +1,25 @@
-// Ready-made automations (Labs, `labsWhen`; docs/design/recipes-when.md, "Ready-made ones"): what starts it, the recipe it runs
-// and how the recipe's inputs are filled from what happened. Data, and which of them can be offered here; ui/Starts.tsx shows
-// them. The recipe is kept as the person's own when the routine is saved, so each also works when it is run by hand.
+// Ready-made routines that something starts (Labs, `labsWhen`; docs/design/recipes-when.md, "Ready-made ones"): what starts it,
+// the recipe it runs and which answers of it come from what happened. Data, and which of them can be offered here;
+// ui/RoutineOffers.tsx shows them. One runs a recipe Mini has already where there is one that fits; any other recipe here is kept
+// as the person's own when the routine is saved, so it also works when it is run by hand.
 //
 // Every action and field is checked against the apps' manifests in test/starts.test.ts. All of them run in Ask mode: nothing
 // here sends anything out or deletes anything, so nothing waits for a yes that nobody is there to give.
-import { AGENT_APP, type Recipe } from "../core";
+import type { Recipe } from "../core";
+import { missingApps } from "../gallery";
 import type { When } from "../when";
+import { TIDY } from "./tidy";
 
 /** What starts it. The folder is the one thing only the person knows. */
 export type StartWhen = Exclude<When, { on: "file" }> | { on: "file"; folder?: string; match?: string };
 export interface Start {
   id: string;
   title: string;
-  /** What it does, in one sentence that follows "When …". */
-  does: string;
   when: StartWhen;
   /** What arrives, where a list of file endings would say less: "a transcript". */
   what?: string;
-  /** Its inputs, filled from what happened. The rest keep the recipe's own. */
-  inputs: Record<string, string>;
+  /** The answers taken from what happened, by the parts of events.ts. The rest keep the recipe's own. */
+  eventInputs: Record<string, string>;
   recipe: Recipe;
   /** A name for a new folder, for a person who has none for this yet. */
   folder?: string;
@@ -26,18 +27,19 @@ export interface Start {
   tip?: string;
 }
 
+const mine = (id: string): Recipe => TIDY.find((r) => r.id === id) as Recipe;
+
 const NOTES = "dev.mini.notes", FILES = "dev.mini.files", EDITOR = "dev.mini.editor", SPENDING = "dev.mini.spending", SCHEDULE = "dev.mini.schedule", BROWSER = "dev.mini.browser";
 const PRIVATE_EVENTS = "An event only you can see comes as “A private event”. To use its real title, turn on “Let Chat read my Only me events” in Schedule’s settings.";
 const FILE = { name: "path", label: "File", type: "path", required: true } as const;
-const THE_FILE = { path: "{{event.path}}" };
+const THE_FILE = { path: "path" };
 
 export const STARTS: readonly Start[] = [
   {
     id: "meeting-note",
     title: "Get ready for each meeting",
-    does: "Start a note with its time, people and link, and room for yours",
     when: { on: "meeting", before: 10 },
-    inputs: { title: "{{event.title}}", time: "{{event.time}}", people: "{{event.people}}", link: "{{event.link}}" },
+    eventInputs: { title: "title", time: "time", people: "people", link: "link" },
     tip: PRIVATE_EVENTS,
     recipe: {
       id: "start-meeting-note",
@@ -49,7 +51,7 @@ export const STARTS: readonly Start[] = [
         { name: "title", label: "Meeting", type: "text", required: true },
         { name: "time", label: "Day and time", type: "text", placeholder: "Optional" },
         { name: "people", label: "Who is coming", type: "text", placeholder: "Optional" },
-        { name: "link", label: "Link to join", type: "text", placeholder: "Optional" },
+        { name: "link", label: "Link to join", type: "url", placeholder: "Optional" },
       ],
       prompt: "",
       // People and a link are not on every event, and a line with nothing after it reads as if something went wrong.
@@ -67,9 +69,8 @@ export const STARTS: readonly Start[] = [
   {
     id: "file-todo",
     title: "Put new files on your to-do list",
-    does: "Add a to-do for it, so nothing dropped there is forgotten",
     when: { on: "file" },
-    inputs: THE_FILE,
+    eventInputs: THE_FILE,
     folder: "To do",
     recipe: {
       id: "file-to-do",
@@ -88,37 +89,20 @@ export const STARTS: readonly Start[] = [
   {
     id: "sort-folder",
     title: "Keep a folder sorted",
-    does: "Move it to a folder by kind, like Pictures or Documents, or by month",
     when: { on: "file" },
-    inputs: { folder: "{{event.folder}}" },
+    eventInputs: { folder: "folder" },
     folder: "Incoming",
     // Moved files land one folder down, which is not watched, so a sort never starts another. Undo puts them back where they
     // arrive, and that is an arrival.
     tip: "The loose files already in the folder are sorted too, the first time. To put files back, pause the routine first, then undo the run.",
-    recipe: {
-      id: "sort-loose-files",
-      title: "Sort a folder",
-      description: "Moves the loose files in a folder into folders by kind or by month. Nothing is replaced, and Files can put them back for 30 days.",
-      icon: "layers",
-      category: "other",
-      inputs: [
-        { name: "folder", label: "Folder", type: "folder", required: true },
-        { name: "by", label: "Sort by", type: "choice", options: ["kind", "month"], default: "kind", required: true },
-      ],
-      prompt: "",
-      steps: [{ label: "Sort the files", action: "files.tidy.apply.v1", input: { path: "{{folder}}", by: "{{by}}" } }],
-      apps: [FILES],
-      actions: ["files.tidy.apply.v1"],
-      mode: "ask",
-    },
+    recipe: mine("tidy-folder"),
   },
   {
     id: "transcript",
     title: "Write up each transcript",
-    does: "Write a note with what was said, what was decided and who does what",
     when: { on: "file", match: "*.txt, *.vtt, *.srt" },
-    what: "a transcript (.txt, .vtt or .srt)",
-    inputs: THE_FILE,
+    what: "a transcript",
+    eventInputs: THE_FILE,
     folder: "Transcripts",
     recipe: {
       id: "write-up-transcript",
@@ -138,9 +122,8 @@ export const STARTS: readonly Start[] = [
   {
     id: "bank-file",
     title: "Add bank files to Spending",
-    does: "Add its entries to Spending, leaving out the ones already there",
     when: { on: "file", match: "*.csv" },
-    inputs: THE_FILE,
+    eventInputs: THE_FILE,
     folder: "Bank files",
     recipe: {
       id: "bank-file-to-spending",
@@ -162,9 +145,8 @@ export const STARTS: readonly Start[] = [
   {
     id: "meeting-brief",
     title: "Look back before each meeting",
-    does: "Gather what your notes say about it and the people in it",
     when: { on: "meeting", before: 30 },
-    inputs: { title: "{{event.title}}", people: "{{event.people}}" },
+    eventInputs: { title: "title", people: "people" },
     tip: PRIVATE_EVENTS,
     recipe: {
       id: "meeting-look-back",
@@ -187,9 +169,8 @@ export const STARTS: readonly Start[] = [
   {
     id: "downloads",
     title: "Remember where downloads came from",
-    does: "Add its name, the site and the day to a note",
     when: { on: "download" },
-    inputs: { name: "{{event.name}}", site: "{{event.site}}" },
+    eventInputs: { name: "name", site: "site" },
     recipe: {
       id: "note-download",
       title: "Note down a download",
@@ -211,9 +192,8 @@ export const STARTS: readonly Start[] = [
   {
     id: "markdown-note",
     title: "Turn Markdown files into notes",
-    does: "Add it to Notes, unless the same text is there already",
     when: { on: "file", match: "*.md" },
-    inputs: THE_FILE,
+    eventInputs: THE_FILE,
     folder: "For Notes",
     recipe: {
       id: "markdown-to-note",
@@ -234,12 +214,8 @@ export const STARTS: readonly Start[] = [
   },
 ];
 
-/** Does it need Mini's agent, and so an AI model? */
-export const usesAgent = (s: Pick<Start, "recipe">): boolean => !!s.recipe.prompt.trim();
-
 /** The app that tells what starts it, or that its folder is chosen with. */
-const TOLD_BY: Partial<Record<When["on"], string>> = { file: FILES, meeting: SCHEDULE, download: BROWSER };
-export const appsOf = (s: Start): string[] => [...new Set([...s.recipe.apps, TOLD_BY[s.when.on] ?? NOTES, ...(usesAgent(s) ? [AGENT_APP] : [])])];
+const TOLD_BY: Record<When["on"], string> = { file: FILES, meeting: SCHEDULE, download: BROWSER };
 
 /**
  * The ones that work here: every app is installed and offers every action. `routines`: what the person has already, so that
@@ -247,6 +223,6 @@ export const appsOf = (s: Start): string[] => [...new Set([...s.recipe.apps, TOL
  */
 export function startsFor(installed: ReadonlySet<string>, actions: readonly { id: string }[], routines: readonly { recipeId: string; when?: When }[] = []): Start[] {
   const ids = new Set(actions.map((a) => a.id));
-  return STARTS.filter((s) => appsOf(s).every((a) => installed.has(a)) && s.recipe.actions.every((a) => ids.has(a))
+  return STARTS.filter((s) => installed.has(TOLD_BY[s.when.on]) && !missingApps(s.recipe, installed).length && s.recipe.actions.every((a) => ids.has(a))
     && (s.when.on === "file" || !routines.some((r) => r.recipeId === s.recipe.id && r.when?.on === s.when.on)));
 }

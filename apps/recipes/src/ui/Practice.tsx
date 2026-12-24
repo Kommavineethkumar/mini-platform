@@ -9,7 +9,7 @@ import { type PracticeDeps, type PracticeFate, type PracticeResult, type Practic
 import { previewLine, whatFound, wouldWrite } from "../previewWords";
 import { Mixed } from "../readable";
 import { afterError } from "../stepFail";
-import { eventValues } from "../whenFire";
+import { type Answering, type Happened, eventAnswers } from "../whenFire";
 import { type ActionInfo, api, explain } from "./api";
 import { bringIntoView } from "./focus";
 import { ReadableValue } from "./Readable";
@@ -41,10 +41,9 @@ export interface PracticeApi {
 
 /**
  * `read` gives the inputs as typed right now; `blocked` says when a press must do nothing (a run going, a word being composed).
- * `started`: what starts the routine it is for (WhenTry.tsx), whose inputs may take their value from it. That is there with
- * the Preview button turned off too.
+ * `started`: the routine it is for and what starts it (WhenTry.tsx). That is there with the Preview button turned off too.
  */
-export function usePractice(recipe: Recipe, values: Record<string, string>, read: () => Record<string, string>, blocked: () => boolean, started?: Omit<NonNullable<PracticeDeps["routine"]>, "prompt">): PracticeApi {
+export function usePractice(recipe: Recipe, values: Record<string, string>, read: () => Record<string, string>, blocked: () => boolean, started?: { allow: string[]; routine: Answering; event: Happened }): PracticeApi {
   const on = useLab("labsPractice") || !!started;
   const failRules = useLab("labsStepRetry");
   const [practice, setPractice] = useState<Practice | null>(null);
@@ -84,8 +83,8 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
     let routine: PracticeDeps["routine"];
     try {
       if (started) {
-        const { values: filled, prompt } = eventValues(recipe, inputs, started.facts);
-        given = filled; routine = { ...started, prompt };
+        const answers = eventAnswers(recipe, { ...started.routine, inputs }, started.event);
+        given = answers.values; routine = { allow: started.allow, event: started.event, answers };
       } else given = resolveInputs(recipe, inputs);
     } catch (e) { setPractice({ ...as, steps: [], result: null, error: (e as Error).message }); return; }
     const c = new AbortController();
@@ -94,7 +93,7 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
     setPractice({ ...as, steps: [], result: null, error: null });
     const mine = () => going.current === c;
     practise(recipe, given, {
-      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, ...(failRules ? { failRules: afterError } : {}), ...(routine ? { routine } : {}),
+      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, failRules: (onFail, e) => afterError(onFail, e, failRules), ...(routine ? { routine } : {}),
       list: async () => { as.actions = await api.actions(); return as.actions; },
       // As this app, through the host's own checks: the same call the worker makes for this step in a real run.
       call: (action, input, signal) => mini.call(action, input, { signal }),
@@ -149,8 +148,8 @@ function Would({ input, names }: { input: unknown; names?: Readonly<Record<strin
 }
 
 /** What a step found, as it reads; the whole answer is with its details. */
-function Found({ output }: { output: unknown }) {
-  const f = whatFound(output);
+function Found({ output, asked }: { output: unknown; asked?: unknown }) {
+  const f = whatFound(output, asked);
   if (f.list) return f.list.length ? <><div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div><ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
   if (f.text === undefined && isEmpty(f.facts)) return <><div class="pr-cap">What it found</div><ReadableValue value={output} /></>;
   return <>
@@ -163,7 +162,8 @@ function Found({ output }: { output: unknown }) {
 /** Why a step that would change something was left alone is plain from its row; what follows that says how often it would run. */
 const howOften = (why: string) => why.split(/(?<=\.)\s+/).slice(1).join(" ");
 
-function StepRow({ s, n, names }: { s: PracticeStep; n: number; names?: Readonly<Record<string, string>> }) {
+/** `fold`: what it found waits with its details, so that what would be written is not far down. */
+function StepRow({ s, n, names, fold }: { s: PracticeStep; n: number; fold: boolean; names?: Readonly<Record<string, string>> }) {
   const fate = FATE[s.fate];
   const why = s.fate === "stopped" ? "" : s.why;
   const quiet = PLAIN.has(s.fate) || (s.fate === "read" && s.before === undefined);
@@ -177,10 +177,11 @@ function StepRow({ s, n, names }: { s: PracticeStep; n: number; names?: Readonly
       </div>
       {!quiet && why ? <div class="rc-sub">{why}</div> : s.fate === "held" && howOften(why) ? <div class="rc-sub">{howOften(why)}</div> : null}
       {SENDS.has(s.fate) && !isEmpty(s.input) && <div class="pr-body"><Would input={s.input} names={names} /></div>}
-      {s.fate === "read" && <div class="pr-body"><Found output={s.output} /></div>}
+      {s.fate === "read" && !fold && <div class="pr-body"><Found output={s.output} asked={s.input} /></div>}
       {details && (
-        <details class="rc-more"><summary>Details</summary>
+        <details class="rc-more"><summary>{fold && s.fate === "read" ? "What it found" : "Details"}</summary>
           <div class="pr-body">
+            {fold && s.fate === "read" && <Found output={s.output} asked={s.input} />}
             {quiet && why && <div class="rc-sub">{why}</div>}
             <div class="rc-sub rv-text">{s.action}</div>
             {s.fate === "read" && !isEmpty(s.output) && <><div class="pr-cap">Everything it found</div><ReadableValue value={s.output} /></>}
@@ -213,7 +214,7 @@ export function PracticePanel({ p, names, stays }: { p: PracticeApi; names?: Rea
         {!p.running && !stays && <IconButton icon="x" size={13} label="Close the preview" onClick={p.clear} />}
       </div>
       {p.stale && <div class="pr-stale" role="status">Something changed since this preview started, so it is out of date. {p.running ? "Stop it, then press Preview again." : "Press Preview to see how it goes now."}</div>}
-      {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} />)}</ol>}
+      {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} fold={steps.filter((x) => x.fate === "read").length > 2} />)}</ol>}
       {agent && (
         <div class="pr-step" data-fate="agent">
           <div class="pr-head"><Icon name="agent" size={12} /><span class="pr-name">Mini’s agent</span><span class="pr-fate">{agent.reached ? "Not asked yet" : "Not reached"}</span></div>

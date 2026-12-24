@@ -9,6 +9,7 @@ import {
   type BotInfo,
   botsFromConversations,
   botsFromList,
+  hostOn,
   hostSchedule as planHost,
   FIRE_ACTION,
   KEY,
@@ -282,7 +283,7 @@ function hostSchedule(r: Routine) {
     action: FIRE_ACTION,
     input: { routineId: r.id },
     label: r.label,
-    enabled: r.enabled,
+    enabled: hostOn(r),
     pauseAfterFailures: PAUSE_AFTER_FAILURES,
   };
 }

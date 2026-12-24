@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+import { isRetired, knownEvent } from "../events";
 import { extrasLine } from "../stepEach";
 import { focusFell } from "./focus";
 import { RunDid } from "./RunDid";
@@ -91,18 +92,21 @@ export function DayPicker({ days, onChange }: { days: number[]; onChange: (days:
 
 /** Events a routine can wait for (core.ts). Re-exported for callers that read them from here. */
 export { KNOWN_EVENTS };
+/** With more events than this the list has a search. */
+const EVENTS_SEARCH = 8;
 
 /**
- * "Event trigger (optional)" (flow AGT-67): what the routine waits for now, with Choose or Change. That opens a picker of the
- * known app events grouped by app, with a search; "Another event…" (or "Use" on a searched name that is not listed) keeps any
- * other event name typed in by hand.
+ * What a routine waits for (flow AGT-67), with Choose or Change. That opens the events Mini's apps send, grouped by app, with
+ * a search once there are many; "Another event…" (or "Use" on a searched name that is not listed) keeps any other event name
+ * typed in by hand. `main`: the routine runs only for this, so the list is open until one is picked.
  */
-export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, needed }: { value: string; onChange: (v: string) => void; events?: readonly string[]; /** The routine starts from nothing else (When.tsx): one is always chosen, so "No event" is not offered. */ needed?: boolean }) {
-  const [open, setOpen] = useState(!!needed && !value);
+export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = false }: { value: string; onChange: (v: string) => void; events?: readonly string[]; main?: boolean }) {
+  const [open, setOpen] = useState(main && !value);
   const [q, setQ] = useState("");
-  const [other, setOther] = useState(value !== "" && !events.includes(value));
+  const [other, setOther] = useState(value !== "" && !events.includes(value) && !isRetired(value));
   const groups = useMemo(() => eventGroups(events, q), [events, q]);
   const now = value ? eventChoice(value) : null;
+  const known = knownEvent(value);
   const typed = q.trim();
   // The picker closes with the choice pressed in it: focus goes to the event's name to type it, else back to the button above.
   const box = useRef<HTMLFieldSetElement>(null);
@@ -115,28 +119,33 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, needed }:
   const pick = (v: string) => { onChange(v); setOther(false); setOpen(false); setQ(""); };
   return (
     <fieldset ref={box} class="rc-evt">
-      <legend class="lbl">{needed ? "What happens" : "Event trigger (optional)"}</legend>
-      <div class="rc-evt-now">
-        <span class="rc-evt-what">{now ? <>{now.app} · {now.label}</> : needed ? "Nothing chosen yet" : "No event"}{now && now.label !== now.event ? <code class="rc-mono"> {now.event}</code> : null}</span>
-        <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
-      </div>
+      <legend class="lbl">{main ? "Runs when" : "Also when something happens (optional)"}</legend>
+      {(!main || value || other || !open) && (
+        <div class="rc-evt-now">
+          <span class="rc-evt-what" title={now?.event}>{now ? <>{now.app} · {now.label}</> : main ? "Nothing picked yet" : "No event"}</span>
+          <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
+        </div>
+      )}
+      {!open && value && isRetired(value) && <div class="rc-err">No app tells Mini about this now, so it never starts the routine. Choose something else to wait for.</div>}
+      {!open && known?.needs && <div class="rc-sub">{known.needs}</div>}
       {open && (
         <div class="rc-evt-pick">
-          <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />
+          {events.length > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
           {groups.map((g) => (
-            <fieldset key={g.appId} class="rc-evt-app">
-              <legend class="rc-evt-cap">{g.app}</legend>
+            // biome-ignore lint/a11y/useSemanticElements: WebKit counts a fieldset's legend twice in a column and leaves a gap
+            <div key={g.appId} role="group" aria-label={g.app} class="rc-evt-app">
+              <div class="rc-evt-cap" aria-hidden="true">{g.app}</div>
               {g.items.map((e) => (
-                <button key={e.event} type="button" class="rc-evt-opt" aria-pressed={value === e.event} onClick={() => pick(e.event)}>
-                  <span>{e.label}</span><code class="rc-mono">{e.event}</code>
+                <button key={e.event} type="button" class="rc-evt-opt" aria-pressed={value === e.event} title={e.event} onClick={() => pick(e.event)}>
+                  <span>{e.label}</span>{value === e.event && <Icon name="check" size={13} />}
                 </button>
               ))}
-            </fieldset>
+            </div>
           ))}
-          {groups.length === 0 && <div class="rc-sub">No listed event matches “{typed}”.</div>}
+          {groups.length === 0 && <div class="rc-sub">{typed ? `No listed event matches “${typed}”.` : "None of the apps installed here can start a routine."}</div>}
           {typed && looksLikeEvent(typed) && !events.includes(typed) && <Button size="sm" onClick={() => { onChange(typed); setOther(true); setOpen(false); setQ(""); }}>Use “{typed}”</Button>}
           <div class="rc-evt-foot">
-            {value && !needed && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
+            {value && !main && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
             <Button size="sm" kind="ghost" onClick={() => { if (events.includes(value)) onChange(""); setOther(true); setOpen(false); setQ(""); }}>Another event…</Button>
           </div>
         </div>
@@ -146,8 +155,8 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, needed }:
   );
 }
 
-export function AppTiles({ recipe, installed, catalogue = "pending", size = 24 }: {
-  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number;
+export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true }: {
+  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number; /** False where words say that it uses the Agent. */ agent?: boolean;
 }) {
   const tileTitle = (name: string, app: string) => catalogue === "unavailable" ? `${name} — Couldn’t check the action list` :
     catalogue === "pending" ? `${name} — Checking the action list…` : !installed?.has(app) ? `${name} — No actions listed here` : name;
@@ -159,7 +168,7 @@ export function AppTiles({ recipe, installed, catalogue = "pending", size = 24 }
         const missing = installed && installed.size > 0 && !installed.has(a);
         return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
       })}
-      {recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
+      {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
     </span>
   );
 }

@@ -1,22 +1,27 @@
 // The plan, a part for each day. A trip that is on opens at today: the days before it are folded away above.
-import { Button, Disclosure, IconButton, ListRow, MenuItem, MenuSep, Pill, Popover, useKeepFocus } from "@mini/kit";
+import { Button, Disclosure, IconButton, ListRow, MenuItem, MenuSep, Pill, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { plural } from "./core";
 import { addDays, dateText, dayTitle } from "./days";
+import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
 import { AddSection, dots, TypeIcon } from "./parts";
-import type { Day, Entry } from "./plan";
+import { itemEvent, type Day, type Entry, type TripEvent } from "./plan";
+import { useSchedule } from "./schedule";
 import { attempt, moveRows, trips, under, type Desk } from "./shared";
 import type { TripOut } from "./worker";
 
 const MENU = 230;
 type Menu = { x: number; y: number; entry: Entry; days: boolean };
 
+/** A stay stands on the plan twice, when it starts and when it ends; anything else keeps its name when it goes to another day. */
+const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?? ""}` : e.id);
+
 function EntryRow({ entry, timed, date, onOpen, onMenu, onShift }: { entry: Entry; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; onOpen: () => void; onMenu: (e: MouseEvent, days: boolean) => void; onShift: (by: 1 | -1) => void }) {
   const booked = entry.kind === "booking";
   const facts = booked ? dots("Booking", entry.what, entry.code && `Code ${entry.code}`) : entry.note;
   return (
-    <li data-id={entry.id}>
+    <li data-id={entry.id} data-flip-key={flipOf(entry)}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
         lead={timed && <span class="tr-time num">{entry.time ?? ""}</span>} sub={facts || date ? <span class="tr-lines">{dots(date, facts)}</span> : undefined}
         aria-keyshortcuts={booked ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
@@ -31,9 +36,11 @@ function EntryRow({ entry, timed, date, onOpen, onMenu, onShift }: { entry: Entr
 export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; desk: Desk; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, ideas, today } = data;
   const [menu, setMenu] = useState<Menu | null>(null);
+  const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
   const [editing, setEditing] = useState<Entry | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
+  useListMotion(box, [...days.flatMap((d) => d.entries), ...outside, ...ideas].map(flipOf));
   /** Something moved to another day takes the keyboard with it. */
   const moved = useRef<string | null>(null);
   useEffect(() => {
@@ -74,7 +81,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
 
   const on = trip.status === "now", before = on ? days.filter((d) => d.past) : [];
   const ask = (run: () => void) => () => { setMenu(null); run(); };
-  const at = menu?.entry, next = at && beside(at, 1), back = at?.day ? beside(at, -1) : undefined;
+  const at = menu?.entry, timed = plans && at && (at.day ?? "") >= today ? itemEvent(at) : null, next = at && beside(at, 1), back = at?.day ? beside(at, -1) : undefined;
   return (
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
@@ -98,15 +105,17 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       ) : (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
+          {timed && <MenuItem icon="cal" onClick={ask(() => setEvent(timed))}>Add to Schedule…</MenuItem>}
           <MenuSep />
           {next && <MenuItem icon="down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
           {back && <MenuItem icon="up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
-          {days.length > 1 && <MenuItem icon="cal" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
+          {days.length > 1 && <MenuItem icon="right" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
           {at.day && <MenuItem icon="star" onClick={ask(() => void move(at, ""))}>Move to Ideas</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
         </Popover>
       ))}
+      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
       {editing && <ItemForm entry={editing} days={days} today={today} onClose={() => setEditing(null)} onSave={async (fields) => {
         const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields });
         setEditing(null);

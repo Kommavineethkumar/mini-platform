@@ -1,14 +1,14 @@
-// The worker's half of "When this happens, do that" (docs/design/recipes-when.md): what is registered with the host for a
-// routine that waits for something, and starting it when an event on Schedule is near. The rules are in whenFire.ts.
+// What is registered with the host for a routine with a `when` (docs/design/recipes-when.md), and starting it when an event on
+// Schedule is near. The rules are in whenFire.ts.
 //
 //   file            the host watches the folder and fires the routine with the files (`schedule/set` with `when`)
 //   meeting         the host wakes the routine at the exact minutes; one shared entry (`TICK`) reads Schedule again now and then
 //                   while such a routine is on, so an event made, moved or cancelled since is seen
-//   download, app   nothing: the app says so (`recipes.trigger.event.v1`)
+//   download        nothing: the Browser says so (`recipes.trigger.event.v1`)
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type EventContext, FIRE_ACTION, KEY, PAUSE_AFTER_FAILURES, type Routine, type RunRecord } from "./core";
+import { FIRE_ACTION, KEY, PAUSE_AFTER_FAILURES, type Routine, type RunRecord } from "./core";
 import { type EventFacts, FLOOD_REASON, type When } from "./when";
-import { type Meeting, askSchedule, countStart, dueMeetings, meetingContext, meetingSlots, meetingsIn, slotArgs, stillTold } from "./whenFire";
+import { type Happened, type Meeting, askSchedule, countStart, dueMeetings, meetingContext, meetingSlots, meetingsIn, slotArgs, stillTold } from "./whenFire";
 
 export const ARM_ACTION = "recipes.routine.arm.v1";
 /** The one host entry that reads Schedule again. No routine's id looks like it. */
@@ -34,7 +34,7 @@ export interface WhenDeps<Entry> {
   entries: (ctx: WorkerCtx) => Promise<Map<string, Entry>>;
   pause: (ctx: WorkerCtx, r: Routine, reason: string) => Promise<void>;
   /** Run it for this event. Throws, as a scheduled run does, when the run failed. */
-  start: (ctx: WorkerCtx, id: string, context: EventContext, facts: EventFacts) => Promise<RunRecord>;
+  start: (ctx: WorkerCtx, id: string, event: Happened) => Promise<RunRecord>;
   /** Say in its history that it was not started for this, because it is paused. */
   missed: (ctx: WorkerCtx, id: string, facts: EventFacts) => Promise<void>;
 }
@@ -180,11 +180,11 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
     for (const m of refresh || !all ? [] : dueMeetings(r.when, all, stillTold(await d.get(ctx, KEY.told + r.id), began), began)) {
       // Asked again before each one: a run may take minutes, and the person may have paused it meanwhile.
       const cur = await routineOf(ctx, r.id);
-      const { facts, context } = meetingContext(m, Date.now());
+      const event = meetingContext(m, Date.now()), { facts } = event;
       if (!cur?.enabled) { if (cur?.pausedReason) await d.missed(ctx, r.id, facts); continue; }
       if (!(await claim(ctx, r.id, m, Date.now()))) continue;
       if (!(await mayStart(ctx, cur))) { await d.missed(ctx, r.id, facts); continue; }
-      try { rec = await d.start(ctx, r.id, context, facts); } catch (e) { failed ??= e; }
+      try { rec = await d.start(ctx, r.id, event); } catch (e) { failed ??= e; }
     }
     const cur = await routineOf(ctx, r.id);
     if (cur?.enabled && waitsFor(cur, "meeting")) {

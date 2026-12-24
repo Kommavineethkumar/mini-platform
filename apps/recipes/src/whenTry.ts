@@ -2,9 +2,10 @@
 // have started it in the last seven days, or will in the next seven, told by the same rules as the host (crates/mini-host
 // schedule/arrivals.rs) and the worker (whenFire.ts). Pure: what Files and Schedule answered goes in, words come out.
 // ui/WhenTry.tsx asks and draws; seeing one through is the Preview's own engine (practice.ts), given that start's event.
-import { type EventContext, type Recipe, eventChoice, eventLabel } from "./core";
-import { DOWNLOAD_EVENT, type EventFacts, type EventFile, FLOOD_MS, FLOOD_STARTS, type When, fits, folderWords, shown, whenWords } from "./when";
-import { MAX_FILES, appFacts, contextOf, fileContext, fileFacts, meetingContext, meetingSlots, meetingsIn, oneFile, usesOneFile } from "./whenFire";
+import { type Recipe, eventChoice } from "./core";
+import { DOWNLOAD_EVENT, eventWhen, knownEvent } from "./events";
+import { type EventFacts, type EventFile, FLOOD_MS, FLOOD_STARTS, type When, eventOf, fits, folderWords, shown } from "./when";
+import { type Answering, type Happened, MAX_FILES, appFacts, contextOf, fileContext, fileFacts, meetingContext, meetingSlots, meetingsIn, oneFile, usesOneFile } from "./whenFire";
 
 /** Whole days looked at, with today, so that a weekday names one of them. */
 export const TRY_DAYS = 7;
@@ -32,8 +33,7 @@ export interface TryStart {
   more: number;
   /** One run for each of these files, one after the other; this is the first's. */
   runs: number;
-  facts: EventFacts;
-  context: EventContext;
+  event: Happened;
 }
 
 export interface TryDay { at: number; count: number }
@@ -114,14 +114,14 @@ function fileStart(folder: string, group: readonly Seen[], each: boolean): TrySt
   const all = fileFacts({ type: "file", folder: `\${workspace}${folder && `/${folder}`}`, files: files.map(({ name, path, size }): EventFile => ({ name, path, size })), count: files.length, at }, at) as EventFacts;
   const first = all.files?.[0] as EventFile, alone = each && files.length > 1;
   const facts = alone ? oneFile(all, first) : all;
-  return { key: `${first.path}|${at}`, at, name: shown(first.name, "A file"), more: files.length - 1, runs: alone ? Math.min(files.length, MAX_FILES) : 1, facts, context: fileContext(facts) };
+  return { key: `${first.path}|${at}`, at, name: shown(first.name, "A file"), more: files.length - 1, runs: alone ? Math.min(files.length, MAX_FILES) : 1, event: { facts, context: fileContext(facts) } };
 }
 
 /** The last seven days of a folder. `when`: a moment in words, on the person's clock. */
-export function lookAtFiles(w: Extract<When, { on: "file" }>, answer: unknown, inputs: Readonly<Record<string, string>>, now: number, when: (ms: number) => string): TryLook | null {
+export function lookAtFiles(w: Extract<When, { on: "file" }>, answer: unknown, eventInputs: Answering["eventInputs"], now: number, when: (ms: number) => string): TryLook | null {
   const all = filesIn(answer);
   if (!all) return null;
-  const from = DAY_ONLY(now, 1 - TRY_DAYS), each = usesOneFile(inputs), place = folderWords(w.folder);
+  const from = DAY_ONLY(now, 1 - TRY_DAYS), each = usesOneFile(eventInputs), place = folderWords(w.folder);
   const fit = all.filter((f) => fits(w.match, f.name));
   const starts = together(fit.filter((f) => f.at >= from && f.at <= now + 60_000)).map((g) => fileStart(w.folder, g, each)).reverse();
   const how = "Going by when each file was last changed. One that was only edited counts here too, and one moved away since does not.";
@@ -152,7 +152,7 @@ export function lookAhead(w: Extract<When, { on: "meeting" }>, answer: unknown, 
   const starts = all.flatMap((m): TryStart[] => {
     const at = meetingSlots(w, [m], told, now)[0]; // its own minute, or the next one when that is past and it has not begun
     if (at === undefined || at >= end) return [];
-    return [{ key: m.key, at, name: shown(m.title, "An event"), more: 0, runs: 1, ...meetingContext(m, at) }];
+    return [{ key: m.key, at, name: shown(m.title, "An event"), more: 0, runs: 1, event: meetingContext(m, at) }];
   }).sort((a, b) => a.at - b.at);
   const a = answer as { truncated?: unknown; incomplete?: unknown };
   const how = `Going by what is on your Schedule now.${a.truncated === true || a.incomplete === true ? " Schedule did not give every event, so there may be more." : ""}`;
@@ -179,16 +179,17 @@ export function exampleName(match: string | undefined): string {
 }
 
 const EVENT_FIELD = /\{\{\s*event\.([a-zA-Z][a-zA-Z0-9_]*)/g;
+/** What an app's event might carry, by the part's name. Any other part says that it is an example. */
+const EXAMPLE: Readonly<Record<string, string | number>> = { title: "An example", url: "https://example.com/", minutes: 25 };
 /** What a run would be told of something nobody keeps a list of. Each part the recipe asks for is there, and says it is an example. */
-export function madeUp(w: Extract<When, { on: "download" | "app" }>, recipe: Pick<Recipe, "steps" | "prompt">, inputs: Readonly<Record<string, string>>, now: number): TryLook {
-  const event = w.on === "download" ? DOWNLOAD_EVENT : w.event;
-  const wanted = [...JSON.stringify([inputs, recipe.steps, recipe.prompt]).matchAll(EVENT_FIELD)].map((m) => [m[1] as string, `Example ${m[1]}`]);
-  const facts = w.on === "download" ? appFacts(event, { name: exampleName(w.match), kind: "documents", site: "example.com" }, now) : appFacts(event, { ...Object.fromEntries(wanted), title: "An example" }, now);
-  const name = w.on === "download" ? facts.name ?? "example.pdf" : "An example";
+export function madeUp(r: Answering, recipe: Pick<Recipe, "steps" | "prompt">, now: number): TryLook {
+  const event = eventOf(r) ?? "", download = event === DOWNLOAD_EVENT;
+  const parts = ["title", ...(knownEvent(event)?.things ?? []).map((t) => t.key), ...[...JSON.stringify([recipe.steps, recipe.prompt]).matchAll(EVENT_FIELD)].map((m) => m[1] as string)];
+  const facts = appFacts(event, download ? { name: exampleName(r.when?.match), kind: "documents", site: "example.com" } : Object.fromEntries(parts.map((k) => [k, EXAMPLE[k] ?? `Example ${k}`])), now);
   return {
-    starts: [{ key: "made-up", at: now, name, more: 0, runs: 1, facts, context: contextOf(event, facts, `app:${eventChoice(event).appId}`) }],
+    starts: [{ key: "made-up", at: now, name: shown(download ? facts.name : facts.title, "An example"), more: 0, runs: 1, event: { facts, context: contextOf(event, facts, `app:${eventChoice(event).appId}`) } }],
     title: "Try it with an example", madeUp: true,
-    how: `${w.on === "download" ? "Recipes keeps no list of past downloads" : `Recipes keeps no list of the times ${eventLabel(event) === event ? "this happened" : `${whenWords(w, eventLabel).replace(/^When /, "")}`}`}, so there is nothing to look back at. This example is made up.`,
+    how: `Recipes keeps no list of ${download ? "past downloads" : `the times ${eventWhen(event)}`}, so there is nothing to look back at. This example is made up.`,
   };
 }
 

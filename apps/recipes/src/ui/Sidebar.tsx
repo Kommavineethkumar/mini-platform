@@ -2,10 +2,11 @@
 import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type Recipe, appInfo, askSteps, describeRoutine, deviceTzOffset, formatWhen, lastRan } from "../core";
+import { type Recipe, appInfo, askSteps, deviceTzOffset, formatWhen, lastRan } from "../core";
 import { type RoutineRow, api, explain, handOff } from "./api";
 import { useData } from "./parts";
 import { nextRunOf } from "../skip";
+import { whenWords } from "../when";
 import { useSidebarRows } from "./sidebarRows";
 
 const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "main", params });
@@ -65,11 +66,11 @@ export function Sidebar() {
       <div class="scroll" data-mini-region="sidebar" data-mini-region-label="Routines and recipes">
         {(routineRows === null || routineRows.length > 0 || d.routineError) && <div class="sec">Routines</div>}
         {d.routineError && <div class="rc-err" role="alert">{d.routineError}</div>}
-        {routineRows === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : routineRows.map((r) => { const last = lastRan(r.history); return (
+        {routineRows === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : routineRows.map((r) => { const last = lastRan(r.history), waits = r.enabled && r.when ? whenWords(r.when) : ""; return (
           <div class="item" key={r.id}>
-            <Icon name={r.when ? "zap" : "clock"} size={12} color="var(--muted)" />
+            <Icon name="clock" size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ tab: "routines", routineId: r.id })}>{r.label}</button>
-            <span class={r.when && r.enabled ? "w wh-side" : "w"} title={r.when && r.enabled ? describeRoutine(r) : last ? `Last run: ${last.note ?? last.summary}` : undefined}>{!r.enabled ? "Paused" : r.when ? describeRoutine(r) : nextWhen(r, tz)}</span>
+            <span class={waits ? "w wh-side" : "w"} title={waits || (last ? `Last run: ${last.note ?? last.summary}` : undefined)}>{!r.enabled ? "Paused" : waits || nextWhen(r, tz)}</span>
           </div>
         ); })}
         {routineRows && more(routineCount - routineRows.length, () => setShowAllRoutines(true))}

@@ -1,9 +1,10 @@
 // The packing list in its groups. A tick is one press anywhere on the line; the rest of a thing (how many, its group) is behind "More".
-import { Button, Checkbox, Chip, EmptyPanel, Field, IconButton, MenuItem, Popover, useKeepFocus } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, Field, IconButton, MenuItem, Popover, RollingTally, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { PackItem } from "./core";
 import { PackForm, StartPacking } from "./PackingForms";
 import { groupsOf, progressText, type PackGroup } from "./packs";
+import { useLineOpens } from "./motion";
 import { AddSection } from "./parts";
 import { attempt, moveRows, trips, under, type Desk } from "./shared";
 import type { TripOut } from "./worker";
@@ -47,10 +48,15 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     desk.tell(`Deleted: ${i.name}`, r.undo);
   });
 
+  const front = away ? groupsOf(all.filter((i) => !away.has(i.id))) : packing.groups, back = away ? all.filter((i) => away.has(i.id)) : [];
+  const empty = !all.length && !fresh;
+  useListMotion(box, [...front.flatMap((g) => g.items), ...back].map((i) => i.id), { view: empty ? "none" : "", layout: away ? "away" : "" });
+  useLineOpens(box, naming !== null);
+
   const row = (i: PackItem) => {
     const packed = ticks.get(i.id) ?? i.packed;
     return (
-      <li key={i.id} data-packed={packed ? "" : undefined}>
+      <li key={i.id} data-flip-key={i.id} data-packed={packed ? "" : undefined}>
         <span data-col="tick" class="tr-grow"><Checkbox checked={packed} onChange={(v) => tick(i, v)} label={<>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, </span>× {i.amount}</span>}</>} /></span>
         <span data-col="menu"><IconButton icon="more" label={`More for ${i.name}`} haspopup="menu" onClick={(e) => setMenu({ ...under(e, MENU), item: i })} /></span>
       </li>
@@ -59,8 +65,8 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
   const part = (g: PackGroup, whole: PackGroup | undefined) => {
     const items = whole?.items ?? [], done = items.filter((i) => ticks.get(i.id) ?? i.packed).length;
     return (
-      <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
-        aside={items.length > 0 && <span class="tr-aside num">{done} of {items.length}</span>}>
+      <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
+        aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /></span>}>
         {g.items.length > 0 && <ul class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
       </AddSection>
     );
@@ -80,22 +86,22 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     </Popover>}
   </>;
 
-  if (!all.length && !fresh) return (
+  // The forms stand outside the box: it settles as a whole, and a form that is fading out must not go with it.
+  if (empty) return <>
     <div ref={box}>
       <EmptyPanel level={2} icon="list" title="Nothing on the packing list yet" body="Answer three short questions for a list that suits this trip, or start from one you used before."
         action={{ label: "Make a list", onClick: () => onStart(true), haspopup: "dialog" }} secondary={{ label: "Write my own", onClick: () => setFresh("Clothes") }} />
-      {forms}
     </div>
-  );
+    {forms}
+  </>;
 
   const packed = all.filter((i) => ticks.get(i.id) ?? i.packed).length, whole = new Map(packing.groups.map((g) => [g.name, g]));
-  const front = away ? groupsOf(all.filter((i) => !away.has(i.id))) : packing.groups, back = away ? all.filter((i) => away.has(i.id)) : [];
   const shown = fresh && !front.some((g) => g.name.toLowerCase() === fresh.toLowerCase()) ? [...front, { name: fresh, items: [] }] : front;
-  return (
+  return <>
     <div ref={box} class="tr-parts">
       {all.length > 0 && <div class="tr-progress">
         <div class="tr-bar">
-          <p class="tr-grow tr-count num" aria-live="polite">{progressText({ packed, total: all.length })}</p>
+          <p class="tr-grow tr-count num" aria-live="polite">{packed === all.length ? progressText({ packed, total: all.length }) : <><RollingTally value={packed} /> of <RollingTally value={all.length} /> packed</>}</p>
           {packed === all.length ? <Button size="sm" onClick={() => void untickAll(data, desk)}>Untick all</Button>
             : (packed > 0 || away) && <Chip pressed={!!away} onClick={() => setAway(away ? null : new Set(all.filter((i) => i.packed).map((i) => i.id)))}>Left to pack first</Chip>}
         </div>
@@ -109,9 +115,9 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
           <Button onClick={() => { setFresh(naming.trim() || null); setNaming(null); }}>Add group</Button>
         </fieldset>
       )}
-      {forms}
     </div>
-  );
+    {forms}
+  </>;
 }
 
 /** Everything off again, for packing to go home. */

@@ -2,7 +2,7 @@
 // device's own time, worked out from what the Routines tab already holds. The times come from core.ts `nextRuns`, so each
 // routine keeps its own time zone and daylight saving rules; here they are only sorted into days. Pure: reads nothing,
 // changes nothing.
-import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, eventLabel, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
+import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 import { whenWords } from "./when";
 
 export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "skipUntil" | "when">> & {
@@ -21,8 +21,6 @@ export interface WeekEntry {
   /** How a run earlier today ended; absent for one still to come. */
   ran?: RunRecord["status"];
   byHand?: boolean;
-  /** Something happened and started it, rather than its time or a press. */
-  byEvent?: boolean;
 }
 
 /** A routine that repeats many times a day: one line for the day, not a row for each run. */
@@ -110,7 +108,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
   for (const r of on) {
     const base = { id: r.id, label: r.label };
     if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}` }); }
-    if (r.when) events.push({ ...base, what: whenWords(r.when, eventLabel) });
+    if (r.when) events.push({ ...base, what: whenWords(r.when) });
     const earlier = (r.history ?? []).filter((h) => !h.missed && h.at >= first && h.at <= now);
     const step = stepOf(r.schedule);
     if (step !== undefined && step > 0 && step <= BAND_STEP) {
@@ -124,7 +122,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       }
       continue;
     }
-    for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" ? {} : h.via === "event" ? { byEvent: true } : { byHand: true }) });
+    for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" || h.event ? {} : { byHand: true }) });
     if (r.schedule.kind === "cron") {
       patterns.push(base);
       const at = r.host?.nextAt;

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// "Start a recipe when something happens" (Labs, `labsWhen`) on screen: off, the routine's sheet and the Routines tab are as
-// they were; on, what starts it is chosen, its inputs are filled from it, and saving keeps the routine and has the worker
+// A file, an event on Schedule or a download as what starts a routine (Labs, `labsWhen`) on screen: off, the routine's sheet
+// and the Routines tab are as they were; on, what starts it is chosen, its inputs are filled from it, and saving keeps the routine and has the worker
 // register it, or leaves nothing.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -11,7 +11,6 @@ import type { When } from "../src/when";
 import type { RoutineRow } from "../src/ui/api";
 import { App } from "../src/ui/App";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
-import { refill } from "../src/ui/When";
 
 const data = vi.hoisted(() => ({ recipes: [] as unknown[], routines: [] as unknown[] }));
 vi.mock("../src/ui/parts", async (load) => {
@@ -23,6 +22,8 @@ const recipe: Recipe = {
   id: "review", title: "Review a file", description: "", icon: "code", category: "other", prompt: "Review {{path}}", steps: [], apps: [], actions: [], mode: "read",
   inputs: [{ name: "path", label: "File", type: "path", required: true }, { name: "about", label: "About", type: "text" }, { name: "how", label: "How", type: "choice", options: ["short", "long"], default: "short" }],
 };
+/** The box or the list beside an input that takes it from what happened. */
+const use = (words: string) => [...document.querySelectorAll("label")].find((l) => l.textContent?.includes(`Use ${words}`))?.querySelector<HTMLInputElement>("input[type=checkbox]");
 const FOLDERS: Record<string, string[]> = { "": ["Money", ".git"], Money: ["Money/Invoices"], "Money/Invoices": [] };
 
 let root: HTMLElement;
@@ -66,7 +67,7 @@ afterEach(async () => {
 });
 const settle = () => act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); });
 const row = (when: When | undefined, o: Partial<RoutineRow> = {}): RoutineRow => ({
-  id: "rt_a", recipeId: "review", label: "Read invoices", inputs: { path: "{{event.path}}", how: "short" }, schedule: when ? { kind: "event" } : { kind: "daily", at: "09:00" }, ...(when ? { when } : {}),
+  id: "rt_a", recipeId: "review", label: "Read invoices", inputs: { how: "short" }, ...(when?.on === "file" ? { eventInputs: { path: "path" } } : {}), schedule: when ? { kind: "event" } : { kind: "daily", at: "09:00" }, ...(when ? { when } : {}),
   tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [], ...o,
 } as RoutineRow);
 const sheet = async (routine?: RoutineRow, r = recipe) => { await act(() => render(<RoutineSheet recipe={r} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={vi.fn()} />, root)); await settle(); };
@@ -81,9 +82,13 @@ const saved = () => [...kv].filter(([k]) => k.startsWith(KEY.routine)).map(([, v
 it("with the lab off the sheet is as it was", async () => {
   settings = {};
   await sheet();
-  expect(button("When something happens")).toBeUndefined();
   expect(sentence()).toBeUndefined();
-  expect(dialog()).toContain("on a schedule while Mini is open");
+  await press("When something happens");
+  // only what apps say: no kinds to choose from, and nothing to try
+  expect(document.querySelector('[aria-label="What starts it"]')).toBeNull();
+  await press("A page is bookmarked");
+  expect(button("Try it")).toBeUndefined();
+  expect(sentence()).toBeUndefined();
 });
 
 it("a file in a folder: choose the folder by walking, the file fills the one path input, and it reads as a sentence", async () => {
@@ -103,26 +108,25 @@ it("a file in a folder: choose the folder by walking, the file fills the one pat
   await press("Use Invoices");
   expect(document.activeElement?.textContent).toBe("Change");
   // filled by itself, in words
-  expect(document.querySelector(".wh-filled")?.textContent).toBe("The file that arrived");
+  expect(use("the file that arrived")?.checked).toBe(true);
+  expect(use("what the file is called")?.checked).toBe(false); // words of the person's own are theirs
   expect(button("Run now")).toBeUndefined(); // there would be no file to run on
-  await press("Use for About: Its name");
+  await act(() => use("what the file is called")?.click());
   await press("Save");
-  expect(saved()).toMatchObject({ schedule: { kind: "event" }, when: { on: "file", folder: "Money/Invoices" }, inputs: { path: "{{event.path}}", about: "{{event.name}}", how: "short" }, enabled: true });
-  expect(saved()).not.toHaveProperty("respectFocus");
+  expect(saved()).toMatchObject({ schedule: { kind: "event" }, when: { on: "file", folder: "Money/Invoices" }, eventInputs: { path: "path", about: "name" }, inputs: { how: "short" }, enabled: true });
+  for (const none of ["respectFocus", "triggerOnEvent", "catchUp", "cooldownSec"]) expect(saved()).not.toHaveProperty(none);
   expect(log.filter((l) => l !== "actions.invoke.list")).toEqual([`keep ${KEY.routine}${saved()?.id}`, `arm ${saved()?.id}`]);
-  expect(toast).toHaveBeenCalledWith("Routine saved · When a file arrives in Invoices");
+  expect(toast).toHaveBeenCalledWith("Routine saved. It runs when a file arrives in Invoices");
 });
 
-it("a filled input is cleared with its button, and the cursor stays there", async () => {
+it("the same file every time instead is typed, and then Run now is there", async () => {
   await sheet(row({ on: "file", folder: "" }));
   expect(dialog()).toContain("The workspace folder");
-  await press("Clear File");
-  expect(document.activeElement?.tagName).toBe("INPUT");
+  expect(button("Run now")).toBeUndefined();
+  await act(() => use("the file that arrived")?.click());
   expect(button("Run now")).toBeTruthy();
   await press("Save");
   expect(document.querySelector('[role="alert"]')?.textContent).toBe("File is required.");
-  await press("Use for File: The file that arrived");
-  expect(nameOf(document.activeElement as Element)).toBe("Clear File");
 });
 
 it("an event: how long before, what it offers, and back to a time lets go of it", async () => {
@@ -131,16 +135,12 @@ it("an event: how long before, what it offers, and back to a time lets go of it"
   await pick("An event starts soon");
   expect(sentence()).toContain("an event starts in 10 minutes");
   // a file's path means nothing here
-  expect(document.querySelector(".wh-filled")).toBeNull();
-  expect(button("Use for File: The file that arrived")).toBeUndefined();
-  expect(button("Use for About: Who is coming")).toBeUndefined();
-  await press("More to use for About");
-  await press("Use for About: Who is coming");
-  expect(document.querySelector(".wh-filled")?.textContent).toBe("Who is coming");
-  await press("At a time");
-  expect(document.querySelector(".wh-filled")).toBeNull();
+  expect(use("the file that arrived")).toBeUndefined();
+  const from = document.querySelector<HTMLSelectElement>('select[aria-label="Where “About” comes from"]');
+  expect([...(from?.options ?? [])].map((o) => o.textContent)).toEqual(["The same every time", "Use what the event is called", "Use its day and time", "Use when it starts", "Use who is coming", "Use the link to join"]);
+  await press("On a schedule");
   expect(dialog()).toContain("Next runs:");
-  expect(sentence()).toContain("Weekdays 08:30");
+  expect(sentence()).toContain("Every weekday at 08:30");
 });
 
 it("a download says private tabs are left out; an app's event comes from the picker, without the download", async () => {
@@ -148,11 +148,40 @@ it("a download says private tabs are left out; an app's event comes from the pic
   await press("When something happens");
   await pick("A download finishes");
   expect(dialog()).toContain("Never for private tabs.");
+  // the file is not in this workspace, so there is nothing to put in the file input
+  expect(use("the file that arrived")).toBeUndefined();
   await pick("Something in an app");
-  expect(dialog()).toContain("Nothing chosen yet");
-  expect(dialog()).not.toContain("browser.download.finished");
-  await press("A task is given to a botteamboard.task.assigned");
+  expect(sentence()).toContain("something happens in an app");
+  expect(dialog()).not.toContain("A download finishes" + "browser");
+  await press("Save");
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Pick what the routine waits for.");
+  await press("A task is given to a bot");
   expect(sentence()).toContain("a task is given to a bot");
+  expect(dialog()).toContain("Runs at most once every 30 seconds.");
+  await act(() => { const f = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].find((i) => i.closest(".rc-ev-in")?.textContent?.includes("File") && i.type !== "checkbox") as HTMLInputElement; f.value = "a.txt"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Save");
+  // as it is kept with the lab off: no second way to say the same
+  expect(saved()).toMatchObject({ schedule: { kind: "event" }, triggerOnEvent: "teamboard.task.assigned", cooldownSec: 30, inputs: { path: "a.txt" } });
+  expect(saved()).not.toHaveProperty("when");
+  expect(log).toContain(`schedule.set ${saved()?.id}`);
+  expect(log.some((l) => l.startsWith("arm"))).toBe(false);
+});
+
+it("one made for an app's event opens on that, and changing it to a file lets go of the event", async () => {
+  await sheet(row(undefined, { schedule: { kind: "event" }, triggerOnEvent: "browser.bookmarked", eventInputs: {}, inputs: { path: "a.txt" } }));
+  expect(sentence()).toContain("a page is bookmarked");
+  await pick("A file arrives");
+  await press("Money"); await press("Use Money"); await press("Save");
+  expect(saved()).toMatchObject({ when: { on: "file", folder: "Money" }, eventInputs: { path: "path" } });
+  expect(saved()).not.toHaveProperty("triggerOnEvent");
+});
+
+it("refuses a recipe that would keep starting itself, as for an app's event", async () => {
+  await sheet(undefined, { ...recipe, inputs: [], actions: ["schedule.event.create.v1"] });
+  await press("When something happens");
+  await pick("An event starts soon");
+  await press("Save");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("keep starting itself again");
 });
 
 it("says plainly when there is no folder to choose from", async () => {
@@ -189,42 +218,23 @@ it("a routine made so stays, and can be changed, with the lab off again", async 
   await sheet(row({ on: "file", folder: "Money", match: "*.pdf" }));
   expect(sentence()).toContain("a PDF arrives in Money");
   expect(document.querySelector<HTMLDetailsElement>("details.rc-more")?.open).toBe(true); // it holds "Only files named"
-  await press("At a time");
-  expect(sentence()).toContain("Weekdays 08:30");
+  await press("On a schedule");
+  expect(sentence()).toContain("Every weekday at 08:30");
 });
 
-it("only a file of its own goes in by itself: not over typed words, and not when there are two to choose from", () => {
-  expect(refill(recipe, { path: "", about: "" }, "file").path).toBe("{{event.path}}");
-  expect(refill(recipe, { path: "mine.txt" }, "file").path).toBe("mine.txt");
-  const two = { ...recipe, inputs: [...recipe.inputs, { name: "other", label: "Other", type: "path" as const }] };
-  expect(refill(two, { path: "", other: "" }, "file")).toEqual({ path: "", other: "" });
-  expect(refill(recipe, { path: "{{event.path}}", about: "{{event.name}}" }, "download")).toEqual({ path: "", about: "{{event.name}}" });
-});
-
-const rec = (o: Partial<RunRecord>): RunRecord => ({ id: "r1", recipeId: "review", at: 1_700_000_000_000, durationMs: 1, via: "event", status: "ok", summary: "Done", steps: [], ...o });
+const rec = (o: Partial<RunRecord>): RunRecord => ({ id: "r1", recipeId: "review", at: 1_700_000_000_000, durationMs: 1, via: "manual", event: "files.arrived", status: "ok", summary: "Done", steps: [], ...o });
 it("the Routines tab says what it waits for, no next run, and why each run started", async () => {
   data.recipes = [recipe];
   data.routines = [row({ on: "file", folder: "Money/Invoices", match: "*.pdf" }, {
     host: { id: "rt_a", nextAt: Date.now() + 60_000, runs: 3, describe: "Calendar schedule", enabled: true },
-    history: [rec({ why: { kind: "event", text: "Because a.pdf arrived in Invoices" } }), rec({ id: "r2" }), rec({ id: "r3", via: "manual" })],
+    history: [rec({ why: "Because a.pdf arrived in Invoices" }), rec({ id: "r2", event: "browser.bookmarked" }), rec({ id: "r3", event: undefined })],
   })];
   await act(() => render(<App />, root)); await settle();
   const when = document.getElementById("routine-rt_a-when")?.textContent;
-  expect(when).toBe("When a PDF arrives in InvoicesReview a file");
+  expect(when).toMatch(/^When a PDF arrives in InvoicesReview a fileLast run /);
   await press("Show history of Read invoices");
   const lines = [...document.querySelectorAll(".rc-hist .sum")].map((s) => s.textContent);
-  expect(lines).toEqual(["DoneBecause a.pdf arrived in Invoices", "Done · started by an event", "Done · run by hand"]);
+  expect(lines).toEqual(["DoneBecause a.pdf arrived in Invoices", "Done · a page was bookmarked", "Done · run by hand"]);
   await press("More for Read invoices");
   expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).not.toContain("Skip runs…");
-});
-
-it("the empty tab says a routine can wait for something, only with the lab on", async () => {
-  data.recipes = [recipe];
-  await act(() => render(<App />, root)); await settle();
-  expect(document.querySelector(".mini-empty")?.textContent).toContain("start when something happens");
-  expect(document.querySelectorAll(".rc-tab .btn.primary")).toHaveLength(1);
-  await act(() => render(null, root));
-  settings = {};
-  await act(() => render(<App />, root)); await settle();
-  expect(document.querySelector(".mini-empty")?.textContent).not.toContain("something happens");
 });

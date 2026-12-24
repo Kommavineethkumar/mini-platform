@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// Ready-made automations on screen (src/ui/Starts.tsx): the shelf where there are no routines, the row where there are, and the
+// Ready-made routines on screen (src/ui/RoutineOffers.tsx): in the one list where there are no routines, in a row where there are, and the
 // sheet it opens, which keeps the recipe with the routine or leaves nothing.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
-import { KEY, type Recipe, type Routine } from "../src/core";
-import { STARTS, type Start, appsOf } from "../src/ready/starts";
+import { BUILTIN, KEY, type Recipe, type Routine } from "../src/core";
+import { STARTS, type Start } from "../src/ready/starts";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
 
@@ -26,8 +26,9 @@ let oldUi: PropertyDescriptor | undefined;
 beforeEach(() => {
   settings = { labsWhen: true }; kv = new Map(); armFails = null; makeFails = null; made.mockClear();
   data.recipes = []; data.routines = [];
-  data.installed = new Set(STARTS.flatMap(appsOf));
+  data.installed = new Set(["agent", "browser", "editor", "files", "notes", "schedule", "spending"].map((a) => `dev.mini.${a}`));
   data.actions = STARTS.flatMap((s) => s.recipe.actions).map((id) => ({ id, appId: "x", title: id, sideEffect: "local" }));
+  data.actions.push({ id: "notes.todos.open.v1", appId: "dev.mini.notes", title: "Open to-dos", sideEffect: "none" });
   vi.spyOn(mini, "settings", "get").mockImplementation(() => settings);
   vi.spyOn(mini, "isReady", "get").mockReturnValue(true);
   vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params: { tab: "routines" } });
@@ -58,39 +59,42 @@ const show = async () => { await act(() => render(<App />, root)); await settle(
 const nameOf = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim();
 const button = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => nameOf(b) === name);
 const press = async (name: string) => { const b = button(name); if (!b) throw new Error(`No button ${name}`); await act(() => { b.focus(); b.click(); }); await settle(); };
-const cards = () => [...document.querySelectorAll<HTMLElement>(".st-card")];
-const pick = async (id: string) => { const t = STARTS.find((s) => s.id === id)?.title; const c = cards().find((x) => x.querySelector(".st-title")?.textContent === t); if (!c) throw new Error(`No card ${id}`); await act(() => { c.focus(); c.click(); }); await settle(); };
+const cards = () => [...document.querySelectorAll<HTMLElement>(".pk-row")];
+const pick = async (id: string) => { const t = STARTS.find((s) => s.id === id)?.title; const c = cards().find((x) => x.querySelector(".pk-t")?.textContent === t); if (!c) throw new Error(`No card ${id}`); await act(() => { c.focus(); c.click(); }); await settle(); };
 const dialog = () => document.querySelector('[role="dialog"]');
 const kept = (prefix: string) => [...kv].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const start = (id: string) => STARTS.find((s) => s.id === id) as Start;
 
-it("with no routines, a short shelf says when and what in one glance, and the rest is one press away", async () => {
+it("with no routines there is one list: what suits a schedule first, then what something starts, and the rest one press away", async () => {
+  data.recipes = [BUILTIN.find((r) => r.id === "open-todos")];
   await show();
-  expect(cards()).toHaveLength(6);
-  expect(cards()[0]?.textContent).toBe("Get ready for each meetingWhen An event starts in 10 minutesDo Start a note with its time, people and link, and room for yours");
-  expect(cards().filter((c) => c.textContent?.includes("Uses Mini’s agent"))).toHaveLength(2);
+  expect(document.querySelectorAll(".rc-tab .mini-empty")).toHaveLength(1);
+  expect(cards().map((c) => c.textContent)).toEqual([
+    "All my open to-dos in one noteEvery day at 08:00", "Get ready for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
+    "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent", "Add bank files to SpendingWhen a CSV file arrives in a folder",
+  ]);
   expect(document.querySelectorAll(".rc-tab .btn.primary")).toHaveLength(0);
-  await press("Show 2 more");
-  expect(cards()).toHaveLength(8);
+  await press("Show 3 more");
+  expect(cards()).toHaveLength(9);
   expect(document.activeElement).toBe(cards()[6]);
 });
 
 it("nothing of it shows with the lab off, or where no app it needs is here", async () => {
+  data.recipes = [BUILTIN.find((r) => r.id === "open-todos")];
   settings = {};
   await show();
-  expect(cards()).toHaveLength(0);
-  expect(document.querySelector(".mini-empty")).toBeTruthy();
+  expect(cards()).toHaveLength(1);
+  expect(document.querySelector(".mini-empty")?.textContent).toContain("Choose one to set its days and time.");
   await act(() => render(null, root));
   settings = { labsWhen: true }; data.installed = new Set(["dev.mini.notes"]);
   await show();
-  expect(cards()).toHaveLength(0);
-  expect(document.querySelector(".mini-empty")?.textContent).toContain("start when something happens");
+  expect(cards()).toHaveLength(1);
 });
 
 it("with routines it is one closed row, without the ones there already", async () => {
   const s = start("meeting-note");
   data.recipes = [s.recipe];
-  data.routines = [{ id: "rt", recipeId: s.recipe.id, label: "Mine", inputs: s.inputs, schedule: { kind: "event" }, when: s.when, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [] }];
+  data.routines = [{ id: "rt", recipeId: s.recipe.id, label: "Mine", inputs: {}, eventInputs: s.eventInputs, schedule: { kind: "event" }, when: s.when, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [] }];
   await show();
   const fold = document.querySelector<HTMLDetailsElement>("details.st-fold");
   expect(fold?.open).toBe(false);
@@ -113,7 +117,7 @@ it("a press asks only for the folder, and Save keeps the recipe and the routine 
   await press("Money"); await press("Use Money"); await press("Save");
   expect(kept(KEY.recipe)).toEqual([start("bank-file").recipe]);
   const r = kept(KEY.routine)[0] as Routine;
-  expect(r).toMatchObject({ recipeId: "bank-file-to-spending", label: "Add bank files to Spending", when: { on: "file", folder: "Money", match: "*.csv" }, inputs: { path: "{{event.path}}" }, schedule: { kind: "event" }, enabled: true, allow: [] });
+  expect(r).toMatchObject({ recipeId: "bank-file-to-spending", label: "Add bank files to Spending", when: { on: "file", folder: "Money", match: "*.csv" }, inputs: { path: "" }, eventInputs: { path: "path" }, schedule: { kind: "event" }, enabled: true, allow: [] });
   expect(dialog()).toBeNull();
 });
 
@@ -142,6 +146,16 @@ it("a recipe kept from before, and changed since, is used as it is", async () =>
   await press("Money"); await press("Use Money"); await press("Save");
   expect(kept(KEY.recipe)).toEqual([]);
   expect(kept(KEY.routine)).toHaveLength(1);
+});
+
+it("one that runs a recipe Mini has already keeps no copy of it", async () => {
+  data.recipes = [start("sort-folder").recipe];
+  await show();
+  await pick("sort-folder");
+  expect(dialog()?.textContent).toContain("Moves the loose files in a folder into folders by kind or by month.");
+  await press("Money"); await press("Use Money"); await press("Save");
+  expect(kept(KEY.recipe)).toEqual([]);
+  expect(kept(KEY.routine)[0]).toMatchObject({ recipeId: "tidy-folder", eventInputs: { folder: "folder" }, inputs: { by: "Kind" } });
 });
 
 it("a folder that is not there yet is made on the spot, and why not is said", async () => {

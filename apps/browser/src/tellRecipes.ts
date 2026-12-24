@@ -1,4 +1,4 @@
-// "Start a recipe when something happens" (Recipes, Labs; docs/design/recipes-when.md): the Browser's part. When a download that
+// A download as what starts a routine (Recipes, Labs; docs/design/recipes-when.md): the Browser's part. When a download that
 // this Browser view saw finishes, Recipes is told its name, kind and site, but only after it said that a routine of the person's
 // waits for one. So with none, nothing about a download leaves the Browser. Never for a private tab, nor for one an agent works in:
 // what a page makes an agent download is not something the person did.
@@ -16,7 +16,7 @@ export interface TellDeps {
 
 const live: TellDeps = {
   wanted: async () => (await mini.call<{ events?: string[] }>("recipes.events.wanted.v1", {}))?.events ?? [],
-  // Recipes answers when the routines have run, which nothing here waits for.
+  // Unlike a bookmark (tellRoutines.ts), it is answered when the routines have run, which nothing here waits for.
   tell: (payload) => mini.call("recipes.trigger.event.v1", { event: DOWNLOAD_EVENT, payload }),
 };
 
