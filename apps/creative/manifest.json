@@ -228,6 +228,13 @@
       "default": false
     },
     {
+      "key": "labsKudos",
+      "type": "boolean",
+      "title": "Labs: Kudos",
+      "description": "Kudos in a Creative session: thank someone for a bright idea, a brave question, making something clearer or saving the day, with a line of your own, from their card's menu or the kudos chip in the header. It lands for everyone in the room with a small warm moment and the card glows; the person thanked can keep it. Each thank-you is also kept on a kudos wall for your workspace, so it lasts after the session ends. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
