@@ -547,6 +547,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a repeating time is changed, taken over
     await atOnce(ben, () => pick(ben, "Take over this plan"), cara, () => pick(cara, "Take over this plan"));
     const loser = await until("one is told", () => [ben, cara].find((p) => alert(p))), winner = loser === ben ? cara : ben;
     expect(alert(loser)).toBe(`${winner.who} has this plan now, so nothing was changed.`);
+    // `kept` is Vic's copy of the room: he hears of it after the one who was refused does.
+    await until("the new keeper with Vic", () => kept().value.turn === 2);
     expect(kept()).toMatchObject({ id, by: winner.id, value: { keeper: winner.id, turn: 2 } });
     await everyone("You have this plan now.", winner);
     await everyone(`${winner.who} has this plan now.`, loser, asha);
