@@ -85,7 +85,7 @@ describe("Settings › Labs", () => {
     }
     // A long group names its parts; a short one is a plain list.
     expect([...fold(CANVAS_APP).querySelectorAll("h4")].map((x) => x.textContent)).toContain("People on a board");
-    expect(fold(TERMINAL_APP).querySelector("h4")).toBeNull();
+    expect(fold(SYSMON_APP).querySelector("h4")).toBeNull();
     const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-away"]'), "the apps that are not here");
     expect(more.open).toBe(false);
     expect(more.querySelectorAll("details.lab-group")).toHaveLength(away.length);
