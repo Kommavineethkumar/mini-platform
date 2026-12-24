@@ -483,6 +483,7 @@ export type LabId =
   | "makeapp"
   | "darkpages"
   | "filldetails"
+  | "workspacehistory"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -3846,6 +3847,16 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
+  },
+  // History by workspace (docs/design/history-by-workspace.md): the Browser's own setting (apps/browser core/historyWhere.ts, historyWhere.ts,
+  // ui/HistoryWhere.tsx). Off, History lists every workspace's pages together, no visit says its workspace, and the shell tells the
+  // Browser no workspace's name (frame/workspaceNamesFrames.ts).
+  {
+    id: "workspacehistory",
+    name: "History by workspace",
+    sentence: "History in the Browser opens on the pages of the workspace you are in, and \"All workspaces\" shows the rest, each with the workspace it was opened in. From then on Mini notes the workspace of each page you visit, on this computer. No Agent or other app can read which workspace a page was opened in.",
+    where: "Browser: History, over the list",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsWorkspaceHistory" },
   },
   {
     id: "pagemarkup",

@@ -36,6 +36,7 @@ import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
 import { canAddCard, collectPage, collecting } from "../collectCard";
 import { startCollections } from "../collections";
+import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
@@ -694,6 +695,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startReadLater());
     stops.push(startCollections());
     stops.push(startProjectTrail()); // Labs, Projects: which pages belong to the project the person is in
+    stops.push(startHistoryWhere()); // Labs, History by workspace: whether History shows every workspace
     stops.push(startTeamPages());
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());

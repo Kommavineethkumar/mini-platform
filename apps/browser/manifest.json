@@ -4492,6 +4492,13 @@
       "default": false
     },
     {
+      "key": "labsWorkspaceHistory",
+      "type": "boolean",
+      "title": "Labs: History by workspace",
+      "description": "History opens on the pages of the workspace you are in. Choose All workspaces to see the rest, each with the workspace it was opened in. While this is on, Mini notes the workspace of each page you visit, on this computer; pages from before stay under All workspaces. No Agent or other app can read which workspace a page was opened in. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsDetails",
       "type": "boolean",
       "title": "Labs: Fill in your details",
