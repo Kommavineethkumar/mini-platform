@@ -29,7 +29,7 @@ import {
   DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
-import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
+import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
@@ -109,6 +109,7 @@ import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEA
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { frameAroundOps, unframeOps } from "./framing";
+import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
@@ -989,6 +990,21 @@ export function App() {
       commands.register({ id: "frame.around", label: "Put in a new frame", shortcut: "Mod+G", keywords: ["group", "frame", "section", "wrap", "surround"], enabled: (ctx) => can(ctx) && ctx.selection.some((id) => isBox(ctx.doc.get(id))), run: () => framed.current.on() }),
       commands.register({ id: "frame.off", label: "Remove frame, keep shapes", keywords: ["ungroup", "unframe", "take apart", "dissolve"], enabled: (ctx) => can(ctx) && ctx.selection.length === 1 && ctx.doc.get(ctx.selection[0] as ShapeId)?.kind === "frame", run: () => framed.current.off() }),
     ];
+    return () => { for (const u of undo) u(); };
+  }, []);
+  /** Make the selected shapes another kind (reshape.ts), their words and place kept, as one undo step. */
+  const reshape = (kind: ReshapeKind) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const { doc } = store.current, ids = selRef.current.filter((id) => reshapable(doc.get(id)) && doc.get(id)?.kind !== kind), names = namesNow(ids);
+    if (commit(reshapeOps(doc, ids, kind))) sayEdit(`${names.length === 1 ? names[0] : `${names.length} shapes`} changed to ${KIND_NAME[kind].toLowerCase()}.`);
+  };
+  const reshapeAct = useRef(reshape);
+  reshapeAct.current = reshape;
+  useEffect(() => {
+    const undo = RESHAPE_KINDS.map((kind) => commands.register({
+      id: `shape.${kind}`, label: `Change to ${KIND_NAME[kind].toLowerCase()}`, keywords: ["change shape", "turn into", "convert", "swap"],
+      enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && canReshape(ctx.doc, ctx.selection, kind), run: () => reshapeAct.current(kind),
+    }));
     return () => { for (const u of undo) u(); };
   }, []);
   const removeSelection = () => {
@@ -2580,7 +2596,7 @@ export function App() {
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
-      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection }}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,

@@ -77,13 +77,17 @@ Text in a shape or on a connector is at most 4000 characters. Inspect refuses lo
 
 A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This board holds {count} of 1999 shapes and connectors. Start another board for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This board is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
 
+### Changing a shape's kind
+
+Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, connectors and the cards of a session board in it are left as they are.
+
 ### Selecting
 
 Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Put in a new frame`, `Remove frame, keep shapes` (for a frame) and `Zoom to selection`. On a view-only board only `Copy`, `Copy link` and `Zoom to selection` are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Change shape…`, `Put in a new frame`, `Remove frame, keep shapes` (for a frame) and `Zoom to selection`. On a view-only board only `Copy`, `Copy link` and `Zoom to selection` are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -344,6 +348,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
+| `Change to rectangle`, `Change to ellipse`, `Change to diamond`, `Change to pill`, `Change to hexagon`, `Change to cylinder`, `Change to sticky note` | You can edit and the selection has a shape of another of these kinds. |
 | `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
 | `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
 | `Name this frame` | You can edit and exactly one frame is selected. |
@@ -1612,6 +1617,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
+| Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |
 | Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |

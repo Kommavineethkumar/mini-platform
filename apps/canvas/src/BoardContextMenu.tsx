@@ -6,10 +6,19 @@ import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { hintText } from "./CommandMenu";
+import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
+import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
+import { ToolIcon } from "./toolIcons";
 
 /** One row: its words, the key that does the same, and what it does. */
-export interface ContextRow { label: string; run: () => void; icon?: string; keys?: string; danger?: boolean }
+export interface ContextRow {
+  label: string; run: () => void; icon?: string; keys?: string; danger?: boolean;
+  /** The drawing of a kind of shape beside the words, and whether it is what the selection is now. */
+  shape?: ReshapeKind; now?: boolean;
+  /** The row opens these in place of the menu's own, rather than doing anything itself. */
+  choices?: readonly ContextRow[];
+}
 
 export interface ContextActs {
   /** Type in the one selected shape: its words, a line's label, a frame's name. */
@@ -26,6 +35,8 @@ export interface ContextActs {
   /** Put a new frame round the selection, or take the one selected frame off and keep what it holds. */
   frame(): void;
   unframe(): void;
+  /** Make the selected shapes another kind. */
+  reshape(kind: ReshapeKind): void;
   /** Put a sticky note or a text box where the menu was opened, open for typing. */
   add(kind: "sticky" | "text"): void;
   selectAll(): void;
@@ -51,7 +62,12 @@ export function selectionRows(o: { doc: Doc; selection: readonly ShapeId[]; read
   if (o.readOnly) return { groups: [[copy, link], [zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
-  return { more: [...around, ...off, zoom], groups: [
+  const kind = kindOf(o.doc, o.selection);
+  const change: ContextRow[] = o.selection.some((id) => reshapable(o.doc.get(id))) ? [{
+    label: "Change shape…", run: () => {},
+    choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
+  }] : [];
+  return { more: [...change, ...around, ...off, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : [],
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
@@ -83,14 +99,18 @@ export function boardRows(o: { count: number; readOnly: boolean }, a: ContextAct
 
 export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y: number; label: string; menu: ContextMenu; onClose: () => void }) {
   const [showAll, setShowAll] = useState(false);
+  const [choices, setChoices] = useState<readonly ContextRow[] | null>(null);
   const mark = useRef<HTMLSpanElement>(null);
-  // The rows shown in place of "More…" take its place for the keyboard too: focus goes to the first of them.
-  useLayoutEffect(() => { if (showAll) (mark.current?.nextElementSibling as HTMLElement | null)?.focus(); }, [showAll]);
+  // The rows shown in place of the one pressed take its place for the keyboard too: focus goes to the first of them.
+  useLayoutEffect(() => { if (showAll || choices) (mark.current?.nextElementSibling as HTMLElement | null)?.focus(); }, [showAll, choices]);
   // Once the menu has closed and the board has its focus back, so a row that opens a field keeps the focus there.
   const press = (row: ContextRow) => { onClose(); void Promise.resolve().then(row.run); };
   const item = (row: ContextRow) => (
-    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} onClick={() => press(row)}>{row.label}</MenuItem>
+    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} onClick={() => { if (row.choices) setChoices(row.choices); else press(row); }}>
+      {row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
+    </MenuItem>
   );
+  if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}><span ref={mark} hidden />{choices.map(item)}</Popover>;
   return (
     <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
       {menu.groups.filter((g) => g.length > 0).map((g, i) => (
