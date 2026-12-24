@@ -13,7 +13,6 @@ const WORDY = "# Machine start-up\n\n- [ ] Before the main switch is turned, wal
 const RTL = "# قائمة الإغلاق\n\n## المطبخ\n\n- [ ] أطفئ الفرن والموقدين\n- [ ] ضع الطعام في الثلاجة\n- [ ] أغلق الباب الخلفي\n";
 const row = (f, title) => f.locator(".list li", { has: f.locator(".title", { hasText: new RegExp(`^${title}$`) }) }).first();
 const step = (f) => f.locator(".go-words"), at = (f) => f.locator(".go-count .num").textContent();
-const focused = (f) => f.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
 const until = (f, n) => f.waitForFunction((w) => document.querySelector(".go-count .num")?.textContent.startsWith(w), `Step ${n} of`);
 const calm = async (page) => { await page.waitForTimeout(350); };
 const more = async (f, name) => { await f.locator('.editor .bar [aria-label="More"]').click(); await f.getByRole("menuitem", { name }).click(); };
