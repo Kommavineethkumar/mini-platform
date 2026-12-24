@@ -530,6 +530,13 @@
       "default": false
     },
     {
+      "key": "labsEveryonesDay",
+      "type": "boolean",
+      "title": "Labs: Everyone's day",
+      "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule count; other calendars are not visible to it. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
