@@ -60,6 +60,7 @@ import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
 import { noteGlowPane, takeGlowAsk } from "./glowOpen";
+import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
@@ -1063,6 +1064,8 @@ export function openView(req: OpenRequest): string | null {
   if (req.appId !== CORE) noteFrameAsk(r.id);
   if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
+  // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
+  if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
