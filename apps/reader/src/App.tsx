@@ -1816,7 +1816,7 @@ export function App() {
           {moreAll ? (
             <>
               <hr />
-              <button type="button" role="menuitem" ref={moreFirst} disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
+              <button type="button" role="menuitem" ref={moreFirst} disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="print" size={14} />Print</button>
               {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="present" size={14} />Present</button>}
               {(places.pinStatus === "checking" || places.canPin || places.canAddPlace) && <hr />}
               {places.pinStatus === "checking" && <button type="button" role="menuitem" disabled><Icon name="pin" size={14} />Checking saved places…</button>}

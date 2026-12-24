@@ -146,7 +146,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const arrangeRow = onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>;
   const connectionsRow = onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>;
   // The menu closes first, so it is not on the paper.
-  const printRow = files.print && <MenuItem icon="file" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
+  const printRow = files.print && <MenuItem icon="print" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
   const publishRow = onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>;
   return (
     <>

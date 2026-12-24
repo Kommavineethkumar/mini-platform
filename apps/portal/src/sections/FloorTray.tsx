@@ -57,7 +57,7 @@ function RuleFields({ r, onChange, onRemove, removable, onChip, onPress, chipRef
   return (
     <li class="floor-trayrule">
       <button type="button" ref={chipRef} class="floor-chip" data-rule={r.id} aria-label={`${trayRuleName(r)} Drag onto a team, or press to pick it and choose a team below.`} title="Drag onto a team" onPointerDown={onChip} onClick={onPress}>
-        <span class="floor-chipgrip" aria-hidden="true"><Icon name="move" size={12} /></span><span class="ell">{name}</span>
+        <span class="floor-chipgrip" aria-hidden="true"><Icon name="grip" size={12} /></span><span class="ell">{name}</span>
       </button>
       <div class="floor-trayfields">
         <input class="inp mono" aria-label="Action" value={r.action} placeholder="terminal.run git push" onInput={(e) => onChange({ action: (e.target as HTMLInputElement).value })} />

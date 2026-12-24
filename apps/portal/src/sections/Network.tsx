@@ -113,14 +113,6 @@ function useReducedMotion(): boolean {
   return r;
 }
 
-function FitIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
-    </svg>
-  );
-}
-
 // ---------------------------------------------------------------- canvas
 
 export function NetworkCanvas(props: {
@@ -631,7 +623,7 @@ export function NetworkCanvas(props: {
         </button>
         <button type="button" class="net-zbtn" aria-label="Zoom in" title="Zoom in" disabled={v.k >= K_MAX - 1e-6} onClick={() => zoomBy(1.25)}><Icon name="plus" size={14} /></button>
         <span class="net-zsep" aria-hidden="true" />
-        <button type="button" class="net-zbtn" aria-label="Fit to screen" title="Fit to screen" onClick={fit}><FitIcon /></button>
+        <button type="button" class="net-zbtn" aria-label="Fit to screen" title="Fit to screen" onClick={fit}><Icon name="fit" size={14} /></button>
       </div>
       {zoomMenu && (
         <Popover x={zoomMenu.x} y={zoomMenu.y} up width={150} label="Zoom" onClose={() => setZoomMenu(null)}>
