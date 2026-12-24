@@ -47,7 +47,8 @@ export function cameOf(g: Gone, e: DiscussionEntry | undefined, me: string): Cam
   if (!e) return null;
   const at = { gone: g, title: e.title };
   if (e.resolved) return e.resolved.by.id === me ? null : { ...at, kind: "finished", who: e.resolved.by.name };
-  // Whoever had it pressed Done. The index does not say who that was, so nobody is named.
+  // Whoever had it pressed Done. An older Mini does not say who that was: nobody is named.
+  if (!e.with && e.done) return e.done.by.id === me ? null : { ...at, kind: "finished", who: e.done.by.name };
   if (!e.with) return { ...at, kind: "done" };
   if (e.with.to.id === me) return e.with.by.id === me ? null : { ...at, kind: "back", who: e.with.by.name };
   return { ...at, kind: e.with.to.id === g.to.id ? "still" : "moved", who: e.with.to.name };

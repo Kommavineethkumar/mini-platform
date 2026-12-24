@@ -362,6 +362,14 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3 };
 const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
 
+/** Why nothing was installed: first in the review, and brought into sight when it comes, since the button that was pressed
+ *  stays in the footer while the review may be scrolled far down. */
+function WhyNot({ error }: { error?: string }) {
+  const at = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (error) at.current?.scrollIntoView({ block: "nearest" }); }, [error]);
+  return error ? <div ref={at}><ErrorNote error={error} /></div> : null;
+}
+
 export function ReviewDialog(props: {
   target: InstallTarget; review: InstallReview; lines: ReviewLine[]; tree: ContextsTree | undefined; updating: boolean; busy: boolean; error?: string;
   onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onCheckUpdates?: () => void; onClose: () => void;
@@ -422,6 +430,7 @@ export function ReviewDialog(props: {
         <Button kind={stale ? undefined : replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{primary}</Button>
         {stale && <span ref={recovery}><Button kind="primary" onClick={props.onCheckUpdates}>Check for updates</Button></span>}
       </>}>
+      <WhyNot error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
       {(replaces || review.warning) && (
         <Banner tone="danger" toneLabel="Warning" attrs={{ "data-testid": "replace-warning" }} title={replaces ? `This replaces ${existingText(replaces)}.` : "Read this first."}>
           {review.warning && <div>{review.warning}</div>}
@@ -480,7 +489,6 @@ export function ReviewDialog(props: {
       {/* The fingerprint is for whoever compares files: one press away, not between the app's name and what it can touch. */}
       {review.sha256 && <details class="set-disc lib-tech"><summary>Technical details</summary>
         <div class="muted mono" data-testid="package-sha256">Package fingerprint (SHA-256) <span class="lib-sha">{review.sha256}</span></div></details>}
-      <ErrorNote error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
     </Dialog>
   );
 }

@@ -225,6 +225,52 @@ describe("writing a comment", () => {
   });
 });
 
+describe("words typed while others are on their way", () => {
+  /** The next change waits until it is let go. */
+  const hold = () => {
+    const r = room(), update = r.update.bind(r);
+    let go = () => {};
+    r.update = async (...a) => { r.update = update; await new Promise<void>((done) => { go = done; }); return update(...a); };
+    return () => act(async () => { go(); });
+  };
+  const written = () => [...sharedOf("w:ws-a").entries.values()].map((e) => (e.value as { text?: string }).text);
+  it("keeps them for the next comment, and leaves the box open", async () => {
+    await mount(); await open("plan.txt"); await caret(2); await commentKey();
+    await until(() => expect(box("Your comment")).not.toBeNull());
+    await typeAt(box("Your comment"), "First");
+    const go = hold();
+    await press(button("Post comment"));
+    await typeAt(box("Your comment"), "First and a second thing");
+    await go();
+    await until(() => expect(box("Your comment")?.value).toBe("and a second thing"));
+    expect(written()).toEqual(["First"]);
+    await press(button("Post comment"));
+    await until(() => expect(written()).toEqual(["First", "and a second thing"]));
+    expect(box("Your comment")).toBeNull();
+  });
+  it("keeps them in a reply and in an edit", async () => {
+    wrote("w:ws-a", "plan.txt", 2, "Look here");
+    await mount(); await open("plan.txt"); await openFirst();
+    await typeAt(box("Your reply"), "Yes");
+    let go = hold();
+    await press(button("Reply"));
+    await typeAt(box("Your reply"), "Yes, and one more");
+    await go();
+    await until(() => expect(box("Your reply")?.value).toBe(", and one more"));
+    await press(threads()[0]?.querySelector(`[aria-label="Edit"]`));
+    await typeAt(box("Edit your words"), "Yes please");
+    go = hold();
+    await press(button("Save"));
+    await typeAt(box("Edit your words"), "Yes please, today");
+    await go();
+    await until(() => expect(written()).toEqual(["Look here", "Yes please"]));
+    expect(box("Edit your words")?.value).toBe("Yes please, today");
+    await press(button("Save"));
+    await until(() => expect(written()).toEqual(["Look here", "Yes please, today"]));
+    expect(box("Edit your words")).toBeNull();
+  });
+});
+
 describe("with a teammate", () => {
   it("shows a comment as it arrives, counts it as new until it is read, and says it once", async () => {
     await mount(); await open("plan.txt");
@@ -372,7 +418,7 @@ describe("when it cannot be as usual", () => {
     await mount(); await open("plan.txt");
     await act(async () => { room().setStatus("offline"); });
     await caret(2); await commentKey();
-    await until(() => expect(text(panel())).toContain("You are offline. What you write is sent when you are back."));
+    await until(() => expect(text(panel())).toContain("You are offline. What you write is sent when you are back online."));
     await type(panel()?.querySelector("textarea"), "From the train"); await press(button("Post comment"));
     await until(() => expect(text(threads()[0])).toContain("Not sent yet"));
     expect(sharedOf("w:ws-a").entries.size).toBe(0);
@@ -987,6 +1033,21 @@ describe("a task from a comment", () => {
     await press(button("Make task"));
     await until(() => expect(tasks).toHaveLength(1));
     expect(tasks[0]).toMatchObject({ assignee: "user:u-ben", notes: expect.stringContaining("beta line two") });
+  });
+  it("still says that no task was made when the form was closed on the way", async () => {
+    const tasks = board();
+    await start();
+    const answer = mocks.call.getMockImplementation();
+    let fail = () => {};
+    mocks.call.mockImplementation((what: string, input: unknown) => (what === CREATE ? new Promise((_, no) => { fail = () => no(Object.assign(new Error("no"), { code: "forbidden" })); }) : answer?.(what, input)));
+    await press(button("Make task"));
+    await until(() => expect(text(dialog())).toContain("Making"));
+    await settle(30);
+    await press([...(dialog()?.querySelectorAll("button") ?? [])].find((b) => text(b) === "Close"));
+    expect(dialog()).toBeNull();
+    await act(async () => { fail(); });
+    await until(() => expect(mocks.toastError).toHaveBeenLastCalledWith("You can't add tasks to this Board."));
+    expect(tasks).toEqual([]);
   });
   it("shows a teammate's task arriving, and stops the form", async () => {
     const tasks = board(), id = await start();
