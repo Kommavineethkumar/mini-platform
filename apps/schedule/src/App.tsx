@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, mayWriteHere, oneRead } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -2644,6 +2644,7 @@ export function App() {
     return {
       call: (action, input, timeoutMs) => mini.call(action as never, input as never, { ...(context ? { context } : {}), ...(timeoutMs ? { timeoutMs } : {}) }) as Promise<unknown>,
       here: async () => new Set(((await actionsHere<{ actions?: { id?: string }[] }>(mini))?.actions ?? []).flatMap((a) => (a.id ? [a.id] : []))),
+      mayAdd: () => mayWriteHere(mini),
       openView: (o) => mini.ui.openView(o),
       current: () => m.workspace === mini.context?.workspace && (m.project ?? "") === (mini.context?.project ?? ""),
     };
