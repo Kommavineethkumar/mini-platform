@@ -2,7 +2,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { toPortalError } from "../host";
 import { bare, fmtDate, plural } from "../util";
@@ -35,8 +36,7 @@ function ScopedMyRequests() {
   useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
   const offered = useWaiting().offers.waiting.length;
   // Under 600 px what was asked, its state and its button keep the row; the rest goes under the name.
-  const [box, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [box, narrow] = useNarrow();
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);

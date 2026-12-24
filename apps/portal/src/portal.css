@@ -107,6 +107,11 @@
 .portal-cell { min-width: 0; padding: var(--sp-15) 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .portal-cell > b { display: block; font-weight: var(--fw-semibold); }
 .portal-cell > .muted { display: block; font-size: var(--fs-meta); }
+/* What the other columns said, under the name in a narrow pane (fitTable.tsx). */
+.portal-fit { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
+.portal-fit > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
+.portal-fit > div + div { margin-top: var(--sp-05); }
+.portal-fit dd { margin: 0; min-width: 0; }
 .portal-reveal { display: contents; }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }

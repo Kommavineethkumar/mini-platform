@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
+import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { osName } from "../adminWords";
@@ -52,8 +53,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const openAudit = (d: Device) => s.go("audit", { action: "device", target: d.id, range: "all" });
   const auditLink = (d: Device) => seesAudit ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => openAudit(d)}>See audit</Button> : null;
   // Under 600 px seven columns scroll sideways and hide Revoke: the device, its state and its button stay, the rest goes under its name.
-  const [box, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [box, narrow] = useNarrow();
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
     if (!canAct() || pendingDevices.current.has(d.id)) return;
