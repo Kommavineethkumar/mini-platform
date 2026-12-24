@@ -137,6 +137,12 @@ describe("tasks, before they go down", () => {
     expect(await settle([OTHER], { shared: true })).toEqual({ why: "Only tasks from this board's own Board can go on a board other people can open." });
     expect(await settle([OTHER, TASK], { shared: true })).toMatchObject({ things: [{ id: "t1" }] });
   });
+  it("that a long Board's list left out do not go on a shared board, where not everyone may read their names", async () => {
+    const ask = async () => ({ ...board, tasks: Array.from({ length: 500 }, (_, i) => ({ id: `t${i + 100}`, title: "Task", columnId: "a" })) });
+    expect(await settle([OTHER], { ask })).toEqual({ things: [OTHER] });
+    expect(await settle([OTHER, NOTE], { ask, shared: true })).toEqual({ things: [NOTE] });
+    expect(await settle([OTHER], { ask, shared: true })).toEqual({ why: "Board has more tasks than Canvas can look through, so it could not tell that this one is from here. Nothing was added." });
+  });
   it("go down as they are when the Board cannot be read, but not on a shared board", async () => {
     const ask = async () => { throw new Error("away"); };
     expect(await settle([OTHER], { ask })).toEqual({ things: [OTHER] });

@@ -13,10 +13,10 @@ import { focusFrontView } from "../focusReturn";
 import { sendIntent, sendOwn } from "../IntentChooser";
 import type { RowAction } from "../picker/Actions";
 import type { BarSelection } from "./barRows";
-import { gatherHit, sendSource, wordsData, type SendSource } from "./sendContent";
+import { SEND_TO_KEY, gatherHit, sendSource, wordsData, type SendSource } from "./sendContent";
 
-/** Free in the launcher. Outside it, away from a Mac, it groups the picked tabs, which means nothing while the launcher has the keyboard. */
-export const SEND_TO_KEY = "Mod+Shift+S";
+export { SEND_TO_KEY };
+
 
 export interface SendToState {
   /** Mini is locked. */

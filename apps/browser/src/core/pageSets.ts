@@ -209,6 +209,9 @@ export const openedJustNow = (s: TabsState | undefined, now: number): PageSet[] 
 /** The sets that opened and that nobody has looked at yet: news for the new tab page. */
 export const setsWaiting = (s: TabsState): PageSet[] => (s.sets ?? []).filter((set) => (set.opened?.unread ?? SET_QUIET_AFTER) < SET_QUIET_AFTER && untouched(s, set));
 
+/** A tab that waits for the time of its set. */
+export const beingReadied = (s: TabsState, t: Tab): boolean => (s.sets ?? []).some((set) => set.ready === set.day && set.id === t.group && set.pages.some((p) => p.id === t.id));
+
 /** How long after a set opened its pages are still loaded unasked, when the Browser was not there at the time. */
 const LOAD_FOR_MS = 12 * 3_600_000;
 

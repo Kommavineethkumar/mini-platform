@@ -11,17 +11,8 @@ import type { RemoteCtl } from "./state";
 const KEPT_ROWS = 6;
 
 export function RunningNow({ ctl, runCards }: { ctl: RemoteCtl; runCards: boolean }) {
-  const list = ctl.settings.showTopbarActivities ? runningNow(ctl.snapshot, runCards) : [];
-  // The phone may be the one within reach when a timer ends, so it says so as well as the computer.
-  const due = JSON.stringify(list.filter((a) => a.kind === "timer" && a.endsAt).map((a) => [a.endsAt, a.title]));
-  useEffect(() => {
-    const now = Date.now();
-    const waits = (JSON.parse(due) as [number, string][]).filter(([at]) => at > now && at - now < 2 ** 31).map(([at, title]) => setTimeout(() => {
-      if (ctl.settings.hapticFeedback) { try { globalThis.navigator?.vibrate?.([200, 120, 200]); } catch { /* unsupported */ } }
-      ctl.say(title === "Timer" ? "Time is up" : `Time is up: ${title}`, "ok");
-    }, at - now));
-    return () => { for (const w of waits) clearTimeout(w); };
-  }, [due, ctl.say, ctl.settings.hapticFeedback]);
+  // The computer shows a timer that ended for a moment more. Here it is not running: WentOff.tsx says that its time came.
+  const list = ctl.settings.showTopbarActivities ? runningNow(ctl.snapshot, runCards).filter((a) => !(a.key.startsWith("core.timer/") && a.endsAt && a.endsAt <= Date.now())) : [];
   if (!list.length) return null;
   return (
     <section class="running" aria-labelledby="running-h">

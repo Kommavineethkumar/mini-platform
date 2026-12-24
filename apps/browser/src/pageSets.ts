@@ -7,6 +7,7 @@
 // to sleep for it. What does not fit, or does not answer, loads when its tab is opened. With no Browser view open at the time the
 // tabs wait unloaded, and load as soon as one is.
 import { batch, effect, signal, untracked } from "@preact/signals";
+import { inTurn, resetTurn } from "./aheadTabs";
 import { BACKGROUND_LIMITS } from "./core/backgroundLimits";
 import { nextSaid, readyWords, setLoads, setName, setTabs, setTimeSaid, setsWaiting, type SetLoad } from "./core/pageSets";
 import type { PageSet } from "./core/types";
@@ -50,7 +51,8 @@ async function loadSets(): Promise<void> {
   try {
     for (let l = nextLoad(); l && (pages.peek()[l.tabId]?.wvId || freePageSlots() > 0); l = nextLoad()) {
       tried.add(l.key);
-      await loadUnseen(l.tabId, l.url, l.again, SET_LOAD_MS).catch(() => "failed");
+      const { tabId, url, again } = l;
+      await inTurn(() => loadUnseen(tabId, url, again, SET_LOAD_MS)).catch(() => "failed");
     }
   } finally { loading = false; }
   if (nextLoad()) waiting = setTimeout(() => void loadSets(), SET_WAIT_MS);
@@ -89,7 +91,7 @@ export function startPageSets(): () => void {
     });
     untracked(() => putStartUpdates("pageSets", rows));
   });
-  return () => { offLoads(); offSeen(); offClock(); offNews(); clearTimeout(waiting); tried.clear(); };
+  return () => { resetTurn(); offLoads(); offSeen(); offClock(); offNews(); clearTimeout(waiting); tried.clear(); };
 }
 
 // ---------------------------------------------------------------- what is said and done
