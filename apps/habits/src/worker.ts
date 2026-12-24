@@ -45,7 +45,7 @@ async function one(ctx: WorkerCtx, h: Habit, today: number): Promise<OneHabit> {
 
 async function widget(ctx: WorkerCtx, today: number): Promise<WidgetData> {
   const views = await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today);
-  return todayWidget(views.filter((h) => h.today.due), tally(views), dateText(today), views.length > 0);
+  return todayWidget(views.filter((h) => h.today.due), tally(views), dateText(today), views);
 }
 /** Shows a change at once where the widget is on screen. It is only a nudge: the widget also asks by itself. */
 async function pushWidget(ctx: WorkerCtx, today: number): Promise<void> {

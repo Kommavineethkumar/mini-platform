@@ -248,9 +248,23 @@ describe("the widget", () => {
   it("says how long a run is, and counts nothing when all of it is skipped", async () => {
     const h = await add({ name: "Read", from: back(3) });
     for (const n of [1, 2]) await run("habits.tick.v1", { id: h.id, date: back(n) });
-    expect((await widget()).items?.[0]?.subtitle).toBe("2 days in a row");
+    expect((await widget()).items?.[0]?.subtitle).toBe("2 in a row");
     await run("habits.skip.v1", { id: h.id });
     expect(await widget()).toMatchObject({ kind: "list", subtitle: "habit, skipped", glance: { text: "Skipped" } });
+  });
+  it("shows the last 7 days of a habit and of all of them, by its own count of days", async () => {
+    const read = await add({ name: "Read", from: back(20) }), water = await add({ name: "Drink water", amount: 8, unit: "glasses", from: back(3) });
+    for (const n of [1, 2, 4, 5, 6]) await run("habits.tick.v1", { id: read.id, date: back(n) });
+    await run("habits.tick.v1", { id: water.id, date: back(1), add: 8 }); await run("habits.tick.v1", { id: water.id, date: back(2), add: 3 });
+    const w = await widget(), of = (title: string) => w.items?.find((i) => i.title === title);
+    expect(of("Read")?.days).toEqual({ text: "5 of the last 7 days, today still open", from: "2026-12-18", marks: ["done", "done", "done", "missed", "done", "done", "today"] });
+    expect(of("Drink water")).toMatchObject({ subtitle: "0 of 8", days: { text: "1 of 4 days it was due in the last 7, today still open", marks: ["off", "off", "off", "missed", "partly", "done", "today"] } });
+    expect(w.days).toEqual({ text: "All habits done on 4 days of the last 7, today still open", from: "2026-12-18", marks: ["done", "done", "done", "missed", "partly", "done", "today"] });
+  });
+  it("has no days to show a new person, nor for a habit nobody has done yet", async () => {
+    await add({ name: "Read" }); await add({ name: "Walk", from: back(5) });
+    const w = await widget();
+    expect([w.days, ...(w.items ?? []).map((i) => i.days)]).toEqual([undefined, undefined, undefined]);
   });
   it("says so when nothing is due", async () => {
     await add({ name: "Piano", days: ["fri"] });
