@@ -13,6 +13,7 @@ const run = (over: Partial<RunRecord> = {}): RunRecord => ({ id: "x", recipeId: 
 const card = (over: Partial<Parameters<typeof oneRecipeWidget>[0]> = {}) => { const w = oneRecipeWidget({ recipe: recipe(), asked: true, runs: [], marks: [], ...over }, NOW); expect(checkWidgetData(w)).toBeNull(); expect((w.glance?.text ?? "").length).toBeLessThanOrEqual(24); return w; };
 
 describe("the card of one recipe", () => {
+  it("draws a recipe with a long description", () => { card({ recipe: { ...recipe(), description: "What it does, at length. ".repeat(20) } }); });
   it("has its name and one Run button, and says nothing private in the glance", () => {
     const w = card();
     expect([w.chosen, w.items?.[0]?.title, w.items?.[0]?.private, w.glance?.text]).toEqual([{ text: "Tidy up" }, "Tidy up", true, "Not run yet"]);
