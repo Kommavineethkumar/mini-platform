@@ -428,7 +428,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         ])}
         {ask?.answering && (
           // The answer is written word by word: silent here, and read once when it takes its place in the chat.
-          <article class="bd-turn bd-asked" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
+          <article class="bd-turn bd-asked" aria-busy="true" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
             <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{ask.answering.q}</p>
             {ask.answering.soFar
               ? <p class="bd-asked-say">{ask.answering.soFar}</p>
