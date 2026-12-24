@@ -5,6 +5,10 @@ import type { Post, SavedPage, Site } from "../core/types";
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
+/** A site that offers no feed: said before following it, and shorter on its page. */
+export const PAGE_PROMISE = "This site doesn't send its posts to other apps, so Mini will look at the page itself, once an hour at most, and may miss some.";
+export const FROM_PAGE = "Mini looks for its posts on the page itself, and may miss some.";
+
 /** How often a site posts. With its posts at hand, a site that has gone quiet says since when. */
 export const rhythmWords = (site: Pick<Site, "perWeek">, posts?: readonly Pick<Post, "at">[]): string | undefined => cadenceWords(site.perWeek, posts?.[0]?.at);
 

@@ -25,9 +25,9 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     },
     "articles.site.follow.v1": ({ feed, home, title }) => {
       const found = Object.values(data.feeds).flat().find((f) => f.feed === feed);
-      const s: Site = { id: `site${++made}`, title: title ?? found?.title ?? feed, home: home ?? feed, feed, addedAt: Date.now(), checkedAt: Date.now(), okAt: Date.now(), ...(found?.perWeek ? { perWeek: found.perWeek } : {}) };
+      const s: Site = { id: `site${++made}`, title: title ?? found?.title ?? feed, home: home ?? feed, feed, addedAt: Date.now(), checkedAt: Date.now(), okAt: Date.now(), ...(found?.perWeek ? { perWeek: found.perWeek } : {}), ...(found?.via ? { via: found.via } : {}) };
       data.sites = [...data.sites, s];
-      data.posts = [...data.posts, ...(found?.latest ?? []).map((l, i): Post => ({ id: `${s.id}-${i}`, siteId: s.id, title: l.title, url: l.url, at: l.at ?? Date.now(), seenAt: Date.now(), summary: "", words: 600 }))];
+      data.posts = [...data.posts, ...(found?.latest ?? []).map((l, i): Post => ({ id: `${s.id}-${i}`, siteId: s.id, title: l.title, url: l.url, at: l.at ?? Date.now(), seenAt: Date.now(), summary: "", words: 600, ...(found?.via ? { bare: true, partial: true } : {}) }))];
       return { site: s };
     },
     "articles.site.unfollow.v1": ({ id }) => { gone.sites.set(id, [site(id), data.posts.filter((p) => p.siteId === id)]); data.sites = data.sites.filter((s) => s.id !== id); data.posts = data.posts.filter((p) => p.siteId !== id); return { removed: true }; },
