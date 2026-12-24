@@ -20,7 +20,7 @@ const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
 type Going = "checking" | "running" | "stopping" | null;
 
 /** `same`: the inputs as typed right now. `blocked`: a single run, a question or a practice is going on. */
-export function useRunList(recipe: Recipe, same: () => Record<string, string>, blocked: () => boolean) {
+export function useRunList(recipe: Recipe, same: () => Record<string, string>, blocked: () => boolean, /** The inputs that hold what teammates answered. */ fromTeam: () => string[]) {
   const offer = listOffer(recipe);
   const [on, setOn] = useState(false);
   const [name, setName] = useState("");
@@ -50,7 +50,7 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
     if (job.current || !alive.current || blocked() || !start.some((r) => r.state === "waiting")) return;
     const mine = { stop: false };
     job.current = mine;
-    const what = whatRuns(recipe), place = placeNow();
+    const what = whatRuns(recipe), place = placeNow(), theirs = fromTeam();
     setError(null); setRows(start);
     const put = (i: number, row: ListRow) => setRows((rowsNow.current ?? start).map((r, n) => (n === i ? row : r)));
     /** Why the rest must not run, if something changed under the list. */
@@ -75,7 +75,7 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
         if (mine.stop || ended) break;
         put(i, { ...row, state: "running" });
         // One failure does not stop the others.
-        put(i, await api.run(recipe.id, row.inputs, false).then((run) => rowAfter(row, run), (e: unknown): ListRow => ({ ...row, state: "failed", why: explain(e) })));
+        put(i, await (theirs.length ? api.run(recipe.id, row.inputs, false, [], theirs) : api.run(recipe.id, row.inputs, false)).then((run) => rowAfter(row, run), (e: unknown): ListRow => ({ ...row, state: "failed", why: explain(e) })));
       }
       setRows((rowsNow.current ?? start).map((r) => (r.state === "waiting" ? { ...r, state: "left" } : r)));
       if (ended) setError(ended);

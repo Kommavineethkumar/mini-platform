@@ -41,7 +41,7 @@
 .pal-app-preview { display: flex; flex-direction: column; gap: var(--sp-1); }
 .pal-app-preview-text { font-size: var(--fs-body); color: var(--ink); overflow-wrap: anywhere; }
 .pal-app-preview-val { font-weight: var(--fw-semibold); }
-.pal-app-preview-gap { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-sm); }
+.pal-app-preview-gap { color: var(--muted); font-family: var(--mono); font-size: var(--fs-sm); }
 /* A dry run in the pane (panePreview.ts): the app drew the result in its own pane; one line says so, in the app's words. */
 .pal-app-preview-pane { font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
 .pal-ghost-line {

@@ -98,7 +98,7 @@ describe.each(FORMS)("%s", (_name, sets, form) => {
 const button = (name: string) => { const b = all("button").find((x) => nameOf(x) === name); if (!b) throw new Error(`No “${name}”`); return b; };
 it("counts a new circle that is half written, while Escape in its box is about that box alone", async () => {
   const onClose = await show((close) => <PersonForm {...form} onClose={close} />);
-  await press(button("New circle"));
+  await press(button("New group"));
   const box = document.activeElement as HTMLInputElement;
   await change(box);
   await press(button("Close"));

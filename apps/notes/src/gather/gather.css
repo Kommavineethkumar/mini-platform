@@ -13,7 +13,7 @@
 .gather-row .mini-lr-main { align-items: flex-start; padding-block: var(--sp-15); cursor: pointer; }
 .gather-row .mini-lr-lead { padding-top: 2px; } /* style-ok: the icon on the first line of the words */
 .gather-row .mini-lr-main .mini-lr-title { font-weight: var(--fw-regular); }
-.gather-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.45; }
+.gather-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: var(--lh); }
 .gather-words.plain { -webkit-line-clamp: 1; font-weight: var(--fw-medium); }
 .gather-words[data-found] { -webkit-line-clamp: 3; }
 .gather-line { display: block; margin-top: var(--sp-05); padding-left: var(--sp-2); border-left: 2px solid var(--hair2); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
@@ -39,10 +39,10 @@ button.gather-box:disabled { opacity: .4; cursor: default; }
 .gather-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gather-here { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ok-ink); white-space: nowrap; }
 .gather-lock { flex: none; display: inline-flex; }
-.gather-note { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+.gather-note { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .gather-rows > .gather-note { padding: var(--sp-2); }
 .gather-skel { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-2); }
 .gather-skel > div { display: flex; flex-direction: column; gap: var(--sp-15); }
-.gather-said { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+.gather-said { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .notes .gather > .gather-said { flex: none; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); }
 .notes .gather > .gather-said:empty { display: none; }
