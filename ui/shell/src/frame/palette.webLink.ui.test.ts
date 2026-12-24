@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+// A web link in the launcher, as a person uses it: a pasted link shows two choices and starts nothing, Return on the second puts the
+// page away, the Actions menu and Tab hold the other times, and a link with a sign-in code in it is only ever opened.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { apps, layout, paletteOpen, paletteSeed, toasts } from "../state/store";
+import { usageInfo } from "../state/usage";
+import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
+import { Palette } from "./Palette";
+import { must } from "../testSupport";
+
+const SNOOZE = "browser.page.snooze.v1", UNDO = "browser.page.snooze.undo.v1", LINK = "https://example.com/plans";
+const ACTIONS = [
+  { id: SNOOZE, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local", input: { type: "object", required: ["url", "until"], properties: { url: { type: "string" }, until: { type: "string" } } } },
+  { id: UNDO, appId: "dev.mini.browser", appName: "Browser", title: "Undo snoozing a link", sideEffect: "local", input: { type: "object", properties: {} } },
+];
+const calls: { action: string; input: Record<string, unknown> }[] = [];
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  return { ...m, api: { ...m.api, actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
+    invoke: async (r: { action: string; input: Record<string, unknown> }) => {
+      calls.push(r);
+      return { status: "ok", invocation: "i", output: r.action === SNOOZE ? { tabId: "t1", undo: { action: UNDO, input: { tabId: "t1", until: r.input.until } } } : { undone: true, message: "The page is no longer snoozed." } };
+    } } };
+});
+vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn(), sidebarCreate: vi.fn(async () => {}) }));
+vi.mock("../state/desktopBridge", async (orig) => ({ ...(await orig<typeof import("../state/desktopBridge")>()), dispatchPalettePayload: vi.fn(), closeFloatingPalette: vi.fn() }));
+
+let root: HTMLElement;
+const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const field = () => must(root.querySelector<HTMLInputElement>('[role="combobox"]'));
+const title = (el: Element | null | undefined) => el?.querySelector(".a")?.textContent ?? "";
+const address = () => [...root.querySelectorAll<HTMLElement>('[data-group="address"] [role="option"]')].map(title);
+const selected = () => title(root.querySelector('[role="option"][aria-selected="true"]'));
+const key = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); await flush(); };
+const show = async (typed: string, props: { standalone?: boolean } = {}) => {
+  act(() => render(h(Palette, props), root)); await flush();
+  const el = field(); el.value = typed;
+  await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); }); await flush();
+};
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  calls.length = 0; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
+  apps.value = [{ id: "dev.mini.browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", category: "browser", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Browser", slots: ["pane"] }] } }] as never;
+  paletteSession.value = { shown: true, locked: false, seq: 1 }; paletteOpen.value = true;
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove(); paletteOpen.value = false; paletteSeed.value = ""; apps.value = []; layout.value = { mode: 1, items: [] }; toasts.value = [];
+  vi.clearAllMocks(); vi.unstubAllGlobals();
+});
+
+describe("a pasted web link", () => {
+  it("shows two choices, opening it first, and starts nothing by itself", async () => {
+    await show(LINK);
+    expect(address()).toEqual(["Open example.com/plans", expect.stringMatching(/^Snooze until tomorrow at /)]);
+    expect(selected()).toBe("Open example.com/plans");
+    expect([calls, layout.value.items, paletteOpen.value]).toEqual([[], [], true]);
+  });
+
+  it("is put away with Down and Return, without a Browser, and Undo takes it back", async () => {
+    await show(LINK);
+    await key("ArrowDown"); await key("Enter");
+    expect(calls).toEqual([expect.objectContaining({ action: SNOOZE, input: { url: LINK, until: expect.any(String) } })]);
+    expect([paletteOpen.value, layout.value.items]).toEqual([false, []]);
+    const said = must(toasts.value.at(-1));
+    expect(said.text).toMatch(/^Snoozed until tomorrow at .*: example\.com\/plans$/);
+    expect(said.action).toBe("Undo");
+    await act(async () => { said.onAction?.(); }); await flush();
+    expect(calls.at(-1)).toMatchObject({ action: UNDO, input: { tabId: "t1", until: must(calls[0]).input.until } });
+    expect(toasts.value.at(-1)?.text).toBe("The page is no longer snoozed.");
+  });
+
+  it("has the other times in the Actions menu of either row, each once", async () => {
+    await show(LINK);
+    await key("k", { ctrlKey: true });
+    const menu = () => [...root.querySelectorAll(".lp-act")].map((x) => x.textContent ?? "").filter((t) => /Snooze until|comes back/.test(t));
+    expect(menu().filter((t) => t.includes("tomorrow at"))).toHaveLength(1);
+    expect(menu().at(-1)).toContain("Choose when it comes back…");
+    await key("Escape"); await key("ArrowDown"); await key("k", { ctrlKey: true });
+    expect(menu().filter((t) => t.includes("tomorrow at"))).toHaveLength(1); // what Return does
+  });
+
+  it("asks for a day and a time on Tab", async () => {
+    await show(LINK);
+    await key("ArrowDown"); await key("Tab");
+    expect(root.querySelector('input[type="date"]')).not.toBeNull();
+    expect(root.querySelector('input[type="time"]')).not.toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("with a sign-in code in it can only be opened", async () => {
+    await show(`${LINK}?token=abc123`);
+    expect(address()).toHaveLength(1);
+    await key("k", { ctrlKey: true });
+    expect(root.querySelector(".lp-actions")?.textContent).not.toContain("Snooze");
+  });
+});
+
+describe("“snooze” and a link", () => {
+  it("leads with the time that was typed", async () => {
+    await show(`snooze ${LINK} in 2 hours`);
+    expect(selected()).toMatch(/^Snooze until /);
+    await key("Enter");
+    expect(Date.parse(String(must(calls[0]).input.until)) - Date.now()).toBeGreaterThan(110 * 60_000);
+  });
+  it("does nothing on a link that may sign someone in, and says so", async () => {
+    await show(`snooze ${LINK}?token=abc123 friday`);
+    expect(selected()).toBe("Mini does not keep this link");
+    await key("Enter");
+    expect([calls, paletteOpen.value]).toEqual([[], true]);
+  });
+  it("from the floating launcher goes to the main window, which says what was done", async () => {
+    await show(LINK, { standalone: true });
+    await key("ArrowDown"); await key("Enter");
+    expect(calls).toEqual([]);
+    expect(dispatchPalettePayload).toHaveBeenCalledWith(expect.objectContaining({ kind: "action", actionId: SNOOZE, input: { url: LINK, until: expect.any(String) }, quick: expect.objectContaining({ kind: "link" }) }));
+  });
+});

@@ -4,6 +4,7 @@ import { api, explain } from "../../api/client";
 import { madeParams } from "../../state/madeThing";
 import { openView, toast, type ToastItem } from "../../state/store";
 import { focusFrontView } from "../focusReturn";
+import { undoOf } from "./barUndo";
 
 /** What the floating palette sends along with the action, in one small message. */
 export interface QuickMade { made: string; kind: string; appId: string }
@@ -18,6 +19,16 @@ const REMINDER_REMOVE = "platform.reminder.remove.v1";
 /** The notice for the action's answer: its text, and `toast`'s own options for it. */
 export function madeNotice(q: QuickMade, output: unknown): { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> } {
   const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown };
+  // A link that was put away (linkChoices.ts): its app names what takes it back.
+  if (q.kind === "link") {
+    const back = undoOf(output);
+    return { text: q.made, more: { icon: "clock", private: true, ...(back ? { action: "Undo", undo: true, onAction: () => {
+      void api.invoke({ action: back.action, input: back.input }).then(
+        (r) => { const said = r.status === "ok" ? (r.output as { undone?: unknown; message?: unknown } | null) : null; toast(str(said?.message) || "Mini could not take that back.", { icon: said?.undone === true ? "check" : "warn" }); },
+        (e) => toast(explain(e), { icon: "warn" }),
+      );
+    } } : {}) } };
+  }
   // Schedule answers in words when it added nothing: that time has passed, or it is there already.
   if (out.created === false) return { text: str(out.message) || "Nothing was added.", more: { icon: "info", private: true } };
   if (q.kind === "reminder" && str(out.text) && str(out.id)) {
