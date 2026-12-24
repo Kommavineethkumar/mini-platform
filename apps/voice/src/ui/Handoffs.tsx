@@ -90,7 +90,7 @@ export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: Handof
                 <ListRow size="lg" wrap lead={<Avatar name={h.mine && v.team ? v.team.me : h.by} size={28} />} onClick={() => onOpen(h.key)}
                   title={<span class="ho-title" data-finished={h.finished ? "" : undefined} dir="auto">{h.title}</span>}
                   sub={<>{byWhom(h)} · <span class="num">{h.waiting ? WAITING : ago(h.at)}</span>{h.open > 0 && <> · <span class="num">{count(h.open, "open question")}</span></>}{h.left > 0 && <> · <span class="num">{count(h.left, "open task")}</span></>}{h.finished && " · Finished"}</>}
-                  trail={isNew(h) ? <span class="ho-new" role="img" aria-label="New" /> : undefined} />
+                  trail={isNew(h) ? <span class="ho-new"><span class="sr-only">, </span>New</span> : undefined} />
               </li>
             ))}
           </ul>
