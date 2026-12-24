@@ -18,7 +18,7 @@ const actions = TIMERS.map((n, i) => ({ id: "platform.reminder.set.v1", label: `
 export function remindersWidget(all: readonly Row[], now = Date.now()) {
   const next = [...all].sort((a, b) => (a.nextAt ?? Number.MAX_SAFE_INTEGER) - (b.nextAt ?? Number.MAX_SAFE_INTEGER) || a.text.localeCompare(b.text));
   const n = next.length, base = { title: "Reminders", updatedAt: now, private: true as const, actions, footer: { text: "Open Reminders", open: OPEN } };
-  if (!n) return { ...base, kind: "empty" as const, empty: { text: "Nothing to remember. Start a timer, or type “remind me” in search." }, glance: { text: "None", icon: "bell" } };
+  if (!n) return { ...base, kind: "empty" as const, empty: { text: "No reminders yet. Start a timer here." }, glance: { text: "None", icon: "bell" } };
   return {
     ...base, kind: "list" as const, value: n, subtitle: n === 1 ? "reminder" : "reminders",
     items: next.slice(0, MAX_ROWS).map((r) => {
