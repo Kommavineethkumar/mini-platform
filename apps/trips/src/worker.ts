@@ -11,11 +11,13 @@ import {
 import { dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { comingOf, type Coming } from "./coming";
+import { foundIn, watcherOf } from "./browserWatch";
 import { datesOut, type DatesOut } from "./dates";
 import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
+import { fromBrowser, linkPage, newsSeen, onlyItself, onlyPerson, type PageOut, pagesFor, tellOfPages } from "./pageStore";
 import { peopleOf, type Someone } from "./people";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
 import { remind } from "./remind";
@@ -89,6 +91,10 @@ export type Actions = FileActions & {
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
+  "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
+  "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean }; output: { page?: PageOut; undo: Undo } };
+  "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
+  "trips.pages.keep.v1": { input: { event?: unknown }; output: { pages: number } };
   "trips.widget.next.v1": { input: { trip?: string }; output: WidgetData };
   "trips.widget.trips.v1": { input: { trip?: string }; output: { choices: WidgetChoice[]; none?: string } };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -515,6 +521,28 @@ export default defineWorker<Actions>({
       const due = rows.filter(isBefore).flatMap((r) => dueNear(inside.get(r.id)?.todo ?? [], teams.get(r.id), day));
       return reminderText(near.map((row) => { const team = teams.get(row.id), self = team?.self.id, whole = inside.get(row.id) ?? emptyContents(), c = forSelf(whole, self); return { row, toBook: leftToBook(whole.bookings, self).length, toDo: toDoIn(row, whole, team).length, contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day, due);
     });
+  },
+
+  // The pages of bookings are the person's own, on this computer: pageStore.ts.
+  async "trips.pages.list.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip), watcher = await watcherOf(ctx);
+    return { can: !!watcher, pages: await pagesFor(ctx, watcher, (await readOne(ctx, id)).bookings) };
+  },
+  async "trips.page.set.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was, hadAnyHour } = await linkPage(ctx, await watcherOf(ctx), b, input.url, typeof input.anyHour === "boolean" ? input.anyHour : undefined);
+    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was, ...(was ? { anyHour: hadAnyHour } : {}) }, title: was ? "Watch the page again" : "Stop watching the page" } };
+  },
+  async "trips.page.seen.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip);
+    await newsSeen(ctx, pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title).id);
+    return { seen: true };
+  },
+  async "trips.pages.keep.v1"(input, ctx) {
+    onlyItself(ctx);
+    return { pages: await tellOfPages(ctx, await watcherOf(ctx), fromBrowser(ctx) ? foundIn(input?.event) : undefined) };
   },
 
   async "trips.widget.next.v1"(input, ctx) {
