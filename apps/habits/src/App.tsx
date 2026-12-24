@@ -1,3 +1,4 @@
+import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -8,6 +9,7 @@ import type { Details } from "./edits";
 import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
+import { ImportHabits } from "./ImportHabits";
 import type { OnTick } from "./Tick";
 import { TodayPage } from "./TodayPage";
 import { explain, useHabits } from "./useHabits";
@@ -19,6 +21,7 @@ type Focus = "title" | { id: string; on: ".habit-open" | ".mini-ib[aria-haspopup
 export function App() {
   const { lists, version, error, clearError, load, send, run, change } = useHabits();
   const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null);
+  const [importing, setImporting] = useState(false);
   const [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
@@ -48,9 +51,9 @@ export function App() {
     setPage(to);
     root.current?.parentElement?.scrollTo?.({ top: 0 });
   }
-  function toast(text: string, undo: () => Promise<unknown>) {
+  function toast(text: string, undo?: () => Promise<unknown>) {
     const id = ++nextToast.current;
-    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] }]);
+    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
   }
 
   const onTick: OnTick = (h, input, amount) => {
@@ -88,6 +91,14 @@ export function App() {
   };
   const onCommand: OnCommand = (h, command) => { void commands[command](h); };
 
+  const failed = (e: unknown) => { setToasts((l) => [...l, { id: ++nextToast.current, text: explain(e), kind: "warn", duration: UNDO_WINDOW_MS }]); };
+  async function exportAll() {
+    try {
+      const f = await send("habits.export.v1", {});
+      if (!saveCsv(f.name, f.csv)) throw new Error("The file could not be saved from this window.");
+      toast(`Exported ${f.name}`);
+    } catch (e) { failed(e); }
+  }
   async function skipRest(left: HabitView[]) {
     const skipped = (await Promise.all(left.map((h) => change("habits.skip.v1", { id: h.id, date: lists?.date })))).filter((h) => h !== null);
     if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
@@ -124,12 +135,17 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })}
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting(true)} onExport={() => void exportAll()}
               onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
       {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} onClose={() => { clearError(); setForm(null); }} />}
+      {importing && <ImportHabits send={send} onClose={() => setImporting(false)} onFail={failed} onDone={async (message, undo) => {
+        await load();
+        // What stayed because it was changed since is said after an undo too.
+        toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
+      }} />}
       <ToastStack items={toasts} label="Habits" center pauseOnHover pauseWhenHidden onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </>
   );

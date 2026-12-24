@@ -5,12 +5,13 @@ import { tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, tally, type Tally } from "./core";
 import { dateText, localDay } from "./days";
 import { checkNameFree, cleanDay, type Details, edited, findHabit, invalid, newHabit, paused, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { type FileActions, fileActions } from "./fileActions";
 import { addHabit, allMarks, changeHabit, changeMark, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; stopped?: boolean };
-export type Actions = {
+export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[] } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
@@ -106,6 +107,7 @@ export default defineWorker<Actions>({
   async "habits.restore.v1"(input, ctx) {
     return one(ctx, await restoreHabit(ctx, String(input?.id ?? "")), localDay());
   },
+  ...fileActions(newId, pushWidget),
   async "habits.widget.today.v1"(_input, ctx) { return widget(ctx, localDay()); },
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();

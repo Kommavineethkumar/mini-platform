@@ -3,64 +3,210 @@
   "id": "dev.mini.habits",
   "name": "Habits",
   "version": "0.1.0",
-  "publisher": {"id": "mini", "name": "Mini"},
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
-  "entry": {"ui": "ui/index.html", "worker": "worker.js"},
-  "views": [{"id": "main", "title": "Habits", "slots": ["pane", "full-page", "sidebar-panel", "dock"], "default": "pane"}],
-  "capabilities": [{"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"}],
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Habits",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your habits and what you ticked on this device"
+    }
+  ],
   "actions": [
     {
       "id": "habits.today.v1",
       "title": "See today's habits",
       "description": "Use this when someone asks what is left to do today or how today is going. The habits due today with what is done, partly done or skipped, and the ones not due today.",
-      "input": {"type": "object", "properties": {}},
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "properties": {
-          "date": {"type": "string"},
-          "done": {"type": "integer"},
-          "total": {"type": "integer", "description": "Due today and not skipped"},
-          "skipped": {"type": "integer"},
-          "text": {"type": "string"},
+          "date": {
+            "type": "string"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "description": "Due today and not skipped"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
           "habits": {
             "type": "array",
             "description": "Due today",
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "name": {"type": "string"},
-                "every": {"type": "string", "enum": ["day", "days", "week"]},
-                "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-                "times": {"type": "integer"},
-                "amount": {"type": "integer"},
-                "unit": {"type": "string"},
-                "from": {"type": "string"},
-                "howOften": {"type": "string", "description": "How often, in words"},
-                "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "days",
+                    "week"
+                  ]
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "times": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "How often, in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "stopped",
+                    "later"
+                  ]
+                },
                 "today": {
                   "type": "object",
                   "properties": {
-                    "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "due": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["due", "state", "amount"]
+                  "required": [
+                    "due",
+                    "state",
+                    "amount"
+                  ]
                 },
-                "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+                "week": {
+                  "type": "object",
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "of"
+                  ]
+                },
                 "run": {
                   "type": "object",
-                  "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                  "required": ["count", "unit", "text"]
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "days",
+                        "times",
+                        "weeks"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "unit",
+                    "text"
+                  ]
                 },
                 "last30": {
                   "type": "object",
-                  "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                  "required": ["done", "text"]
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "text"
+                  ]
                 },
                 "recent": {
                   "type": "array",
@@ -68,14 +214,36 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                      "amount": {"type": "integer"}
+                      "date": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "done",
+                          "partly",
+                          "open",
+                          "notdone",
+                          "skipped",
+                          "paused",
+                          "off"
+                        ]
+                      },
+                      "amount": {
+                        "type": "integer"
+                      }
                     },
-                    "required": ["date", "state", "amount"]
+                    "required": [
+                      "date",
+                      "state",
+                      "amount"
+                    ]
                   }
                 },
-                "note": {"type": "string", "description": "Where it stands today, in one line"}
+                "note": {
+                  "type": "string",
+                  "description": "Where it stands today, in one line"
+                }
               },
               "required": [
                 "id",
@@ -103,35 +271,144 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "name": {"type": "string"},
-                "every": {"type": "string", "enum": ["day", "days", "week"]},
-                "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-                "times": {"type": "integer"},
-                "amount": {"type": "integer"},
-                "unit": {"type": "string"},
-                "from": {"type": "string"},
-                "howOften": {"type": "string", "description": "How often, in words"},
-                "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "days",
+                    "week"
+                  ]
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "times": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "How often, in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "stopped",
+                    "later"
+                  ]
+                },
                 "today": {
                   "type": "object",
                   "properties": {
-                    "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "due": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["due", "state", "amount"]
+                  "required": [
+                    "due",
+                    "state",
+                    "amount"
+                  ]
                 },
-                "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+                "week": {
+                  "type": "object",
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "of"
+                  ]
+                },
                 "run": {
                   "type": "object",
-                  "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                  "required": ["count", "unit", "text"]
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "days",
+                        "times",
+                        "weeks"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "unit",
+                    "text"
+                  ]
                 },
                 "last30": {
                   "type": "object",
-                  "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                  "required": ["done", "text"]
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "text"
+                  ]
                 },
                 "recent": {
                   "type": "array",
@@ -139,14 +416,36 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                      "amount": {"type": "integer"}
+                      "date": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "done",
+                          "partly",
+                          "open",
+                          "notdone",
+                          "skipped",
+                          "paused",
+                          "off"
+                        ]
+                      },
+                      "amount": {
+                        "type": "integer"
+                      }
                     },
-                    "required": ["date", "state", "amount"]
+                    "required": [
+                      "date",
+                      "state",
+                      "amount"
+                    ]
                   }
                 },
-                "note": {"type": "string", "description": "Where it stands today, in one line"}
+                "note": {
+                  "type": "string",
+                  "description": "Where it stands today, in one line"
+                }
               },
               "required": [
                 "id",
@@ -169,7 +468,15 @@
             }
           }
         },
-        "required": ["date", "done", "total", "skipped", "text", "habits", "notToday"]
+        "required": [
+          "date",
+          "done",
+          "total",
+          "skipped",
+          "text",
+          "habits",
+          "notToday"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -178,45 +485,159 @@
       "id": "habits.list.v1",
       "title": "List habits",
       "description": "Use this when someone asks about all their habits or how they are going: how often each one is due, its run of days or weeks, and how the last 30 days went. Stopped habits come apart.",
-      "input": {"type": "object", "properties": {}},
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "properties": {
-          "date": {"type": "string"},
+          "date": {
+            "type": "string"
+          },
           "habits": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "name": {"type": "string"},
-                "every": {"type": "string", "enum": ["day", "days", "week"]},
-                "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-                "times": {"type": "integer"},
-                "amount": {"type": "integer"},
-                "unit": {"type": "string"},
-                "from": {"type": "string"},
-                "howOften": {"type": "string", "description": "How often, in words"},
-                "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "days",
+                    "week"
+                  ]
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "times": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "How often, in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "stopped",
+                    "later"
+                  ]
+                },
                 "today": {
                   "type": "object",
                   "properties": {
-                    "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "due": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["due", "state", "amount"]
+                  "required": [
+                    "due",
+                    "state",
+                    "amount"
+                  ]
                 },
-                "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+                "week": {
+                  "type": "object",
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "of"
+                  ]
+                },
                 "run": {
                   "type": "object",
-                  "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                  "required": ["count", "unit", "text"]
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "days",
+                        "times",
+                        "weeks"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "unit",
+                    "text"
+                  ]
                 },
                 "last30": {
                   "type": "object",
-                  "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                  "required": ["done", "text"]
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "text"
+                  ]
                 },
                 "recent": {
                   "type": "array",
@@ -224,14 +645,36 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                      "amount": {"type": "integer"}
+                      "date": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "done",
+                          "partly",
+                          "open",
+                          "notdone",
+                          "skipped",
+                          "paused",
+                          "off"
+                        ]
+                      },
+                      "amount": {
+                        "type": "integer"
+                      }
                     },
-                    "required": ["date", "state", "amount"]
+                    "required": [
+                      "date",
+                      "state",
+                      "amount"
+                    ]
                   }
                 },
-                "note": {"type": "string", "description": "Where it stands today, in one line"}
+                "note": {
+                  "type": "string",
+                  "description": "Where it stands today, in one line"
+                }
               },
               "required": [
                 "id",
@@ -258,35 +701,144 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "name": {"type": "string"},
-                "every": {"type": "string", "enum": ["day", "days", "week"]},
-                "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-                "times": {"type": "integer"},
-                "amount": {"type": "integer"},
-                "unit": {"type": "string"},
-                "from": {"type": "string"},
-                "howOften": {"type": "string", "description": "How often, in words"},
-                "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "days",
+                    "week"
+                  ]
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "times": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "How often, in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "stopped",
+                    "later"
+                  ]
+                },
                 "today": {
                   "type": "object",
                   "properties": {
-                    "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "due": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["due", "state", "amount"]
+                  "required": [
+                    "due",
+                    "state",
+                    "amount"
+                  ]
                 },
-                "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+                "week": {
+                  "type": "object",
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "of"
+                  ]
+                },
                 "run": {
                   "type": "object",
-                  "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                  "required": ["count", "unit", "text"]
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "days",
+                        "times",
+                        "weeks"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "unit",
+                    "text"
+                  ]
                 },
                 "last30": {
                   "type": "object",
-                  "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                  "required": ["done", "text"]
+                  "properties": {
+                    "done": {
+                      "type": "integer"
+                    },
+                    "of": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "text"
+                  ]
                 },
                 "recent": {
                   "type": "array",
@@ -294,14 +846,36 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                      "amount": {"type": "integer"}
+                      "date": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "done",
+                          "partly",
+                          "open",
+                          "notdone",
+                          "skipped",
+                          "paused",
+                          "off"
+                        ]
+                      },
+                      "amount": {
+                        "type": "integer"
+                      }
                     },
-                    "required": ["date", "state", "amount"]
+                    "required": [
+                      "date",
+                      "state",
+                      "amount"
+                    ]
                   }
                 },
-                "note": {"type": "string", "description": "Where it stands today, in one line"}
+                "note": {
+                  "type": "string",
+                  "description": "Where it stands today, in one line"
+                }
               },
               "required": [
                 "id",
@@ -324,7 +898,11 @@
             }
           }
         },
-        "required": ["date", "habits", "stopped"]
+        "required": [
+          "date",
+          "habits",
+          "stopped"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -336,9 +914,21 @@
       "input": {
         "type": "object",
         "properties": {
-          "id": {"type": "string", "description": "The habit's id, from habits.list.v1. Give this or name."},
-          "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200},
-          "weeks": {"type": "integer", "description": "How many weeks back, this week included: 13 when left out", "minimum": 1, "maximum": 530}
+          "id": {
+            "type": "string",
+            "description": "The habit's id, from habits.list.v1. Give this or name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The habit's name, or a part of it that fits only one.",
+            "maxLength": 200
+          },
+          "weeks": {
+            "type": "integer",
+            "description": "How many weeks back, this week included: 13 when left out",
+            "minimum": 1,
+            "maximum": 530
+          }
         }
       },
       "output": {
@@ -347,35 +937,144 @@
           "habit": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "every": {"type": "string", "enum": ["day", "days", "week"]},
-              "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-              "times": {"type": "integer"},
-              "amount": {"type": "integer"},
-              "unit": {"type": "string"},
-              "from": {"type": "string"},
-              "howOften": {"type": "string", "description": "How often, in words"},
-              "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "days",
+                  "week"
+                ]
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "times": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "How often, in words"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "stopped",
+                  "later"
+                ]
+              },
               "today": {
                 "type": "object",
                 "properties": {
-                  "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                  "amount": {"type": "integer"}
+                  "due": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "partly",
+                      "open",
+                      "notdone",
+                      "skipped",
+                      "paused",
+                      "off"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer"
+                  }
                 },
-                "required": ["due", "state", "amount"]
+                "required": [
+                  "due",
+                  "state",
+                  "amount"
+                ]
               },
-              "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+              "week": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "done",
+                  "of"
+                ]
+              },
               "run": {
                 "type": "object",
-                "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                "required": ["count", "unit", "text"]
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "days",
+                      "times",
+                      "weeks"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "unit",
+                  "text"
+                ]
               },
               "last30": {
                 "type": "object",
-                "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["done", "text"]
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "done",
+                  "text"
+                ]
               },
               "recent": {
                 "type": "array",
@@ -383,14 +1082,36 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["date", "state", "amount"]
+                  "required": [
+                    "date",
+                    "state",
+                    "amount"
+                  ]
                 }
               },
-              "note": {"type": "string", "description": "Where it stands today, in one line"}
+              "note": {
+                "type": "string",
+                "description": "Where it stands today, in one line"
+              }
             },
             "required": [
               "id",
@@ -413,28 +1134,83 @@
           },
           "best": {
             "type": "object",
-            "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-            "required": ["count", "unit", "text"]
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "days",
+                  "times",
+                  "weeks"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "unit",
+              "text"
+            ]
           },
-          "from": {"type": "string"},
-          "to": {"type": "string"},
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
           "days": {
             "type": "array",
             "description": "Oldest first",
             "items": {
               "type": "object",
               "properties": {
-                "date": {"type": "string"},
-                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                "amount": {"type": "integer"}
+                "date": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "done",
+                    "partly",
+                    "open",
+                    "notdone",
+                    "skipped",
+                    "paused",
+                    "off"
+                  ]
+                },
+                "amount": {
+                  "type": "integer"
+                }
               },
-              "required": ["date", "state", "amount"]
+              "required": [
+                "date",
+                "state",
+                "amount"
+              ]
             }
           },
-          "more": {"type": "boolean", "description": "There is more before these weeks"},
-          "text": {"type": "string"}
+          "more": {
+            "type": "boolean",
+            "description": "There is more before these weeks"
+          },
+          "text": {
+            "type": "string"
+          }
         },
-        "required": ["habit", "best", "from", "to", "days", "more", "text"]
+        "required": [
+          "habit",
+          "best",
+          "from",
+          "to",
+          "days",
+          "more",
+          "text"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -446,28 +1222,61 @@
       "input": {
         "type": "object",
         "properties": {
-          "name": {"type": "string", "description": "What to do, such as Read or Walk", "maxLength": 60},
+          "name": {
+            "type": "string",
+            "description": "What to do, such as Read or Walk",
+            "maxLength": 60
+          },
           "every": {
             "type": "string",
             "description": "day: every day. days: on the weekdays in days. week: a number of times a week, on any days. Left out, it follows from days or times.",
-            "enum": ["day", "days", "week"]
+            "enum": [
+              "day",
+              "days",
+              "week"
+            ]
           },
           "days": {
             "type": "array",
             "description": "The weekdays it is due on",
-            "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}
+            "items": {
+              "type": "string",
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            }
           },
-          "times": {"type": "integer", "description": "How many times a week", "minimum": 1, "maximum": 7},
+          "times": {
+            "type": "integer",
+            "description": "How many times a week",
+            "minimum": 1,
+            "maximum": 7
+          },
           "amount": {
             "type": "integer",
             "description": "How many make a day done, such as 8 for 8 glasses. 1 for a habit that is just ticked.",
             "minimum": 1,
             "maximum": 999
           },
-          "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
-          "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"}
+          "unit": {
+            "type": "string",
+            "description": "What the amount counts, such as glasses or minutes",
+            "maxLength": 20
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day it is due, as YYYY-MM-DD"
+          }
         },
-        "required": ["name"]
+        "required": [
+          "name"
+        ]
       },
       "output": {
         "type": "object",
@@ -475,35 +1284,144 @@
           "habit": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "every": {"type": "string", "enum": ["day", "days", "week"]},
-              "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-              "times": {"type": "integer"},
-              "amount": {"type": "integer"},
-              "unit": {"type": "string"},
-              "from": {"type": "string"},
-              "howOften": {"type": "string", "description": "How often, in words"},
-              "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "days",
+                  "week"
+                ]
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "times": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "How often, in words"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "stopped",
+                  "later"
+                ]
+              },
               "today": {
                 "type": "object",
                 "properties": {
-                  "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                  "amount": {"type": "integer"}
+                  "due": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "partly",
+                      "open",
+                      "notdone",
+                      "skipped",
+                      "paused",
+                      "off"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer"
+                  }
                 },
-                "required": ["due", "state", "amount"]
+                "required": [
+                  "due",
+                  "state",
+                  "amount"
+                ]
               },
-              "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+              "week": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "done",
+                  "of"
+                ]
+              },
               "run": {
                 "type": "object",
-                "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                "required": ["count", "unit", "text"]
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "days",
+                      "times",
+                      "weeks"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "unit",
+                  "text"
+                ]
               },
               "last30": {
                 "type": "object",
-                "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["done", "text"]
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "done",
+                  "text"
+                ]
               },
               "recent": {
                 "type": "array",
@@ -511,14 +1429,36 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["date", "state", "amount"]
+                  "required": [
+                    "date",
+                    "state",
+                    "amount"
+                  ]
                 }
               },
-              "note": {"type": "string", "description": "Where it stands today, in one line"}
+              "note": {
+                "type": "string",
+                "description": "Where it stands today, in one line"
+              }
             },
             "required": [
               "id",
@@ -540,10 +1480,15 @@
             ]
           }
         },
-        "required": ["habit"]
+        "required": [
+          "habit"
+        ]
       },
       "sideEffect": "local",
-      "preview": {"kind": "text", "template": "Adds the habit “{name}”, due every day from today unless you say otherwise"},
+      "preview": {
+        "kind": "text",
+        "template": "Adds the habit “{name}”, due every day from today unless you say otherwise"
+      },
       "handler": "worker"
     },
     {
@@ -553,30 +1498,74 @@
       "input": {
         "type": "object",
         "properties": {
-          "id": {"type": "string", "description": "The habit's id, from habits.list.v1. Give this or name."},
-          "habit": {"type": "string", "description": "The habit's name now, or a part of it that fits only one.", "maxLength": 200},
-          "name": {"type": "string", "description": "A new name", "maxLength": 60},
+          "id": {
+            "type": "string",
+            "description": "The habit's id, from habits.list.v1. Give this or name."
+          },
+          "habit": {
+            "type": "string",
+            "description": "The habit's name now, or a part of it that fits only one.",
+            "maxLength": 200
+          },
+          "name": {
+            "type": "string",
+            "description": "A new name",
+            "maxLength": 60
+          },
           "every": {
             "type": "string",
             "description": "day: every day. days: on the weekdays in days. week: a number of times a week, on any days. Left out, it follows from days or times.",
-            "enum": ["day", "days", "week"]
+            "enum": [
+              "day",
+              "days",
+              "week"
+            ]
           },
           "days": {
             "type": "array",
             "description": "The weekdays it is due on",
-            "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}
+            "items": {
+              "type": "string",
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            }
           },
-          "times": {"type": "integer", "description": "How many times a week", "minimum": 1, "maximum": 7},
+          "times": {
+            "type": "integer",
+            "description": "How many times a week",
+            "minimum": 1,
+            "maximum": 7
+          },
           "amount": {
             "type": "integer",
             "description": "How many make a day done, such as 8 for 8 glasses. 1 for a habit that is just ticked.",
             "minimum": 1,
             "maximum": 999
           },
-          "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
-          "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
-          "paused": {"type": "boolean", "description": "true pauses it until it is started again; false starts it again. A pause never ends a run."},
-          "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."}
+          "unit": {
+            "type": "string",
+            "description": "What the amount counts, such as glasses or minutes",
+            "maxLength": 20
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day it is due, as YYYY-MM-DD"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "true pauses it until it is started again; false starts it again. A pause never ends a run."
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "true stops tracking it and keeps its history; false takes it up again."
+          }
         }
       },
       "output": {
@@ -585,35 +1574,144 @@
           "habit": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "every": {"type": "string", "enum": ["day", "days", "week"]},
-              "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-              "times": {"type": "integer"},
-              "amount": {"type": "integer"},
-              "unit": {"type": "string"},
-              "from": {"type": "string"},
-              "howOften": {"type": "string", "description": "How often, in words"},
-              "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "days",
+                  "week"
+                ]
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "times": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "How often, in words"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "stopped",
+                  "later"
+                ]
+              },
               "today": {
                 "type": "object",
                 "properties": {
-                  "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                  "amount": {"type": "integer"}
+                  "due": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "partly",
+                      "open",
+                      "notdone",
+                      "skipped",
+                      "paused",
+                      "off"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer"
+                  }
                 },
-                "required": ["due", "state", "amount"]
+                "required": [
+                  "due",
+                  "state",
+                  "amount"
+                ]
               },
-              "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+              "week": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "done",
+                  "of"
+                ]
+              },
               "run": {
                 "type": "object",
-                "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                "required": ["count", "unit", "text"]
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "days",
+                      "times",
+                      "weeks"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "unit",
+                  "text"
+                ]
               },
               "last30": {
                 "type": "object",
-                "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["done", "text"]
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "done",
+                  "text"
+                ]
               },
               "recent": {
                 "type": "array",
@@ -621,14 +1719,36 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["date", "state", "amount"]
+                  "required": [
+                    "date",
+                    "state",
+                    "amount"
+                  ]
                 }
               },
-              "note": {"type": "string", "description": "Where it stands today, in one line"}
+              "note": {
+                "type": "string",
+                "description": "Where it stands today, in one line"
+              }
             },
             "required": [
               "id",
@@ -650,10 +1770,15 @@
             ]
           }
         },
-        "required": ["habit"]
+        "required": [
+          "habit"
+        ]
       },
       "sideEffect": "local",
-      "preview": {"kind": "text", "template": "Changes a habit's details; the days already ticked stay as they are"},
+      "preview": {
+        "kind": "text",
+        "template": "Changes a habit's details; the days already ticked stay as they are"
+      },
       "handler": "worker"
     },
     {
@@ -663,12 +1788,35 @@
       "input": {
         "type": "object",
         "properties": {
-          "id": {"type": "string", "description": "The habit's id, from habits.list.v1. Give this or name."},
-          "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200},
-          "date": {"type": "string", "description": "The day it was done, as YYYY-MM-DD: today when left out, never a day to come."},
-          "done": {"type": "boolean", "description": "true marks the whole day done; false takes the tick or the whole amount away"},
-          "amount": {"type": "integer", "description": "How many were done that day in all, for a habit that counts an amount", "minimum": 0, "maximum": 9999},
-          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999}
+          "id": {
+            "type": "string",
+            "description": "The habit's id, from habits.list.v1. Give this or name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The habit's name, or a part of it that fits only one.",
+            "maxLength": 200
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it was done, as YYYY-MM-DD: today when left out, never a day to come."
+          },
+          "done": {
+            "type": "boolean",
+            "description": "true marks the whole day done; false takes the tick or the whole amount away"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "How many were done that day in all, for a habit that counts an amount",
+            "minimum": 0,
+            "maximum": 9999
+          },
+          "add": {
+            "type": "integer",
+            "description": "How many more were done; below 0 takes some away",
+            "minimum": -9999,
+            "maximum": 9999
+          }
         }
       },
       "output": {
@@ -677,35 +1825,144 @@
           "habit": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "every": {"type": "string", "enum": ["day", "days", "week"]},
-              "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-              "times": {"type": "integer"},
-              "amount": {"type": "integer"},
-              "unit": {"type": "string"},
-              "from": {"type": "string"},
-              "howOften": {"type": "string", "description": "How often, in words"},
-              "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "days",
+                  "week"
+                ]
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "times": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "How often, in words"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "stopped",
+                  "later"
+                ]
+              },
               "today": {
                 "type": "object",
                 "properties": {
-                  "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                  "amount": {"type": "integer"}
+                  "due": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "partly",
+                      "open",
+                      "notdone",
+                      "skipped",
+                      "paused",
+                      "off"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer"
+                  }
                 },
-                "required": ["due", "state", "amount"]
+                "required": [
+                  "due",
+                  "state",
+                  "amount"
+                ]
               },
-              "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+              "week": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "done",
+                  "of"
+                ]
+              },
               "run": {
                 "type": "object",
-                "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                "required": ["count", "unit", "text"]
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "days",
+                      "times",
+                      "weeks"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "unit",
+                  "text"
+                ]
               },
               "last30": {
                 "type": "object",
-                "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["done", "text"]
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "done",
+                  "text"
+                ]
               },
               "recent": {
                 "type": "array",
@@ -713,14 +1970,36 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["date", "state", "amount"]
+                  "required": [
+                    "date",
+                    "state",
+                    "amount"
+                  ]
                 }
               },
-              "note": {"type": "string", "description": "Where it stands today, in one line"}
+              "note": {
+                "type": "string",
+                "description": "Where it stands today, in one line"
+              }
             },
             "required": [
               "id",
@@ -742,10 +2021,15 @@
             ]
           }
         },
-        "required": ["habit"]
+        "required": [
+          "habit"
+        ]
       },
       "sideEffect": "local",
-      "preview": {"kind": "text", "template": "Marks a habit done for today, or for the day you give"},
+      "preview": {
+        "kind": "text",
+        "template": "Marks a habit done for today, or for the day you give"
+      },
       "handler": "worker"
     },
     {
@@ -755,10 +2039,23 @@
       "input": {
         "type": "object",
         "properties": {
-          "id": {"type": "string", "description": "The habit's id, from habits.list.v1. Give this or name."},
-          "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200},
-          "date": {"type": "string", "description": "The day to skip, as YYYY-MM-DD: today when left out, never a day to come."},
-          "skip": {"type": "boolean", "description": "false takes the skip back"}
+          "id": {
+            "type": "string",
+            "description": "The habit's id, from habits.list.v1. Give this or name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The habit's name, or a part of it that fits only one.",
+            "maxLength": 200
+          },
+          "date": {
+            "type": "string",
+            "description": "The day to skip, as YYYY-MM-DD: today when left out, never a day to come."
+          },
+          "skip": {
+            "type": "boolean",
+            "description": "false takes the skip back"
+          }
         }
       },
       "output": {
@@ -767,35 +2064,144 @@
           "habit": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "every": {"type": "string", "enum": ["day", "days", "week"]},
-              "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-              "times": {"type": "integer"},
-              "amount": {"type": "integer"},
-              "unit": {"type": "string"},
-              "from": {"type": "string"},
-              "howOften": {"type": "string", "description": "How often, in words"},
-              "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "days",
+                  "week"
+                ]
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "times": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "How often, in words"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "stopped",
+                  "later"
+                ]
+              },
               "today": {
                 "type": "object",
                 "properties": {
-                  "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                  "amount": {"type": "integer"}
+                  "due": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "partly",
+                      "open",
+                      "notdone",
+                      "skipped",
+                      "paused",
+                      "off"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer"
+                  }
                 },
-                "required": ["due", "state", "amount"]
+                "required": [
+                  "due",
+                  "state",
+                  "amount"
+                ]
               },
-              "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+              "week": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "done",
+                  "of"
+                ]
+              },
               "run": {
                 "type": "object",
-                "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                "required": ["count", "unit", "text"]
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "days",
+                      "times",
+                      "weeks"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "unit",
+                  "text"
+                ]
               },
               "last30": {
                 "type": "object",
-                "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["done", "text"]
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "done",
+                  "text"
+                ]
               },
               "recent": {
                 "type": "array",
@@ -803,14 +2209,36 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["date", "state", "amount"]
+                  "required": [
+                    "date",
+                    "state",
+                    "amount"
+                  ]
                 }
               },
-              "note": {"type": "string", "description": "Where it stands today, in one line"}
+              "note": {
+                "type": "string",
+                "description": "Where it stands today, in one line"
+              }
             },
             "required": [
               "id",
@@ -832,10 +2260,15 @@
             ]
           }
         },
-        "required": ["habit"]
+        "required": [
+          "habit"
+        ]
       },
       "sideEffect": "local",
-      "preview": {"kind": "text", "template": "Skips a habit for today, or for the day you give; its run stays as it is"},
+      "preview": {
+        "kind": "text",
+        "template": "Skips a habit for today, or for the day you give; its run stays as it is"
+      },
       "handler": "worker"
     },
     {
@@ -844,10 +2277,33 @@
       "description": "Puts the habits in the order given. Any that are left out keep their order after them.",
       "input": {
         "type": "object",
-        "properties": {"ids": {"type": "array", "description": "Habit ids, first one first", "items": {"type": "string"}}},
-        "required": ["ids"]
+        "properties": {
+          "ids": {
+            "type": "array",
+            "description": "Habit ids, first one first",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
       },
-      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}, "required": ["ids"]},
+      "output": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -858,11 +2314,32 @@
       "input": {
         "type": "object",
         "properties": {
-          "id": {"type": "string", "description": "The habit's id, from habits.list.v1. Give this or name."},
-          "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200}
+          "id": {
+            "type": "string",
+            "description": "The habit's id, from habits.list.v1. Give this or name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The habit's name, or a part of it that fits only one.",
+            "maxLength": 200
+          }
         }
       },
-      "output": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]},
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "sideEffect": "destructive",
       "handler": "worker"
     },
@@ -870,42 +2347,162 @@
       "id": "habits.restore.v1",
       "title": "Bring back a deleted habit",
       "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 answered.",
-      "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The id of the deleted habit"}}, "required": ["id"]},
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the deleted habit"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "output": {
         "type": "object",
         "properties": {
           "habit": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "every": {"type": "string", "enum": ["day", "days", "week"]},
-              "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
-              "times": {"type": "integer"},
-              "amount": {"type": "integer"},
-              "unit": {"type": "string"},
-              "from": {"type": "string"},
-              "howOften": {"type": "string", "description": "How often, in words"},
-              "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "days",
+                  "week"
+                ]
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "times": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "How often, in words"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "stopped",
+                  "later"
+                ]
+              },
               "today": {
                 "type": "object",
                 "properties": {
-                  "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                  "amount": {"type": "integer"}
+                  "due": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "partly",
+                      "open",
+                      "notdone",
+                      "skipped",
+                      "paused",
+                      "off"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer"
+                  }
                 },
-                "required": ["due", "state", "amount"]
+                "required": [
+                  "due",
+                  "state",
+                  "amount"
+                ]
               },
-              "week": {"type": "object", "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}}, "required": ["done", "of"]},
+              "week": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "done",
+                  "of"
+                ]
+              },
               "run": {
                 "type": "object",
-                "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}},
-                "required": ["count", "unit", "text"]
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "days",
+                      "times",
+                      "weeks"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "unit",
+                  "text"
+                ]
               },
               "last30": {
                 "type": "object",
-                "properties": {"done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["done", "text"]
+                "properties": {
+                  "done": {
+                    "type": "integer"
+                  },
+                  "of": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "done",
+                  "text"
+                ]
               },
               "recent": {
                 "type": "array",
@@ -913,14 +2510,36 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
-                    "amount": {"type": "integer"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "partly",
+                        "open",
+                        "notdone",
+                        "skipped",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    }
                   },
-                  "required": ["date", "state", "amount"]
+                  "required": [
+                    "date",
+                    "state",
+                    "amount"
+                  ]
                 }
               },
-              "note": {"type": "string", "description": "Where it stands today, in one line"}
+              "note": {
+                "type": "string",
+                "description": "Where it stands today, in one line"
+              }
             },
             "required": [
               "id",
@@ -942,17 +2561,370 @@
             ]
           }
         },
-        "required": ["habit"]
+        "required": [
+          "habit"
+        ]
       },
       "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.export.v1",
+      "title": "Export the habits",
+      "description": "Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. Saves nothing by itself.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "A name for the file"
+          },
+          "csv": {
+            "type": "string"
+          },
+          "habits": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "csv",
+          "habits"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.import.preview.v1",
+      "title": "Check a file of habits before importing",
+      "description": "Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv.",
+            "maxLength": 1000000
+          },
+          "habits": {
+            "type": "string",
+            "description": "For Loop Habit Tracker: the content of its Habits.csv, which says how often.",
+            "maxLength": 200000
+          },
+          "loop": {
+            "type": "boolean",
+            "description": "True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not"
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The first of what would be added"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is already here and what does not come along"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "reason"
+              ]
+            }
+          },
+          "made": {
+            "type": "integer",
+            "description": "New habits"
+          },
+          "days": {
+            "type": "integer",
+            "description": "Days that would be marked"
+          },
+          "dayFirst": {
+            "type": "boolean"
+          },
+          "dayExample": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "date"
+            ],
+            "description": "A date that fits both ways, and how it was read"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "sample",
+          "notes",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "made",
+          "days",
+          "dayFirst"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.import.v1",
+      "title": "Import habits",
+      "description": "Adds the habits and days of a CSV file. A habit that is already here only gets days on which it has nothing yet. Check it first with habits.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv.",
+            "maxLength": 1000000
+          },
+          "habits": {
+            "type": "string",
+            "description": "For Loop Habit Tracker: the content of its Habits.csv, which says how often.",
+            "maxLength": 200000
+          },
+          "loop": {
+            "type": "boolean",
+            "description": "True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not"
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name, to show the person.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer",
+            "description": "New habits"
+          },
+          "days": {
+            "type": "integer",
+            "description": "Days marked"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Habits's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "days",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the habits and days in {name} that are not here yet; Undo takes them back"
+      }
+    },
+    {
+      "id": "habits.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes the habits and days one import added. What the person changed since then stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from habits.import.v1 or habits.import.last.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "description": "Habits removed"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes what that import added, except what was changed since"
+      }
+    },
+    {
+      "id": "habits.import.last.v1",
+      "title": "See the last import",
+      "description": "The last file that was imported and can still be taken back, when there is one.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "what",
+              "at"
+            ]
+          }
+        }
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
       "id": "habits.widget.today.v1",
       "title": "Habits today, for the widget",
       "description": "The today widget's data. To read today's habits, use habits.today.v1.",
-      "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"kind": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind", "title"]},
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -960,8 +2932,21 @@
       "id": "habits.launcher.tick.v1",
       "title": "Show habits to tick in the launcher",
       "description": "Today's habits as a screen of Mini's launcher. To read them, use habits.today.v1.",
-      "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     }
@@ -973,7 +2958,13 @@
         "title": "Tick a habit",
         "subtitle": "Today's habits, done or still open",
         "icon": "check",
-        "keywords": ["habit", "habits", "done", "today", "streak"],
+        "keywords": [
+          "habit",
+          "habits",
+          "done",
+          "today",
+          "streak"
+        ],
         "mode": "screen",
         "action": "habits.launcher.tick.v1"
       },
@@ -982,10 +2973,20 @@
         "title": "Add a habit",
         "subtitle": "Due every day from today",
         "icon": "plus",
-        "keywords": ["new habit", "routine", "track"],
+        "keywords": [
+          "new habit",
+          "routine",
+          "track"
+        ],
         "mode": "run",
         "action": "habits.add.v1",
-        "arguments": [{"name": "name", "title": "Name", "required": true}]
+        "arguments": [
+          {
+            "name": "name",
+            "title": "Name",
+            "required": true
+          }
+        ]
       }
     ]
   },
@@ -995,26 +2996,56 @@
       "title": "Habits today",
       "description": "What is done today and what is left, with a button to tick it",
       "action": "habits.widget.today.v1",
-      "sizes": ["s", "m", "l"],
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
       "defaultSize": "s",
       "refreshSec": 120,
-      "placements": ["sidebar", "dashboard", "menubar"],
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
       "privacy": "private",
-      "detail": {"view": "main"},
+      "detail": {
+        "view": "main"
+      },
       "preview": {
         "kind": "list",
         "title": "Habits today",
         "subtitle": "habits, 2 done",
-        "glance": {"text": "2 of 4", "icon": "check"},
+        "glance": {
+          "text": "2 of 4",
+          "icon": "check"
+        },
         "items": [
-          {"title": "Drink water", "subtitle": "5 of 8 glasses"},
-          {"title": "Practise the piano", "subtitle": "1 of 3 this week"},
-          {"title": "Walk", "badge": "Done", "tint": "ok"},
-          {"title": "Read", "badge": "Done", "tint": "ok"}
+          {
+            "title": "Drink water",
+            "subtitle": "5 of 8 glasses"
+          },
+          {
+            "title": "Practise the piano",
+            "subtitle": "1 of 3 this week"
+          },
+          {
+            "title": "Walk",
+            "badge": "Done",
+            "tint": "ok"
+          },
+          {
+            "title": "Read",
+            "badge": "Done",
+            "tint": "ok"
+          }
         ]
       }
     }
   ],
-  "roles": ["desktop", "server"],
+  "roles": [
+    "desktop",
+    "server"
+  ],
   "minHost": "0.1.0"
 }

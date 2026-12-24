@@ -1,5 +1,5 @@
 // The first screen: what is due today, each with one tick, and the rest folded away under it.
-import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, MenuItem, Popover, Skeleton, useFlip } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, useFlip } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { type HabitView, STARTERS, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
@@ -52,8 +52,8 @@ function Starters({ taken, first, onAdd }: { taken: readonly HabitView[]; first:
   );
 }
 
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, onSkipRest, onStopped, ...rows }: Omit<RowsProps, "habits" | "label"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, onSkipRest, onStopped, onImport, onExport, ...rows }: Omit<RowsProps, "habits" | "label"> & {
+  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <div class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</div>;
@@ -64,11 +64,14 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
   const head = due[0] ?? rest[0];
   const menu = (
     <>
-      {(left.length > 1 || stopped.length > 0) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />}
+      {(habits.length > 0 || stopped.length > 0) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />}
       {more && (
         <Popover x={more.x} y={more.y} width={230} label="More" onClose={() => setMore(null)}>
           {left.length > 1 && <MenuItem icon="right" onClick={pick(() => onSkipRest(left))}>Skip the rest of today</MenuItem>}
           {stopped.length > 0 && <MenuItem icon="history" sub={String(stopped.length)} onClick={pick(onStopped)}>Stopped habits</MenuItem>}
+          {(left.length > 1 || stopped.length > 0) && <MenuSep />}
+          <MenuItem icon="upload" onClick={pick(onImport)}>Import habits</MenuItem>
+          <MenuItem icon="download" onClick={pick(onExport)}>Export as a spreadsheet</MenuItem>
         </Popover>
       )}
     </>
@@ -96,6 +99,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
         </>
       )}
       {(starting || habits.length === 0) && <Starters taken={[...habits, ...stopped]} first={habits.length === 0} onAdd={onStarter} />}
+      {habits.length === 0 && <p class="muted first-import">{"Do you have your habits in another app? "}<LinkButton size="inline" onClick={onImport}>Import them</LinkButton></p>}
     </>
   );
 }

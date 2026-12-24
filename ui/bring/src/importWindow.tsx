@@ -28,7 +28,7 @@ export interface ImportWindowProps<F, C extends object, P extends Found> {
   /** Questions only the person can answer, such as which column is which. */
   choose?: (found: P, choices: C, set: (next: C) => void) => ComponentChildren;
   /** "Add 12 bills" */
-  addLabel: (n: number) => string;
+  addLabel: (n: number, found: P) => string;
   /** Adds it and closes the window. */
   add: (file: F, choices: C) => Promise<void>;
   /** "12 bills from list.csv, 24 Dec", while it can still be taken back. */
@@ -86,7 +86,7 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
   return (
     <Dialog title={p.title} sub={p.sub} width={480} onClose={p.onClose} footer={<>
       <Button onClick={p.onClose}>{found && !adds ? "Close" : "Cancel"}</Button>
-      {adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{p.addLabel(adds)}</BusyButton>}
+      {found && adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{p.addLabel(adds, found)}</BusyButton>}
     </>}>
       <div class="bring-body">
         <BringFiles label={p.label} accept={p.accept} multiple={p.multiple} disabled={busy} fileNames={names} buttonLabel={names.length ? "Choose another file" : "Choose file"} hint={p.hint} onFiles={(f) => void choose(f)} />
