@@ -584,6 +584,7 @@ const out = await ctx.invoke("habits.tick.v1", {});
 | `done` | boolean | true marks the whole day done; false takes the tick or the whole amount away. |
 | `amount` | integer | How many were done that day in all, for a habit that counts an amount. 0 to 9999. |
 | `add` | integer | How many more were done; below 0 takes some away. -9999 to 9999. |
+| `skip` | boolean | With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day. |
 
 **What comes back**
 

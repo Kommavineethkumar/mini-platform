@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import type { EntryOut } from "./answers";
 import type { Actions, Saved, SetupOut, Undo } from "./worker";
-import type { Money } from "./viewMoney";
+import type { Money } from "@mini/sdk/view-money";
 
 export const spending = mini.typed<Actions>();
 export type { Saved, SetupOut, Undo };

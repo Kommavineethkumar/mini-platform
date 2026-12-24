@@ -1,6 +1,6 @@
 // From what a person or the Agent gives to a cost or a payment that adds up, or one sentence that says what to change. The form
 // runs the same function while the person types, so what it shows is what will be kept. Pure.
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
 import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, sameName, type Share, type Split, SPLITS, worthOf, WHAT_MAX } from "./group";
 import { type Item, ITEM_MAX, ITEMS_MAX, sharesOf, sumOf } from "./items";

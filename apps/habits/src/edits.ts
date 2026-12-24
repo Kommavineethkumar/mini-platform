@@ -175,7 +175,7 @@ export function cleanDay(v: unknown, today: number): number {
   return day;
 }
 
-export interface TickInput { done?: boolean; amount?: number; add?: number }
+export interface TickInput { done?: boolean; amount?: number; add?: number; /** With `add`: the day was skipped before, and is again unless it is done. Only a way back asks for it. */ skip?: boolean }
 
 /**
  * The day after a tick. With nothing said, a habit that counts an amount goes up by one and any other is done. Whatever is ticked
@@ -186,7 +186,10 @@ export function ticked(h: Habit, day: number, was: Mark, input: TickInput): Mark
   const goal = planOn(h, day).amount;
   if (input.done === false) return { n: 0, skip: false };
   if (input.amount !== undefined) return { n: wholeNumber(input.amount, 0, 9999, "The amount is a whole number, 0 or more."), skip: false };
-  if (input.add !== undefined) return { n: Math.min(9999, Math.max(0, was.n + wholeNumber(input.add, -9999, 9999, "The number to add is a whole number."))), skip: false };
+  if (input.add !== undefined) {
+    const n = Math.min(9999, Math.max(0, was.n + wholeNumber(input.add, -9999, 9999, "The number to add is a whole number.")));
+    return { n, skip: input.skip === true && n < goal };
+  }
   if (input.done === true || goal === 1) return { n: Math.max(was.n, goal), skip: false };
   return { n: Math.min(9999, was.n + 1), skip: false };
 }

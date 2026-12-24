@@ -73,11 +73,11 @@ describe("the widget's actions", () => {
   it("a tick marks a message heard, and Undo makes it new again", async () => {
     const { c, stored } = ctx("user", [msg("a"), msg("b", { state: "waiting" })]);
     expect(await worker["voice.message.heard.v1"]({ id: "a" }, c)).toEqual({ changed: true });
-    expect(await worker["voice.message.heard.v1"]({ id: "a" }, c)).toEqual({ changed: false });
+    expect(await worker["voice.message.heard.v1"]({ id: "a" }, c)).toEqual({ changed: false, undo: null });
     expect(stored().find((m) => m.id === "a")?.heard).toBe(true);
     expect(await worker["voice.message.heard.v1"]({ id: "a", heard: false }, c)).toEqual({ changed: true });
     expect((await worker["voice.widget.messages.v1"]({}, c)).glance.text).toBe("1 new message");
-    expect(await worker["voice.message.heard.v1"]({ id: "b" }, c)).toEqual({ changed: false });
+    expect(await worker["voice.message.heard.v1"]({ id: "b" }, c)).toEqual({ changed: false, undo: null });
   });
   it("a typed message goes to the main Agent through Voice's own messenger, and the answer comes back to the widget", async () => {
     const { c, store, stored } = ctx();

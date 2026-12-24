@@ -700,7 +700,8 @@
           "date": {"type": "string", "description": "The day it was done, as YYYY-MM-DD: today when left out, never a day to come."},
           "done": {"type": "boolean", "description": "true marks the whole day done; false takes the tick or the whole amount away"},
           "amount": {"type": "integer", "description": "How many were done that day in all, for a habit that counts an amount", "minimum": 0, "maximum": 9999},
-          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999}
+          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999},
+          "skip": { "type": "boolean", "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day." }
         }
       },
       "output": {

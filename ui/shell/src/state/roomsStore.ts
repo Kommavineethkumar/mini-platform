@@ -11,7 +11,7 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
+  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, roomsRead, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
@@ -22,6 +22,7 @@ import { noteSeenTitles } from "./kinSeen";
 import { labKin } from "./labs";
 import { restoreRoomTabs } from "./roomTabs";
 import { appName, entries, sidebarLayoutEntries } from "./sidebar";
+import { keepDamaged } from "./keepDamaged";
 import { keyOf, type SbEntry } from "./sidebarModel";
 import { activeWorkspaceId, apps, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
 import { paneCountWords } from "./tabletRooms";
@@ -38,7 +39,10 @@ const local = typeof localStorage === "undefined" ? undefined : localStorage;
 const session = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
 export const roomsKey = (ws: string) => `${ROOMS_KEY}.${ws || "default"}`;
 
+/** Rooms that do not read are copied aside before a save goes over them. Throws when there is no room for the copy. */
+const keepUnread = (ws: string) => keepDamaged(roomsKey(ws), roomsRead, "your saved rooms");
 function read(ws: string): RoomsState {
+  try { keepUnread(ws); } catch { /* storage is off, or no room for the copy: `flushRooms` does not write over it */ }
   try { return parseRooms(local?.getItem(roomsKey(ws)) ?? null); } catch { return emptyRooms(); }
 }
 function readCurrent(ws: string): string | null {
@@ -121,12 +125,20 @@ export const roomResizing = signal(false);
 
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let writeWs = loadedWs;
+let saidFull = false;
 /** Write the pending change now. */
 export function flushRooms() {
   if (!writeTimer) return;
   clearTimeout(writeTimer);
   writeTimer = undefined;
-  try { local?.setItem(roomsKey(writeWs), serializeRooms(roomsState.peek())); } catch { /* private mode or full: rooms keep working in memory */ }
+  try {
+    keepUnread(writeWs);
+    local?.setItem(roomsKey(writeWs), serializeRooms(roomsState.peek()));
+    saidFull = false;
+  } catch { // private mode or full: rooms keep working in memory
+    if (!saidFull) toast("This change to your rooms is not saved, because Mini's storage on this device is full.", { icon: "warn" });
+    saidFull = true;
+  }
 }
 function commit(next: RoomsState) {
   if (next === roomsState.peek()) return;

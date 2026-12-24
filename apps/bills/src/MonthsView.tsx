@@ -8,7 +8,7 @@ import { Rows } from "./BillList";
 import { dateText, monthName } from "./days";
 import { dearest, type MonthOut } from "./outlook";
 import { bills, explain } from "./useBills";
-import type { Money } from "./viewMoney";
+import type { Money } from "@mini/sdk/view-money";
 
 /** A month's line and, once it is pressed, its bills: they drop in, and the months under it slide to make room. */
 function MonthRow({ open, line, children }: { open: boolean; line: (press: () => void) => ComponentChildren; children: ComponentChildren }) {

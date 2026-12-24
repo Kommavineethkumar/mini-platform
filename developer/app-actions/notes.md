@@ -589,6 +589,11 @@ const out = await ctx.invoke("notes.beside.find.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `keys` | list of strings |  |
+| `tables` | list of strings | The pages or PDFs with a row in a reading table. Left out while reading tables are off. |
+| `table` | object | The reading table with a row for key: its note's id, its title and, when other people read it, the name of the team or project. |
+| `table.id` | string |  |
+| `table.title` | string |  |
+| `table.team` | string |  |
 | `note` | object | The note: its id, its title and, when other people read it, the name of the team or project. |
 | `note.id` | string |  |
 | `note.title` | string |  |

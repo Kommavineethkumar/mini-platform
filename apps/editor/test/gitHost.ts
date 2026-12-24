@@ -41,7 +41,7 @@ export function gitHost(at_?: string) {
   };
   const diff = async (o: GitDiffOptions = {}): Promise<GitDiff> => {
     check(o.stat ? "diff stat" : `diff ${o.paths?.join(" ") ?? ""}`);
-    const base = ["diff", "--no-color", "--no-ext-diff", "-M", o.base ?? "HEAD"], tail = ["--", ...(o.paths ?? [])];
+    const base = ["diff", "--no-color", "--no-ext-diff", "-M", o.base ?? "HEAD", ...(o.to ? [o.to] : [])], tail = ["--", ...(o.paths ?? [])];
     const files: GitDiffFile[] = [], stat = run(...base, "--numstat", "-z", ...tail).split("\0");
     for (let i = 0; i < stat.length; i++) {
       const [a = "", d = "", path = ""] = (stat[i] ?? "").split("\t");
@@ -57,9 +57,16 @@ export function gitHost(at_?: string) {
     }
     return { files, patch: o.stat ? null : patch, truncated: false, additions: 0, deletions: 0, staged: false, base: o.base ?? null };
   };
-  const log = async (o: { paths?: string[]; limit?: number } = {}): Promise<GitCommit[]> => {
+  const log = async (o: { paths?: string[]; limit?: number; since?: string; ref?: string } = {}): Promise<GitCommit[]> => {
     check("log");
-    return run("log", `-n${o.limit ?? 50}`, "--format=%H%x1f%s%x1f%at", "--", ...(o.paths ?? [])).split("\n").filter(Boolean).map((l) => l.split("\x1f")).map(([sha = "", subject = "", at]) => ({ sha, short: sha.slice(0, 7), author: "t", email: "t@t", at: Number(at) * 1000, parents: [], subject }));
+    return run("log", `-n${o.limit ?? 50}`, "--format=%H%x1f%s%x1f%at%x1f%P", ...(o.since ? [`${o.since}..${o.ref ?? "HEAD"}`] : []), "--", ...(o.paths ?? [])).split("\n").filter(Boolean).map((l) => l.split("\x1f")).map(([sha = "", subject = "", at, up]) => ({ sha, short: sha.slice(0, 7), author: "t", email: "t@t", at: Number(at) * 1000, parents: up ? up.split(" ") : [], subject }));
+  };
+
+  const show = async (o: { path: string; rev?: string; index?: boolean }) => {
+    check(`show ${o.path}`);
+    let text: string | null = null;
+    try { text = run("show", `${o.rev ?? ""}:${o.path}`); } catch { /* not in it */ }
+    return { kind: text === null ? "missing" : "text", text, size: text?.length ?? null, path: o.path, rev: o.rev ?? null, sha: null, index: !!o.index };
   };
 
   return {
@@ -67,7 +74,7 @@ export function gitHost(at_?: string) {
     text: (path: string) => readFileSync(at(path), "utf8"),
     remove: (path: string) => rmSync(at(path)),
     commit: (subject = "x") => { run("add", "-A"); run("commit", "-qm", subject); },
-    git: { status, diff, log },
+    git: { status, diff, log, show },
     fs: {
       list: async (p: string) => readdirSync(at(p), { withFileTypes: true }).filter((e) => e.name !== ".git").map((e) => ({ name: e.name, path: e.name, kind: e.isDirectory() ? "dir" : "file", size: 1, mtime: statSync(join(at(p), e.name), { throwIfNoEntry: false })?.mtimeMs ?? 1 })),
       stat: async (p: string) => { if (!existsSync(at(p))) return { exists: false }; const s = statSync(at(p)); return { exists: true, kind: s.isDirectory() ? "dir" : "file", size: s.size, mtime: s.mtimeMs }; },
