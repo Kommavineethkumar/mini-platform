@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.30.0",
+  "version": "1.31.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2324,6 +2324,13 @@
       "default": false
     },
     {
+      "key": "labsTeamToday",
+      "type": "boolean",
+      "title": "Labs: A team note for today",
+      "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "sort",
       "type": "enum",
       "title": "Sort notes by",
@@ -2390,10 +2397,7 @@
       "default": false
     },
     {
-      "key": "labsTableAsk",
-      "type": "boolean",
-      "title": "Labs: Ask a table in a note",
-      "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+  "version": "1.31.0",
       "default": false
     },
     {

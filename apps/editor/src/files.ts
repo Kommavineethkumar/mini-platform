@@ -3,11 +3,12 @@ import { FsEntry, mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import { IGNORE_DIRS, join, toHostPath } from "./paths";
+import { noteSaved } from "./saved";
 
 export const fsx = {
   list: (rel: string) => mini.fs.list(toHostPath(rel)),
   read: (rel: string) => mini.fs.read(toHostPath(rel)),
-  write: (rel: string, text: string, createDirs = false) => mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined),
+  write: async (rel: string, text: string, createDirs = false) => { await mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined); noteSaved(rel); },
   create: (rel: string) => mini.cap("host.fs", "create", { path: toHostPath(rel), content: "", createDirs: true }),
   stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
 };
