@@ -7,7 +7,7 @@
 // which ones and for how long. A planned block is an ordinary "Only me" event with nobody else on it: it never leaves this
 // device, invites nobody, and the river never changes an event that is already there.
 import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, isAbout, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
-import { isTimed, type OpenTarget, type OverlayItem } from "./overlays";
+import { isTimed, type OverlayItem } from "./overlays";
 
 /** Schedule's own Labs switch (manifest setting `labsRiver`). */
 export const RIVER_LAB = "labsRiver";
@@ -160,10 +160,10 @@ export function planSpan(s: Reach, minute: number, nowMinute: number | null): Re
 }
 
 /** What a block planned in the River says in its notes, so the River can tell its own blocks from other events. */
-export const PLANNED_NOTE = "Planned in the River from a Team board task.";
+export const PLANNED_NOTE = "Planned from a Team board task.";
 
 /** The ordinary event a planned task becomes: an hour of build time with nobody else on it. It says which task it is for, so Board can show the time. */
-export function taskBlock(task: { title: string; open?: OpenTarget }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
+export function taskBlock(task: { title: string; open?: OverlayItem["open"] }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
   const title = task.title.trim().slice(0, 120) || "Planned task";
   const about = { app: task.open?.app, task: task.open?.params?.task, title };
   return {
@@ -200,7 +200,7 @@ export interface RiverTask {
   when: "overdue" | "due" | "soon";
   /** The minute of its day the task is due at, when the board gave a time; left out for a date alone. */
   at?: number;
-  open: OpenTarget;
+  open: OverlayItem["open"];
 }
 
 /** Open Team board tasks with a due date: due on the day, then overdue (oldest first), then due within `aheadDays`. */
@@ -334,11 +334,11 @@ export function nextIslands<T extends { value: { start: number; end: number; tit
  */
 export function islandsWords(a: IslandsAhead<{ value: { title: string } }>, titled: boolean): { now: string; gap: string | null } {
   const [first, second] = a.islands;
-  if (!first || a.untilFirst === null) return { now: "No islands left today. The rest of the river is yours.", gap: null };
+  if (!first || a.untilFirst === null) return { now: "Nothing more today. The rest of the day is free.", gap: null };
   const t1 = first.value.title;
   const now = a.inFirst
-    ? titled ? `In ${t1} for ${durationWords(a.untilFirst)} more` : `In an island for ${durationWords(a.untilFirst)} more`
-    : titled ? `${durationWords(a.untilFirst)} free before ${t1}` : `${durationWords(a.untilFirst)} free before the next island`;
+    ? titled ? `In ${t1} for ${durationWords(a.untilFirst)} more` : `In an event for ${durationWords(a.untilFirst)} more`
+    : titled ? `${durationWords(a.untilFirst)} free before ${t1}` : `${durationWords(a.untilFirst)} free before the next event`;
   if (!second || a.gap === null) return { now, gap: titled ? `Nothing after ${t1} today` : "Nothing after it today" };
   const t2 = second.value.title;
   const gap = a.gap > 0

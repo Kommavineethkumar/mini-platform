@@ -81,6 +81,8 @@ const shows = (v: OpenView, hit: Partial<CrossHit> | undefined, hits: readonly P
 /** Groups that stand for exactly what was typed, or for what the person asked to see first. */
 const ALWAYS_FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, "address"]);
 const ANSWERS: ReadonlySet<string> = new Set(["calc", "quicklink"]);
+/** Rows that only say the typed words again, so the words name them whatever they are. */
+const ECHOES: ReadonlySet<string> = new Set(["agent:ask", "web:search", "verb:note", "verb:task"]);
 
 /** Put `group` in: first of all when `lead`, else just under a first row that the words name better than they name it (under all
  *  of its group, when only `part` of the words is a name). */
@@ -90,7 +92,7 @@ export function placeFirst(groups: readonly PaletteGroup[], group: PaletteGroup,
   const head = groups[at], first = head?.items[0];
   const mine = Math.max(...group.items.map((i) => { const v = openOf(i); return v ? Math.max(titleMatch(part ?? query, v.title), titleMatch(part ?? query, v.app)) : 0; }));
   // An app of that very name opens what is open already, so it does not outrank it; anything else the words spell out does.
-  if (lead || !head || !first || first.kind === "app" || titleMatch(query, first.title) <= mine) return [...groups.slice(0, at), group, ...groups.slice(at)];
+  if (lead || !head || !first || first.kind === "app" || ECHOES.has(first.id) || titleMatch(query, first.title) <= mine) return [...groups.slice(0, at), group, ...groups.slice(at)];
   if (part) return [...groups.slice(0, at + 1), group, ...groups.slice(at + 1)];
   const more: PaletteGroup[] = head.items.length > 1 ? [{ ...head, key: `${head.key ?? head.kind}:rest`, items: head.items.slice(1) }] : [];
   return [...groups.slice(0, at), { ...head, items: [first] }, group, ...more, ...groups.slice(at + 1)];

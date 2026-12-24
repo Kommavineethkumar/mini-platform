@@ -210,7 +210,7 @@ export function Radio({ checked, onChange, label, sub, name, disabled }: { check
 }
 
 /** Positions an indicator under the selected child of `ref` (transform + width only), once laid out. */
-function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
+function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown, count: number, onSize?: () => void) {
   const [box, setBox] = useState<{ x: number; w: number } | null>(null);
   const [ready, setReady] = useState(false);
   const measure = () => {
@@ -219,17 +219,16 @@ function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
     setBox((b) => (next?.x === b?.x && next?.w === b?.w ? b : next));
   };
   useLayoutEffect(measure, [sel, dep]);
-  // Text size, font and density resize the items without changing the selection: measure again when they do. The
-  // indicator is absolutely placed, so moving it resizes nothing that is observed.
+  // Text size, font and density resize the items without changing the selection, and a count that arrives on one item ("Catalog 3")
+  // moves those after it: measure again when any of them does. The indicator is absolutely placed, so moving it resizes nothing observed.
   useEffect(() => {
     const root = ref.current;
     if (!root || typeof ResizeObserver !== "function") return;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => { measure(); onSize?.(); });
     ro.observe(root);
-    const el = root.querySelector<HTMLElement>(sel);
-    if (el) ro.observe(el);
+    for (const el of root.querySelectorAll<HTMLElement>(":scope > button")) ro.observe(el);
     return () => ro.disconnect();
-  }, [sel, dep]);
+  }, [sel, dep, count]);
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   return { box, ready };
 }
@@ -312,7 +311,12 @@ export function tabScrollLeft(scrollLeft: number, width: number, left: number, w
 
 export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
+  const showChosen = () => {
+    const list = ref.current;
+    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
+    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
+  };
+  const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value, items.length, showChosen);
   // One tab stop for the list; arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern).
   const move = (e: KeyboardEvent) => {
     const n = rovingKey(items, value, e);
@@ -321,11 +325,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
   const anySelected = items.some((it) => it.value === value);
   // More tabs than fit: the strip scrolls sideways (its cut edge fades) and the selected tab is kept in view.
   useScrollEdges(ref, items.length, "x");
-  useLayoutEffect(() => {
-    const list = ref.current;
-    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
-    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
-  }, [value, items.length]);
+  useLayoutEffect(showChosen, [value, items.length]);
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
       {items.map((it, i) => (
@@ -391,8 +391,9 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-            if (e.repeat) { e.preventDefault(); return; }
-            props.onEnter();
+            // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
+            e.preventDefault();
+            if (!e.repeat) props.onEnter();
           }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
