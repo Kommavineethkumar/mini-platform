@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
+import { CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_BACK_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
 import type { SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser";
@@ -64,6 +64,16 @@ describe("groupMenuOf", () => {
 
   it("names the actions only a header shows", () => {
     expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, COMPARE_ACTION]);
+  });
+
+  it("puts the way back first, in the Browser's own words, only when a member offers it", () => {
+    const back = { actions: [{ id: GROUP_BACK_ACTION, label: "Back to Trip plan" }, ...ALL] };
+    const a = tab("a"), b = tab("b", back);
+    const m = groupMenuOf([a, b]);
+    expect(m?.items.map((i) => [i.label, i.sep])).toEqual([["Back to Trip plan", false], ["Rename group…", true], ["Copy links", true], ["Ungroup", false], ["Close group", true]]);
+    expect(m?.items[0]).toMatchObject({ kind: "back", entry: b, action: GROUP_BACK_ACTION });
+    expect(kinds([a])).not.toContain("back");
+    expect(groupMenuOf([tab("p", { ...back, private: true }), a])?.items[0]?.kind).toBe("rename");
   });
 
   it("offers Compare these pages for the members the Browser can compare, once there are two", () => {

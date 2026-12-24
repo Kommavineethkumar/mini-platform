@@ -5,6 +5,7 @@ import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPl
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
 import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
+import { readGroupFrom } from "./groupFrom";
 import { isWebUrl } from "./url";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
@@ -311,8 +312,11 @@ function restoreTab(raw: unknown): Tab | null {
   return tab;
 }
 
+/** `from` as a group keeps it: only when it reads (core/groupFrom.ts). */
+const groupFrom = (raw: unknown): Pick<Group, "from"> => { const from = raw === undefined ? undefined : readGroupFrom(raw); return from ? { from } : {}; };
+
 const restoreGroup = (raw: unknown): Group | null =>
-  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}) } : null;
+  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}), ...groupFrom(raw.from) } : null;
 
 // UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
 function fitsStorage(raw: unknown): boolean {
@@ -391,7 +395,9 @@ export type TabAction =
   | { type: "placeForget"; id: string; placeId: string; now: number }
   | { type: "placeRestore"; id: string; placeId: string; now: number }
   | { type: "setGroup"; id: string; group: string | null }
-  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true }
+  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true; from?: Group["from"] }
+  /** Open links together: where the group's links came from, as it is now (its title, and which tab is for which link). */
+  | { type: "setGroupFrom"; id: string; from: NonNullable<Group["from"]> }
   | { type: "renameGroup"; id: string; name: string }
   | { type: "setGroupColor"; id: string; color: string }
   | { type: "toggleGroup"; id: string }
@@ -408,7 +414,8 @@ export type TabAction =
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
-  | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; profile?: string; now: number }[]; activateLast?: boolean }
+  /** `after`: the tabs go right behind this one (the end of a group they join) instead of at the end of the list. */
+  | { type: "openMany"; after?: string; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; profile?: string; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
 
 const bump = (s: TabsState, patch: Partial<TabsState>): TabsState => ({ ...s, ...patch, rev: s.rev + 1 });
@@ -728,9 +735,12 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         added.push(settleHome(tab));
       }
       if (added.length === 0) return s;
-      const tabs = new Array<Tab>(src.length + added.length);
-      for (let i = 0; i < src.length; i++) tabs[i] = nth(src, i);
-      for (let i = 0; i < added.length; i++) tabs[src.length + i] = nth(added, i);
+      const behind = a.after ? findTabIndex(src, a.after) : -1;
+      const tabs = behind >= 0 ? pinnedFirst([...src.slice(0, behind + 1), ...added, ...src.slice(behind + 1)]) : new Array<Tab>(src.length + added.length);
+      if (behind < 0) {
+        for (let i = 0; i < src.length; i++) tabs[i] = nth(src, i);
+        for (let i = 0; i < added.length; i++) tabs[src.length + i] = nth(added, i);
+      }
       if (settledArrays.has(src) || src.length === 0) settledArrays.add(tabs);
       if (noGivenArrays.has(src) || src.length === 0) noGivenArrays.add(tabs);
       const activeId = a.activateLast ? nth(added, added.length - 1).id : s.activeId;
@@ -947,7 +957,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "createGroup": {
       if (a.ifMissing && s.groups.some(g => g.id === a.id)) return s;
-      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}) };
+      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}), ...groupFrom(a.from) };
       let tabs = s.tabs;
       if (a.tabId) {
         const idx = findTabIndex(s.tabs, a.tabId);
@@ -961,6 +971,10 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "setGroupColor": {
       const g = s.groups.find((x) => x.id === a.id);
       return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)) });
+    }
+    case "setGroupFrom": {
+      const from = readGroupFrom(a.from);
+      return !from || !s.groups.some((g) => g.id === a.id) ? s : bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, from } : g)) });
     }
     case "toggleGroup":
       return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });

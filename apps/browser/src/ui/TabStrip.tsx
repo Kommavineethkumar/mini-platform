@@ -21,6 +21,7 @@ import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab, newTabInSplit } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
+import { openLinksOn } from "../groupBack";
 import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
@@ -332,7 +333,7 @@ export const TabStrip = memo(function TabStrip() {
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
           {(() => {
-            const listed = tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION);
+            const listed = tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true, undefined, false, undefined, undefined, false, openLinksOn.value).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION);
             const close = listed.find((a) => a.id === "close");
             const all = listed.filter((a) => a.id !== "close");
             const sounding = audible.value.has(mt.id);

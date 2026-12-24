@@ -6,6 +6,7 @@ import { accentHex } from "./pinAccent";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
+import { backWords } from "./groupFrom";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
 import { MAX_GROUP_NAME, suggestGroupName } from "./groupName";
@@ -129,6 +130,8 @@ export interface EntryEnv {
   mute?: Readonly<Record<string, TabMuteStatus>>;
   /** Compare pages (Labs) is on: ordinary web tabs offer to be compared. */
   compare?: boolean;
+  /** Open links together (Labs) is on: the tabs of a group whose links came from another app offer the way back. */
+  openLinks?: boolean;
   /** How many tabs this Browser view closed that "Reopen closed tabs" would bring back (0 when the Lab is off). */
   closedCount?: number;
   /** Whether a tab's site is muted (siteMute.ts): undefined for a tab with no site to mute, so its menu has no such row. */
@@ -194,6 +197,11 @@ export const UNGROUP_ACTION = "ungroup";
  * header menu and the menu of picked tabs, and sends it with their `ids`; a tab's own menu leaves it out.
  */
 export const COMPARE_ACTION = "comparePages";
+/**
+ * Open links together (Labs): "Back to Trip plan" on each ordinary tab of a group whose links came from another app
+ * (core/groupFrom.ts). Mini shows it in the group's header menu and in the tab's own.
+ */
+export const GROUP_BACK_ACTION = "groupBack";
 /** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
@@ -206,7 +214,7 @@ const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused", compare = false): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused", compare = false, back = false): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -219,7 +227,9 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (withRename && !t.private && !t.agent) {
     out.push({ id: RENAME_ACTION, label: "Rename tab…" });
     if (t.name) out.push({ id: RENAME_RESET_ACTION, label: "Reset name" });
-    if (t.group && s.groups.some((g) => g.id === t.group)) {
+    const group = t.group ? s.groups.find((g) => g.id === t.group) : undefined;
+    if (group) {
+      if (back && group.from) out.push({ id: GROUP_BACK_ACTION, label: backWords(group.from) });
       out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
       out.push({ id: UNGROUP_ACTION, label: "Ungroup" });
     }
@@ -326,7 +336,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id], offersCompare(t, env.compare)),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id], offersCompare(t, env.compare), env.openLinks === true),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -419,6 +429,7 @@ interface CachedTabEntry {
   tidyReady: boolean;
   closeGroup: boolean;
   compare: boolean;
+  openLinks: boolean;
   /** The "Reopen group" row's id and label as one string ("" for none), so an equal offer keeps the entry. */
   reopenGroup: string;
   copyAll: boolean;
@@ -455,6 +466,7 @@ interface HoistedEnv {
   readonly tidyReady: boolean;
   readonly closeGroups: EntryEnv["closeGroups"];
   readonly compare: boolean;
+  readonly openLinks: boolean;
   readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
@@ -487,6 +499,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     tidyReady: env.tidyReady === true,
     closeGroups: env.closeGroups,
     compare: env.compare === true,
+    openLinks: env.openLinks === true,
     reopenGroup: reopenGroupKey(env.reopenGroup),
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
@@ -567,6 +580,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.tidyReady === tidyReady &&
     prev.closeGroup === closeGroup &&
     prev.compare === h.compare &&
+    prev.openLinks === h.openLinks &&
     prev.reopenGroup === reopenGroup &&
     prev.copyAll === copyRows.all &&
     prev.copyGroup === copyRows.group &&
@@ -583,7 +597,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, compare: h.compare, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, compare: h.compare, openLinks: h.openLinks, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }

@@ -42,6 +42,7 @@ import { TickedMenu, type useListAgain } from "../todos/TickedMenu";
 import { tickedCount } from "../todos/listAgain";
 import { SourceBar } from "../sources/SourceBar";
 import { useSourcesPanel } from "../sources/useSourcesPanel";
+import { useOpenTogether } from "../openTogether";
 import { TableBar } from "../tables/TableBar";
 import { useTemplates } from "../templates/useTemplates";
 import type { NoteSaveFailureCard } from "../saveFailure";
@@ -192,6 +193,7 @@ export function NoteEditor({
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
+  const openTogether = useOpenTogether(previewing ? undefined : current, draftTitle, previewDraft);
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
@@ -238,7 +240,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onArrange={parts.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} openTogether={openTogether} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onArrange={parts.start} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}

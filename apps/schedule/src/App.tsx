@@ -6,9 +6,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, openLinksLab, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
+import { withWayBack } from "./openTogether";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
@@ -300,6 +301,8 @@ export function App() {
     if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
+  // Open links together (Labs): an event's links open the tab group it already has.
+  const linksTogether = openLinksLab.use();
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
@@ -1992,7 +1995,7 @@ export function App() {
           onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
-          openLinks={openMeetingLinks}
+          openLinks={withWayBack(openMeetingLinks, { eventId: editing.id, day: open.day }, mini)} linksTogether={linksTogether}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
           talk={toTalkAbout}
           onlyMeNote={onlyMeNote}

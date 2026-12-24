@@ -2,7 +2,7 @@
 // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CollabConflictError } from "@mini/sdk";
+import { CollabConflictError, openLinksLabel } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { shortLength } from "./lengths";
@@ -68,6 +68,8 @@ export interface EventDialogProps {
   onClose: () => void;
   /** Opens addresses in Browser as one named tab group. Without it the dialog has no links button. */
   openLinks?: (urls: string[], name: string, current: () => boolean) => Promise<OpenedLinks>;
+  /** "Open links together" (Labs): two links or more open the group this event already has, so the button does not say a new one. */
+  linksTogether?: boolean;
   /** Who is coming (RepliesView.tsx), above the form: answering is no part of changing the event, and never waits for Save. */
   replies?: ComponentChildren;
   /** This person was asked and has not answered, so the dialog opens on the question and not on the title. */
@@ -116,7 +118,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -564,7 +566,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           </Disclosure>
           {links && links.urls.length > 0 && !asking && (
             <button ref={linksButton} type="button" class="btn ghost sm" aria-disabled={opening} onClick={askLinks}>
-              <Icon name="link" size={12} /> {opening ? "Opening…" : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group`}
+              <Icon name="link" size={12} /> {opening ? "Opening…" : linksTogether && links.urls.length > 1 ? openLinksLabel(links.urls.length) : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group`}
             </button>
           )}
           {asking && (

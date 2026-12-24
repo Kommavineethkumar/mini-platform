@@ -426,6 +426,14 @@ it("asks which pages first and opens nothing, leaving Cancel and Save alone", as
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it("says the links open together while the lab is on, and keeps its words for one link", async () => {
+  const label = () => document.querySelector<HTMLButtonElement>("button .i-link, button svg")?.closest("form, [role=dialog]")?.textContent ?? "";
+  await show({ ...withNotes(LINKS), linksTogether: true, openLinks: vi.fn<OpenLinks>(async () => done()) });
+  expect(label()).toMatch(/Open \d links together/);
+  await show({ ...withNotes("See https://agenda.example.com/a"), linksTogether: true, openLinks: vi.fn<OpenLinks>(async () => done()) }, "one");
+  expect(label()).toContain("Open 1 link in a new group");
+});
+
 it("says \"this page\" for one link, names every host, and cuts a very long host from the front", async () => {
   await show({ ...withNotes("See https://agenda.example.com/a"), openLinks: vi.fn<OpenLinks>(async () => done()) });
   await pressLinks();

@@ -191,3 +191,5 @@ export const labWidgetGlance = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);
+/** Open links together (labs.openlinks): the links of a note or a meeting open as one tab group that knows the way back; the shell tells the apps that share it (frame/openLinksApps.ts; docs/design/open-links.md). Off: no app offers it. */
+export const labOpenLinks = signal(false);

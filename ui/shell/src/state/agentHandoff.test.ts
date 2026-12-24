@@ -60,6 +60,12 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
     expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
   });
+  it("opens links together once, too: a restored pane does not open them again", () => {
+    const links = { intent: "open.links", data: { title: "Trip plan", links: [{ url: "https://a.example/" }] }, from: "dev.mini.notes" };
+    expect(withoutHandoff("dev.mini.browser", links)).toBeUndefined();
+    expect(withoutHandoff("dev.mini.browser", { ...links, tabId: "t1" })).toEqual({ tabId: "t1" });
+    expect(restingParams("dev.mini.browser", links)).toBeUndefined();
+  });
   it("does not touch a file or link another app opened", () => {
     const file = { intent: "open.file", data: { path: "/w/a.ts" }, from: TERMINAL };
     expect(withoutHandoff("dev.mini.editor", file)).toBe(file);

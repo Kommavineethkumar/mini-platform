@@ -103,7 +103,7 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.links" ? "opens links together" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -114,10 +114,11 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.links"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed and several links together, when that one app opens
+ * a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -151,6 +152,7 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "show.file": { verb: "Show in", noun: "showing files" },
   "open.terminal": { verb: "Open a terminal in", noun: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "showing what changed" },
+  "open.links": { verb: "Open together in", noun: "opening links together" },
   "create.note": { verb: "New note", noun: "new notes" },
   "create.task": { verb: "New task", noun: "new tasks" },
   "create.event": { verb: "New event", noun: "new events" },
@@ -161,7 +163,7 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.links" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
 export const intentNoun = (intent: string) => LABELS[intent]?.noun ?? intent;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -179,6 +181,12 @@ const changesWords = (data: Record<string, unknown>): string => {
   return paths.length === 1 ? pathWords(paths[0]) : paths.length ? `${paths.length} files` : "Everything changed since your last commit";
 };
 
+/** Several links sent together: what they are from, and how many. */
+const linksWords = (data: Record<string, unknown>): string => {
+  const n = Array.isArray(data.links) ? data.links.length : 0;
+  return [clip(str(data.title), 70), `${n} ${n === 1 ? "link" : "links"}`].filter(Boolean).join(" · ");
+};
+
 /** One line saying what is being sent. */
 export function summarize(intent: string, data: Record<string, unknown>): string {
   const title = str(data.title), url = str(data.url);
@@ -193,6 +201,7 @@ export function summarize(intent: string, data: Record<string, unknown>): string
     case "open.file": case "show.file": return pathWords(data.path);
     case "open.terminal": { const command = clip(str(data.command), 60), folder = pathWords(data.cwd, 87 - command.length); return [command, folder].filter(Boolean).join(" · "); }
     case "show.changes": return changesWords(data);
+    case "open.links": return linksWords(data);
     case "share.file": return clip(str(data.name) || str(data.path), 90);
     case "create.task": return clip(title, 90);
     case "ask.agent": return clip(str(data.prompt), 90);
@@ -257,7 +266,7 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       // A file or mail link is named in full beside the sender already (`summarize`).
       return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
     }
-    case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
+    case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": case "open.links": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
     case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
     case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };

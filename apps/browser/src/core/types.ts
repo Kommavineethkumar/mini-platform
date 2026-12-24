@@ -1,5 +1,6 @@
 // Shared data model. Pure types, used by the UI and the worker.
 import type { GivenPlace, MorePlace, Spot } from "./place";
+import type { GroupFrom } from "./groupFrom";
 
 export interface Tab {
   id: string;
@@ -78,9 +79,10 @@ export interface Tab {
 
 /**
  * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
- * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have.
+ * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have. `from` says what its
+ * links came from (Labs, Open links together; core/groupFrom.ts): set only by the Browser when an app hands it links, never by an agent.
  */
-export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true }
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; from?: GroupFrom }
 
 export interface TabsState {
   tabs: Tab[];

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.31.0",
+  "version": "1.32.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3047,6 +3047,29 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.groupBack.v1",
+      "title": "Back to where this group came from",
+      "description": "Opens the note, event or other thing the tab group in front was opened from, in the app it is in (Labs, Open links together). It hands back nothing about it. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens what this tab group was opened from"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
@@ -3839,6 +3862,11 @@
         "http",
         "https"
       ]
+    },
+    {
+      "intent": "open.links",
+      "title": "Open links together",
+      "view": "main"
     }
   ],
   "capabilities": [
@@ -3852,7 +3880,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, open your Dashboard or what a widget on the new tab page shows, and go back to the note or event a tab group was opened from (Labs)."
     },
     {
       "id": "condense",

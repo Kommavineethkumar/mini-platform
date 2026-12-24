@@ -38,6 +38,7 @@ import { startArticles } from "./articles";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
+import { watchOpenLinks } from "./groupBack";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { postShell } from "./shell";
@@ -53,6 +54,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
 watchSiteCards(mini);
+// Open links together (groupBack.ts): until the shell says it is on, a group offers no way back.
+watchOpenLinks(mini);
 // Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.
 watchSitesWait();
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).

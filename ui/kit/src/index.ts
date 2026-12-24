@@ -82,6 +82,7 @@ export * from "./parts/permissionMark";
 export * from "./parts/toolbar";
 export * from "./gravityPlace";
 export * from "./labSwitch";
+export * from "./openLinksLab";
 export * from "./projectHere";
 export * from "./premended";
 export { JsonView, type JsonMark, type JsonPick, type JsonViewProps } from "./json/jsonView";

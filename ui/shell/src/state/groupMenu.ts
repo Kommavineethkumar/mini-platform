@@ -13,12 +13,16 @@ export const UNGROUP_ACTION = "ungroup";
 /** Compare pages (the Browser's lab): on each tab it can compare, sent with the `ids` of all that are meant. */
 export const COMPARE_ACTION = "comparePages";
 
+/** Open links together (Labs): the way back to what the group's links came from. The Browser gives the row's words ("Back to Trip plan").
+ *  A tab's own menu shows it too: the sidebar's Tabs list has no group headers. */
+export const GROUP_BACK_ACTION = "groupBack";
+
 /** Actions only a group's header menu shows (and the menu of picked tabs): a tab's own menu leaves them out. */
 export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, COMPARE_ACTION];
 /** The ones of these tabs the Browser can set side by side; none unless there are two or more. */
 export const comparable = (rows: readonly SbEntry[]): SbEntry[] => { const some = rows.filter((e) => ownWebTab(e) && e.actions?.some((a) => a.id === COMPARE_ACTION)); return some.length >= 2 ? some : []; };
 
-export type GroupMenuKind = "rename" | "fold" | "copy" | "compare" | "ungroup" | "close";
+export type GroupMenuKind = "back" | "rename" | "fold" | "copy" | "compare" | "ungroup" | "close";
 
 export interface GroupMenuItem {
   kind: GroupMenuKind;
@@ -63,7 +67,9 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   const close = offering(members, CLOSE_GROUP_ACTION);
   const items: GroupMenuRows["items"] = [];
   const add = (item: GroupMenuItem | null, sep: boolean) => { if (item) items.push({ ...item, sep: sep && items.length > 0 }); };
-  add(rename ? { kind: "rename", label: "Rename group…", entry: rename, action: GROUP_RENAME_ACTION } : null, false);
+  const back = offering(members, GROUP_BACK_ACTION), backWords = back?.actions?.find((a) => a.id === GROUP_BACK_ACTION)?.label;
+  add(back && backWords ? { kind: "back", label: backWords, entry: back, action: GROUP_BACK_ACTION } : null, false);
+  add(rename ? { kind: "rename", label: "Rename group…", entry: rename, action: GROUP_RENAME_ACTION } : null, !!backWords);
   add(opts.fold ? { kind: "fold", label: opts.fold.open ? "Collapse" : "Expand", entry: first } : null, false);
   add(copy ? { kind: "copy", label: "Copy links", entry: copy, action: COPY_LINKS_GROUP_ACTION } : null, true);
   const same = comparable(members), one = same[0];
