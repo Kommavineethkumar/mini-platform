@@ -1,6 +1,6 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
@@ -13,7 +13,7 @@ import { writeManyActions, type WriteManyActions } from "./writeMany";
 
 export type FilesActions = TidyActions & WriteManyActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
-  "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
+  "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; /** Folders whose name matches too. */ folders?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
@@ -39,6 +39,7 @@ export type FilesActions = TidyActions & WriteManyActions & {
   "files.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
 };
 
+type SearchHit = { path: string; kind: string; size: number; mtime?: number; snippet?: string; match: "name" | "text" };
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
 type StoredCheckpoint = Checkpoint & { pending?: true };
 const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000, SEARCH_CONCURRENCY = 8;
@@ -412,8 +413,9 @@ export default defineWorker<FilesActions>({
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
     const todo = [{ path: start, depth: 0 }];
-    const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[] = [];
-    let bytesScanned = 0, filesScanned = 0, truncated = false;
+    const results: SearchHit[] = [];
+    const when = (entry: EntryWire) => typeof entry.mtime === "number" ? { mtime: entry.mtime } : {};
+    let bytesScanned = 0, filesScanned = 0, nameOnly = 0, stopped = false;
     while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
       const dir = todo.pop();
       if (!dir) break;
@@ -421,31 +423,36 @@ export default defineWorker<FilesActions>({
       try {
         if (dir.path) {
           const folder = await stat(ctx, dir.path);
-          if (!folder.exists || folder.kind !== "dir") { truncated = true; continue; }
+          if (!folder.exists || folder.kind !== "dir") { stopped = true; continue; }
         }
         entries = await listWire(ctx, dir.path);
-      } catch { truncated = true; continue; }
+      } catch { stopped = true; continue; }
       const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
-        if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
+        if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { stopped = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git" || inTrash(rel)) continue;
-        if (entry.name.includes("\\")) { truncated = true; continue; }
+        if (entry.name.includes("\\")) { stopped = true; continue; }
         if (entry.kind === "dir") {
+          if (input.folders === true && foldSearchCase(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
           if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
-          else truncated = true;
+          else stopped = true;
           continue;
         }
         if (entry.kind !== "file") continue;
         filesScanned++;
         const nameHit = foldSearchCase(entry.name).includes(query);
         if (nameHit) {
-          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name" });
-          if (results.length >= 200) { truncated = true; break; }
-        } else if (entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
+          results.push({ path: rel, kind: entry.kind, size: entry.size, ...when(entry), match: "name" });
+          if (results.length >= 200) { stopped = true; break; }
+        } else if (holdsNoWords(entry.name)) {
+          // A picture, a sound, a zip: its name was all there is to look at.
+        } else if (entry.size > MAX_FILE_SCAN || wordsOutOfReach(entry.name)) {
+          nameOnly++;
+        } else if (bytesScanned + entry.size <= budget) {
           toRead.push({ rel, entry });
         } else {
-          truncated = true;
+          stopped = true;
         }
       }
       let idx = 0;
@@ -455,17 +462,17 @@ export default defineWorker<FilesActions>({
         while (idx < toRead.length && batch.length < SEARCH_CONCURRENCY) {
           const item = toRead[idx++];
           if (!item) break;
-          if (plannedBytes + item.entry.size > budget) { truncated = true; continue; }
+          if (plannedBytes + item.entry.size > budget) { stopped = true; continue; }
           plannedBytes += item.entry.size;
           batch.push(item);
         }
         if (!batch.length) break;
         const reads = await Promise.all(batch.map(async (item) => {
           try { return { item, content: (await readWire(ctx, item.rel)).content }; }
-          catch { return null; }
+          catch (error) { if (/not valid UTF-8 text\b/i.test(String((error as { message?: unknown } | null)?.message))) nameOnly++; else stopped = true; return null; }
         }));
         for (const read of reads) {
-          if (!read) { truncated = true; continue; }
+          if (!read) continue;
           bytesScanned += encoder.encode(read.content).byteLength;
           if (!read.content.includes("\0")) {
             const folded = foldSearchCase(read.content);
@@ -473,15 +480,15 @@ export default defineWorker<FilesActions>({
             if (at >= 0) {
               const [start, end] = originalMatchSpan(read.content, folded.length, at, query.length);
               const snippet = read.content.slice(Math.max(0, start - 50), Math.min(read.content.length, end + 90)).replace(/\s+/g, " ");
-              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
-              if (results.length >= 200) { truncated = true; break; }
+              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, ...when(read.item.entry), snippet, match: "text" });
+              if (results.length >= 200) { stopped = true; break; }
             }
           }
         }
       }
     }
-    if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) truncated = true;
-    return { results, bytesScanned, truncated };
+    if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) stopped = true;
+    return { results, bytesScanned, truncated: stopped || nameOnly > 0, nameOnly, stopped };
   },
 
   async "files.read.v1"(input, ctx) {

@@ -614,3 +614,13 @@ it("rechecks a reviewed Files save after the safety checkpoint", async () => {
   expect(files.get(path)?.content).toBe("version C");
   expect(calls.some(c => c.op === "write")).toBe(false);
 });
+
+describe("Files search and what it could not read", () => {
+  it("skips what holds no words, counts what it knows by name only, and leaves folders out unless asked", async () => {
+    const { ctx, unreadable } = fakeCtx({ "plans/a.txt": "x", "plan.png": "p", "b.zip": "z", "c.pdf": "p", "d.dat": "?", "big.txt": "y".repeat(100_001) });
+    unreadable.add("d.dat");
+    const found = await worker["files.search.v1"]({ query: "plan" }, ctx);
+    expect(found).toMatchObject({ results: [{ path: "plan.png", mtime: 100 }], nameOnly: 3, stopped: false, truncated: true });
+    expect((await worker["files.search.v1"]({ query: "plan", folders: true }, ctx)).results.map((r) => [r.path, r.kind])).toEqual(expect.arrayContaining([["plans", "dir"], ["plan.png", "file"]]));
+  });
+});

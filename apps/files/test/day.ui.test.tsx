@@ -22,7 +22,7 @@ vi.mock("../src/api", () => {
         reply.entries.sort((a, b) => Number(b.kind === "dir") - Number(a.kind === "dir") || (lower(a.name) < lower(b.name) ? -1 : lower(a.name) > lower(b.name) ? 1 : 0));
         return reply;
       },
-      search: (query: string, path = "") => worker["files.search.v1"]({ query, path }, ctx()),
+      search: (query: string, path = "") => worker["files.search.v1"]({ query, path, folders: true }, ctx()),
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
       write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
       create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
@@ -127,4 +127,34 @@ it("marks all of a folder's name, which has no ending to keep", async () => {
   expect([nameField().selectionStart, nameField().selectionEnd]).toEqual([0, 11]);
   await typeIn(nameField(), "site");
   expect(document.querySelector(".name-ending")).toBeNull();
+});
+
+const search = async (words: string) => {
+  await typeIn(need(root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]'), "filter"), words);
+  await vi.waitFor(() => expect(root.querySelector(".folder-summary")?.textContent).toMatch(/match/i), { timeout: 2000 });
+};
+const rows = () => [...list().querySelectorAll('[role="option"]')].map((r) => r.getAttribute("title"));
+
+it("finds a folder by its name, says when each thing found changed, and does not call a folder with a picture half searched", async () => {
+  await mount({ "Projects/Website/plan.md": "Launch", "about the website.txt": "x", "photo.png": "not text", "notes.txt": "the website is late" });
+  disk.fake.unreadable.add("photo.png");
+  const month = 30 * 86_400_000;
+  need(disk.fake.files.get("notes.txt"), "notes").mtime = Date.now() - 3 * month;
+  await search("website");
+  expect(rows()).toEqual(expect.arrayContaining(["Projects/Website", "about the website.txt", "notes.txt"]));
+  expect(rows().at(-1)).toBe("notes.txt"); // found by its words: after the names
+  expect(row("notes.txt").querySelector(".row-date")?.textContent).toBeTruthy();
+  expect(root.textContent).not.toMatch(/incomplete|by name only/);
+  await press(button("Folders"));
+  expect(rows()).toEqual(["Projects/Website"]);
+  await press(row("Projects/Website"));
+  await vi.waitFor(() => expect(list().textContent).toContain("plan.md"));
+});
+
+it("says which files a search knew by name only", async () => {
+  await mount({ "lease.pdf": "%PDF", "notes.txt": "rent" });
+  await search("rent");
+  expect(rows()).toEqual(["notes.txt"]);
+  expect(root.textContent).toContain("1 PDF, Office or large file was searched by name only.");
+  expect(root.textContent).not.toContain("incomplete");
 });
