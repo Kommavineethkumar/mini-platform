@@ -113,10 +113,11 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 
 ### One way in, and nothing for somebody alone
 
-- **One way in.** The faces open "Here now", and "More" at its foot has the rest: "Discussions", "What changed", "Team shelf", "Who to ask…", "Who can see this…", "Hand over your work…" and "Going away…". Each is in the command bar too, and the shelf stays in the workspace menu and on Home. A new list for the team goes behind this "More", not beside it. The list is a file of its own (`frame/PeopleHere.tsx`), loaded when the pointer or the keyboard comes to the faces (`frame/PresenceStack.tsx`).
+- **One way in.** The faces open "Here now", and "More" at its foot has the rest: "Discussions", "What changed", "Team shelf", "Who to ask…", "Who can see this…", "Hand over your work…", "Going away…", "Meet your team…" and "Goals…". Each is in the command bar too, and the shelf stays in the workspace menu and on Home. A new list for the team goes behind this "More", not beside it. The list is a file of its own (`frame/PeopleHere.tsx`), loaded when the pointer or the keyboard comes to the faces (`frame/PresenceStack.tsx`).
 - **Alone.** In a team's workspace or project with no other member the top bar, the workspace menu, the command bar, a pane's header and its View options offer none of it. `state/teamSize.ts` asks the Portal who is in the place, when the place changes and when its Portal is back in reach. Until it has answered, and when it cannot, everything is offered.
-- **Company** is a second member, somebody seen here, or anything a teammate left: a comment, something on the shelf, a change. What the person kept or wrote alone keeps the way to its own list, so nothing that exists is out of reach.
-- A feature that needs a teammate asks `alone`, or `shareable(itemId)` for what a pane shows (`frame/discussionCommands.ts`).
+- **Company** is a second member, somebody seen here, or anything a teammate left: a comment, something on the shelf, a change. What the person kept or wrote alone keeps the way to its own list, so nothing that exists is out of reach: they can read it, write on and take it off the shelf, and nothing there offers a hand-over, a look, a question or more to keep.
+- A feature that needs a teammate asks `alone`, or for what a pane shows `shareable(itemId)`, `handable(itemId)` where somebody has to be there to take it (`frame/discussionCommands.ts`), and `keepable(itemId)` for the shelf (`frame/shelfCommands.ts`). A sheet, whose item may be in another place than the one in front, asks `nobodyIn(scope)`. A key somebody set for one of these does nothing while they are alone.
+- **Escape** in a form that has the place of the comment box in a discussion (hand over, a task, a question, a look) puts that form away, as "Cancel" does. The next one closes the sheet.
 
 ### Who can see this
 
