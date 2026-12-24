@@ -1389,6 +1389,11 @@
   ],
   "intents": [
     {
+      "intent": "show.task",
+      "title": "Open the task",
+      "view": "main"
+    },
+    {
       "intent": "create.task",
       "title": "Add to the team board",
       "action": "teamboard.task.create.v1",
