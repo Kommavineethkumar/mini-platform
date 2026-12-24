@@ -7,8 +7,10 @@
 // (state/viewRows.ts); a tab whose page another pane holds without showing it is moved over, page and all.
 // `sidebar.create {}` comes from the plus on an open app's row.
 import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
-import { sameContext } from "../../state/contextSwitch";
-import { activeContext, appById, focusView, focused, hiddenFrames, layout, deliverParams, openView, toast } from "../../state/store";
+import type { Context } from "@mini/types";
+import { resolveContext, sameContext } from "../../state/contextSwitch";
+import { openBesideIn } from "../../state/otherWorkspace";
+import { activeContext, appById, contexts, focusView, focused, hiddenFrames, layout, deliverParams, openView, toast } from "../../state/store";
 import { columns, type ViewItem } from "../../state/layout";
 import { discarding, mountedFrames, parked } from "../../state/frames";
 import { isNoHandler, orderFrames, saysNoHandler } from "../../state/uiFrames";
@@ -83,10 +85,16 @@ function idleHolder(e: SbEntry): string | undefined {
 /**
  * An app that cannot show something in the view it was asked in, because that view is at work on something else, answers
  * `{another: params}` (CONTRACT § 3.4): another view of it opens on `params` in the same place, and the one at work goes on hidden.
+ * With a `context` as well (a task on another project's board) it opens there, in a pane beside, and this window stays where it is.
  */
 function openAnother(appId: string, viewId: string | undefined, answer: unknown): boolean {
-  const params = answer && typeof answer === "object" ? (answer as { another?: unknown }).another : undefined;
+  const { another: params, context } = (answer && typeof answer === "object" ? answer : {}) as { another?: unknown; context?: Context };
   if (!params || typeof params !== "object" || Array.isArray(params)) return false;
+  if (context && typeof context === "object" && !sameContext(resolveContext(contexts.peek(), context), activeContext.peek())) {
+    if (viewId && openBesideIn(context, { app: appId, view: viewId, params })) return true;
+    toast("There is no room to show that beside this. Finish or close what you have open here first.", { icon: "warn" });
+    return false;
+  }
   openView({ appId, viewId, params, newInstance: true, placement: "replace" });
   return true;
 }

@@ -26,7 +26,7 @@ function bar(rows: SidebarEntry[] = []) {
   return { store, view, ids: () => [...store.keys()].sort() };
 }
 const opts = (over: Partial<OpenTasksOptions> = {}): OpenTasksOptions => ({
-  held: () => false, here: () => true, refuse: () => {}, open: () => {}, close: () => true, create: () => {}, ...over,
+  held: () => false, here: () => true, where: async () => null, open: () => {}, close: () => true, create: () => {}, ...over,
 });
 const make = (b: ReturnType<typeof bar>, over: Partial<OpenTasksOptions> = {}, instance = "v1") => {
   const v = b.view();
@@ -94,19 +94,21 @@ describe("the open task's row", () => {
 describe("a press while a task is open", () => {
   it("changes the sheet when nothing in it is unsaved, else asks for a second view", async () => {
     let held = false;
-    const open = vi.fn(), refuse = vi.fn(), b = bar(), a = make(b, { open, refuse, held: () => held, here: (id) => id !== "far" });
+    const open = vi.fn(), where = vi.fn(async (id: string) => (id === "far" ? { workspace: "acc/w", project: "p2" } : null)), b = bar(), a = make(b, { open, where, held: () => held, here: (id) => !["far", "gone"].includes(id) });
     // The draft may be in the sheet of one of my tasks: the open rows ask about it too.
     a.rows.show(show("t1", true));
     expect(await a.ask("activate", "open:t2")).toEqual({ opened: true });
     expect(open).toHaveBeenCalledExactlyOnceWith("t2");
     held = true;
     expect(await a.ask("activate", "open:t2")).toEqual({ another: { task: "t2" } });
-    expect(a.rows.press("t3")).toEqual({ another: { task: "t3" } });
-    expect(a.rows.press("t1")).toBeUndefined();
-    expect(refuse).not.toHaveBeenCalled();
-    // A second view opens on the same board, so it could not show a task of another one.
-    expect(await a.ask("activate", "open:far")).toEqual({ opened: false });
-    expect(refuse).toHaveBeenCalledTimes(1);
+    expect(a.rows.press("t3", "mine")).toEqual({ another: { task: "t3" } });
+    expect(a.rows.press("t1", "mine")).toBeUndefined();
+    expect(where).not.toHaveBeenCalled();
+    // A task on another project's board goes with that board, so the second view opens there and this one stays.
+    expect(await a.ask("activate", "open:far")).toEqual({ another: { task: "far" }, context: { workspace: "acc/w", project: "p2" } });
+    expect(where).toHaveBeenLastCalledWith("far", "open");
+    expect(await a.rows.press("gone", "mine")).toEqual({ opened: false });
+    expect(where).toHaveBeenLastCalledWith("gone", "mine");
     expect(open).toHaveBeenCalledTimes(1);
     a.rows.show(null);
     await a.rows.settled();
