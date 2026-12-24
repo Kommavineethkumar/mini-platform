@@ -392,22 +392,117 @@
       "output": {
         "type": "object",
         "properties": {
-          "status": {
+          "id": {
+            "type": "string",
+            "description": "the run's id"
+          },
+          "recipeId": {
             "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "handoff: the Agent part waits in handoff",
+            "enum": [
+              "ok",
+              "partial",
+              "error",
+              "handoff",
+              "skipped"
+            ]
           },
           "summary": {
-            "type": "string"
+            "type": "string",
+            "description": "what happened, in a line"
           },
           "steps": {
-            "type": "array"
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "the step in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "error",
+                    "skipped",
+                    "denied"
+                  ]
+                },
+                "output": {
+                  "description": "what the action answered"
+                },
+                "error": {
+                  "type": "string",
+                  "description": "why it failed"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "what happened, when status does not say"
+                }
+              },
+              "required": [
+                "action",
+                "status"
+              ]
+            }
           },
-          "prompt": {
-            "type": "string"
+          "at": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "manual",
+              "agent"
+            ]
           },
           "text": {
+            "type": "string",
+            "description": "the agent's answer, with headless"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "what the agent is asked"
+          },
+          "error": {
             "type": "string"
+          },
+          "handoff": {
+            "type": "object",
+            "description": "The view that takes the Agent part over: mini.ui.openView takes it",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              }
+            }
           }
-        }
+        },
+        "required": [
+          "id",
+          "recipeId",
+          "status",
+          "summary",
+          "steps",
+          "at"
+        ]
       },
       "sideEffect": "local",
       "preview": {
