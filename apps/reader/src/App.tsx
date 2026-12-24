@@ -43,6 +43,7 @@ import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId, shownPath, occupied } from "./openPdfs";
 import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
 import { useOwnView } from "./useOwnView";
+import { useHoldPlace } from "./useHoldPlace";
 import { useSpot } from "./useSpot";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
@@ -771,6 +772,7 @@ export function App() {
   }, [ready, view, seq, s.page, s.generation]);
   const reflowOn = ready && view === "reflow" && !!reflowModel;
   useReflowScroll(scroller, reflowOn, seq, s.page, blockTarget);
+  useHoldPlace(scroller, reflowOn, seq, reflowModel, `${prefs.fontPx}/${prefs.lineHeight}`);
   // The last jump the reading view has placed. Declared after `useReflowScroll`, so in each flush this runs after the hook
   // has written the jump's first placement: while `session.gotoSeq` is ahead of it, a jump is still waiting to be placed.
   const placedSeq = useRef(-1);
