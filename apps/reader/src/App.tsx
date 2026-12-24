@@ -714,7 +714,7 @@ export function App() {
   studyRef.current = study;
   /** A teammate's card is among this PDF's, not in the list of every PDF's. */
   const openCard = (id: string) => { allExcerpts.setScope("this"); study.setOpen(true); study.setFocus(id); };
-  const shareExcerpts = useShare({ tell: (t) => mini.ui.toast(t), problem: setNotice });
+  const shareExcerpts = useShare({ on: study.on, tell: (t) => mini.ui.toast(t), problem: setNotice });
   const allExcerpts = useAllStudies(study, s, activeContext()?.workspace, {
     session, tell: (t) => mini.ui.toast(t),
     open: (path, e) => { study.arrive(path, e.id); setNotice(""); void session.openPath(path, e.page).catch((x) => setNotice(explain(x))); },

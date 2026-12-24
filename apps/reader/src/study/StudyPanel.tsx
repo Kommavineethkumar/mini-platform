@@ -175,6 +175,7 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
           <MoreMenu label="More for these excerpts" up>{(close) => <>
             <MenuItem icon="note" onClick={() => { close(); share.toNotes(thisPdf()); }}>Send to Notes</MenuItem>
             <MenuItem icon="agent" onClick={() => { close(); share.ask(thisPdf()); }}>Ask the Agent about these</MenuItem>
+            {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(thisPdf()); }}>Talk about these in a session</MenuItem>}
             <MenuItem icon="copy" onClick={() => { close(); share.copy(thisPdf()); }}>Copy excerpts</MenuItem>
           </>}</MoreMenu>
           {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
