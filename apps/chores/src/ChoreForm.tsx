@@ -10,6 +10,13 @@ export interface FormValues { name: string; rhythm: string; place: string; notes
 type Last = "unknown" | "today" | "date";
 const PLACES_SHOWN = 6;
 
+/** Enter in a number, date or time box saves, as it does in a text box. */
+export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
+  if (e.key !== "Enter" || e.repeat || !(e.target instanceof HTMLInputElement) || !/^(number|date|time)$/.test(e.target.type)) return;
+  e.preventDefault();
+  save();
+};
+
 export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; places: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? (idea ? { ...idea, ...parseRhythm(idea.rhythm) } : { name: "", every: 1, unit: "month" });
   const [name, setName] = useState(from.name);
@@ -38,7 +45,7 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
   return (
     <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : "Add chore"}</BusyButton></>}>
-      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <Field label="What needs doing" value={name} onInput={setName} placeholder="Change the water filter" onEnter={() => void save()} autoFocus />
         <fieldset class="ch-field">
           <legend class="lbl">How often</legend>

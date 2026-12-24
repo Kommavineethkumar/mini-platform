@@ -1,6 +1,7 @@
 // One time a chore was done: a day and a note. For "Done on another day", and for correcting an entry of the history.
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field } from "@mini/kit";
 import { useState } from "preact/hooks";
+import { enterSaves } from "./ChoreForm";
 import { addDays } from "./days";
 import type { Entry } from "./worker";
 import { explain } from "./useChores";
@@ -23,7 +24,7 @@ export function EntryDialog({ name, entry, today, onSave, onRemove, onClose }: {
         <Button onClick={onClose}>Cancel</Button>
         <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{entry ? "Save changes" : "Mark done"}</BusyButton>
       </>}>
-      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <DateField label="Day it was done" value={date} max={today} onInput={setDate} width={170} />
         <Field label="Note (optional)" value={note} onInput={setNote} placeholder="What was used, who did it, a meter reading" onEnter={() => void save()} />
         <ErrorNote error={error} />
