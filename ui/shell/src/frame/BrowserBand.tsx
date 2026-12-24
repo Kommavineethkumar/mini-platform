@@ -340,7 +340,7 @@ function ReloadButton({ view }: { view: BandView }) {
   );
 }
 
-const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent" };
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", site: "search" };
 
 /** One key hint in the suggestions' footer: the keys as this computer writes them (⌘↵ on a Mac, Ctrl+Enter elsewhere), then what they do. */
 const KeyHint = ({ keys, children }: { keys: readonly string[]; children: ComponentChildren }) => (
@@ -348,7 +348,7 @@ const KeyHint = ({ keys, children }: { keys: readonly string[]; children: Compon
 );
 
 /** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
-export const enterWord = (r: ToolbarSuggestion | undefined) => r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
+export const enterWord = (r: ToolbarSuggestion | undefined) => r?.scope ? `search ${r.scope.name}` : r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
 
 /** The panes stage: the area a page lives in, the shield's reach. */
 const stageOf = (shell: Element | null) => shell?.querySelector<HTMLElement>(".panes") ?? shell?.querySelector<HTMLElement>(".main") ?? null;
@@ -420,6 +420,11 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
   const [composingText, setComposingText] = useState(false);
   const suggestedFor = useRef<string>();
   const pendingTabEnter = useRef(false);
+  /** Tab was pressed before the rows for the text came back: they decide what it does. */
+  const pendingTab = useRef(false);
+  // The one site being searched (a row's `scope`), and what was typed before it was chosen. The ref is what the next key reads.
+  const [scope, paintScope] = useState<{ id: string; name: string; before: string }>();
+  const scopeNow = useRef<{ id: string; name: string; before: string }>();
   const startedNarrow = useRef(classicSinglePane.peek() !== null);
   const closed = useRef(false);
   // The field's own menu (right-click): while it is up it holds focus, which is not the person leaving.
@@ -464,10 +469,40 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       void toolbarCall(view.itemId, "toolbar.item", { id: "addressEdited", tabId: s.tabId });
     }
     pendingTabEnter.current = false;
+    pendingTab.current = false;
     currentText.current = value;
     if (value !== text) { seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0); }
     setText(value);
     setEdited(true);
+  };
+  /** Search one site from here on, or (undefined) the whole web again. `value` is what the field holds then; the caret goes before or after it. */
+  const changeScope = (next: { id: string; name: string; before: string } | undefined, value: string, atStart = false) => {
+    if (closed.current) return;
+    scopeNow.current = next;
+    paintScope(next);
+    change(value);
+    seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0);
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    el.value = value;
+    const at = atStart ? 0 : value.length;
+    el.setSelectionRange(at, at);
+  };
+  const startScope = (s: NonNullable<ToolbarSuggestion["scope"]>) => changeScope({ id: s.id, name: s.name, before: currentText.current }, s.text ?? "");
+  /** The words stay; without any, what was typed before the site comes back. */
+  const leaveScope = () => {
+    const words = currentText.current;
+    changeScope(undefined, words.trim() ? words : scopeNow.current?.before ?? "", !!words.trim());
+  };
+  /** What Tab does with the rows for this text: start the site it names, or finish the address. False: nothing. */
+  const takeTab = (list: readonly ToolbarSuggestion[]): boolean => {
+    const picked = list[selection.current] ?? list[0];
+    const site = scopeNow.current ? undefined : moved.current ? picked?.scope : list.find((r) => r.scope?.tab)?.scope;
+    if (site) startScope(site);
+    else if (picked?.complete) change(picked.complete);
+    else return false;
+    return true;
   };
   useLayoutEffect(() => {
     // A backdrop hold: the `.bb-shield` below catches every click on the page, so the desktop keeps the page live under the dropdown.
@@ -484,7 +519,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
     const n = ++seq.current;
     const t = setTimeout(async () => {
       if (closed.current || composing.current || n !== seq.current) return;
-      const out = await toolbarCall(view.itemId, "toolbar.suggest", { text: query, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}) });
+      const out = await toolbarCall(view.itemId, "toolbar.suggest", { text: query, ...(scope ? { scope: scope.id } : {}), ...(s.tabId !== undefined ? { tabId: s.tabId } : {}) });
       if (!closed.current && n === seq.current) {
         suggestedFor.current = text;
         const next = parseSuggestions(out);
@@ -495,10 +530,11 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
         setRows(next);
         setSel(query.trim() ? 0 : -1);
         moved.current = false;
+        if (pendingTab.current) { pendingTab.current = false; takeTab(next); }
       }
     }, query ? 50 : 0);
     return () => clearTimeout(t);
-  }, [text, edited, composingText]);
+  }, [text, edited, composingText, scope]);
   useLayoutEffect(() => {
     const down = (e: PointerEvent) => { if (!menuUp.current && box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
@@ -516,10 +552,11 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
   }, []);
 
   const canSearchTabs = view.appId === BROWSER_APP_ID && !!s.tabStrip && !s.agent;
-  const searchingTabs = canSearchTabs && edited && TAB_SEARCH_PREFIX.test(text);
+  const searchingTabs = canSearchTabs && !scope && edited && TAB_SEARCH_PREFIX.test(text);
   const noMatches = searchingTabs && suggestedFor.current === text && !rows.length;
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean; shift?: boolean }) => {
     if (closed.current || composing.current || (row && suggestedFor.current !== currentText.current)) return;
+    if (row?.scope && !scopeNow.current) { startScope(row.scope); return; }
     if (noMatches) return;
     // A one-pane switch updates ownership before the old input leaves the DOM.
     if (startedNarrow.current || classicSinglePane.peek()) {
@@ -529,7 +566,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
     const text = currentText.current;
     close(false);
     void toolbarCall(view.itemId, "toolbar.commit", {
-      text, row, alt: !!mods.alt, meta: !!mods.meta, ...(mods.shift ? { shift: true } : {}), ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
+      text, row, ...(scopeNow.current ? { scope: scopeNow.current.id } : {}), alt: !!mods.alt, meta: !!mods.meta, ...(mods.shift ? { shift: true } : {}), ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
     });
   };
   const onKey = (e: KeyboardEvent, fromOtherControl = false) => {
@@ -546,13 +583,17 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       e.preventDefault(); moved.current = true;
       const from = selection.current < 0 && e.key === "ArrowUp" ? 0 : selection.current;
       setSel((from + (e.key === "ArrowDown" ? 1 : -1) + active.length) % active.length);
-    } else if (e.key === "Tab" && active.length && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
-      const c = (active[selection.current] ?? active[0])?.complete;
-      if (c) { e.preventDefault(); change(c); }
+    } else if (e.key === "Backspace" && scopeNow.current && !fromOtherControl && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && input.current?.selectionStart === 0 && input.current.selectionEnd === 0) {
+      e.preventDefault();
+      if (!e.repeat) leaveScope();
+    } else if (e.key === "Tab" && !fromOtherControl && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (active.length) { if (takeTab(active)) e.preventDefault(); }
+      // Typed and tabbed faster than the rows came back: they decide, a moment later. A second Tab then leaves the field as ever.
+      else if (edited && !scopeNow.current && !pendingTab.current && currentText.current.trim() && suggestedFor.current !== currentText.current) { e.preventDefault(); pendingTab.current = true; }
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (e.repeat) return;
-      if (canSearchTabs && TAB_SEARCH_PREFIX.test(currentText.current)) {
+      if (canSearchTabs && !scopeNow.current && TAB_SEARCH_PREFIX.test(currentText.current)) {
         // Commit the displayed tab ID. A fresh ranking could switch to a different tab.
         const match = active[selection.current];
         if (match?.kind === "tab") commit(match, {});
@@ -581,14 +622,17 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       onFocusOut={(e) => { if (!menuUp.current && !box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
-        <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls={rows.length > 0 ? "bb-list" : undefined} aria-autocomplete="list"
+        {scope && <button type="button" class="bb-scope" title={`Stop searching ${scope.name}`} aria-label={`Stop searching ${scope.name}`} onMouseDown={(e) => e.preventDefault()}
+          onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }} onClick={leaveScope}><span>{scope.name}</span><Icon name="x" size={12} /></button>}
+        <input ref={input} type="text" role="combobox" aria-label={scope ? `Search ${scope.name}` : "Address and search"} aria-expanded={rows.length > 0} aria-controls={rows.length > 0 ? "bb-list" : undefined} aria-autocomplete="list"
           aria-activedescendant={rows.length && sel >= 0 ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
-          placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
+          placeholder={scope ? `Search ${scope.name}` : s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
           onContextMenu={(e) => { if (closed.current || composing.current) return; e.preventDefault(); setMenu(menuAt(e)); }}
           onCompositionStart={() => {
             composing.current = true;
             pendingTabEnter.current = false;
+            pendingTab.current = false;
             seq.current++;
             suggestedFor.current = undefined;
             moved.current = false;
@@ -600,7 +644,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
             setComposingText(false);
             if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
           }} />
-        {canSearchTabs && s.tabs > 1 && <button type="button" class="bb-tab-scope" aria-pressed={searchingTabs} onMouseDown={e => e.preventDefault()}
+        {canSearchTabs && !scope && s.tabs > 1 && <button type="button" class="bb-tab-scope" aria-pressed={searchingTabs} onMouseDown={e => e.preventDefault()}
           onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}
           onClick={() => {
             if (composing.current) return;
@@ -611,6 +655,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       {/* One live region, there from the moment the panel opens, so a screen reader hears each change in the results (a region
           mounted already filled is often not announced). The visible no-match line below is just text. */}
       <p class="sr-only" role="status" aria-live="polite">{noMatches ? "No matching tabs" : rows.length ? `${rows.length} ${rows.length === 1 ? "suggestion" : "suggestions"}` : ""}</p>
+      <p class="sr-only" role="status">{scope ? `Searching ${scope.name}. Press Backspace to search the web again.` : ""}</p>
       {noMatches && <div class="bb-sug bb-none muted">No matching tabs</div>}
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}
@@ -622,8 +667,8 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
           <div class="bb-foot">
-            {searchingTabs ? <><KeyHint keys={["Up", "Down"]}>select</KeyHint><KeyHint keys={["Enter"]}>switch tab</KeyHint></> : <>
-              {(rows[sel] ?? rows[0])?.complete && <KeyHint keys={["Tab"]}>complete</KeyHint>}
+            {searchingTabs ? <><KeyHint keys={["Up", "Down"]}>select</KeyHint><KeyHint keys={["Enter"]}>switch tab</KeyHint></> : scope ? <><KeyHint keys={["Enter"]}>{`${text.trim() || sel >= 0 ? "search" : "open"} ${scope.name}`}</KeyHint><KeyHint keys={["Alt+Enter"]}>open beside</KeyHint></> : <>
+              {rows.some((r) => r.scope?.tab) ? <KeyHint keys={["Tab"]}>{`search ${rows.find((r) => r.scope?.tab)?.scope?.name}`}</KeyHint> : (rows[sel] ?? rows[0])?.complete && <KeyHint keys={["Tab"]}>complete</KeyHint>}
               <KeyHint keys={["Enter"]}>{enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</KeyHint>
               <KeyHint keys={["Alt+Enter"]}>open beside</KeyHint>
               <KeyHint keys={["Mod+Enter"]}>ask the agent</KeyHint>

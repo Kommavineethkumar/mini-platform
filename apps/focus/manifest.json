@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.9.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing or leave someone a note.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -77,7 +77,8 @@
             "type": "string"
           },
           "linkedTaskId": {
-            "type": "string"
+            "type": "string",
+            "description": "The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
           },
           "linkedNoteId": {
             "type": "string"
@@ -293,6 +294,36 @@
       "handler": "worker"
     },
     {
+      "id": "focus.session.rename.v1",
+      "title": "Say what a focus block is about",
+      "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the block is about, on one line."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "focus.session.alarm.v1",
       "title": "Session Alarm",
       "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
@@ -317,7 +348,7 @@
     {
       "id": "focus.session.digest.v1",
       "title": "Session Digest",
-      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1.",
+      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
       "input": {
         "type": "object",
         "properties": {
@@ -333,7 +364,22 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "totals": {
+            "type": "object",
+            "description": "{completed, focusedMinutes, averageMinutes}"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "{date, completed, focusedMinutes} for every day"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -354,8 +400,8 @@
           "limit": {
             "type": "number",
             "minimum": 1,
-            "maximum": 100,
-            "description": "Most records to return (default 20)."
+            "maximum": 200,
+            "description": "Most records to return (default 20). Focus keeps the latest 200."
           },
           "expectedWorkspace": {
             "type": "string"
@@ -544,6 +590,7 @@
         "title": "$.title",
         "minutes": "$.minutes",
         "linkedHourId": "$.linkedHourId",
+        "linkedTaskId": "$.linkedTaskId",
         "category": "$.category",
         "expectedWorkspace": "$.expectedWorkspace"
       }
@@ -553,7 +600,7 @@
     {
       "id": "active",
       "title": "Focus",
-      "description": "Private focus timer",
+      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today.",
       "action": "focus.widget.active.v1",
       "sizes": [
         "s",
@@ -571,8 +618,29 @@
         "dashboard"
       ],
       "preview": {
-        "kind": "markdown",
+        "kind": "progress",
         "title": "Focus",
+        "subtitle": "12 min left",
+        "progress": {
+          "value": 13,
+          "max": 25,
+          "label": "12 min left"
+        },
+        "actions": [
+          {
+            "id": "focus.session.pause.v1",
+            "label": "Pause",
+            "icon": "pause"
+          },
+          {
+            "id": "focus.session.extend.v1",
+            "label": "Add 5 min"
+          },
+          {
+            "id": "focus.session.complete.v1",
+            "label": "Finish"
+          }
+        ],
         "glance": {
           "text": "12 min left",
           "icon": "clock"
@@ -616,6 +684,13 @@
       "type": "boolean",
       "title": "Labs: Plan a few blocks",
       "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlannedNext",
+      "type": "boolean",
+      "title": "Labs: Start what you planned",
+      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

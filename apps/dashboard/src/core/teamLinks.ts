@@ -1,12 +1,14 @@
 // Team links: the list of links a team keeps together. Pure: what is in the shared room, which of it may be shown, the order,
 // and the words for who added what. teamLinksState.ts holds the room; ui/TeamLinks.tsx and ui/TeamLinksEditor.tsx draw it.
 //
-// Three kinds of entry, so two people changing the list at once never write the same one unless they mean the same thing:
+// Four kinds of entry, so two people changing the list at once never write the same one unless they mean the same thing:
 //   link.<key>   what it opens and the title it came with. Written once, so `by` and `at` (the Portal's) say who added it and when.
 //   title.<key>  the title it was given later.
+//   url.<key>    the web address it was given later. An app from before this kind drops it and goes on opening, and showing, the
+//                address the link came with; rewriting `link.<key>` instead would lose who added the link.
 //   place.<key>  where it was moved to.
-// Removing takes only `link.<key>` away. Putting it back finds whatever others did to its title and place in the meantime.
-import { CORE_PAGES, siteName, webAddress } from "./links";
+// Removing takes only `link.<key>` away. Putting it back finds whatever others did to its title, address and place in the meantime.
+import { ADDRESS_WANTED, CORE_PAGES, siteName, webAddress } from "./links";
 import { plain } from "./teamToday";
 
 export const LINKS_ROOM = "team-links";
@@ -25,8 +27,9 @@ export interface LinkTarget { url?: string; app?: string; view?: string }
 /** `name`: how the writer is called, as they were when they wrote it. Who they are is only ever `by`. */
 export interface LinkValue extends LinkTarget { title: string; name: string; pos: string; /** Put back after it was removed. */ back?: true }
 export interface TitleValue { title: string; name: string }
+export interface AddressValue { url: string; name: string }
 export interface PlaceValue { pos: string }
-export type LinksValue = LinkValue | TitleValue | PlaceValue;
+export type LinksValue = LinkValue | TitleValue | AddressValue | PlaceValue;
 /** What the room gives for an entry (`CollabEntry`). */
 export interface RoomEntry { id: string; value: unknown; seq: number; by: string; at: number; pending?: boolean }
 interface Who { by: string; name: string; at: number }
@@ -34,8 +37,12 @@ export interface TeamLink extends LinkTarget {
   key: string; title: string; pos: string; seq: number; pending: boolean;
   added: Who & { back: boolean };
   renamed?: Who;
+  /** Who gave it the address it opens now, when that is not the one it came with. */
+  readdressed?: Who;
   /** The title entry's `seq` (0: none yet), to notice a title that changed while this person was typing one. */
   titleSeq: number;
+  /** The same for its address. */
+  urlSeq: number;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -47,6 +54,7 @@ const split = (id: string): [kind: string, key: string] | null => {
 };
 export const linkId = (key: string) => `link.${key}`;
 export const titleId = (key: string) => `title.${key}`;
+export const addressId = (key: string) => `url.${key}`;
 export const placeId = (key: string) => `place.${key}`;
 
 // ---------------------------------------------------------------- where a link goes
@@ -60,6 +68,9 @@ export function teamAddress(text: string): string | null {
 export function hasLogin(address: string): boolean {
   try { const u = new URL(webAddress(address) ?? ""); return !!(u.username || u.password); } catch { return false; }
 }
+
+/** What to say about a typed address that `teamAddress` does not take. */
+export const addressProblem = (text: string): string => (hasLogin(text) ? HAS_LOGIN : ADDRESS_WANTED);
 
 /** What a stored value opens, checked again on the way out: a web address, an app's view, or one of Mini's own pages. Else null. */
 export function targetOf(v: unknown): LinkTarget | null {
@@ -150,6 +161,7 @@ export function linksProblem(id: string, v: unknown): string | null {
   const [kind] = split(id) ?? [];
   if (!isObj(v)) return "not a link";
   if (kind === "place") return validPos(v.pos) ? null : "not a place";
+  if (kind === "url") return v.app === undefined && targetOf(v)?.url ? null : "not an address";
   if (!plain(v.title, TITLE_MAX)) return "no title";
   if (kind === "title") return null;
   if (kind !== "link") return "not a link";
@@ -165,25 +177,26 @@ export function readLinks(entries: readonly RoomEntry[]): TeamLink[] {
   for (const e of good.values()) {
     const [kind, key] = split(e.id) ?? [], to = targetOf(e.value);
     if (kind !== "link" || !key || !to) continue;
-    const v = e.value as LinkValue, title = good.get(titleId(key)), place = good.get(placeId(key));
+    const v = e.value as LinkValue, title = good.get(titleId(key)), place = good.get(placeId(key)), url = good.get(addressId(key));
     out.push({
-      key, ...to, seq: e.seq, titleSeq: title?.seq ?? 0,
+      key, ...(url ? targetOf(url.value) : to), seq: e.seq, titleSeq: title?.seq ?? 0, urlSeq: url?.seq ?? 0,
       title: plain((title?.value as TitleValue | undefined)?.title ?? v.title, TITLE_MAX),
       pos: (place?.value as PlaceValue | undefined)?.pos ?? v.pos,
-      pending: !!(e.pending || title?.pending),
+      pending: !!(e.pending || title?.pending || url?.pending),
       added: { ...who(e), back: v.back === true },
       ...(title ? { renamed: who(title) } : {}),
+      ...(url ? { readdressed: who(url) } : {}),
     });
   }
   return out.sort(inOrder).slice(0, SHOWN_MAX);
 }
 
-/** What is left of links removed over a day ago: their later titles and places, which nobody can reach any more. */
+/** What is left of links removed over a day ago: their later titles, addresses and places, which nobody can reach any more. */
 export function leftovers(entries: readonly RoomEntry[], now: number): RoomEntry[] {
   const here = new Set(entries.map((e) => e.id));
   return entries.filter((e) => {
     const [kind, key = ""] = split(e.id) ?? [];
-    return (kind === "title" || kind === "place") && !here.has(linkId(key)) && !e.pending && now - e.at > LEFT_MS;
+    return (kind === "title" || kind === "url" || kind === "place") && !here.has(linkId(key)) && !e.pending && now - e.at > LEFT_MS;
   }).slice(0, 40);
 }
 
@@ -201,8 +214,8 @@ export function dayWords(at: number, now: number): string {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
 }
 
-/** Who added a link and when, and who gave it its title if that came later. Whose it is comes from `by`, the name is what they go by. */
+/** Who added a link and when, and who gave it its title or its address if that came later. Whose it is comes from `by`, the name is what they go by. */
 export function whoWords(l: TeamLink, me: string | undefined, now: number): string {
   const say = (did: string, w: Who) => [`${did} by ${w.by === me ? "you" : w.name || "a teammate"}`, dayWords(w.at, now)].filter(Boolean).join(", ");
-  return [say(l.added.back ? "Put back" : "Added", l.added), ...(l.renamed ? [say("Renamed", l.renamed)] : [])].map((s) => `${s}.`).join(" ");
+  return [say(l.added.back ? "Put back" : "Added", l.added), ...(l.renamed ? [say("Renamed", l.renamed)] : []), ...(l.readdressed ? [say("Address changed", l.readdressed)] : [])].map((s) => `${s}.`).join(" ");
 }

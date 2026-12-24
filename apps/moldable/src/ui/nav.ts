@@ -6,7 +6,8 @@ export type NavRequest =
   | { surface: "notebook"; pageId: string; /** Make an empty page with this id. */ fresh?: boolean }
   | { surface: "examples"; name: string }
   | { surface: "tools"; toolId: string }
-  | { surface: "code"; path: string; line?: number };
+  | { surface: "code"; path: string; line?: number }
+  | { surface: "play" };
 
 type Surface = NavRequest["surface"];
 const pending = new Map<Surface, NavRequest>();

@@ -1,0 +1,247 @@
+// CSV files, out and in. Out: one table a spreadsheet opens, safe from cells that would run as formulas. In: a file this app
+// made, or a simple one from a bank (a date, a description and an amount), read into rows with a reason for every row that is
+// left out. What the file means is decided here; matching it with what is already kept is importPlan.ts. Pure.
+import { NOTE_MAX, type Book, categoryName, type Entry, signed } from "./book";
+import { isCurrency } from "./currencies";
+import { makeDay, monthFromWord } from "./days";
+import { oneLine, WHAT_MAX } from "./entryText";
+import { type Cash, decimalsToShow, readDigits } from "./money";
+
+// ------------------------------------------------------------------ out
+
+const HEADER = ["Date", "Description", "Category", "Amount spent", "Currency", "Note"];
+/** A cell that starts like this can run as a formula in a spreadsheet. An apostrophe in front keeps it text. */
+const FORMULA = /^'*[=+\-@\t\r]/;
+
+const textCell = (text: string): string => `"${(FORMULA.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
+const unguard = (text: string): string => (/^''*[=+\-@\t\r]/.test(text) ? text.slice(1) : text);
+
+/** The entries as a CSV file, oldest first. Money back has a minus, so the column adds up to the total. */
+export function toCsv(entries: readonly Entry[], book: Book): string {
+  const { cash } = book;
+  const rows = [...entries].reverse().map((e) => [
+    e.date, textCell(e.what), textCell(categoryName(book, e.cat)), (signed(e) / 10 ** cash.scale).toFixed(decimalsToShow(e.amount, cash)), cash.code, textCell(e.note ?? ""),
+  ].join(","));
+  // A byte-order mark, so a spreadsheet reads accents and currency signs as they are.
+  return `\uFEFF${[HEADER.join(","), ...rows].join("\r\n")}\r\n`;
+}
+
+// ------------------------------------------------------------------ in: cells
+
+interface Line { line: number; cells: string[] }
+
+/** Splits a CSV text into rows of cells (RFC 4180 quotes; comma, semicolon, tab or bar between them). Blank rows are dropped. */
+function readCells(raw: string): Line[] {
+  const text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const head = text.split("\n", 40).map((l) => l.replace(/"(?:[^"]|"")*"/g, ""));
+  const count = (d: string): number => Math.max(...head.map((l) => l.split(d).length));
+  const between = [",", ";", "\t", "|"].sort((a, b) => count(b) - count(a))[0] ?? ",";
+  const out: Line[] = [];
+  let cells: string[] = [], cell = "", quoted = false, line = 1, from = 1;
+  const endRow = (): void => {
+    cells.push(cell);
+    if (cells.some((c) => c.trim())) out.push({ line: from, cells: cells.map((c) => c.trim()) });
+    cells = [];
+    cell = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charAt(i);
+    if (c === "\n") line++;
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text.charAt(i + 1) === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && !cell.trim()) { quoted = true; cell = ""; }
+    else if (c === between) { cells.push(cell); cell = ""; }
+    else if (c === "\n") { endRow(); from = line; }
+    else cell += c;
+  }
+  endRow();
+  return out;
+}
+
+// ------------------------------------------------------------------ in: columns
+
+type Column = "date" | "what" | "amount" | "debit" | "credit" | "kind" | "category" | "currency" | "note";
+/** Column names, the best first. A name also counts when the header starts with it ("Amount (INR)"). */
+const NAMES: Record<Column, readonly string[]> = {
+  date: ["transaction date", "txn date", "date", "posting date", "posted date", "booking date", "completed date", "started date", "buchungstag", "datum", "fecha", "value date"],
+  what: ["description", "transaction description", "details", "transaction details", "narration", "particulars", "transaction remarks", "payee", "merchant", "name", "what", "memo", "text", "reference", "verwendungszweck", "buchungstext", "beschreibung", "concepto", "descripcion", "libelle"],
+  amount: ["amount spent", "amount", "transaction amount", "txn amount", "betrag", "importe", "montant", "sum", "value"],
+  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "soll"],
+  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "haben"],
+  kind: ["cr/dr", "dr/cr", "debit/credit", "credit/debit", "type", "transaction type"],
+  category: ["category", "kategorie", "categoria", "categorie"],
+  currency: ["currency", "ccy", "wahrung", "moneda", "devise"],
+  note: ["note", "notes"],
+};
+
+const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+function columnsOf(header: readonly string[]): Partial<Record<Column, number>> {
+  const cells = header.map(plain);
+  const out: Partial<Record<Column, number>> = {};
+  const taken = new Set<number>();
+  // "Debit/Credit" is one column that says which way the money went, so it is looked for before "Debit".
+  for (const col of ["kind", "date", "debit", "credit", "amount", "what", "category", "currency", "note"] as const) {
+    const exact = NAMES[col].map((n) => cells.indexOf(n)).find((i) => i >= 0 && !taken.has(i));
+    const starts = NAMES[col].filter((n) => n.length > 3 && col !== "kind").map((n) => cells.findIndex((c, i) => !taken.has(i) && new RegExp(`^${n}\\b`).test(c))).find((i) => i >= 0);
+    const at = exact ?? starts;
+    if (at !== undefined) { out[col] = at; taken.add(at); }
+  }
+  return out;
+}
+
+const usable = (c: Partial<Record<Column, number>>): boolean => c.date !== undefined && (c.amount !== undefined || c.debit !== undefined);
+
+/** A file without column names: the first column of days, the first of numbers, and the longest text. */
+function columnsByContent(cells: readonly string[]): Partial<Record<Column, number>> {
+  const date = cells.findIndex((c) => dateParts(c) !== null);
+  const amount = cells.findIndex((c, i) => i !== date && readSigned(c, { code: "USD", scale: 3 }) !== null && /\d/.test(c));
+  const texts = cells.map((c, i) => (i === date || i === amount || !/\p{L}/u.test(c) ? 0 : c.length));
+  const longest = Math.max(0, ...texts);
+  return date < 0 || amount < 0 ? {} : { date, amount, ...(longest > 0 ? { what: texts.indexOf(longest) } : {}) };
+}
+
+// ------------------------------------------------------------------ in: days and amounts
+
+type DateParts = { date: string | null } | { a: number; b: number; year: number };
+
+/** A day as files write it. `03/12/2026` comes back as its parts: which one is the month is a question for the whole file. */
+function dateParts(cell: string): DateParts | null {
+  const t = cell.replace(/[T ]\d{1,2}:\d\d.*$/, "").trim();
+  const full = (y: string): number => (y.length === 2 ? 2000 + Number(y) : Number(y));
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^((?:19|20)\d\d)(\d\d)(\d\d)$/.exec(t);
+  if (m) return { date: makeDay(Number(m[1]), Number(m[2]), Number(m[3])) };
+  m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d\d)$/.exec(t);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[3]), year = full(m[4] ?? "");
+    // With points between, the day comes first wherever it is written.
+    return m[2] === "." ? { date: makeDay(year, b, a) } : { a, b, year };
+  }
+  m = /^(\d{1,2})[-/ ]([A-Za-z]{3,9})\.?,?[-/ ](\d{4}|\d\d)$/.exec(t);
+  if (m) { const month = monthFromWord(m[2] ?? ""); return month ? { date: makeDay(full(m[3] ?? ""), month, Number(m[1])) } : null; }
+  m = /^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})$/.exec(t);
+  if (m) { const month = monthFromWord(m[1] ?? ""); return month ? { date: makeDay(Number(m[3]), month, Number(m[2])) } : null; }
+  return null;
+}
+
+type Way = "debit" | "credit";
+
+/** Which way the money went, when the cell is only that word. */
+function wayOf(cell: string): Way | undefined {
+  const w = /^(debit|dr|credit|cr)\.?$/i.exec(cell)?.[1]?.toLowerCase();
+  return w === undefined ? undefined : w.startsWith("d") ? "debit" : "credit";
+}
+
+/** An amount as files write it: -12.50, (12.50), 12.50-, +5, ₹1,200.00, 40.00 DR. Its sign, when there is one, is kept. 0 is 0. */
+function readSigned(cell: string, cash: Cash): { minor: number; minus: boolean; way?: Way } | null {
+  const way = wayOf(/(?:^|[\d\s])(cr|dr)\.?$/i.exec(cell)?.[1] ?? "");
+  const t = cell.replace(/(cr|dr)\.?$/i, "").replace(/−/g, "-").replace(/(?<![\d.,])(rs\.?|[A-Z]{3})(?![A-Za-z])|(?<=\d)\s*[A-Z]{3}$|[\p{Sc}\s]/giu, "");
+  const inside = /^(?:-(.*)|\+(.*)|\((.*)\)|(.*)-)$/.exec(t);
+  const digits = (inside ? inside.slice(1).find((g) => g !== undefined) : t) ?? "";
+  const minus = !!inside && inside[2] === undefined;
+  const r = readDigits(digits, cash);
+  const minor = "minor" in r ? r.minor : r.problem === "zero" ? 0 : null;
+  return minor === null ? null : { minor, minus, ...(way ? { way } : {}) };
+}
+
+/** The amounts of a file this app made: always a point for the decimals, never a separator for thousands. */
+function readOwn(cell: string, cash: Cash): ReturnType<typeof readSigned> {
+  const m = /^(-?)(\d{1,10})(?:\.(\d{1,3}))?$/.exec(cell);
+  if (!m || /[1-9]/.test((m[3] ?? "").slice(cash.scale))) return null;
+  return { minor: Number(m[2]) * 10 ** cash.scale + Number((m[3] ?? "").slice(0, cash.scale).padEnd(cash.scale, "0") || "0"), minus: m[1] === "-" };
+}
+
+// ------------------------------------------------------------------ in: the file
+
+/** Choices the person can make when a file can be read in two ways. Left out: the likelier one. */
+export interface FileChoices { dayFirst?: boolean; spentHasMinus?: boolean }
+
+export interface FileRow { line: number; date: string; amount: number; back: boolean; what: string; category: string; note: string }
+export type LeftReason = "date" | "amount" | "in" | "zero" | "currency";
+export interface LeftRow { line: number; reason: LeftReason; text: string }
+
+export interface FileRead {
+  /** Made by this app. */
+  own: boolean;
+  rows: FileRow[];
+  left: LeftRow[];
+  dayFirst: boolean;
+  /** Every date in the file reads as a real day either way, so the person should look. An example of how one was read. */
+  dayFirstUnclear: { text: string; date: string } | null;
+  spentHasMinus: boolean;
+  /** The file has amounts with a minus and without. */
+  signsMixed: boolean;
+}
+
+const ROWS_MAX = 10_000;
+const FILE_MAX = 1_000_000;
+const HEADER_WITHIN = 30;
+
+export function readFile(text: string, cash: Cash, choices: FileChoices = {}): FileRead | { help: string } {
+  if (text.length > FILE_MAX) return { help: "This file is too large to read at once. Split it, for example by year, and import the parts." };
+  if (text.includes("\u0000")) return { help: "This is not a CSV file. In your bank or spreadsheet, choose CSV when you save it." };
+  const lines = readCells(text);
+  if (!lines.length) return { help: "This file is empty." };
+  const at = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsOf(l.cells)));
+  let col = at >= 0 ? columnsOf(lines[at]?.cells ?? []) : {};
+  let data = lines.slice(at + 1);
+  if (at < 0) {
+    const first = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsByContent(l.cells)));
+    if (first < 0) return { help: "No columns for a date and an amount were found. The file needs a date, a description and an amount in each row." };
+    col = columnsByContent(lines[first]?.cells ?? []);
+    data = lines.slice(first);
+  }
+  if (data.length > ROWS_MAX) return { help: `This file has ${data.length} rows. Up to ${ROWS_MAX} can be imported at once, so split it, for example by year.` };
+  const own = at >= 0 && plain(lines[at]?.cells[col.amount ?? -1] ?? "") === "amount spent";
+  const cell = (l: Line, c: Column): string => l.cells[col[c] ?? -1] ?? "";
+
+  // Which of 03/12 is the month: a number above 12 anywhere in the file settles it.
+  const slashed = data.flatMap((l) => { const p = dateParts(cell(l, "date")); return p && "a" in p ? [{ ...p, text: cell(l, "date") }] : []; });
+  const firstOver = slashed.some((p) => p.a > 12), secondOver = slashed.some((p) => p.b > 12);
+  const settled = firstOver !== secondOver;
+  const dayFirst = settled ? firstOver : choices.dayFirst ?? cash.code !== "USD";
+  const dayFrom = (p: DateParts | null): string | null => (!p ? null : "date" in p ? p.date : dayFirst ? makeDay(p.year, p.b, p.a) : makeDay(p.year, p.a, p.b));
+
+  // Which sign is money spent: with only one kind of amount all of it is; with both, the kind there is more of.
+  const read = (c: string): ReturnType<typeof readSigned> => (own ? readOwn(c, cash) : readSigned(c, cash));
+  const split = col.debit !== undefined;
+  const signs = split ? [] : data.map((l) => read(cell(l, "amount"))).filter((r) => r && r.minor > 0);
+  const minus = signs.filter((r) => r?.minus).length, plus = signs.length - minus;
+  // A file can also say it in words: a column of "Debit" and "Credit", or "120.00 CR". A payment type like "Direct debit" is neither.
+  const words = data.map((l) => cell(l, "kind")).filter(Boolean);
+  const kindColumn = words.length > 0 && words.every((w) => wayOf(w));
+  const wayIn = (l: Line, r: ReturnType<typeof readSigned>): Way | undefined => (kindColumn ? wayOf(cell(l, "kind")) : r?.way);
+  const byKind = !own && !split && (kindColumn || signs.some((r) => r?.way));
+  const signsMixed = !own && !split && !byKind && minus > 0 && plus > 0;
+  const spentHasMinus = signsMixed ? choices.spentHasMinus ?? minus >= plus : minus > 0;
+
+  const rows: FileRow[] = [], left: LeftRow[] = [];
+  for (const l of data) {
+    const what = oneLine(own ? unguard(cell(l, "what")) : cell(l, "what"), WHAT_MAX);
+    const drop = (reason: LeftReason, about: string): void => { left.push({ line: l.line, reason, text: oneLine(about, 60) }); };
+    const date = dayFrom(dateParts(cell(l, "date")));
+    if (!date) { drop("date", cell(l, "date") || what); continue; }
+    const currency = cell(l, "currency").toUpperCase();
+    if (isCurrency(currency) && currency !== cash.code) { drop("currency", what); continue; }
+    let amount: number, spent: boolean;
+    if (split) {
+      const out = read(cell(l, "debit")), into = read(cell(l, "credit"));
+      if (!out?.minor && !into) { drop(out ? "zero" : "amount", cell(l, "debit") || what); continue; }
+      amount = out?.minor || into?.minor || 0;
+      spent = !!out?.minor;
+    } else {
+      const r = read(cell(l, "amount"));
+      if (!r) { drop("amount", cell(l, "amount") || what); continue; }
+      amount = r.minor;
+      spent = own ? !r.minus : byKind ? wayIn(l, r) !== "credit" : signsMixed ? r.minus === spentHasMinus : true;
+    }
+    if (amount === 0) { drop("zero", what); continue; }
+    if (!spent && !own) { drop("in", what); continue; }
+    rows.push({ line: l.line, date, amount, back: !spent, what, category: own ? unguard(cell(l, "category")) : cell(l, "category"), note: oneLine(own ? unguard(cell(l, "note")) : "", NOTE_MAX) });
+  }
+  const sample = !settled && slashed.length ? slashed.find((p) => p.a !== p.b) : undefined;
+  const sampleDay = sample ? dayFrom(sample) : null;
+  return { own, rows, left, dayFirst, dayFirstUnclear: sample && sampleDay ? { text: sample.text, date: sampleDay } : null, spentHasMinus, signsMixed };
+}

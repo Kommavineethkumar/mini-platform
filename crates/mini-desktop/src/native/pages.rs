@@ -437,6 +437,9 @@ impl Native {
             return Err(MiniError::forbidden("Desktop rehearsals can open only fixture pages."));
         }
 
+        // The person's own Browser pages listen for the run keys they moved; the agent's pages never hand Mini a key.
+        let keys = shared.page_keys(win);
+        let keys_event = (app_id == "dev.mini.browser" && store != Store::Agent).then(|| format!("mini-keys-{}", &crate::ipc::new_nonce()[..16]));
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let perf_t0 = page_perf_enabled().then(Instant::now);
         let load_t0 = Arc::new(Mutex::new(Instant::now()));
@@ -460,6 +463,7 @@ impl Native {
                 .map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url)))
             .with_on_page_load_handler({
                 let (em, reg, active, id, load_t0) = (em.clone(), reg.clone(), active.clone(), id.to_string(), load_t0.clone());
+                let (keys, shared, window, notify) = (keys_event.is_some().then(|| keys.clone()), shared.clone(), win.to_string(), self.notify.clone());
                 move |event, url| match event {
                     PageLoadEvent::Started => {
                         if page_perf_enabled() {
@@ -488,6 +492,9 @@ impl Native {
                         }
                         let title = reg.get(&id).map(|e| e.title).unwrap_or_default();
                         em.emit("loaded", json!({ "url": url, "title": title }));
+                        if keys.as_ref().is_some_and(|made_with| shared.page_keys(&window) != *made_with) {
+                            notify(NativeNote::PageKeysStale { page: id.clone() });
+                        }
                     }
                 }
             })
@@ -542,9 +549,10 @@ impl Native {
             main_hooks.push_str(&page_perf_script(&nonce));
         }
         let mut frame_hooks = automation::subframe_press_script(&nonce);
-        if app_id == "dev.mini.browser" && store != Store::Agent {
+        if let Some(event) = &keys_event {
             let peek = include_str!("../../../../assets/automation/page-peek.js");
-            frame_hooks.push_str(&peek.replace("__MINI_NONCE__", &nonce));
+            let peek = peek.replace("__MINI_NONCE__", &nonce).replace("__MINI_PAGE_KEYS__", &crate::scripts::page_keys_json(&keys));
+            frame_hooks.push_str(&peek.replace("'__MINI_PAGE_KEYS_EVENT__'", &crate::scripts::js_string(event)));
         }
         let on_hook = {
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
@@ -630,6 +638,7 @@ impl Native {
             auto,
             window: win.to_string(),
             store,
+            keys_event,
             bounds,
             last_target: None,
             last_window_height: 0.0,

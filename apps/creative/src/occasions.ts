@@ -175,9 +175,9 @@ export function quote(text: string): string {
 
 interface CardFact { id: string; text: string; lane: string; at: number; by: { id: string; name: string } | null }
 const cardOf = (id: string, v: unknown): CardFact | null => {
-  const c = v as { t?: unknown; text?: unknown; lane?: unknown; at?: unknown; by?: { id?: unknown; name?: unknown } } | null;
+  const c = v as { t?: unknown; text?: unknown; lane?: unknown; at?: unknown; by?: { id?: unknown; name?: unknown }; last?: unknown } | null;
   if (c?.t !== "card" || typeof c.text !== "string" || typeof c.lane !== "string" || typeof c.at !== "number") return null;
-  const by = typeof c.by?.id === "string" ? { id: c.by.id, name: typeof c.by.name === "string" ? c.by.name : "" } : null;
+  const by = !c.last && typeof c.by?.id === "string" ? { id: c.by.id, name: typeof c.by.name === "string" ? c.by.name : "" } : null;
   return { id, text: c.text, lane: c.lane, at: c.at, by };
 };
 

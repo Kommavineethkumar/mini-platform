@@ -245,7 +245,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   const reviewing = busy || !!alternative;
   const sharingStatus = status || (review && publicationAttempted && busy && !error
     ? "Waiting for Portal to confirm proposal sharing…" : "");
-  return <main style={{ padding: "var(--sp-5)", overflow: "auto" }}>
+  return <main class="ag-doc" style={{ padding: "var(--sp-5)", overflow: "auto" }}>
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
       {!review && !error && <p role="status">Loading the reviewed task…</p>}
       {error && <p role="alert">{publicationAttempted && !publicationRefused && <strong>Share not confirmed. </strong>}{error}</p>}

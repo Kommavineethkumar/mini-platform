@@ -1,0 +1,43 @@
+/* Steps in a task: the list in its sheet, and "2 of 5" on its card. */
+.steps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; margin-top: var(--sp-1); }
+.steps-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.steps-head > .lbl { margin: 0; }
+.steps-count { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
+.steps-count[data-done] { color: var(--ok-ink); font-weight: var(--fw-medium); }
+.steps-why { margin: 0; font-size: var(--fs-sm); }
+/* The rows start where the other fields do; many of them scroll in place, so the notes stay in reach. */
+.steps-list { list-style: none; margin: 0 calc(-1 * var(--sp-15)); padding: var(--sp-05) 0; max-height: min(420px, 52vh); overflow-y: auto; overscroll-behavior: contain; }
+.step { --in: 0; position: relative; display: flex; align-items: flex-start; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: var(--sp-05) var(--sp-05) var(--sp-05) calc(var(--sp-15) + var(--in) * var(--sp-5)); border-radius: var(--r-sm); }
+.step:hover, .step:focus-within { background: var(--hover); }
+.step > .mini-check { flex: none; padding: var(--sp-05) 0; }
+.step-text { flex: 1; min-width: 0; margin: 0; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: 1.45; text-align: start; overflow-wrap: anywhere; }
+button.step-text { cursor: text; }
+.step-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.step[data-done] .step-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.step-text[data-empty] { color: var(--muted); font-style: italic; }
+/* There but unseen until the row is used, so a list at rest is only its words. */
+.step-more { flex: none; display: inline-flex; opacity: 0; }
+.step:hover .step-more, .step:focus-within .step-more, .step-more:has([aria-expanded="true"]), :root[data-pointer="coarse"] .step-more { opacity: 1; }
+.step[data-drop]::after { content: ""; position: absolute; inset-inline: var(--sp-15); height: 2px; border-radius: var(--r-pill); background: var(--progress); }
+.step[data-drop="before"]::after { top: -1px; }
+.step[data-drop="after"]::after { bottom: -1px; }
+/* The words and the field share one cell, so the field is as tall as what is in it. */
+.step-field { flex: 1; min-width: 0; display: grid; font-size: var(--fs-body); line-height: 1.45; }
+.step-field::after { content: attr(data-text) " "; visibility: hidden; white-space: pre-wrap; }
+.step-field > textarea, .step-field::after { grid-area: 1 / 1; min-width: 0; box-sizing: border-box; padding: var(--sp-05) var(--sp-1); font: inherit; overflow-wrap: anywhere; }
+.step-field > textarea { width: 100%; margin: 0; border: 0; resize: none; overflow: hidden; border-radius: var(--r-xs); background: var(--raised); color: var(--ink); outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.step-field.adding { flex: none; margin-inline-start: calc(var(--sp-4) + var(--sp-3)); }
+.step-add { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); margin-inline-start: calc(-1 * var(--sp-05)); padding: 0 var(--sp-2) 0 var(--sp-05); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.step-add:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.step-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; color: var(--ink); }
+.step-add:disabled { opacity: var(--op-disabled); cursor: default; }
+.steps-note, .steps-on { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.steps-note > span { min-width: 0; overflow-wrap: anywhere; }
+.steps-note.err { color: var(--danger-ink); }
+.steps-on { justify-content: space-between; padding: var(--sp-1) 0; color: var(--ink); }
+
+.steps-badge { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.steps-badge[data-done] { color: var(--ok-ink); font-weight: var(--fw-medium); }
+/* Notes that are only steps: their text is folded away, in line with the rows above. */
+.notes-fold .mini-disc-head { margin-left: calc(-1 * var(--sp-25)); font-weight: var(--fw-regular); color: var(--ink2); }
+.notes-fold .mini-disc-body { padding: var(--sp-1) 0 0; }

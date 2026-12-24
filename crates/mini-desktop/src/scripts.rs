@@ -364,6 +364,17 @@ pub fn shell_run_script(key: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellRun && window.__MINI_SHELL__.shellRun({})", js_string(key))
 }
 
+/// Tell a Browser page that is already open which run keys the person has moved. `event` is the random name its own script
+/// listens for (`assets/automation/page-peek.js`); it is not the page's message nonce, and what it carries is no secret.
+pub fn page_keys_script(event: &str, keys: &[crate::autostate::PageKey]) -> String {
+    format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", js_string(event), page_keys_json(keys))
+}
+
+/// The keys as the page's script reads them, safe inside a script.
+pub fn page_keys_json(keys: &[crate::autostate::PageKey]) -> String {
+    serde_json::to_string(keys).unwrap_or_else(|_| "[]".into()).replace('<', "\\u003c")
+}
+
 /// Update the shell's selected view on every press. Only menu dismissal is debounced.
 pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
     let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));

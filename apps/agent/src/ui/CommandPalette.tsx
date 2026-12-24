@@ -4,13 +4,13 @@ import { openFindInChat } from "./FindInChat";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BUILTIN_TEMPLATES } from "../core/templates";
+import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
 import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
-import { INTERACTION_MODES, type Mode } from "../core/types";
+import type { Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
@@ -42,33 +42,43 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+k", label: "Open the command palette", group: "Workspace" },
   { keys: "mod+/", label: "Show keyboard shortcuts", group: "Workspace" },
   { keys: "mod+i", label: "Show or hide details", group: "Workspace" },
-  { keys: "mod+shift+b", label: "Open Bot Studio", group: "Workspace" },
+  { keys: "mod+shift+b", label: "Open bot settings", group: "Workspace" },
   { keys: "mod+shift+m", label: "Open memory", group: "Workspace" },
-  { keys: "mod+shift+y", label: "Cycle Act, Plan and Review", group: "Workspace" },
+  { keys: "mod+shift+y", label: "Switch between Work, Plan and Review", group: "Workspace" },
   { keys: "mod+shift+e", label: "Copy this chat as Markdown", group: "Workspace" },
   { keys: "mod+shift+[", label: "Previous branch of this chat", group: "Workspace" },
   { keys: "mod+shift+]", label: "Next branch of this chat", group: "Workspace" },
   { keys: "mod+alt+up", label: "Previous chat", group: "Chats" },
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
+  { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
   { keys: "mod+shift+o", label: "New chat", group: "Chats" },
-  { keys: "mod+shift+w", label: "New worktree thread (own branch and folder)", group: "Chats" },
-  { keys: "mod+shift+d", label: "Show the changes (git status and diff)", group: "Workspace" },
+  { keys: "mod+shift+w", label: "New chat with its own branch and folder", group: "Chats" },
+  { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },
   { keys: "mod+shift+l", label: "Show this chat's timeline", group: "Workspace" },
   { keys: "mod+shift+enter", label: "Review the request the run is waiting on", group: "Run" },
   { keys: "mod+.", label: "Stop the run", group: "Run" },
-  { keys: "enter", label: "Send (queues or steers while a run is going)", group: "Composer" },
-  { keys: "alt+enter", label: "Send the other way (steer instead of queue, or queue instead of steer)", group: "Composer" },
-  { keys: "shift+enter", label: "New line", group: "Composer" },
-  { keys: "alt+up", label: "Move a focused queued message up (alt+down: down)", group: "Composer" },
-  { keys: "/", label: "Commands, templates and skills", group: "Composer" },
+  { keys: "enter", label: "Send, or queue or steer while a run is going", group: "Message box" },
+  { keys: "alt+enter", label: "While a run is going, steer instead of queue, or the reverse", group: "Message box" },
+  { keys: "shift+enter", label: "New line", group: "Message box" },
+  { keys: "up", label: "Bring back your earlier messages (from an empty box)", group: "Message box" },
+  { keys: "down", label: "Back to the later ones, then the empty box", group: "Message box" },
+  { keys: "alt+up", label: "Move the selected queued message up", group: "Message box" },
+  { keys: "alt+down", label: "Move the selected queued message down", group: "Message box" },
+  { keys: "/", label: "Saved prompts, commands, templates and skills", group: "Message box" },
   { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
   { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
   { keys: "home", label: "Go to the top of the chat (outside the message box)", group: "This chat" },
-  { keys: "@", label: "Mention a bot, skill, memory or file", group: "Composer" },
+  { keys: "enter", label: "Next match", group: "Find in this chat" },
+  { keys: "shift+enter", label: "Previous match", group: "Find in this chat" },
+  { keys: "escape", label: "Close find", group: "Find in this chat" },
+  { keys: "enter", label: "Open the first match", group: "Search chats" },
+  { keys: "down", label: "Go to the list (Up from its first row goes back)", group: "Search chats" },
+  { keys: "mod+shift+a", label: "Quote the words you selected in the message box", group: "This chat" },
+  { keys: "@", label: "Mention a bot, skill, memory or file", group: "Message box" },
 ];
 
-const IMODE_LABEL = { act: "Act", plan: "Plan", review: "Review" } as const;
-const IMODE_ICON = { act: "play", plan: "list", review: "eye" } as const;
+const IMODE_LABEL = { plan: "Plan", review: "Review" } as const;
+const IMODE_ICON = { plan: "list", review: "eye" } as const;
 const MODE_LABEL: Record<Mode, string> = { ask: "Ask", full: "Full", read: "Read" };
 const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"]];
 
@@ -114,7 +124,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "memory.notes", label: "Show memory in Notes", group: "Workspace", icon: "note", words: "kept shelf notes memory", run: () => c.openMemoryInNotes() });
   out.push({ id: "memory.import", label: "Import memories from another assistant", group: "Workspace", icon: "note", words: "chatgpt claude gemini paste memory import", run: () => void c.openMemoryImport() });
-  out.push({ id: "inspector", label: s.inspectorOpen ? "Hide details" : "Show details", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "inspector run plan files context", run: () => c.toggleInspector() });
+  out.push({ id: "inspector", label: s.inspectorOpen && !c.leavePage ? "Hide details" : "Show details", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "inspector run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
   out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "clock", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
   if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+w", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
@@ -130,9 +140,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   const preset = chatModeOf(s.interactionMode, s.mode);
   for (const m of CHAT_MODES) {
-    out.push({ id: `chatmode.${m}`, label: `Switch to ${CHAT_MODE_INFO[m].label}`, group: "Mode", icon: CHAT_MODE_INFO[m].icon, sub: preset === m ? "Current" : undefined, words: `mode ${CHAT_MODE_INFO[m].sub.toLowerCase()}`, run: () => c.setChatMode(m) });
+    out.push({ id: `chatmode.${m}`, label: `Switch to ${CHAT_MODE_INFO[m].label}`, group: "Mode", icon: CHAT_MODE_INFO[m].icon, sub: preset === m ? "Current" : undefined, words: `${m === "work" ? "act " : ""}mode ${CHAT_MODE_INFO[m].sub.toLowerCase()}`, run: () => c.setChatMode(m) });
   }
-  for (const m of INTERACTION_MODES) {
+  // Carrying the request out is Work (or Chat, or Vibe) above, as the message box names it.
+  for (const m of ["plan", "review"] as const) {
     out.push({ id: `imode.${m}`, label: `Switch to ${IMODE_LABEL[m]}`, group: "Mode", icon: IMODE_ICON[m], sub: s.interactionMode === m ? "Current" : undefined, words: "interaction mode", run: () => c.setInteractionMode(m) });
   }
   for (const m of ["ask", "full", "read"] as Mode[]) {
@@ -172,7 +183,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (conv.pinned) out.push({ id: "chat.spot", label: "Remember this spot", group: "This chat", icon: "pin", words: "place bookmark where I was", run: () => keepSpot(c, conv.id).then(() => c.mini.ui.toast(`Mini will bring you back to this message in ${conv.title || "this chat"}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     // More places in one chat: another place where you are reading, once the first spot is kept (the chat's sidebar row lists it).
     if (conv.pinned) out.push({ id: "chat.place.more", label: "Keep another place in this chat", group: "This chat", icon: "pin", words: "place bookmark second spot", run: () => keepMore(c, conv.id).then(({ name }) => c.mini.ui.toast(`Mini will bring you back here too, as ${name}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
-    if (conv.bot) out.push({ id: "bot.studio", label: `Open Bot Studio for ${conv.title}`, group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
+    if (conv.bot) out.push({ id: "bot.studio", label: `Open settings for ${conv.title}`, words: "bot studio", group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
     for (const b of conv.branches ?? []) {
       if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to branch: ${b.label}`, group: "This chat", icon: "branch", run: () => c.switchChatBranch(b.id) });
     }
@@ -194,6 +205,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
     if (seen.has(t.name)) continue;
     seen.add(t.name);
+    if (t.saved) {
+      out.push({ id: `tpl.${t.name}`, label: `Saved prompt: ${t.description}`, group: "Saved prompts", icon: "pin", words: "reuse template", run: () => c.set({ prefill: { text: savedWords(t), n: (c.state.prefill?.n ?? 0) + 1 } }) });
+      continue;
+    }
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.

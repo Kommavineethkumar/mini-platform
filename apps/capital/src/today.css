@@ -1,0 +1,31 @@
+/* The plan card on Today: its heading row, and the form that adds an hour. */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0 0 var(--sp-35); }
+.card-head > h2:first-child { margin: 0; }
+.card-head > h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+
+.taken-note { display: block; margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+form > .taken-note { grid-column: 1 / -1; margin: 0; }
+
+/* The hour running now has a badge; without one, a line (.now-line) says where now is. */
+.row-main > .badge-new { margin-left: var(--sp-2); }
+/* Free time: a dashed slot as wide as a row, pressed to plan there. */
+.free-gap {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3);
+  width: 100%; margin: var(--sp-1) 0; padding: var(--sp-15) var(--sp-2); text-align: left; white-space: normal;
+  border: 1px dashed var(--hair3); border-radius: var(--r-md); background: transparent; box-shadow: none; color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums;
+}
+.free-gap:hover:not(:disabled) { color: var(--ink); box-shadow: none; }
+.free-gap-do { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; }
+.free-gap + article { border-top: 0; }
+
+/* Hours of other days: how much an hour was worth when it is answered with one press, and what is done to all of them. */
+.open-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); font-size: var(--fs-sm); }
+.open-value .mini-seg > button, .open-value .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.open-value .mini-seg > button { min-width: var(--hit-sm); }
+.other-days-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.other-days-foot:not(:empty) { margin-top: var(--sp-2); }
+/* In a narrow pane the three answers and the menu keep to one line. */
+@media (max-width: 520px) {
+  .other-days .row-acts { gap: var(--sp-1); }
+  .other-days .row-acts > button:not(.ib) { padding-inline: var(--sp-2); }
+}

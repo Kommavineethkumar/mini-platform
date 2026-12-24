@@ -80,7 +80,7 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
     dx += side.x * (own.w + QUICK_GAP / 2);
     dy += side.y * (own.h + QUICK_GAP / 2);
   }
-  const next = fronts(w), { text: _text, ...rest } = s;
+  const next = fronts(w), { text: _text, source: _source, ...rest } = s;
   const shape: Shape = { ...rest, parent: { id: parent, pos: next(parent) }, x: Math.round(s.x + dx), y: Math.round(s.y + dy) };
   const line: Connector = {
     kind: "connector", parent: { id: parent, pos: next(parent) },

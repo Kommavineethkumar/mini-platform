@@ -167,6 +167,19 @@ describe("in a project", () => {
 });
 
 describe("workspaces", () => {
+  it("keeps the panel open while the first things go into a team's project", () => {
+    contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]);
+    draw();
+    act(() => { sidebarEntries.value = [tab("a"), note("m")]; });
+    act(() => enterProject("team:p1"));
+    press($('.pj-title [aria-label^="Add to"]'));
+    press(document.querySelectorAll(".pj-pick")[0]);
+    press(document.querySelectorAll(".pj-pick")[1]);
+    expect(document.querySelectorAll('.pj-pick[aria-pressed="true"]').length).toBe(2);
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["a", "m"]);
+    expect(saved("a1/w2")?.projects.length).toBe(1);
+  });
+
   it("each has its own, and a team's projects are there without being made", () => {
     newProject([tab("a")], { name: "Trip", enter: true });
     act(() => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]); });

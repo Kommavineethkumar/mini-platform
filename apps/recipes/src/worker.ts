@@ -57,7 +57,6 @@ import {
   type StepResult,
   allowed,
   composePrompt,
-  dateVars,
   dayRange,
   SKIPPED_NOTE,
   digestActivity,
@@ -71,7 +70,10 @@ import {
   newId,
   nextRoutinesWidget,
   render,
+  fillInput,
   renderDeep,
+  templateVars,
+  TEXT_LIST,
   resolveInputs,
   runFailed,
   runsFrom,
@@ -89,9 +91,13 @@ import {
 import { inputsShape, type LastAnswers } from "./lastAnswers";
 import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
-import { type ListedAction, renderInput } from "./practice";
+import type { ListedAction } from "./practice";
 import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { nextRunOf } from "./skip";
+import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
+import { gateStep } from "./stepGate";
+import { type EachOutput, runEach } from "./runEach";
+import { textList } from "./textList";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
@@ -544,7 +550,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
   let out = rec!;
   if (!held && routine.botTrigger && out.status !== "error") {
     const values = routine.inputs ?? {};
-    out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...values, inputs: values, ...dateVars(started, tz), routine: routine.label }, manual ? undefined : slot);
+    out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...templateVars(values, started, tz), routine: routine.label }, manual ? undefined : slot);
   }
   if (manual) out = { ...out, via: "manual" };
   const comparison = routine.recipeId === "watch-page" && out.status === "ok"
@@ -750,8 +756,9 @@ async function tzFor(ctx: WorkerCtx, given: unknown) {
 }
 
 /** This app's own step actions run in-process (no round trip through the dispatcher). */
-const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx) => Promise<unknown> }> = {
+const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx, tz: number) => Promise<unknown> }> = {
   "recipes.activity.v1": { side: "none", run: activityDigest },
+  [TEXT_LIST]: { side: "none", run: async (input, _ctx, tz) => textList(input, { tz, now: Date.now() }) },
 };
 
 interface ExecOpts {
@@ -799,6 +806,7 @@ async function dropAnswers(ctx: WorkerCtx, id: string, now?: Recipe) {
     if (kept !== null && (!now || kept?.shape !== inputsShape(now))) await kv.del(ctx, KEY.last + id);
   } catch (e) { ctx.log("last answers not dropped", errText(e)); }
 }
+const isNo = (code: string): boolean => ["request_denied", "denied_by_rule", "request_expired", "timeout"].includes(code);
 
 /** Why a step did not run after the person pressed Stop. */
 const STOPPED = "you stopped the run";
@@ -848,7 +856,7 @@ async function publishSidebar(ctx: WorkerCtx) {
 async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
   const started = Date.now();
   const runId = newId("run");
-  const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(started, o.tz), steps: [] as unknown[] };
+  const vars: Record<string, unknown> = { ...templateVars(values, started, o.tz), steps: [] as unknown[] };
   const done = vars.steps as { output?: unknown; error?: string }[];
   const steps: StepResult[] = [];
   let host: Awaited<ReturnType<typeof hostActions>> = [];
@@ -858,6 +866,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const failLab = labOn(ctx.settings, "labsStepRetry");
   const deadline = ctx.deadlineAt ?? started + RUN_LIMIT_MS;
   const passed = new Set<number>(); // the steps with no result to use, because they were passed over or needed one that was
+  const quiet = new Set<number>(); // left out because there was nothing to do (stepEach.ts)
+  /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
+  let idle: string | undefined, changed = false;
+  const reasons = new Map<number, string>();
   const passOver = (index: number, r: StepResult) => {
     steps.push({ ...r, status: "error", passedOver: true, note: failNote({ tries: 1, carried: true }) });
     passed.add(index);
@@ -898,13 +910,36 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
+    // Nothing to do (stepGate.ts): left out quietly, before anything is asked or missed.
+    const gate = gateStep(step, vars, { quiet, passed, unrun: new Set(steps.flatMap((s, i) => (s.status === "skipped" && !s.quiet && !passed.has(i) ? [i] : []))) }, recipe.inputs);
+    if (gate.does === "skip") {
+      steps.push({ ...base, status: "skipped", error: needsRun(gate.needs), ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (gate.does === "nothing") {
+      steps.push({ ...base, status: "skipped", quiet: true, error: gate.why, ms: 0 });
+      // For the run's own line, the first reason is what there is to know: "step 1 found nothing", not "step 2 was not needed".
+      const root = (gate.after !== undefined && reasons.get(gate.after - 1)) || gate.why;
+      reasons.set(index, root);
+      if (side !== "none") idle ??= root;
+      // An empty list was gone through, with nothing done: a later step can say so. Any other has no result.
+      if (gate.empty) done.push({ output: { count: 0, done: 0, items: [] } satisfies EachOutput });
+      else { quiet.add(index); done.push({ error: "skipped" }); }
+      continue;
+    }
+    if (eachAsks(step, side)) {
+      steps.push({ ...base, status: "skipped", error: EACH_ASKS, ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
     if (step.ask && !o.confirmed?.has(index)) {
       // It asked the person first when it was done, so it never runs without their yes for this run.
       steps.push({ ...base, status: "skipped", error: ASK_SKIPPED, ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
-    const needs = passed.size ? renderInput(step.input ?? {}, vars, passed).needs : undefined;
+    const needs = needOf([step.each, step.when?.value, step.input], passed);
     if (needs !== undefined) {
       steps.push({ ...base, status: "skipped", error: needsFailed(needs), ms: 0 });
       passed.add(index);
@@ -912,27 +947,62 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const rule = failRule(step, own ? { side: own.side, app: "dev.mini.recipes" } : host, failLab);
-    const input = renderDeep(step.input ?? {}, vars);
+    const doOnce = (vars: Record<string, unknown>) => {
+      const input = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>;
+      return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
+    };
+    if (step.each) {
+      if (!Array.isArray(gate.list)) {
+        const r: StepResult = { ...base, status: "error", error: "There was no list to go through. Look at “Do this for each” in this step.", ms: 0 };
+        if (rule === "carry") { passOver(index, r); continue; }
+        steps.push(r);
+        break;
+      }
+      const e = await runEach(step.action, gate.list, {
+        call: (item, n) => doOnce({ ...vars, item, itemNumber: n }),
+        stop: () => stopAsked(ctx, o.stopKey), deadline, carry: rule === "carry",
+        refused: (x) => refused(errCode(x), errDetail(x)), explain: errText,
+      });
+      if (e.done && side !== "none") changed = true;
+      const r = { ...base, ...e.result, ms: Date.now() - t0 };
+      if (e.stopped) stopped = true;
+      if (e.stopped && !e.done && e.error === undefined) steps.push({ ...base, status: "skipped", error: STOPPED, ms: r.ms });
+      else if (e.error !== undefined) {
+        const over = rule === "carry" && !e.done && !refused(errCode(e.error), errDetail(e.error));
+        if (over) { passOver(index, { ...base, status: "error", error: errText(e.error), ms: r.ms }); continue; }
+        steps.push({ ...r, status: isNo(errCode(e.error)) ? "denied" : "error", error: errText(e.error) });
+        break;
+      } else if (e.noTime) {
+        steps.push({ ...r, status: "error", error: "There was no time left to do them all. Run it again for the rest." });
+        break;
+      } else {
+        steps.push({ ...r, status: "ok" });
+      }
+      done.push({ output: e.result.output });
+      continue;
+    }
     if (step.action === BOT_TRIGGER) {
+      const input = fillInput(step.action, step.input ?? {}, vars);
       const ref = cleanBotRef(input, STEP_EVENT);
       const r: StepResult = typeof ref === "string"
         ? { ...base, status: "error", error: ref, ms: 0 }
         : { ...(await callBot(ctx, ref, dedupeKey({ ...(o.via === "schedule" && o.routineId && o.slot !== undefined ? { routineId: o.routineId, slot: o.slot } : {}), runId, step: index }), step.label)), ...(step.label ? { label: step.label } : {}) };
       if (r.status === "error" && rule === "carry") { passOver(index, r); continue; }
       steps.push(r);
-      if (r.status === "ok") { done.push({ output: r.output }); continue; }
+      if (r.status === "ok") { changed = true; done.push({ output: r.output }); continue; }
       break;
     }
-    const t = await tryStep(() => (own ? own.run(input, ctx) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
+    const t = await doOnce(vars);
     const again = t.tries > 1 ? { tries: t.tries } : {};
     if (t.ok) {
       const note = failNote({ tries: t.tries, worked: true });
       steps.push({ ...base, status: "ok", output: t.output, ...(note ? { note } : {}), ...again, ms: Date.now() - t0 });
       done.push({ output: t.output });
+      if (side !== "none") changed = true;
       continue;
     }
     const code = errCode(t.error);
-    const denied = ["request_denied", "denied_by_rule", "request_expired", "timeout"].includes(code);
+    const denied = isNo(code);
     const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ms: Date.now() - t0 };
     if (rule === "carry" && !refused(code, errDetail(t.error))) { passOver(index, r); continue; }
     if (t.stopped) stopped = true;
@@ -944,8 +1014,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const failed = steps.some((s) => (s.status === "error" || s.status === "denied") && !s.passedOver)
     // Every step was passed over or needed one that was, and there is no agent part: nothing was done.
     || (steps.some((s) => s.passedOver) && !steps.some((s) => s.status === "ok") && !recipe.prompt.trim());
-  const skipped = steps.some((s) => s.status === "skipped" || s.passedOver);
-  let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok") ? "partial" : "error") : skipped ? "partial" : "ok";
+  const skipped = steps.some((s) => (s.status === "skipped" && !s.quiet) || s.passedOver || (s.times && s.times.done < s.times.of));
+  let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok" || s.times?.done) ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: runId, recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
   if (!stopped && recipe.prompt.trim() && await stopAsked(ctx, o.stopKey)) stopped = true;
@@ -974,6 +1044,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   status = out.status;
   out.durationMs = Date.now() - started;
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
+  // Every step that would have changed something had nothing to do, and that is all there is to say.
+  if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }
@@ -991,7 +1063,7 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   if (how === "none") return;
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
-  const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver));
+  const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
   const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
@@ -1001,6 +1073,14 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   } catch {
     // a missing notify grant must not fail the run
   }
+}
+
+/** A recipe to save, checked. The host's list is read only for one with a step that goes through a list without asking. */
+async function checked(ctx: WorkerCtx, raw: unknown): Promise<Recipe> {
+  const r = validateRecipe(raw);
+  if (!r.steps.some((s) => s.each && !s.ask)) return r;
+  const host = new Map((await hostActions(ctx).catch(() => [])).map((a) => [a.id, a.sideEffect]));
+  return validateRecipe(raw, (id) => OWN[id]?.side ?? host.get(id));
 }
 
 export default defineWorker<RecipesActions>({
@@ -1016,7 +1096,7 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.save.v1"(input, ctx) {
     const raw = input?.recipe as unknown as Record<string, unknown>;
-    const r = validateRecipe(raw);
+    const r = await checked(ctx, raw);
     const isBuiltin = BUILTIN.some((b) => b.id === r.id);
     if (isBuiltin && raw?.builtin !== true) r.id = `${r.id}-copy`;
     if (isBuiltin && raw?.builtin === true) r.builtin = true;
@@ -1489,6 +1569,11 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.activity.v1"(input, ctx) {
     return activityDigest(input, ctx);
+  },
+
+  /** Any list as plain text, one line for each thing (textList.ts). Reads nothing but what it is given. */
+  async "recipes.text.list.v1"(input, ctx) {
+    return textList(input, { tz: typeof input?.tzOffsetMinutes === "number" ? 0 : (await tzFor(ctx, undefined)).tz, now: Date.now() });
   },
 });
 

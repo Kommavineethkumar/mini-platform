@@ -3,7 +3,8 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, searchUrl } from "./url";
 import { historyUrlKey } from "./history";
-import { suggest, type Suggestion, type SuggestInput } from "./suggest";
+import { siteRows, type SiteSearch } from "./siteSearch";
+import { completion, suggest, type Suggestion, type SuggestInput } from "./suggest";
 import type { SearchChoice, Tab } from "./types";
 
 function canSuggestTab(t: Tab, tab: Tab | null): boolean {
@@ -16,7 +17,7 @@ export function isCurrentTabPick(row: Pick<Suggestion, "url" | "tabId">, tab: Ta
 }
 
 /** Both address fields pass the visits for this profile. On focus, show a few recent destinations without searching the current URL. */
-export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine">): Suggestion[] {
+export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[] }): Suggestion[] {
   const tabs = source.tabs.filter(t => canSuggestTab(t, tab));
   if (TAB_SEARCH_PREFIX.test(text)) {
     if (tab?.agent) return [];
@@ -44,7 +45,10 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
     }));
   }
   // An empty new tab is no destination: without this, typing in one lists the very tab the person is typing in ("mini://newtab").
-  if (text.trim()) return suggest(text, { ...source, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
+  if (text.trim()) {
+    const rows = suggest(text, { ...source, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
+    return source.sites?.length ? [...rows, ...siteRows(text, source.sites, completion(text, rows[0]) !== null)] : rows;
+  }
   if (tab?.agent) return [];
 
   const limit = 6;

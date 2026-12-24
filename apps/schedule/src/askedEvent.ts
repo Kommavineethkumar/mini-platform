@@ -11,6 +11,7 @@ import { localStamp } from "./agentEvents";
 import { waitForScreen } from "./joinAction";
 import { planTarget } from "./river";
 import { clean } from "./reminders";
+import { TypedLine, eventFromLine } from "./typedAsk";
 import type { Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 
@@ -102,8 +103,12 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
   return problem ? { message: problem } : { value };
 }
 
+/** The event of an ask from Chat (fields) or of a line the person typed. */
+const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent } | { message: string } =>
+  input instanceof TypedLine ? eventFromLine(input, now, me) : eventFromAsk(input, now, me);
+
 /** The part of a collab room the write needs, so a test can stand in for it. */
-export type AskRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "update">;
+export type AskRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "update"> & Partial<Pick<CollabRoom<ScheduleEvent, never>, "remove">>;
 
 export interface AskDeps {
   me: Person;
@@ -125,7 +130,7 @@ export interface AskDeps {
  * Throws only when the room refuses the write; `runCreate` turns that into one plain sentence.
  */
 export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAnswer> {
-  const asked = eventFromAsk(input, d.now, d.me);
+  const asked = askedEvent(input, d.now, d.me);
   if ("message" in asked) return { created: false, message: asked.message };
   if (!d.inScope()) return { created: false, message: "This workspace changed. Try again in the current schedule." };
   const where = planTarget(d.plan);
@@ -149,9 +154,13 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
 
 const writing = new Set<string>();
 
+/** The last event written here, for the notice that says so and its Undo. An undo removes only the version this wrote. */
+let last: { id: string; value: ScheduleEvent; takeBack: () => Promise<void> } | null = null;
+
 async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
   const id = d.newId();
   const saved = await room.update(id, value, { ifSeq: 0 });
+  last = { id, value, takeBack: async () => { await room.remove?.(id, { ifSeq: saved.seq }); } };
   const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
   return {
     created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), where: "Only me",
@@ -214,9 +223,33 @@ const CHECKING: Person = { id: "me", name: "You" };
  * plain sentence, not the error text, and never has the title in it.
  */
 export async function runCreate(input: unknown, waitMs = 4000, pollMs = 50): Promise<CreateAnswer> {
-  const early = eventFromAsk(input, Date.now(), CHECKING);
+  const early = askedEvent(input, Date.now(), CHECKING);
   if ("message" in early) return { created: false, message: early.message };
   const waited = await waitForScreen(() => (bound ? bound(input) : Promise.resolve(null)), waitMs, pollMs);
   if ("answer" in waited) return waited.answer;
   return { created: false, message: "failed" in waited ? "Could not add that event. Try again." : "Schedule is still opening. Try again in a moment." };
+}
+
+/** What the person hears about a typed line; `undo` offers to take it back. */
+export type Say = (text: string, undo?: boolean) => void;
+
+/**
+ * Answers a line typed in the Up next widget. An event that was added is said here, with its day and time, because the widget
+ * shows nothing of the answer; a line that could not become one is thrown as its plain sentence, so the widget says that and
+ * keeps the words in the box.
+ */
+export async function addTyped(line: TypedLine, words: (e: ScheduleEvent) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
+  const answer = await runCreate(line, waitMs, pollMs);
+  if (!answer.created) throw Object.assign(new Error(answer.message ?? "Could not add that event. Try again."), { code: "invalid_input" });
+  if (last && last.id === answer.id) say(words(last.value), true);
+  return answer;
+}
+
+/** The Undo of the last typed event. Once: a second press finds nothing to take back. */
+export async function takeBackTyped(say: Say): Promise<void> {
+  const it = last;
+  last = null;
+  if (!it) return;
+  try { await it.takeBack(); say("Taken off your schedule"); }
+  catch { say("That event was changed since, so it was left on your schedule."); }
 }

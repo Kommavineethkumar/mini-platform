@@ -13,10 +13,11 @@ import { openFileAt } from "./openPlace";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
+import { keptWords } from "./keptWords";
 import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
 import { ReviewNotes } from "./ReviewNotesList";
-import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
+import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, restoreNotes, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
 /** How long the Editor button waits for the file's patch before it opens the file without a line. */
 const PATCH_WAIT_MS = 1_500;
@@ -105,6 +106,9 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
   return <CheckoutChanges key={identity} c={c} s={s} />;
 }
 
+/** Commit messages begun and not committed when the pane closed, by chat. */
+const unsentMessages = keptWords<string>();
+
 function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const wt = conv?.worktree;
@@ -118,6 +122,11 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     return () => { off(); if (queueKey.startsWith("draft:")) reviewNoteQueues.drop(queueKey); };
   }, []);
   const editNotes = (fn: (all: ReviewNote[]) => ReviewNote[]) => reviewNoteQueues.update(queueKey, fn);
+  // The unsent comments deleted together, until they are put back or this pane closes.
+  const [deleted, setDeleted] = useState<ReviewNote[]>([]);
+  const undo = useRef<HTMLSpanElement>(null);
+  // The pressed button went with its comments: the keyboard goes to Undo, not to the page.
+  useLayoutEffect(() => { if (deleted.length) undo.current?.querySelector("button")?.focus(); }, [deleted]);
   const [visible, setVisible] = useState(50);
   const [committed, setCommitted] = useState(false);
   const [prUrl, setPrUrl] = useState("");
@@ -129,11 +138,14 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const [noRepo, setNoRepo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [message, setMessage] = useState("");
-  const latestMessage = useRef("");
+  // A chat not saved yet has no id to keep the words under: they go with the pane, as its notes do.
+  const chatId = conv?.id;
+  const keepMessage = (value: string) => { if (chatId) unsentMessages.set(c, chatId, value.trim() ? value : undefined); };
+  const [message, setMessage] = useState(() => (chatId && unsentMessages.get(c, chatId)) || "");
+  const latestMessage = useRef(message);
   const composing = useRef(false);
   const committing = useRef(false);
-  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
+  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); keepMessage(value); };
   const [commitAll, paintCommitAll] = useState(false);
   const latestCommitAll = useRef(false);
   const setCommitAll = (value: boolean) => { latestCommitAll.current = value; paintCommitAll(value); };
@@ -207,7 +219,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     const timer = setTimeout(() => { if (stale.current && mounted.current) void load(); }, LIVE_RELOAD_MS);
     return () => clearTimeout(timer);
   }, [settled, running]);
-  useEffect(() => { setScope("unstaged"); setOpen(new Set()); updateMessage(""); setNote(""); }, [conv?.id]);
+  useEffect(() => { setScope("unstaged"); setOpen(new Set()); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
   const totals = changeTotals(files);
@@ -264,7 +276,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       }
       if (fit < pins.length) {
         const left = pins.slice(fit).reduce((n, p) => n + p.notes.length, 0);
-        throw new Error(`${left} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
+        throw new Error(`${left === 1 ? "1 comment" : `${left} comments`} did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
       }
     } finally { reviewNoteQueues.endSend(queueKey); }
   };
@@ -291,6 +303,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     try {
       await act(async () => {
         const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all }, { repo: st.repo });
+        // Closed while git worked: the words are committed, so they do not come back with the pane.
+        if (chatId && unsentMessages.get(c, chatId) === draft) keepMessage("");
         if (!mounted.current) return;
         setCommitted(true);
         if (latestMessage.current === draft) updateMessage("");
@@ -324,7 +338,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const onEscape = (cancel: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
 
   // A folder with no repository has no branch and nothing to stage: say so once, with the one thing left to do.
-  if (noRepo && !wt && !notes.length) return (
+  if (noRepo && !wt && !notes.length && !deleted.length) return (
     <div class="ag-changes" aria-label="Changes in the repository">
       <EmptyPanel size="compact" icon="branch" title="This folder keeps no history" body="It is not a git repository, so there is nothing to compare. The files a run wrote still show below."
         secondary={{ label: "Check again", icon: "refresh", disabled: busy, onClick: refresh }} />
@@ -431,8 +445,14 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         }}
         onRemove={(id) => { editNotes((all) => removeNote(all, id)); }}
         onClearSent={() => { editNotes(clearSent); }}
-        onClearUnsent={() => { editNotes(clearUnsent); }}
+        onClearUnsent={() => { const gone = unsentNotes(reviewNoteQueues.get(queueKey)); editNotes(clearUnsent); setDeleted(gone); }}
         onSend={(path) => void act(() => sendNotes(path))} />
+      {deleted.length > 0 && (
+        <div class="ag-notes-acts">
+          <span class="muted" role="status">Deleted {deleted.length} unsent comment{deleted.length === 1 ? "" : "s"}.</span>
+          <span ref={undo}><Button size="sm" label="Undo deleting the comments" onClick={() => { editNotes((all) => restoreNotes(all, deleted)); setDeleted([]); }}>Undo</Button></span>
+        </div>
+      )}
       {wt && committed && <Button disabled={busy || running} onClick={() => void act(async () => {
         const run = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
         const summary = run?.segments.filter((segment) => segment.type === "text").map((segment) => "text" in segment ? segment.text : "").join("\n") ?? "";

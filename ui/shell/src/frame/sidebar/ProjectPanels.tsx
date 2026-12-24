@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import { categoryIcon, launcherApps } from "../../state/launcher";
 import { labProjects } from "../../state/labSignals";
 import { searchWorkspace } from "../../state/crossSearch";
-import { canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor, type ProjectItem } from "../../state/projects";
+import { byId, canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor, type ProjectItem } from "../../state/projects";
 import { FIND_KINDS, itemOfHit } from "../../state/projectSearch";
 import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openEnvSheet, openTeamSpace, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
@@ -22,7 +22,7 @@ export interface PanelAt { id: string; x: number; y: number }
 const colorName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 /** A project's own menu: rename, what it is for, its colour, the team's space, delete. */
 export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelAt; onClose: () => void; onAbout?: () => void; onAsk?: () => void; /** Its pages: how many are open and closed, and what to do with them all. */ pages?: { open: number; closed: number; putAway: () => void; bringBack: () => void } }) {
-  const p = projects.value.find((x) => x.id === at.id);
+  const p = byId(projects.value, at.id);
   if (!p) return null;
   const run = (f: () => void) => () => { onClose(); f(); };
   const saved = p.items.length > 0 || p.apps.length > 0 || !!p.about || !p.team;
@@ -67,7 +67,7 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
       {!can.length && <p class="pj-cant">{rows.some((e) => e.kind === "tab") ? "Private and empty tabs are left out." : "It is hidden, or it is part of a chat."}</p>}
       {can.length > 0 && (more ? list : list.slice(0, PICK_SHOWN)).map((p) => {
         const inside = can.every((e) => holds(p, e));
-        return <MenuItem key={p.id} check={inside} onClick={() => { close(); if (inside) for (const e of can) removeRow(p.id, e); else addToProject(p.id, can); }}><span class="pj-mi"><ProjectTile p={p} size={14} />{p.name}</span></MenuItem>;
+        return <MenuItem key={p.id} check={inside} onClick={() => { close(); if (inside) for (const e of can) removeRow(p.id, e); else addToProject(p.id, can); }}><span class="pj-mi"><ProjectTile p={p} size={14} /><span class="t">{p.name}</span></span></MenuItem>;
       })}
       {can.length > 0 && !more && list.length > PICK_SHOWN && <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}
       {can.length > 0 && list.length > 0 && <MenuSep />}
@@ -101,7 +101,7 @@ function useFound(q: string): { items: ProjectItem[]; busy: boolean } {
 /** Add what is open, anything the workspace has, and apps, to a project. It stays open, so several can be added one after another. */
 export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void }) {
   const [q, setQ] = useState("");
-  const p = projects.value.find((x) => x.id === at.id);
+  const p = byId(projects.value, at.id);
   // The order is the one on opening: a row that was added stays where it is, with its mark.
   const [order] = useState(() => [...entries.peek()].filter((e) => canHold(e)).sort((a, b) => Number(!!b.selected) - Number(!!a.selected) || (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).map(keyOf));
   if (!p) return null;

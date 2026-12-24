@@ -299,7 +299,26 @@ pub enum HookEvent {
     ShellRun(&'static str),
     /// The person pressed one of the Browser's own keys in a Browser page, one of [`PAGE_BROWSER_KEYS`].
     BrowserKey(&'static str),
+    /// The person pressed a run key they moved to a chord of their own, by the chord's name. Only a name the shell of the page's
+    /// window told ([`crate::autoshared::Shared::set_page_keys`]) goes any further.
+    ShellChord(String),
 }
+
+/// A run key the person moved, as what a press of it looks like: `RunChord` of `sdk/types/shellKeys.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PageKey {
+    /// The chord in the shell's own spelling, a name only the shell reads.
+    pub key: String,
+    /// The physical key (`KeyboardEvent.code`).
+    pub code: String,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub meta: bool,
+}
+/// The longest chord name and key code, as `isRunChord` has them.
+pub const MAX_PAGE_KEY_NAME: usize = 40;
+pub const MAX_PAGE_KEY_CODE: usize = 24;
 
 /// What a native page may say of the Browser's Ctrl+Tab list: `RECENT_ACTS` of `sdk/types/shellKeys.ts`.
 pub const PAGE_RECENT_ACTS: [&str; 4] = ["next", "back", "release", "cancel"];
@@ -398,6 +417,11 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             Some("browserKey") if batch.len() == 1 => {
                 if let Some(command) = ev["command"].as_str().and_then(|c| PAGE_BROWSER_KEYS.iter().copied().find(|k| *k == c)) {
                     out.push(HookEvent::BrowserKey(command));
+                }
+            }
+            Some("shellChord") if batch.len() == 1 => {
+                if let Some(key) = ev["key"].as_str().filter(|k| !k.is_empty() && k.len() <= MAX_PAGE_KEY_NAME) {
+                    out.push(HookEvent::ShellChord(key.to_string()));
                 }
             }
             // One per message counts: a batch of them says no more than one.

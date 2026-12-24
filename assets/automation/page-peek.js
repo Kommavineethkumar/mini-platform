@@ -90,16 +90,28 @@
     if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return 'F11';
     return null;
   };
+  // A run key the person moved in Settings > Shortcuts is told to the page as what a press of it looks like (`RunChord` in the same
+  // file), when the page is made and again when it changes; it answers with that chord's name, and the desktop takes only a name it told.
+  let chords = __MINI_PAGE_KEYS__;
+  window.addEventListener('__MINI_PAGE_KEYS_EVENT__', (e) => { chords = e.detail || []; });
+  const chordOf = (e) => {
+    for (let i = 0; i < chords.length; i++) {
+      const c = chords[i];
+      if (e.code === c.code && e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && e.metaKey === c.meta) return c.key;
+    }
+    return null;
+  };
   window.addEventListener('keydown', (e) => {
     if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing) return;
-    const key = runKeyOf(e);
+    const moved = chordOf(e);
+    const key = moved || runKeyOf(e);
     if (!key) return;
-    try { send({ k: 'shellRun', key }); } catch { /* The page is closing. */ }
+    try { send({ k: moved ? 'shellChord' : 'shellRun', key }); } catch { /* The page is closing. */ }
   }, { passive: true });
 
   // The Browser's own keys, for Windows and Linux: on a Mac its menu has them, and the desktop drops what comes from here. A press
   // names the command (`browserShortcutCommand` in ui/shell/src/frame/browserKeys.ts has the same chords). A page that takes the
-  // key keeps it, and nothing is held back from one that does not.
+  // key keeps it, and nothing is held back from one that does not. A run key moved onto one of these chords goes by its own name alone.
   // Ctrl+Alt is AltGr on Windows: with it a key types another character on many keyboards (AltGr+F is [ on a Hungarian one), and
   // that is typing, never a chord. So besides AltGraph itself, a key that did not come out as an F is left alone, unless the
   // layout writes no Latin letters at all.
@@ -114,7 +126,7 @@
     return null;
   };
   window.addEventListener('keydown', (e) => {
-    if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing) return;
+    if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing || chordOf(e)) return;
     const command = browserKeyOf(e);
     if (!command) return;
     try { send({ k: 'browserKey', command }); } catch { /* The page is closing. */ }

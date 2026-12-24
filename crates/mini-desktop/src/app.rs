@@ -1022,6 +1022,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::OverlayRects { seq, region } => native.overlay_region(&win, seq, region),
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
                         ShellIpc::Glass(g) => native.glass(&win, g),
+                        ShellIpc::PageKeys(keys) => native.set_page_keys(&win, keys),
                         ShellIpc::Window(WindowOp::FirstPaint) => {
                             #[cfg(target_os = "macos")]
                             let held = match opening.as_mut() {
