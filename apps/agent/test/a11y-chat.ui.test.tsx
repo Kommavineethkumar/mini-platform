@@ -98,7 +98,7 @@ it("names the model button by the words on it", async () => {
   // With no model there is nothing to pick: the button's own words are its name, and say what a press does.
   await act(() => c.set({ models: [], model: "" } as never));
   expect(picker()).toBeUndefined();
-  expect([...root.querySelectorAll("button")].filter((x) => x.textContent?.trim() === "Add a model").length).toBeGreaterThan(0);
+  expect([...root.querySelectorAll("button")].filter((x) => x.textContent?.trim() === "Connect a model").length).toBeGreaterThan(0);
 });
 
 it("says on a run's own page what the run comes to", async () => {
