@@ -7,6 +7,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
 import type { PortalWidget } from "./widgets";
+import { projectsWidget, PROJECTS_TITLE } from "./projectsWidget";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
 import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
@@ -17,6 +18,7 @@ import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, t
 export type PortalActions = {
   "portal.widget.approvals.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.widget.organisation.v1": { input: Record<string, never> | undefined; output: PortalWidget };
+  "portal.widget.projects.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "portal.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "portal.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
@@ -156,5 +158,20 @@ export default defineWorker<PortalActions>({
     // The overview is for administrators; a member's widget simply has no such rows.
     const [overview, teams] = await Promise.all([admin ? optional(get(ctx, `${base}/overview`)) : Promise.resolve(null), optional(get(ctx, `${base}/workspaces`))]);
     return organisationWidget({ name: org?.name, role: org?.role, overview, teams: teams === null ? null : list(teams, "workspaces") });
+  },
+
+  /** The projects this person can see in the organisation in front (projectsWidget.ts), for the person and the app that draws the card. */
+  async "portal.widget.projects.v1"(_input, ctx) {
+    if (ctx.task || !["user", "app", "system"].includes(ctx.actor.kind)) throw Object.assign(new Error("This card is only for you, on your Dashboard or in the sidebar."), { code: "forbidden" });
+    const w = where(ctx);
+    if (typeof w === "string") return notConnected(PROJECTS_TITLE, w);
+    const read = (path: string) => optional(get(ctx, path));
+    return projectsWidget(w.org, {
+      me: () => get(ctx, "me"),
+      summaries: (ws) => read(`workspaces/${enc(ws)}/projects/summary`),
+      projects: (ws) => read(`workspaces/${enc(ws)}/projects`),
+      summary: (p) => read(`projects/${enc(p)}/summary`),
+      tasks: () => read(`orgs/${enc(w.org)}/tasks`),
+    });
   },
 });

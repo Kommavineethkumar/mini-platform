@@ -25,6 +25,7 @@
     },
     {"id": "portal.widget.approvals.v1", "title": "Waiting for approval widget", "description": "The requests waiting for your decision in your organisation, as a widget.", "input": {"type": "object", "properties": {}}, "output": {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.widget.organisation.v1", "title": "Organisation widget", "description": "Your organisation in a few counts: members, invitations, devices and approvals waiting, and teams, as a widget.", "input": {"type": "object", "properties": {}}, "output": {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "portal.widget.projects.v1", "title": "Projects widget", "description": "The projects you can see in your organisation, each with the one thing to know about it: overdue tasks, a risk its team set, the next date or its progress, as a widget. Finished and archived projects are left out.", "input": {"type": "object", "properties": {}}, "output": {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.kept.list.v1", "title": "List organisation documents", "description": "Lists the knowledge documents of the organisation, the current workspace and the current project that you can read in the Portal, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never an entry's text beyond a search snippet.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.kept.about.v1", "title": "Organisation documents about a page", "description": "The link documents in your organisation's, workspace's and project's knowledge that point to a web page, for Notes' Kept about this. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.page.publish.v1", "title": "Publish a page to your organisation", "description": "Publishes a note's title and text as a page that everyone in the current team workspace's organisation can read, or replaces a page you published with its next revision (pageId and revision). Answers only the Notes app acting for you: no agent and no other app can publish. Text that looks like a password or key is refused.", "input": {"type": "object", "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 200}, "content": {"type": "string"}, "pageId": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["title", "content"]}, "output": {"type": "object", "properties": {"pageId": {"type": "string"}, "revision": {"type": "integer"}, "organisation": {"type": "string"}}, "required": ["pageId", "revision"]}, "preview": {"kind": "text", "template": "Publishes {title} for everyone in your organisation to read"}, "sideEffect": "external", "handler": "worker"},
@@ -272,6 +273,108 @@
           "text": "6 to review",
           "icon": "org",
           "tint": "warn"
+        }
+      }
+    },
+    {
+      "id": "projects",
+      "title": "Projects",
+      "description": "How your projects are going, the ones that need attention first",
+      "action": "portal.widget.projects.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "portal.api"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Projects",
+        "value": 2,
+        "unit": "need attention",
+        "items": [
+          {
+            "title": "New website",
+            "subtitle": "2 overdue",
+            "icon": "folder",
+            "tint": "danger",
+            "private": true,
+            "open": {
+              "app": "dev.mini.portal",
+              "view": "main",
+              "params": {
+                "section": "projects",
+                "project": "prj_1"
+              }
+            }
+          },
+          {
+            "title": "Office move",
+            "subtitle": "At risk",
+            "icon": "folder",
+            "tint": "warn",
+            "private": true,
+            "open": {
+              "app": "dev.mini.portal",
+              "view": "main",
+              "params": {
+                "section": "projects",
+                "project": "prj_2"
+              }
+            }
+          },
+          {
+            "title": "Spring fair",
+            "subtitle": "Due in 3 days",
+            "icon": "folder",
+            "private": true,
+            "open": {
+              "app": "dev.mini.portal",
+              "view": "main",
+              "params": {
+                "section": "projects",
+                "project": "prj_3"
+              }
+            }
+          },
+          {
+            "title": "Customer survey",
+            "subtitle": "6 of 14 done",
+            "icon": "folder",
+            "private": true,
+            "open": {
+              "app": "dev.mini.portal",
+              "view": "main",
+              "params": {
+                "section": "projects",
+                "project": "prj_4"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "Open projects · Acme",
+          "open": {
+            "app": "dev.mini.portal",
+            "view": "main",
+            "params": {
+              "section": "projects"
+            }
+          }
+        },
+        "glance": {
+          "text": "2 need attention",
+          "icon": "kanban",
+          "tint": "danger"
         }
       }
     }
