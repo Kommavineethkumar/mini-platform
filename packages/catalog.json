@@ -60577,14 +60577,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.48.0",
-    "sha256": "92c60aba426a7bdb69dca498c63f83798c72b1b81a0bb483e1a13dd30bc063a2",
-    "size": 443763,
+    "version": "0.49.0",
+    "sha256": "9497f04eec80baf282e44eeabba1970e947f70e54a72683efbcdec83c8bb422b",
+    "size": 446467,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.48.0",
+      "version": "0.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62223,14 +62223,14 @@
           "key": "labsAfterwards",
           "type": "boolean",
           "title": "Labs: After a meeting",
-          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDuring",
           "type": "boolean",
           "title": "Labs: While a meeting is on",
-          "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
