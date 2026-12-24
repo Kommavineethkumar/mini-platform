@@ -1730,7 +1730,7 @@ export function App() {
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
   const serving = useServers({
-    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact || width < 900, open: openLink, select,
   });
   servers.current = serving;
   const lists = useCommandLabs({
