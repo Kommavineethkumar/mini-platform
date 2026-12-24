@@ -274,7 +274,7 @@ export async function sendComment(t: Thread, d: Draft): Promise<Said> {
 export async function answerThread(item: DiscussedItem, text: string, clientId: string): Promise<string | null> {
   try {
     const c = await join(item);
-    const t: Thread = { ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false };
+    const t: Thread = { ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false, looked: {} };
     await say(t, text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
