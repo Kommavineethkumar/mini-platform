@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.56.0",
+    "version": "1.57.0",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.56.0",
+      "version": "1.57.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5406,6 +5406,13 @@
             "review"
           ],
           "default": "act"
+        },
+        {
+          "key": "planFirst",
+          "type": "boolean",
+          "title": "Plan before big jobs",
+          "description": "Before a big job the agent shows you a short plan, and changes nothing until you start it. Small requests go straight ahead. You can turn it on or off in each chat, from the Mode menu.",
+          "default": true
         },
         {
           "key": "maxSteps",
