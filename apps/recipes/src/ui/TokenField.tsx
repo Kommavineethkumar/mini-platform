@@ -2,7 +2,7 @@
 // the template (../stepWords.ts). It is an ordinary textarea, so typing, IME, spelling and a screen reader work as in any
 // other; the tint is drawn by a copy of the text underneath, which also gives the field its height. A template acts as one
 // letter: the arrow keys step over it, and deleting takes all of it.
-import { Button, IconButton, MenuItem, MenuSep, Popover, useFieldId } from "@mini/kit";
+import { Button, MenuItem, MenuSep, Popover, useFieldId } from "@mini/kit";
 import { insertAtCaret } from "@mini/types/textInsert";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -17,7 +17,7 @@ const MOST_ROWS = 10;
 const BEFORE = (fn: () => void) => ({ onbeforeinput: fn });
 
 export function TokenField({ label, name, value, onInput, place, offers, long, numeric, required, hint, error, trailing }: {
-  /** Shown above the field, with Insert beside it. Without one, `name` is said and Insert is a small button at its end. */
+  /** Shown above the field, with Insert beside it. Without one, `name` is said and Insert is at its end. */
   label?: string; name: string; value: string; onInput: (kept: string) => void; place: Place;
   /** What Insert offers. None: no Insert (a number). */
   offers?: () => Offers;
@@ -113,13 +113,14 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
     if (r) setMenu({ x: r.left, y: r.bottom + 4 });
   };
   const said = `Insert into ${name}`;
+  const button = offers && <Button size="sm" kind="ghost" icon="plus" label={said} haspopup="menu" expanded={!!menu} onClick={open}>Insert</Button>;
 
   return (
     <div class="rc-tok-field">
       {label && (
         <div class="rc-tok-head">
           <label class="lbl" for={id}>{label}{required && <span class="rc-need"> (required)</span>}</label>
-          {offers && <Button size="sm" kind="ghost" icon="plus" label={said} haspopup="menu" expanded={!!menu} onClick={open}>Insert</Button>}
+          {button}
         </div>
       )}
       <div class="rc-tok-row">
@@ -134,7 +135,7 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
             onInput={(e) => edited(e.currentTarget, String((e as unknown as InputEvent).inputType ?? "").startsWith("history"))}
             onCopy={(e) => copy(e, false)} onCut={(e) => copy(e, true)} />
         </div>
-        {!label && offers && <IconButton icon="plus" label={said} haspopup="menu" expanded={!!menu} onClick={open} />}
+        {!label && button}
         {trailing}
       </div>
       {error ? <div id={`${id}-d`} class="hint rc-err">{error}</div> : hint && <div id={`${id}-d`} class="hint">{hint}</div>}
