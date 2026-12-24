@@ -165,8 +165,7 @@ export function toneRows({ rgba, w, h }: Raster, light: Light, look: Look, from:
     paperRow(light, w, h, y, row);
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
       const r = (rgba[i] ?? 0) / (row[x * 3] || 1), g = (rgba[i + 1] ?? 0) / (row[x * 3 + 1] || 1), b = (rgba[i + 2] ?? 0) / (row[x * 3 + 2] || 1), l = lum(r, g, b);
-      let t = (l - black) / span;
-      t = t <= 0 ? 0 : t >= 1 ? 1 : t;
+      const t = Math.min(1, Math.max(0, (l - black) / span));
       if (clean) { const v = 255 * t * (1.22 - 0.22 * t); rgba[i] = v; rgba[i + 1] = v; rgba[i + 2] = v; continue; }
       // Colours keep their distance from grey; what is nearly grey on the paper becomes grey, so white is white.
       const k = 255 * t, keep = 255 * Math.min(1.15, t / (l || 1));

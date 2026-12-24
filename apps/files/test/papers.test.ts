@@ -9,6 +9,9 @@ import { cleanEdges, lightOf, looksPrinted, toneRows } from "../src/papers/tone"
 
 // ---- a made-up photo: a table with grain, sheets with lines of print seen through a real lens, light that falls off ----
 
+const { SQRT2 } = Math;
+/** The value, or the test ends here. */
+function sure<T>(value: T | null | undefined): T { if (value === null || value === undefined) throw new Error("nothing there"); return value; }
 let seed = 1;
 const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 type Colour = [number, number, number];
@@ -60,7 +63,7 @@ function seen(wide: number, tall: number, { lean = 0.4, roll = 0.1, side = 0, aw
   }) as unknown as Quad;
 }
 const worst = (found: Quad | undefined, real: Quad, w = 600, h = 800) => found ? Math.max(...scaleQuad(found, w, h).map((p, i) => distance(p, real[i] as Pt))) : Number.POSITIVE_INFINITY;
-const A4 = [1, 1.414] as const;
+const A4 = [1, SQRT2] as const;
 const shade = (x: number, y: number) => (1 - 0.3 * y) * (x + y > 1.35 ? 0.62 : x + y > 1.2 ? 1 - ((x + y - 1.2) / 0.15) * 0.38 : 1);
 
 describe("finding the paper", () => {
@@ -71,7 +74,7 @@ describe("finding the paper", () => {
   add("in the photographer's shadow", seen(...A4), { light: shade });
   add("white on a pale desk", seen(...A4), { table: [214, 211, 204] });
   add("a dim room, much grain", seen(...A4), { light: () => 0.3, grain: 9 });
-  add("lying down", seen(1.414, 1, { roll: 0.08, away: 2.6 }));
+  add("lying down", seen(SQRT2, 1, { roll: 0.08, away: 2.6 }));
   add("a till receipt", seen(0.42, 1.3, { roll: -0.12 }));
   add("a ruled form", seen(...A4, { roll: -0.05 }), {}, { ruled: true });
   it.each(cases)("%s", (_, scene) => {
@@ -80,7 +83,7 @@ describe("finding the paper", () => {
     expect(worst(found?.quad, scene.real)).toBeLessThan(4);
   });
   it("two papers: one of them whole, never the space round both", () => {
-    const left = seen(1, 1.414, { roll: 0.03, away: 3.3 }).map((p) => ({ x: p.x - 110, y: p.y })) as unknown as Quad, right = seen(0.6, 1, { roll: -0.06, away: 3.3 }).map((p) => ({ x: p.x + 180, y: p.y + 20 })) as unknown as Quad;
+    const left = seen(1, SQRT2, { roll: 0.03, away: 3.3 }).map((p) => ({ x: p.x - 110, y: p.y })) as unknown as Quad, right = seen(0.6, 1, { roll: -0.06, away: 3.3 }).map((p) => ({ x: p.x + 180, y: p.y + 20 })) as unknown as Quad;
     const found = findPaper(photo({ sheets: [{ at: left }, { at: right }] }));
     expect(Math.min(worst(found?.quad, left), worst(found?.quad, right))).toBeLessThan(4);
   });
@@ -111,7 +114,7 @@ describe("finding the paper", () => {
 describe("laying it flat", () => {
   const q = seen(...A4, { lean: 0.7, roll: 0.2, side: 0.2 });
   it("puts the corners on the corners, and the inside inside", () => {
-    const warp = warpTo(q)!;
+    const warp = sure(warpTo(q));
     for (const [i, [x, y]] of ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).entries()) expect(distance(throughWarp(warp, x, y), q[i] as Pt)).toBeLessThan(1e-6);
     expect(isConvex(inset(q, 0.01))).toBe(true);
     expect(distance(inset(q, 0.01)[0], q[0])).toBeGreaterThan(1);
@@ -124,7 +127,7 @@ describe("laying it flat", () => {
   it("knows the paper's own shape, however much it leans", () => {
     for (const lean of [0, 0.3, 0.6, 0.9]) for (const side of [0, 0.25]) {
       const at = seen(...A4, { lean, side, roll: 0.15, away: 2.6 }), ratio = trueRatio(at, 600, 800);
-      expect(Math.abs(ratio * 1.414 - 1)).toBeLessThan(0.05);
+      expect(Math.abs(ratio * SQRT2 - 1)).toBeLessThan(0.05);
       expect(snapRatio(ratio)).toBeCloseTo(595.28 / 841.89, 4);
     }
     expect(trueRatio(scaleQuad(WHOLE, 800, 600), 800, 600)).toBeCloseTo(4 / 3, 5);
@@ -140,7 +143,7 @@ describe("laying it flat", () => {
   it("turning to the right brings the left side to the top", () => {
     const page: Raster = { rgba: new Uint8ClampedArray(40 * 60 * 4).fill(255), w: 40, h: 60 };
     for (let y = 0; y < 60; y++) for (let x = 0; x < 8; x++) page.rgba[(y * 40 + x) * 4] = 0;
-    const turnedPage = flatPage(page, WHOLE, { turn: 90, look: "photo" }, 1e6)!;
+    const turnedPage = sure(flatPage(page, WHOLE, { turn: 90, look: "photo" }, 1e6));
     expect([turnedPage.w, turnedPage.h]).toEqual([60, 40]);
     expect(turnedPage.rgba[(2 * 60 + 30) * 4]).toBe(0);
     expect(turnedPage.rgba[(37 * 60 + 30) * 4]).toBe(255);
@@ -154,7 +157,7 @@ describe("laying it flat", () => {
   it("in steps it gives the same page, and stops when told", async () => {
     const small = photo({ sheets: [{ at: q }], light: shade }), setup = { quad: scaleQuad(q, 1 / 600, 1 / 800), turn: 0, look: "clean" } as const;
     const once = flatPage(small, setup.quad, setup, 1654 * 2339), steps = await flatPageInSteps(small, setup, async () => {});
-    expect(steps && Buffer.from(steps.rgba).equals(Buffer.from(once!.rgba))).toBe(true);
+    expect(steps && Buffer.from(steps.rgba).equals(Buffer.from(sure(once).rgba))).toBe(true);
     let rests = 0;
     await expect(flatPageInSteps(small, setup, async () => { if (++rests > 1) throw new Error("stop"); })).rejects.toThrow("stop");
   });
@@ -245,10 +248,10 @@ describe("the PDF", () => {
     const receipt = pageFor(500, 1500, "auto");
     expect(receipt.height).toBeCloseTo(841.89, 2);
     expect(receipt.width / receipt.height).toBeCloseTo(1 / 3, 5);
-    const { width, height, box } = pageFor(500, 1500, "letter");
+    const { width, height, box } = pageFor(500, 1500, "letter"), on = sure(box);
     expect([width, height]).toEqual([612, 792]);
-    expect(box!.x).toBeCloseTo((612 - box!.w) / 2, 5);
-    expect(box!.h).toBeCloseTo(792, 5);
+    expect(on.x).toBeCloseTo((612 - on.w) / 2, 5);
+    expect(on.h).toBeCloseTo(792, 5);
   });
   it("refuses what is no JPEG, or no page at all", () => {
     expect(() => writePdf([], "x")).toThrow();
@@ -280,7 +283,7 @@ describe("which photos, and in what order", () => {
   });
   it("one photo brings the ones taken with it along, to choose from", () => {
     const all = [item("IMG_2041.jpg", { mtime: 1e9 }), item("IMG_2042.jpg"), item("IMG_2043.jpg"), item("IMG_2900.jpg"), item("beach.jpg", { mtime: 1e9 + 60_000 }), item("plan.pdf", { mtime: 1e9 })];
-    expect(takenWith(all[0]!, all).map((i) => i.name)).toEqual(["beach.jpg", "IMG_2042.jpg", "IMG_2043.jpg"]);
+    expect(takenWith(sure(all[0]), all).map((i) => i.name)).toEqual(["beach.jpg", "IMG_2042.jpg", "IMG_2043.jpg"]);
   });
   it("moves, leaves out and puts back where it was", () => {
     const pages = ["1", "2", "3"].map(page), pack = { pages, out: [] };

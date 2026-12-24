@@ -93,7 +93,8 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
   useEffect(() => { void work(); }, [pack]);
 
   const ready = pack.pages.filter((p) => p.state === "ready"), waiting = pack.pages.filter((p) => p.state === "waiting").length;
-  const day = looked.current.get(ready[0]?.path ?? "")?.day ?? dayInName(pack.pages[0]?.name ?? "")?.day;
+  // The newest day among the photos, so the name does not change when pages only change places.
+  const day = pack.pages.map((p) => looked.current.get(p.path)?.day ?? dayInName(p.name)?.day).filter((d) => !!d).sort((a, b) => b.y - a.y || b.m - a.m || b.d - a.d)[0];
   const offered = useMemo(() => pdfName(pack.pages.map((p) => p.name), start.folder, names, day), [pack.pages.map((p) => p.path).join("\n"), names, day?.y, day?.m, day?.d, start.folder]);
   const name = typed ?? offered, wrong = typed === undefined ? undefined : nameProblem(typed);
   const act = (next: (pack: Pack) => Pack) => { setTrouble(""); setPack((was) => next(was)); };
@@ -132,7 +133,7 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
         setMaking((was) => was && { ...was, done: i });
         let one: Awaited<ReturnType<typeof finishedPage>>;
         try { one = await finishedPage(page.path, page.name, page.size, page.setup, shareOf(used, ready.length - i), go); }
-        catch (e) { if (e instanceof Stopped) throw e; throw new Error(`Page ${pack.pages.indexOf(page) + 1}, ${page.name}: ${e instanceof Error ? e.message : "it could not be made."}`); }
+        catch (e) { if (e instanceof Stopped) throw e; throw new Error(`Page ${i + 1}, ${page.name}: ${e instanceof Error ? e.message : "it could not be made."}`); }
         used += one.jpeg.length + 600;
         pages.push({ jpeg: one.jpeg, ...pageFor(one.w, one.h, paper) });
       }
@@ -149,9 +150,9 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
 
   if (made) return <PackMade {...made} folder={start.folder} onClose={onClose} onUndo={onUndo} onOpen={() => onOpen(made.path)} />;
 
-  const editing = pack.pages.find((p) => p.path === open);
-  if (editing) return <PageEditor key={editing.path} page={editing} at={pack.pages.indexOf(editing)} total={pack.pages.length} small={looked.current.get(editing.path)} photo={shown.get(editing.path)?.photo ?? ""}
-    onChange={(setup) => act((was) => change(was, editing.path, (p) => ({ ...p, setup })))} onGo={(by) => setOpen(pack.pages[pack.pages.indexOf(editing) + by]?.path)} onDone={() => setOpen(undefined)} />;
+  const editing = ready.find((p) => p.path === open);
+  if (editing) return <PageEditor key={editing.path} page={editing} at={ready.indexOf(editing)} total={ready.length} small={looked.current.get(editing.path)} photo={shown.get(editing.path)?.photo ?? ""}
+    onChange={(setup) => act((was) => change(was, editing.path, (p) => ({ ...p, setup })))} onGo={(by) => setOpen(ready[ready.indexOf(editing) + by]?.path)} onDone={() => setOpen(undefined)} />;
 
   const look = lookOf(ready), left = leftWords(start.left ?? []), full = pack.pages.length >= MAX_PAGES, nothing = !pack.pages.length;
   const failed = pack.pages.length - ready.length - waiting;
@@ -174,9 +175,9 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
     </div>}
     {nothing && <EmptyPanel size="compact" icon="doc" title={start.sift ? "No papers in these photos" : "No pages yet"} body="Press a photo below to put it in the PDF." />}
     <ul ref={list} class="papers-pages" data-busy={making ? "" : undefined} aria-label="Pages, in order" {...drag.on}>
-      {pack.pages.map((page, i) => <PageCard key={page.path} page={page} at={i} total={pack.pages.length} shown={shown.get(page.path)} before={before} still={!!making} held={drag.held === page.path}
+      {pack.pages.map((page, i) => <PageCard key={page.path} page={page} at={i} number={page.state === "failed" ? undefined : pack.pages.slice(0, i + 1).filter((p) => p.state !== "failed").length} total={pack.pages.length - failed} shown={shown.get(page.path)} before={before} still={!!making} held={drag.held === page.path}
         done={!!making && ready.indexOf(page) >= 0 && ready.indexOf(page) < making.done}
-        onOpen={() => { if (!drag.justDropped()) setOpen(page.path); }} onTurn={() => { act((was) => change(was, page.path, turnPage)); setSaid(`Page ${i + 1} turned`); }} onOut={() => out(page.path)} onMove={(to) => { focusOn.current = page.path; move(page.path, to); }} />)}
+        onOpen={() => { if (!drag.justDropped()) setOpen(page.path); }} onTurn={() => { act((was) => change(was, page.path, turnPage)); setSaid(`${page.name} turned`); }} onOut={() => out(page.path)} onMove={(to) => { focusOn.current = page.path; move(page.path, to); }} />)}
     </ul>
     {!nothing && <p class="papers-hint">{failed ? `${failed === 1 ? "1 photo" : `${failed} photos`} could not be opened and will not be in the PDF. ` : ""}Press a page to set its corners.{pack.pages.length > 1 ? " Drag pages to change their order, or press Shift and an arrow key." : ""}</p>}
     {pack.out.length > 0 && <section class="papers-out" aria-label="Not in the PDF">

@@ -8,8 +8,8 @@ import type { Page } from "./plan";
 
 export interface Shown { photo: string; w: number; h: number; page?: { url: string; w: number; h: number } }
 
-export function PageCard({ page, at, total, shown, before, still, held, done, onOpen, onTurn, onOut, onMove }: {
-  page: Page; at: number; total: number; shown: Shown | undefined;
+export function PageCard({ page, at, number, total, shown, before, still, held, done, onOpen, onTurn, onOut, onMove }: {
+  page: Page; at: number; /** Which page of the PDF it will be; none for a photo that could not be opened. */ number: number | undefined; total: number; shown: Shown | undefined;
   /** Show the photo as it was taken. */
   before: boolean;
   /** The PDF is being made: nothing can be changed. */
@@ -26,16 +26,16 @@ export function PageCard({ page, at, total, shown, before, still, held, done, on
   };
   return <li class="papers-card" data-flip-key={page.path} data-held={held ? "" : undefined}>
     <button type="button" class="papers-page" title={page.name} disabled={still || page.state !== "ready"} onClick={onOpen} onKeyDown={keys} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete"
-      aria-label={`Page ${at + 1} of ${total}, ${page.name}. Set its corners`}>
+      aria-label={number ? `Page ${number} of ${total}, ${page.name}. Set its corners` : `${page.name} could not be opened`}>
       {picture ? <img src={picture.url} alt="" draggable={false} data-photo={before || !shown?.page ? "" : undefined} style={{ aspectRatio: `${picture.w} / ${picture.h}` }} />
         : <span class="papers-blank" data-failed={failed ? "" : undefined}>{failed ? <Icon name="warn" size={18} /> : <i class="mini-skel" />}</span>}
       {done && <span class="papers-done"><Icon name="check" size={13} /></span>}
     </button>
-    <div class="papers-under">
-      <span class="papers-number num">{at + 1}</span>
+    <div class="papers-under" data-failed={failed ? "" : undefined}>
+      {number && <span class="papers-number num">{number}</span>}
       <span class="papers-note">{failed ? page.why : whole ? "Whole photo" : ""}</span>
-      {!still && <>{!failed && page.state === "ready" && <IconButton icon="rotate-right" size={14} label={`Turn page ${at + 1}`} onClick={onTurn} />}
-        <IconButton icon="x" size={14} label={`Leave page ${at + 1} out`} onClick={onOut} /></>}
+      {!still && <>{!failed && page.state === "ready" && <IconButton icon="rotate-right" size={14} label={`Turn page ${number}`} onClick={onTurn} />}
+        <IconButton icon="x" size={14} label={number ? `Leave page ${number} out` : `Leave ${page.name} out`} onClick={onOut} /></>}
     </div>
   </li>;
 }

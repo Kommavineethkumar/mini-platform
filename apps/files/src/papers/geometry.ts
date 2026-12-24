@@ -100,8 +100,7 @@ export function flattenRows(photo: Raster, warp: Warp, out: Raster, from: number
     const v = (y + 0.5) / out.h;
     for (let x = 0, at = y * out.w * 4; x < out.w; x++, at += 4) {
       const u = (x + 0.5) / out.w, k = g * u + h * v + 1;
-      let sx = (a * u + b * v + c) / k - 0.5, sy = (d * u + e * v + f) / k - 0.5;
-      sx = sx < 0 ? 0 : sx > sw - 1 ? sw - 1 : sx; sy = sy < 0 ? 0 : sy > sh - 1 ? sh - 1 : sy;
+      const sx = Math.min(sw - 1, Math.max(0, (a * u + b * v + c) / k - 0.5)), sy = Math.min(sh - 1, Math.max(0, (d * u + e * v + f) / k - 0.5));
       const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0, right = x0 < sw - 1 ? 4 : 0, below = y0 < sh - 1 ? sw * 4 : 0, i = (y0 * sw + x0) * 4;
       const p = (1 - fx) * (1 - fy), q = fx * (1 - fy), r = (1 - fx) * fy, s = fx * fy;
       for (let ch = 0; ch < 3; ch++) dst[at + ch] = (src[i + ch] ?? 0) * p + (src[i + right + ch] ?? 0) * q + (src[i + below + ch] ?? 0) * r + (src[i + right + below + ch] ?? 0) * s;

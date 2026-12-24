@@ -169,6 +169,7 @@ it("goes on to Reader", async () => {
   await open();
   await press(main()); await settle();
   await press(button("Open in Reader")); await settle();
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the host fills this in, not the page.
   expect(sdk.intents).toHaveBeenCalledWith({ intent: "open.file", data: { path: "${workspace}/lease.pdf", mime: "application/pdf" } });
 });
 
