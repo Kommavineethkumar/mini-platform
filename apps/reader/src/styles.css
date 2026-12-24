@@ -541,6 +541,16 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }
 @media print { .readleft { display: none; } }
 
+/* "Back to page 12" after a jump, across from it: raised, as it is there to be pressed, and clear of an open sidebar. */
+.jump-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; }
+.jump-back .btn, .jump-back .tool { border-radius: var(--r-pill); color: var(--ink); }
+.jump-back .tool:hover { background: var(--hover); }
+@media (min-width: 761px) { .reader:has(.side) > .jump-back { left: calc(var(--pad-l) + var(--sp-3)); } }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .jump-back { animation: jump-back-in var(--dur-base) var(--ease) both; } }
+@keyframes jump-back-in { from { opacity: 0; } }
+@media (forced-colors: active) { .jump-back { border: var(--bw) solid CanvasText; } }
+@media print { .jump-back { display: none; } }
+
 /* ------------------------------------------------------------------ Study (Labs: labsStudy; src/study/) */
 /* A card's colour: the kit's state colours, so every theme pack keeps them readable. */
 [data-hue="amber"] { --study-ink: var(--warn); --study-wash: var(--warn-wash); }
