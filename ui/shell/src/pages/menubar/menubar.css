@@ -1060,3 +1060,8 @@ button.mb-stat:hover {
 .mb-tile[data-on] .s {
   color: inherit;
 }
+
+/* Linux: a solid card with nothing around its corners, as the floating palette (frame/palette.css). */
+html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: transparent; }
+/* biome-ignore lint/style/noDescendingSpecificity: only the card's background, which the mood rules above never set */
+html.mini-linux .mb-pop { background: var(--sheet); }

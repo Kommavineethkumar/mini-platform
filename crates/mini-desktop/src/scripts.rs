@@ -458,6 +458,12 @@ pub fn window_key_script(on: bool) -> String {
 }
 
 /// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
+/// Linux: the desktop's accent colour (`#rrggbb`, or `null` when it has none), which the shell shows as its System accent.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn desktop_accent_script(hex: Option<&str>) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.desktopAccent && window.__MINI_SHELL__.desktopAccent({})", serde_json::json!(hex))
+}
+
 pub fn full_screen_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
 }

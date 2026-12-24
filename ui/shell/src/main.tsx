@@ -1,6 +1,7 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { handleNativePageFocus } from "./state/menusCore";
 import { receiveFullScreen } from "./state/fullScreen";
+import { receiveDesktopAccent } from "./state/desktopAccent";
 import { receiveWindowKey } from "./state/windowKey";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
@@ -90,6 +91,7 @@ function bootShell() {
       islandShape(m: unknown): boolean;
       fullScreen(on: unknown): boolean;
       windowKey(on: unknown): boolean;
+      desktopAccent(hex: unknown): boolean;
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
@@ -152,6 +154,8 @@ function bootShell() {
     fullScreen: receiveFullScreen,
     // The window became or resigned key (state/windowKey.ts): the chrome and the sidebar selection dim while it is not.
     windowKey: receiveWindowKey,
+    // Linux: the desktop's accent colour, which System stands for (state/desktopAccent.ts).
+    desktopAccent: receiveDesktopAccent,
     // Glance-safe (Labs, state/glanceSafeStore.ts): the screen is being shared. A slot for the desktop; none sends it yet.
     screenShared: receiveScreenShared,
   };

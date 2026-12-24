@@ -13,6 +13,12 @@ pub fn window_icon() -> Option<tao::window::Icon> {
     tao::window::Icon::from_rgba(WINDOW_RGBA.to_vec(), WINDOW_SIDE, WINDOW_SIDE).ok()
 }
 
+/// Linux: the window icon in every size panels, title bars and switchers draw, for all of this app's windows and dialogs.
+#[cfg(target_os = "linux")]
+pub fn set_default_window_icons() {
+    crate::gtk_window::set_default_icons(WINDOW_RGBA, WINDOW_SIDE);
+}
+
 /// The icon of background Mini's menu-bar extra, tray icon or StatusNotifierItem: `(rgba, side, is_template)`. macOS gets the black
 /// template mark (the menu bar tints it for light, dark and highlighted states); Windows gets the coloured Mini icon, which
 /// reads on both light and dark panels and which the OS scales to its own size. Linux gets the coloured flower with no
