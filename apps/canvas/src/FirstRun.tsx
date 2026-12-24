@@ -51,7 +51,7 @@ function StarterSketch({ id }: { id: StarterId }) {
 /** The row of layout cards: each one is a real button that adds its layout. */
 export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
   return (
-    <ul class="starter-row" aria-label="Start from a layout">
+    <ul class="starter-row" role="list" aria-label="Start from a layout">
       {STARTERS.map((s) => (
         <li key={s.id}>
           <button type="button" class="starter-card" data-starter={s.id} title={s.blurb} onClick={() => onPick(s.id)}>

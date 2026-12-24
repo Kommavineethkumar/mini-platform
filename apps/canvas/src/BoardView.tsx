@@ -33,7 +33,7 @@ import type { EditConfirmation } from "./edits";
 import { frameTitle, layerName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  isBox, type Rect, type Shape, type ShapeId, type Tree,
+  isBox, isConnector, type End, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
@@ -63,7 +63,7 @@ import { SelectionDroplet } from "./SelectionDroplet";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
-import { addedShapes, addedWords, toolWords, zoomWords } from "./boardSay";
+import { addedShapes, addedWords, selectedWords, toolWords, zoomWords } from "./boardSay";
 import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
@@ -736,11 +736,21 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (was.stirring && !zoomStirring && Math.round(vp.zoom * 100) !== Math.round(was.zoom * 100) && !!active && !!app?.contains(active)) {
       seen.current.zoom = vp.zoom;
       tell(zoomWords(vp.zoom));
+      return;
+    }
+    // On the board itself nothing else names what is selected; a row of Layers says so with its own pressed state.
+    if (selection !== was.selection && selection.join() !== was.selection.join() && active !== null && active === canvasRef.current && !editing) {
+      // A shape deleted, by this person or a teammate, takes the selection with it: that has words of its own.
+      if (selection.length || was.selection.every((id) => doc.has(id))) tell(selectedWords(selection.map((id) => { const s = doc.get(id); return s ? layerName(s) : "Shape"; })));
     }
   });
   // The board's name for screen readers says what is on it. While a press is down (a drag, a box select, a draw) it
   // keeps the words it had, so it is not re-read on every move; it catches up once the press lifts.
   const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`;
+  // Said after that name: which shape is selected, or where the shapes can be read one by one.
+  const onlyShape = onlySelected !== undefined ? store.current.doc.get(onlySelected) : undefined;
+  const boardHint = onlyShape ? selectedWords([layerName(onlyShape)]) : count ? "Layers, in the More menu, lists every shape." : "";
+  const boardHintId = useId();
   const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
   const pressEnd = () => setHeldLabel(null);
   // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.
@@ -807,9 +817,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
+            aria-describedby={!unavailable && boardHint ? boardHintId : undefined}
             onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
+          {!unavailable && boardHint && <span id={boardHintId} hidden>{boardHint}</span>}
           {!unavailable && pour}
           {unavailable ? <p class="hint" role="status">This board is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
@@ -1069,6 +1081,16 @@ function LayersList({
   const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: `${boardKey}\n${query}` });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
   const selectedSet = new Set(selection);
+  // What the eye reads off the board and the indent: the frame a shape is in, and the two ends of a connector.
+  const where = (id: ShapeId, s: Shape): string => {
+    const { doc, tree } = store.current;
+    const named = (of: ShapeId) => { const at = doc.get(of); return at ? layerName(at) : "a removed shape"; };
+    const end = (e: End) => ("shape" in e ? named(e.shape) : "");
+    const ends = isConnector(s) ? [end(s.from), end(s.to)] : [];
+    const joins = ends[0] && ends[1] ? `, from ${ends[0]} to ${ends[1]}` : ends[0] ? `, from ${ends[0]}` : ends[1] ? `, to ${ends[1]}` : "";
+    const parent = tree.parents.get(id);
+    return `${joins}${parent && parent !== "root" ? `, in ${named(parent as ShapeId)}` : ""}`;
+  };
   // A shape picked on the board brings its row into view with a short highlight; a row picked here is already in view.
   const picked = useRef<ShapeId | null>(null);
   const opened = useRef(false);
@@ -1097,11 +1119,11 @@ function LayersList({
       </div>
     )}
     {query && reversed.length === 0 && <div class="panel-empty"><EmptyState icon="search" title="No matching layers" sub="Try other words, or press Escape to see every layer." /></div>}
-    <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
+    <ul ref={layersRef} class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;
-        return <LayerRow key={id} id={id} shape={s} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} pick={pick} />;
+        return <LayerRow key={id} id={id} shape={s} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={where(id, s)} pick={pick} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
     </ul>
@@ -1121,7 +1143,7 @@ export function filterLayers<S extends { kind: string; text?: unknown }>(ids: re
   });
 }
 
-interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; on: boolean; depth: number; pick: (id: ShapeId, additive: boolean) => void }
+interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; on: boolean; depth: number; where: string; pick: (id: ShapeId, additive: boolean) => void }
 /**
  * One row of Layers. With thousands of rows shown, a change of selection or one shape re-renders only the rows it
  * changed: the others keep their shape (the doc's own object), selection and depth, and are skipped.
@@ -1129,12 +1151,12 @@ interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; 
 class LayerRow extends Component<LayerRowProps> {
   override shouldComponentUpdate(next: LayerRowProps): boolean {
     const was = this.props;
-    return next.id !== was.id || next.shape !== was.shape || next.on !== was.on || next.depth !== was.depth;
+    return next.id !== was.id || next.shape !== was.shape || next.on !== was.on || next.depth !== was.depth || next.where !== was.where;
   }
-  override render({ id, shape, on, depth }: LayerRowProps) {
+  override render({ id, shape, on, depth, where }: LayerRowProps) {
     return (
       <li style={{ paddingLeft: 8 + depth * 12 }}>
-        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>{layerName(shape)}</button>
+        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>{layerName(shape)}{where && <span class="sr-only">{where}</span>}</button>
       </li>
     );
   }
