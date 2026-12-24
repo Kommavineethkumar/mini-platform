@@ -88,7 +88,8 @@ import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speak
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FailedCalls, changedNothing, failureForModel, inputHint, inputProblems, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, hostTries, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { type BackupPick, backAt, backupFor, chatModel, lateTrouble, moveCost, nameOf, noteAnswered, noteTrouble, tookOver, troubleOf } from "./backup-model";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock, usable } from "./skills";
@@ -221,6 +222,9 @@ import type {
   ToolResultContentBlock,
   Usage,
   WaitResult,
+  ModelInfo,
+  ModelTrouble,
+  RunAttempt,
 } from "./types";
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
@@ -2089,6 +2093,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (!isSub) offCostLimit(opts);
     run.status = status;
     run.reason = reason;
+    delete run.modelWait;
     run.endedAt = now();
     if (error) run.error = error;
     for (const s of run.steps) {
@@ -4978,14 +4983,62 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
   // ---- retries and fallback for a failed model call
   let onFallback = false;
+  /** The models this account has, asked for when one fails. Undefined: this host cannot say. */
+  let listed: Promise<ModelInfo[] | undefined> | undefined;
+  const modelList = (): Promise<ModelInfo[] | undefined> => {
+    if (!p.listModels) return Promise.resolve(undefined);
+    return listed ??= (async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // No answer: the backup cannot be held to where the chat may go, so it is not used.
+      try { return await Promise.race([p.listModels!(), new Promise<ModelInfo[]>((r) => { timer = setTimeout(() => { listed = undefined; r([]); }, MODEL_LIST_MS); })]); }
+      catch { listed = undefined; return []; }
+      finally { clearTimeout(timer); }
+    })();
+  };
+  /** The person's backup model, when it may take over from the one in use now. */
+  const backup = async (trouble?: ModelTrouble): Promise<BackupPick | undefined> => {
+    if (!opts.fallbackModel || onFallback) return undefined;
+    const models = await modelList();
+    if (!models) { const fb = parseModelKey(opts.fallbackModel); return { model: { id: fb.model ?? opts.fallbackModel, provider: fb.provider ?? activeProvider } }; }
+    return backupFor({ choice: opts.fallbackModel, models, from: { provider: activeProvider, model: activeModel }, trouble });
+  };
   /**
-   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (the fallback model
-   * takes over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose goes on trying
-   * for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and most outages end.
+   * Another model goes on with the run, from here to its end: going back would pay for reading the chat a third time. What
+   * the move costs is counted and said, and the chat is summarised first when it does not fit the new model.
+   */
+  const moveTo = async (to: ModelInfo, why: { trouble?: ModelTrouble; asked?: true }): Promise<{ note: string; reread: NonNullable<RunAttempt["reread"]> }> => {
+    const from = chatModel((await modelList()) ?? [], { provider: activeProvider, model: activeModel }), was = nameOf(from ?? activeModel);
+    const tokens = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage), usd = moveCost({ tokens, to, from: activeModel, modelPrices: opts.modelPrices })?.usd;
+    if (!why.asked) onFallback = true;
+    activeModel = to.id;
+    activeProvider = to.provider ?? activeProvider;
+    lastUsage = undefined;
+    foundWindow = undefined;
+    // An unknown window is found when the provider refuses a request as too long.
+    if (p.listModels) opts.contextWindow = to.contextWindow;
+    if (shouldCompact(tokens, opts.contextWindow, AUTO_COMPACT_AT) && opts.autoCompact !== false && compactable(conv!.history, undefined, true, turnStart)) {
+      await compactNow(undefined, "threshold", foldInside(conv!.history, opts.contextWindow! * COMPACT_TO - overhead, turnStart), false);
+      ownSettle = modelCalls();
+    }
+    return { note: why.asked ? `${nameOf(to)} goes on from here, as you chose.` : tookOver({ from: was, to: nameOf(to), trouble: why.trouble, usd }), reread: { tokens, ...(usd !== undefined ? { usd } : {}) } };
+  };
+  /** The run waits for its model: the thread says so, and until when. */
+  const holdOn = async (ms: number, trouble: ModelTrouble | undefined, tries: number) => {
+    const at = Date.now();
+    run.modelWait = { model: activeModel, trouble: trouble ?? run.modelWait?.trouble, since: run.modelWait?.since ?? at, until: at + ms, tries };
+    await saveRun();
+  };
+  /**
+   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (another model takes
+   * over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose, or that nobody sits
+   * by, goes on trying for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and
+   * most outages end.
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
-    const cls = classifyError(failure);
-    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
+    const cls = classifyError(failure), trouble = troubleOf(failure), until = backAt(failure, Date.now());
+    const next = trouble ? await backup(trouble) : undefined, spare = next && !("refused" in next) ? next.model : undefined;
+    // With another model to turn to, the host's own tries count: a person should not wait through three rounds of them.
+    const decision = trouble === "spent" || trouble === "gone" ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, spare ? Math.max(sameModelAttempt, hostTries(failure)) : sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
@@ -5001,46 +5054,78 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
     } else if (decision.retry) {
       remedy = "retry";
-    } else if (decision.useFallback && opts.fallbackModel && !onFallback) {
+    } else if (decision.useFallback && spare) {
       remedy = "fallback";
     }
     const asked = retryAfterMs(failure);
     outage.since ??= Date.now();
     let delayMs = asked ?? decision.delayMs;
-    const worked = run.steps.some((s) => s.status === "ok");
+    const worked = !!opts.triggerSource || run.steps.some((s) => s.status === "ok");
     // The quick tries are used up, or the provider asks for more time than a quick try takes.
     if ((worked && remedy === undefined) || (remedy === "retry" && delayMs > (worked ? QUICK_WAIT_MS : FIRST_CALL_WAIT_MS))) {
       const patient = worked && silent && !compacted ? patientDelayMs(cls, failure, { tried: outage.waits, waitedMs: Date.now() - outage.since, wait: asked }) : undefined;
       // A worker's call ends at the host's deadline: a wait that would pass it is no use.
       const fits = patient !== undefined && (p.deadlineAt === undefined || Date.now() + patient < p.deadlineAt - 10_000);
       if (fits) { remedy = "retry"; delayMs = patient; outage.waits++; }
-      else if (remedy === "retry" && !compacted) remedy = opts.fallbackModel && !onFallback ? "fallback" : undefined;
+      else if (remedy === "retry" && !compacted) remedy = spare ? "fallback" : undefined;
     }
     const t = now();
     run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: startedAt }];
     const last = run.attempts[run.attempts.length - 1];
-    Object.assign(last, { endedAt: t, errorClass: cls, error: errMessage(failure).slice(0, 300) });
+    Object.assign(last, {
+      endedAt: t, errorClass: cls, error: errMessage(failure).slice(0, 300), ...(trouble ? { trouble } : {}), ...(until !== undefined ? { until } : {}),
+      ...(next && "refused" in next && next.refused !== "same" ? { notUsed: { model: next.model ? nameOf(next.model) : opts.fallbackModel!, why: next.refused } } : {}),
+    });
+    if (trouble && remedy !== "retry") noteTrouble({ provider: activeProvider, model: activeModel }, trouble, Date.now(), until);
     if (!remedy) return undefined;
-    if (remedy === "fallback") {
-      const fb = parseModelKey(opts.fallbackModel!);
-      activeModel = fb.model ?? opts.fallbackModel;
-      activeProvider = fb.provider ?? activeProvider;
-      onFallback = true;
-    }
+    const moved = remedy === "fallback" ? await moveTo(spare!, { trouble }) : undefined;
+    if (signal?.aborted) return undefined;
+    if (moved) moveNote = moved.note;
     if (run.attempts.length >= MAX_KEPT_ATTEMPTS) run.attempts.splice(1, run.attempts.length - MAX_KEPT_ATTEMPTS + 1);
-    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(moved ? { fallback: true, reread: moved.reread } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
     // The person sees that it is tried again, not a run that only thinks (`retryWords`).
-    await saveRun();
     if (remedy === "retry" && !compacted) {
-      // A message sent meanwhile ends the wait: it is read at once.
+      await holdOn(delayMs, trouble, run.attempts.length);
+      // A message sent meanwhile ends the wait: it is read at once. So does another model that the person picks.
       const wake = new AbortController();
       const link = anySignal(signal, wake.signal);
-      const off = ownsSteers && control ? control.onSteer(() => wake.abort()) : () => {};
+      const offs = [ownsSteers && control ? control.onSteer(() => wake.abort()) : undefined, control?.onModel?.(() => wake.abort())];
       await sleep(delayMs, link.signal);
-      off();
+      for (const off of offs) off?.();
       link.dispose();
+      if (!signal?.aborted && (await takePick())) return "fallback";
+    } else {
+      delete run.modelWait;
+      await saveRun();
     }
     return signal?.aborted ? undefined : remedy;
+  };
+  /** What the thread says of a move, put after what the reply before it had shown. */
+  let moveNote: string | undefined;
+  const sayMove = () => {
+    if (!moveNote) return;
+    run.segments.push({ type: "notice", kind: "info", text: moveNote });
+    moveNote = undefined;
+    textSeg = undefined;
+    thinkSeg = undefined;
+  };
+  /** The person pressed another model while the run waited for its own: it goes on from here. */
+  const takePick = async (): Promise<boolean> => {
+    const m = control?.takeModel?.();
+    if (!m || (m.model === activeModel && (m.provider ?? activeProvider) === activeProvider)) return false;
+    const to = chatModel((await modelList()) ?? [], m) ?? { id: m.model, provider: m.provider };
+    const t = now();
+    run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt }];
+    const last = run.attempts[run.attempts.length - 1], trouble = run.modelWait?.trouble;
+    last.endedAt ??= t;
+    if (trouble) last.trouble ??= trouble;
+    if (trouble) noteTrouble({ provider: activeProvider, model: activeModel }, trouble, Date.now());
+    const moved = await moveTo(to, { asked: true });
+    moveNote = moved.note;
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, asked: true, reread: moved.reread });
+    delete run.modelWait;
+    await saveRun();
+    return true;
   };
 
   // ---- pause and steer (H3, H2)
@@ -5139,6 +5224,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return await finish("error", "context_blocked", contextBlocked);
   }
   try {
+    // The model failed a moment ago, for another message or for the run that started this one: the backup begins at once.
+    const late = opts.fallbackModel && !restoredTurn ? lateTrouble({ provider: activeProvider, model: activeModel }, Date.now()) : undefined;
+    const ready = late ? await backup(late) : undefined;
+    if (ready && !("refused" in ready)) {
+      const t = now(), n = run.attempts?.at(-1)?.attempt ?? 1;
+      run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: t, endedAt: t, trouble: late }];
+      const moved = await moveTo(ready.model, { trouble: late });
+      run.attempts.push({ attempt: n + 1, model: activeModel, provider: activeProvider, startedAt: t, fallback: true, reread: moved.reread });
+      moveNote = moved.note;
+      sayMove();
+      await saveRun();
+    }
     for (;;) {
       if (signal?.aborted) return await finish("stopped", "stopped");
       await checkpoint();
@@ -5321,6 +5418,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
+          tellWaits: true as const,
+          ...(opts.fallbackModel && !onFallback ? { maxWaitMs: QUICK_WAIT_MS } : {}),
           ...(project ? { project } : {}),
           stream: true as const,
         };
@@ -5336,7 +5435,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const idle = new AbortController();
-        const link = anySignal(signal, reply.signal, idle.signal);
+        // The person moves the run to another model while the host still waits for this one.
+        const pick = new AbortController();
+        const offPick = control?.onModel?.(() => { if (firstChunk) pick.abort(); });
+        const link = anySignal(signal, reply.signal, idle.signal, pick.signal);
+        // Neither Stop nor a pick waits for the host to close the stream: before the first words there is nothing to lose.
+        const leave = anySignal(signal, pick.signal);
         // The last reply runs without tools, so it could not act on a new message: that waits for a run of its own.
         const steerable = ownsSteers && !lastWords;
         const offSteer = steerable && control ? control.onSteer(() => reply.abort()) : () => {};
@@ -5351,7 +5455,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // The host registers local agents under acp_* (agent_autoreg::model_providers).
         // A headless adapter may lose its entire buffered stream, including the first report.
         let externalAgent = req.provider?.startsWith("acp_") === true;
-        const reader = new StreamChunkReader(link.signal, signal);
+        const reader = new StreamChunkReader(link.signal, leave.signal);
         try {
           chunks = pricedPlatform.complete(req, link.signal)[Symbol.asyncIterator]();
           for (;;) {
@@ -5369,8 +5473,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             }
             if (next.done) drained = true;
             if (next.done || link.signal.aborted) break;
-            firstChunk = false;
             let chunk = next.value;
+            if (isWaiting(chunk)) { await holdOn(chunk.waitMs, chunk.trouble, chunk.attempt); continue; }
+            if (firstChunk && run.modelWait) { delete run.modelWait; saveRunSoon(); }
+            firstChunk = false;
             const type = (chunk as { type?: unknown }).type;
             // Not every agent ends its line before it works, and a board block only opens on a line of its own.
             if (words && type === "text" && (chunk as { text?: string }).text) {
@@ -5403,8 +5509,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           // A stall is billed as a failed call; a Stop or steer (the signal is aborted) as the usage the stream reported.
           if (chunks && !drained) closeDetached(chunks, stalled ? "stalled" : link.signal.aborted ? "stopped" : undefined);
           offSteer();
+          offPick?.();
           link.dispose();
+          leave.dispose();
           settleAgentTools();
+        }
+        if (pick.signal.aborted && firstChunk && !externalAgent && !signal?.aborted && !reply.signal.aborted && (await takePick())) {
+          sayMove();
+          sameModel = 0;
+          mStep.action = activeModel ?? "model";
+          mStep.attempt = run.attempts?.length;
+          continue;
         }
         // A lost reply, cancellation or silent end of stream does not prove an external action
         // stopped. Never steer, retry or release a bot claim as if the operation had settled.
@@ -5421,7 +5536,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.
-        if (failure === undefined) { if (asm.done && !link.signal.aborted) answeredWithout(); if (words) appendText(words.end()); break; }
+        if (failure === undefined) { if (asm.done && !link.signal.aborted) { answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
         if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         // A last word that fails is not worth a wait: the run ends the way its limit ends it.
         if (lastWords && !signal?.aborted) {
@@ -5455,7 +5570,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           textSeg = undefined;
           thinkSeg = undefined;
         }
-        if (remedy === "fallback") sameModel = 0;
+        if (remedy === "fallback") { sayMove(); sameModel = 0; }
         mStep.action = activeModel ?? "model";
         mStep.attempt = run.attempts?.length;
         await saveRun();
@@ -5938,6 +6053,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 }
 
 class StopError extends Error {}
+
+/** How long the host may take to say which models there are, once one has failed. */
+const MODEL_LIST_MS = 3_000;
+/** The host says that it waits before it asks the service again. */
+function isWaiting(chunk: unknown): chunk is { waitMs: number; trouble: ModelTrouble; attempt: number } {
+  const c = chunk as { type?: unknown; reason?: unknown; waitMs?: unknown; attempt?: unknown };
+  if (c?.type !== "waiting") return false;
+  Object.assign(c, { waitMs: typeof c.waitMs === "number" ? c.waitMs : 0, attempt: typeof c.attempt === "number" ? c.attempt : 1, trouble: c.reason === "rate_limit" ? "limit" : c.reason === "unreachable" ? "down" : "busy" });
+  return true;
+}
 
 /** Closes an abandoned iterator without waiting for it: a rejection is swallowed and a hang cannot hold the caller. */
 function closeDetached(it: AsyncIterator<unknown>, reason?: AbandonReason): void {

@@ -72,7 +72,7 @@ describe("Behaviour: Advanced", () => {
     for (const label of ["Model", "Role", "Instructions"]) expect(d?.contains(h.field(label, panel))).toBe(false);
     for (const text of ["How much it may do", "Skills", "Insert tone snippet"]) expect(d?.textContent, text).not.toContain(text);
     expect(panel.textContent).toContain("How much it may do");
-    for (const label of ["Fallback model (optional)", "Check-in model (optional)", "Thinking", "Max steps", "Usage limit per run (tokens)", "Max runs per hour", "Failures in a row before it stops"]) {
+    for (const label of ["Backup model (optional)", "Check-in model (optional)", "Thinking", "Max steps", "Usage limit per run (tokens)", "Max runs per hour", "Failures in a row before it stops"]) {
       expect(d?.contains(h.field(label, panel))).toBe(true);
     }
     expect(d?.textContent).toContain("Apps it may use");
