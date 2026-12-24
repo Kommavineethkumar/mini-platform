@@ -34,7 +34,7 @@ export function passphraseProblem(pass: string, again: string): string | undefin
 }
 
 /** What this computer calls the place that keeps passwords for its programs: a keyring on Linux, a keychain elsewhere. */
-export function keychainWord(platform: Platform = linuxDesktop() ? "linux" : platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "")): "keyring" | "keychain" {
+export function keychainWord(platform: Platform = linuxDesktop() ? "linux" : platformOf(typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "")): "keyring" | "keychain" {
   return platform === "linux" ? "keyring" : "keychain";
 }
 

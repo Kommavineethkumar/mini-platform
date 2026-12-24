@@ -15,7 +15,7 @@ import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
 import { FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
-import { ariaKeyShortcuts, isApplePlatform, shortcutTitle } from "./platform";
+import { ariaKeyShortcuts, platformKind, shortcutTitle } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
 
@@ -158,8 +158,8 @@ export function Badge({ children, kind = "neutral" }: { children?: ComponentChil
   return <span class="num mini-badge" data-kind={named ? kind : undefined} style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", ...(named ? { background: bg, color: fg } : null), flex: "none" }}>{children}</span>;
 }
 
-/** A key cap. "esc" is written as a Mac keyboard prints it; elsewhere it is "Esc", beside "Enter" and "Ctrl". */
-export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children === "esc" && !isApplePlatform() ? "Esc" : children}</span>;
+/** A key cap. "esc" is written as a Mac keyboard prints it; on Windows it is "Esc", beside "Enter" and "Ctrl". */
+export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children === "esc" && platformKind() === "windows" ? "Esc" : children}</span>;
 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
