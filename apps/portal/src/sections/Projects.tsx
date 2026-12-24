@@ -129,6 +129,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const newProject = <Button kind="primary" icon="plus" onClick={() => setStarting(true)}>New project</Button>;
   // With no project yet, the empty page has the button.
   const startsHere = places.length > 0 && all.length > 0;
+  const bareYet = all.length === 0 && !loadingCounts && !tasks.error && !lost.length;
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
@@ -151,22 +152,23 @@ function ScopedProjects({ session: s }: { session: Session }) {
       {/* The tasks can still name a board the tree leaves out. */}
       {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
 
-      <div class="portal-stats" aria-live="polite" aria-atomic="true">
+      {/* Nothing to count, order or search before there is a project: the page is its one next step. */}
+      {!bareYet && <div class="portal-stats" aria-live="polite" aria-atomic="true">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
         {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
-      </div>
+      </div>}
 
       {tasks.error && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
       {!!extra.data?.unread.length && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
         Some project details couldn’t be loaded. Project names and available details are still shown.
       </Note>}
 
-      <div class="portal-toolbar" role="search">
+      {!bareYet && <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
         <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
-      </div>
+      </div>}
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
       </ChipGroup>}

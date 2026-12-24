@@ -137,6 +137,12 @@ export function shorterLine(rows: readonly { id: string; what: string; pick: num
 // ---------------------------------------------------------------- backup (DP8)
 
 export const BACKUP_EXT = ".minibackup";
+/** The host takes 768 MB with the file written out as text (`MAX_UPLOAD` in crates/mini-host/src/backup.rs), which makes it a third larger. */
+export const MAX_BACKUP_BYTES = 570 * 1024 * 1024;
+/** Why a chosen file is not read at all, or `undefined` when it can be. */
+export const backupFileProblem = (bytes: number): string | undefined =>
+  bytes > MAX_BACKUP_BYTES ? `This file is larger than Mini can restore (${sizeLabel(MAX_BACKUP_BYTES)}).` : bytes === 0 ? "This file is empty. Choose the backup again." : undefined;
+
 export const backupFileName = (d = new Date()) => `mini-backup-${localDay(d)}${BACKUP_EXT}`;
 
 export const MIN_BACKUP_PASSPHRASE = 8;
