@@ -20,7 +20,7 @@ pub fn valid_name(name: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-' || *c == b'_')
 }
 
-fn view(tx: &mut dyn Tx, s: &SkillRow, with_body: bool) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, s: &SkillRow, with_body: bool) -> MiniResult<Value> {
     let mut v = json!({
         "name": s.name, "description": s.description, "version": s.version, "bytes": s.body.len(),
         "publishedBy": user_brief(tx, &s.created_by)?, "publishedAt": s.created_at,
@@ -31,7 +31,7 @@ fn view(tx: &mut dyn Tx, s: &SkillRow, with_body: bool) -> MiniResult<Value> {
     Ok(v)
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -41,7 +41,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"skills": out}))
 }
 
-fn scoped_view(tx: &mut dyn Tx, s: &ScopedSkillRow, with_body: bool) -> MiniResult<Value> {
+fn scoped_view(tx: &mut Tx<'_>, s: &ScopedSkillRow, with_body: bool) -> MiniResult<Value> {
     let mut view = json!({"name":s.name,"description":s.description,"version":s.version,"bytes":s.body.len(),
         "publishedBy":user_brief(tx,&s.created_by)?,"publishedAt":s.created_at,
         "scopeKind":s.scope_kind,"scopeId":s.scope_id});
@@ -51,7 +51,7 @@ fn scoped_view(tx: &mut dyn Tx, s: &ScopedSkillRow, with_body: bool) -> MiniResu
     Ok(view)
 }
 
-pub fn list_effective(tx: &mut dyn Tx, user: &User, org_key: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Value> {
+pub fn list_effective(tx: &mut Tx<'_>, user: &User, org_key: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut by_name: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
@@ -74,7 +74,7 @@ pub fn list_effective(tx: &mut dyn Tx, user: &User, org_key: &str, workspace_id:
     Ok(json!({"skills":by_name.into_values().collect::<Vec<_>>()}))
 }
 
-fn require_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, write: bool) -> MiniResult<String> {
+fn require_scoped(tx: &mut Tx<'_>, user: &User, scope_kind: &str, scope_id: &str, write: bool) -> MiniResult<String> {
     let (org_id, target, p) = match scope_kind {
         "workspace" => {
             let w = tx.workspace_by_id(scope_id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
@@ -108,14 +108,14 @@ fn clean_skill_input(body: &Value) -> MiniResult<(String, String, String)> {
     Ok((name, description, text))
 }
 
-pub fn list_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str) -> MiniResult<Value> {
+pub fn list_scoped(tx: &mut Tx<'_>, user: &User, scope_kind: &str, scope_id: &str) -> MiniResult<Value> {
     let org_id = require_scoped(tx, user, scope_kind, scope_id, false)?;
     let mut out = Vec::new();
     for s in tx.scoped_skills_latest(&org_id, scope_kind, scope_id)? { out.push(scoped_view(tx, &s, true)?); }
     Ok(json!({"skills": out}))
 }
 
-pub fn get_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
+pub fn get_scoped(tx: &mut Tx<'_>, user: &User, scope_kind: &str, scope_id: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
     let org_id = require_scoped(tx, user, scope_kind, scope_id, false)?;
     let rows = tx.scoped_skill_versions(&org_id, scope_kind, scope_id, name)?;
     let row = match version {
@@ -126,7 +126,7 @@ pub fn get_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str
     Ok(json!({"skill": scoped_view(tx, &row, true)?}))
 }
 
-pub fn scoped_versions(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Value> {
+pub fn scoped_versions(tx: &mut Tx<'_>, user: &User, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Value> {
     let org_id = require_scoped(tx, user, scope_kind, scope_id, false)?;
     let rows = tx.scoped_skill_versions(&org_id, scope_kind, scope_id, name)?;
     if rows.is_empty() {
@@ -139,7 +139,7 @@ pub fn scoped_versions(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id:
     Ok(json!({"versions": versions}))
 }
 
-pub fn publish_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, body: Value) -> MiniResult<Value> {
+pub fn publish_scoped(tx: &mut Tx<'_>, user: &User, scope_kind: &str, scope_id: &str, body: Value) -> MiniResult<Value> {
     let org_id = require_scoped(tx, user, scope_kind, scope_id, true)?;
     let (name, description, text) = clean_skill_input(&body)?;
     let row = ScopedSkillRow {
@@ -159,7 +159,7 @@ pub fn publish_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: 
     Ok(json!({"skill": scoped_view(tx, &row, true)?}))
 }
 
-pub fn retract_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Value> {
+pub fn retract_scoped(tx: &mut Tx<'_>, user: &User, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Value> {
     let org_id = require_scoped(tx, user, scope_kind, scope_id, true)?;
     let n = tx.retract_scoped_skill(&org_id, scope_kind, scope_id, name, now_ms())?;
     if n == 0 { return Err(MiniError::not_found("Skill not found.")); }
@@ -167,7 +167,7 @@ pub fn retract_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: 
     Ok(json!({"ok": true}))
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let versions = tx.skill_versions(&org.id, name)?;
@@ -179,7 +179,7 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str, version: Opt
     Ok(json!({"skill": view(tx, &row, true)?}))
 }
 
-pub fn versions(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
+pub fn versions(tx: &mut Tx<'_>, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::PublishSkill, &Target::Org(org.id.clone()))?;
     let rows = tx.skill_versions(&org.id, name)?;
@@ -193,7 +193,7 @@ pub fn versions(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> Mini
     Ok(json!({"versions": out}))
 }
 
-pub fn publish(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::PublishSkill, &Target::Org(org.id.clone()))?;
     let (name, description, text) = clean_skill_input(&body)?;
@@ -220,7 +220,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> Mini
     Ok(json!({"skill": view(tx, &row, true)?}))
 }
 
-pub fn retract(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
+pub fn retract(tx: &mut Tx<'_>, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let n = tx.retract_skill(&org.id, name, now_ms())?;

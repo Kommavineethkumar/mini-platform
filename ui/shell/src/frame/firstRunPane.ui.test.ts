@@ -18,6 +18,8 @@ vi.mock("../api/client", async (orig) => {
 const app = (id: string, name: string, category: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, category, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
 
 let root: HTMLElement;
+const recent = () => root.querySelector("[data-home=recent]");
+const names = () => [...recent()?.querySelectorAll(".home-row-title") ?? []].map((b) => b.textContent);
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   winW.value = 1400; layoutMode.value = "shell";
@@ -54,14 +56,13 @@ it("is not shown when there is nothing to offer, so the empty pane stays", () =>
 it("the empty pane offers recently closed views by name, and only those still installed", () => {
   recents.value = [{ appId: "dev.mini.gone", viewId: "main" }, { appId: "dev.mini.notes", viewId: "main" }];
   act(() => render(h(Panes, {}), root));
-  const group = root.querySelector(".slot-recents");
-  expect(group?.getAttribute("aria-label")).toBe("Recently closed");
-  expect([...group?.querySelectorAll("button") ?? []].map((b) => b.textContent)).toEqual(["Notes"]);
+  expect(recent()?.querySelector("h3")?.textContent).toBe("Pick up where you left off");
+  expect(names()).toEqual(["Notes"]);
 });
 
 it("the empty pane shows no recents group when nothing was closed", () => {
   act(() => render(h(Panes, {}), root));
-  expect(root.querySelector(".slot-recents")).toBeNull();
+  expect(recent()).toBeNull();
 });
 
 it("two closed views of one app read apart, by the view's own title", () => {
@@ -70,24 +71,24 @@ it("two closed views of one app read apart, by the view's own title", () => {
   apps.value = [app("dev.mini.agent", "Agent", "agent"), notes as never];
   recents.value = [{ appId: "dev.mini.notes", viewId: "archive" }, { appId: "dev.mini.notes", viewId: "main" }];
   act(() => render(h(Panes, {}), root));
-  expect([...root.querySelectorAll(".slot-recents button")].map((b) => b.textContent)).toEqual(["Notes · Archive", "Notes"]);
+  expect(names()).toEqual(["Notes · Archive", "Notes"]);
 });
 
 it("a view the app no longer has is not offered back", () => {
   recents.value = [{ appId: "dev.mini.notes", viewId: "removed" }];
   act(() => render(h(Panes, {}), root));
-  expect(root.querySelector(".slot-recents")).toBeNull();
+  expect(recent()).toBeNull();
 });
 
 it("core pages come back by their title, and a page that no longer exists does not", () => {
   recents.value = [{ appId: "core", viewId: "no-such-page" }, { appId: "core", viewId: "settings" }];
   act(() => render(h(Panes, {}), root));
-  expect([...root.querySelectorAll(".slot-recents button")].map((b) => b.textContent)).toEqual(["Settings"]);
+  expect(names()).toEqual(["Settings"]);
 });
 
 it("a recent brings its view back into the pane", () => {
   recents.value = [{ appId: "dev.mini.notes", viewId: "main" }];
   act(() => render(h(Panes, {}), root));
-  act(() => { root.querySelector<HTMLButtonElement>(".slot-recents button")?.click(); });
+  act(() => { recent()?.querySelector<HTMLButtonElement>("button")?.click(); });
   expect(layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.notes"]);
 });
