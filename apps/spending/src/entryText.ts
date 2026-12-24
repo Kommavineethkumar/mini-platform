@@ -1,7 +1,7 @@
 // The entry line: "12.50 lunch", "₹120 auto yesterday", "coffee 3.40", "1.234,50 rent 3 dec". One amount, at the start or the
 // end, then what it was for, then perhaps a day. The rule for all of it: a reading that could be wrong is not made. The words
 // then stay in the text, or the person is told what to type. Pure.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/sdk/currencies";
 import { addDays, dayOf, isDay, makeDay, monthFromWord } from "./days";
 import { amountHelp, type AmountProblem, type Cash, example, isSmallUnit, readDigits } from "./money";
 

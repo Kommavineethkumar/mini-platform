@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENCIES, guessCurrency } from "../src/currencies";
+import { CURRENCIES, guessCurrency } from "@mini/sdk/currencies";
 import { addDays, addMonths, dayInWords, dayOf, daysInMonth, dayTitle, isDay, isMonth, makeDay, monthName } from "../src/days";
 import { readEntry, readMoney, takeDay } from "../src/entryText";
 import { type Cash, decimalsToShow, fromDecimal, plainMoney, readDigits, toDecimal } from "../src/money";

@@ -1,7 +1,7 @@
 // Amounts of money. An amount is a whole number of the currency's smallest parts ("minor units"), so sums are exact: 12.50 is
 // 1250, ¥1200 is 1200, and 1.250 Kuwaiti dinars are 1250. Reading an amount a person typed, and writing one, live here; the
 // view writes amounts with the full `Intl` of the browser (viewMoney.ts). Pure.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/sdk/currencies";
 
 /** The largest single amount, in minor units. Thousands of them still add up exactly in a JavaScript number. */
 export const MAX_MINOR = 1_000_000_000_000;

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
-import { currencyOf, guessCurrency } from "./currencies";
+import { currencyOf, guessCurrency } from "@mini/sdk/currencies";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
@@ -23,7 +23,7 @@ import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn, spokenMoney } from "./viewMoney";
+import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;

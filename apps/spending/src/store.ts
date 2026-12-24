@@ -4,7 +4,7 @@
 // one step only if nothing else changed it meanwhile; otherwise it starts again.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Book, type Entry, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/sdk/currencies";
 import { isMonth, monthOf, monthTitle } from "./days";
 
 const BOOK = "book";

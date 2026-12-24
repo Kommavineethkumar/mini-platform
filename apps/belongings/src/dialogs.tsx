@@ -2,7 +2,7 @@
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, TimeField, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain, saveFile } from "./api";
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/sdk/currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
 import { isTime, type Morning } from "./reminder";

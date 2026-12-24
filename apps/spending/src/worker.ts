@@ -9,7 +9,7 @@ import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
 } from "./book";
 import { type FileRead, readFile, toCsv } from "./csv";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/sdk/currencies";
 import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";

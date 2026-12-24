@@ -3,7 +3,7 @@ import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept"
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { currencyOf, guessCurrency, isCurrency } from "./currencies";
+import { currencyOf, guessCurrency, isCurrency } from "@mini/sdk/currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
 import { thingDates } from "./forSchedule";

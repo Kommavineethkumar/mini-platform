@@ -273,6 +273,22 @@
     "./showItem": {
       "types": "./src/showItem.ts",
       "default": "./src/showItem.ts"
+    },
+    "./currencies": {
+      "types": "./src/currencies.ts",
+      "default": "./src/currencies.ts"
+    },
+    "./money": {
+      "types": "./src/money.ts",
+      "default": "./src/money.ts"
+    },
+    "./view-money": {
+      "types": "./src/viewMoney.ts",
+      "default": "./src/viewMoney.ts"
+    },
+    "./days": {
+      "types": "./src/days.ts",
+      "default": "./src/days.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

@@ -2,7 +2,7 @@
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/sdk/currencies";
 import { addDays, addMonths, fullDate, isDay } from "./days";
 import { type Picture, readPictures } from "./image";
 import { example, readPrice, toDecimal, toKept } from "./money";

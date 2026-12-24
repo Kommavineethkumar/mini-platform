@@ -8,13 +8,13 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, toPay,
 } from "./core";
-import { currencyOf, guessCurrency, isCurrency } from "./currencies";
+import { currencyOf, guessCurrency, isCurrency } from "@mini/sdk/currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
-import { type Cash, plainMoney, toDecimal } from "./money";
+import { type Cash, plainMoney, toDecimal } from "@mini/sdk/money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, capital, type CurrencyOut, currencyOut, type Decision, type MonthOut, nextText, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
 import { lookAtPages, pageChanged } from "./pageWatch";

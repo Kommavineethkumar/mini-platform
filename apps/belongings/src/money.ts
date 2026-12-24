@@ -2,7 +2,7 @@
 // thousandth (`SCALE`), which every currency's own fits into, so changing the currency never rounds and never rewrites a price.
 // Reading an amount a person typed, and writing one, live here; the view writes amounts with the browser's `Intl` (viewMoney.ts)
 // and falls back to `plainMoney`, which the worker always uses. Pure. The rules for separators are those of the Spending app.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/sdk/currencies";
 
 export const SCALE = 3;
 const ONE = 10 ** SCALE;
