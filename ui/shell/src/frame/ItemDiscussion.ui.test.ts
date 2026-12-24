@@ -10,6 +10,7 @@ import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsFo
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
+import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { DiscussionButton } from "./DiscussionButton";
 import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { ItemDiscussion } from "./ItemDiscussion";
@@ -23,7 +24,7 @@ const NO_BODY = { title: "", scope: { kind: "", id: "" }, body: "", ops: [] } as
 const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
-  tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost",
+  tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -70,6 +71,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
+    if (path.includes("/status")) return json({ head: 1, entries: portal.status });
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
     portal.conflict?.(); portal.conflict = null;
@@ -130,7 +132,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -140,7 +142,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
-  await act(async () => { resetDiscussionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -413,6 +415,28 @@ describe("resolving and handing over", () => {
     expect(toasts.value).toHaveLength(0);
     await click(button("Take back from Priya", sheet()));
     expect(must(entry()).with).toBeUndefined();
+  });
+
+  it("says under the choice what the person says of themselves, and stops nobody", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 }, "status:u_dev": { value: { v: 1, text: "Gone", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await show(); await act(async () => { wireStatus(); }); await open({ hand: true });
+    await flush(200);
+    const pick = (name: string) => click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === name));
+    expect(hint()).toBe("");
+    await pick("Priya");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    // Dev's was written by somebody else.
+    await pick("Dev");
+    expect(hint()).toBe("");
+    await pick("Priya");
+    await click(button("Hand over", sheet()));
+    expect(entry()).toMatchObject({ with: { to: "u_priya" } });
+    // The same beside a mention, while the name is in the words.
+    await type(box(), "Over to @pri"); await flush(200); await press(box(), "Tab");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    await type(box(), "Over to nobody");
+    expect(hint()).toBe("");
   });
 
   it("lets the one who has it say Done, and posts nothing for it", async () => {
