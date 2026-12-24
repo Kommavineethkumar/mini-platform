@@ -987,6 +987,19 @@ describe("a task from a comment", () => {
     await until(() => expect(tasks).toHaveLength(1));
     expect(tasks[0]).toMatchObject({ assignee: "user:u-ben", notes: expect.stringContaining("beta line two") });
   });
+  it("still says that no task was made when the form was closed on the way", async () => {
+    const tasks = board(), id = await start(), answer = mocks.call.getMockImplementation();
+    let fail = () => {};
+    mocks.call.mockImplementation((what: string, input: unknown) => (what === CREATE ? new Promise((_, no) => { fail = () => no(Object.assign(new Error("no"), { code: "forbidden" })); }) : answer?.(what, input)));
+    await press(button("Make task"));
+    await until(() => expect(text(dialog())).toContain("Making"));
+    await settle(30);
+    await press([...(dialog()?.querySelectorAll("button") ?? [])].find((b) => text(b) === "Close"));
+    expect(dialog()).toBeNull();
+    await act(async () => { fail(); });
+    await until(() => expect(mocks.toastError).toHaveBeenLastCalledWith("You can't add tasks to this Board."));
+    expect(tasks).toEqual([]);
+  });
   it("shows a teammate's task arriving, and stops the form", async () => {
     const tasks = board(), id = await start();
     sharedOf("w:ws-a").set(`k.${id}`, { t: "task", on: id, state: "made", task: "task_9", title: "Theirs", by: SAM, at: Date.now() }, SAM.id);
