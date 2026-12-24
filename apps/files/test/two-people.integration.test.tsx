@@ -144,7 +144,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an update with what changed, a saved co
     await ben.type(".mini-dialog input", "New kickoff day");
     await ben.press("Update shared copy");
     await until("version 2 with Ben", () => ben.pane().includes("Version 2: New kickoff day"));
-    await until("both with Vic", () => versions.entries().length === 1 && (list.entries()[0]?.value as { version: number }).version === 2);
+    await until("both with Vic", () => versions.entries().length === 1 && (list.entries()[0]?.value as { version: number } | undefined)?.version === 2);
     // Where the file is on his computer is in neither.
     expect(JSON.stringify([list.entries(), versions.entries()])).not.toContain(his);
     await ben.close();
@@ -176,9 +176,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an update with what changed, a saved co
     await ben.press("Bring it back");
     await until("it is back", () => ben.pane().includes("Version 1 is back, as version 3."));
     expect(readFileSync(join(his, "dates.txt"), "utf8")).toBe(V2);
-    await until("version 3 with Vic", () => (list.entries()[0]?.value as { version: number }).version === 3);
+    await until("version 3 with Vic", () => (list.entries()[0]?.value as { version: number } | undefined)?.version === 3);
     // Two versions stay: the first one's bytes went, once version 3 was there.
-    const [now, before, ...more] = await until("two versions", () => { const { versions: all } = versions.entries()[0]?.value as { versions: { copy: string; pieces: number }[] }; return all.length === 2 && all; });
+    const [now, before, ...more] = await until("two versions", () => { const all = (versions.entries()[0]?.value as { versions: { copy: string; pieces: number }[] } | undefined)?.versions; return all?.length === 2 && all; });
     expect(more).toEqual([]);
     for (const v of [now, before]) { const copy = await mv.collab.room(`shelf-copy-${v?.copy}`, { presenceMs: 0 }); await until("its bytes", () => copy.entries().length === v?.pieces); copy.close(); }
     await ben.close();
