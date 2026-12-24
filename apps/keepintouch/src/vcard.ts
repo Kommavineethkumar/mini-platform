@@ -163,13 +163,14 @@ function noteText(p: Whole): string {
   return [
     ...(p.how ? [p.how] : []), ...p.notes.map((n) => n.text), ...(p.every ? [`Talk ${everyText(p.every)}`] : []),
     ...list("Gift ideas", p.gifts.map((g) => `${g.idea}${g.given ? ` (given ${fullDate(g.given)})` : ""}`)),
+    ...list("Promises", (p.promises ?? []).map((x) => `${x.text}${x.done ? ` (done ${fullDate(x.done)})` : x.by ? ` (for ${fullDate(x.by)})` : ""}`)),
     ...list("Talked", [...p.talks].reverse().map((t) => `${fullDate(t.date)}${t.note ? `: ${t.note}` : ""}`)),
   ].join("\n");
 }
 export function writeVcards(people: readonly Whole[]): string {
   return people.map((p) => {
     const words = p.name.split(" "), last = words.length > 1 ? (words.pop() ?? "") : "", note = noteText(p);
-    const own = { how: p.how, every: p.every, dates: p.dates, notes: p.notes.map((n) => n.text), gifts: p.gifts.map(({ idea, given }) => ({ idea, given })), talks: p.talks.map(({ date, note: said }) => ({ date, note: said })) };
+    const own = { how: p.how, every: p.every, dates: p.dates, notes: p.notes.map((n) => n.text), gifts: p.gifts.map(({ idea, given }) => ({ idea, given })), promises: (p.promises ?? []).map(({ text, by, done }) => ({ text, by, done })), talks: p.talks.map(({ date, note: said }) => ({ date, note: said })) };
     return [
       "BEGIN:VCARD", "VERSION:3.0", `FN:${marked(p.name)}`, `N:${marked(last)};${marked(words.join(" "))};;;`,
       ...(p.birthday ? [`BDAY:${dashed(p.birthday)}`] : []),

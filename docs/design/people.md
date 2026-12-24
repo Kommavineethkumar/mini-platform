@@ -17,7 +17,7 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    A photo is one too: it is never looked up by name or email, and a link to one in a file is not opened.
 3. **The Agent looks one person up when it is asked, and that is all.** Mini's owner decided this: only when the person asks, and
    what is found goes to their AI model for that question. It is one action, `people.lookup.v1`: in the person's own chat, one
-   contact, only the asked fields. Not by itself, not in the background, no writing, no list of everyone, and no other agent or
+   contact, only the asked fields, which can be what Keep in touch and Schedule have on that same person. Not by itself, not in the background, no writing, no list of everyone, and no other agent or
    app. Every other action refuses a caller that is an agent, or any app but People itself (and the person, and Mini drawing
    People's launcher screen and its list of people, which gets names and which details exist, and one
    detail on a press). See "Asked by the Agent".
@@ -200,7 +200,7 @@ Starred people stay on top in each. Selecting, ranges, the keys, search and tags
 
 Two apps know people, and each thing has one home. **People** is who someone is and how to reach them: everyone, their details,
 the birthday as a detail of the card, imports, two cards for one person, tags, the code, Together. **Keep in touch** is when to
-talk again: how often, the talks, what to remember, gift ideas, the morning reminder. So People has no reminder, no "last
+talk again: how often, the talks, what to remember, gift ideas, what the person promised, the morning reminder. So People has no reminder, no "last
 talked" and no widget of days, and Keep in touch knows nothing of People. What joins them is in People, in
 `keepintouch-client.ts` and `core/keepintouch.ts`, and needs five actions of Keep in touch.
 
@@ -211,6 +211,8 @@ talked" and no widget of days, and Keep in touch knows nothing of People. What j
   - *Not there:* one button, "Add them", beside a line that says what goes: the name, the birthday and the
     other days on the card, and that the Agent can read Keep in touch. A phone number, an email, an address, what is written
     under About and tags never go. A card that has only an email or a number for a name is not offered.
+  - *Two of that name here:* when another card in People has the same whole name, the one there may be either's, so it is theirs only
+    when the birthday is the same. Else the strip says that it is not clear who is meant, and offers only Open.
   - *Not readable:* it says so with "Try again", and never that the person is not there.
 - **Taking it back.** "We talked today" has an Undo. Keep in touch names the way back in its answer, and People follows it only when it is
   exactly `keepintouch.undo.v1`, for this person and with a change; any other action named there is never run. The way back from an
@@ -244,6 +246,18 @@ action the host lends the store: see "What the host lends".
   is no next page. Someone set on it could still try name after name, five at a time, each one a step in sight of the person.
 - *Marked:* `untrusted`, so the Agent fences the words off as data, scans them for text aimed at agents, and with the Stain lab on
   notices when they are about to leave; and `private`, so the chat is left out of what is shared with other chats and Rooms.
+- *Beside the card* (`core/beside.ts`, `beside-client.ts`): three fields that other apps answer, asked only when they are named and only
+  once it is one person. People's worker asks them as the Agent's own run, so what those apps keep from an agent stays kept.
+  - `keepintouch`: the last talk and what was said, the rhythm, gift ideas not given, promises not done, and notes. Only when it is
+    this person by the rule of their page. Otherwise nothing of what is kept there is given: `maybe` has the names, the first name or
+    nickname of this card among them, and `say` asks the person first. **Two people of one name are never made one without their word.**
+  - `meetings`: the coming month's, named by the rule of Together. Never an Only me event, also when Chat may read those in Schedule:
+    those of the person's page (`schedule.with.person.v1`) are never asked for here.
+  - `calltimes`: up to five open half hours of the next seven days, weekend and evening too, from 9:00 to 20:00 on both clocks. That is
+    wider than the widget's 9:00 to 18:00, which says when to ring someone now without asking. Nothing is booked. Without a zone on the
+    card only the person's own clock counts, and the answer says so.
+  An app that is not there or says no is named in `unread`; the rest of the answer stands. Who has a birthday next is not among this:
+  that would be a list of everyone, and Keep in touch answers it (`keepintouch.coming.v1`) for the people the person put there.
 - *For that question only* (`apps/agent/src/core/one-question.ts`): what was found goes to the model while the run that asked goes
   on. When it is over, and when a goal goes on by itself, the chat's history keeps "[Contact details were looked up here for an earlier
   question and are not repeated. Look them up again if they are needed.]" in its place, and the model's reasoning after it is left
@@ -335,6 +349,8 @@ time come in as arguments).
 | `ui/OrderRows.tsx`, `ui/GroupHead.tsx`, `ui/ToComplete.tsx`, `ui/WorkLine.tsx` | the order menu, a company's heading, the cards to complete with their chip and end, the company on a page |
 | `ui/AgentRow.tsx` | the row under More that lets the Agent look people up, or not |
 | `client.ts` | the view's typed calls to the worker |
+| `core/beside.ts`, `beside-client.ts` | what other apps have on the one person the Agent asked about, and when it is not surely them |
+| `core/why.ts` | why another app did not answer |
 | `together-client.ts` | `loadTogether(contact)` |
 | `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday`, `takeBack` and `readEveryone`, each only on a press |
 | `worker.ts` | the actions in `types.ts` |

@@ -119,7 +119,9 @@ export interface Change { id: string; at: number; /** "Imported 36 people from c
 /** The person's own card, marked by them, and what they last ticked to show of it (core/card.ts, `CardPart.key`). */
 export interface Mine { id: string; show?: string[] }
 /** What can be asked about one person (core/lookup.ts). `company` is where they work and what they do there. */
-export type LookupField = "phone" | "email" | "address" | "company" | "birthday" | "links" | "time" | "connected" | "about" | "tags";
+export type LookupField = "phone" | "email" | "address" | "company" | "birthday" | "links" | "time" | "connected" | "about" | "tags" | BesideField;
+/** The fields that other apps answer (core/beside.ts): what Keep in touch has, the coming meetings, and when there is time for a call. */
+export type BesideField = "keepintouch" | "meetings" | "calltimes";
 /** What Mini's Agent is told: one person with the asked fields, a few names to choose from, or that nobody fits. */
 export interface Lookup {
   found: "one" | "several" | "none";
@@ -133,13 +135,23 @@ export interface Lookup {
   connected?: { name: string; word?: string }[];
   about?: string;
   tags?: string[];
+  /** What Keep in touch has on them, only when it is surely the same person. The days are YYYY-MM-DD, a birthday without its year MM-DD. */
+  keepintouch?: { id: string; name: string; birthday?: string; lastTalked?: string; /** What was said then. */ said?: string; rhythm?: string; sayHelloSince?: string; gifts?: string[]; promises?: { text: string; by?: string }[]; notes?: string[] };
+  /** Who Keep in touch has that may be this person, or someone else. */
+  maybe?: string[];
+  /** Coming meetings that name them, in the person's own time. */
+  meetings?: { title: string; start: string; why: string }[];
+  /** Open half hours that suit both clocks, in the person's own time, with the time it is there. */
+  calltimes?: { start: string; end: string; there?: string }[];
+  /** Apps that could not be asked, in words. */
+  unread?: string[];
   /** Asked for, and not on the card. */
   empty?: LookupField[];
   /** When no field was asked for: which kinds there are. */
   has?: LookupField[];
   total?: number;
   people?: { name: string; company?: string; role?: string }[];
-  /** How to go on when it is not one person. */
+  /** How to go on when it is not one person, or not sure to be. */
   say?: string;
   /** Mini's marks on an answer that holds words of a card: private (the chat is left out of what is shared), and data, not instructions. */
   private?: true;

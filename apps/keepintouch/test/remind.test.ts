@@ -33,6 +33,12 @@ describe("the morning reminder", () => {
     expect(await fire(mondays)).toEqual({ sent: true });
     expect(mini.told.map((t) => t.text)).toEqual(["2 people to say hello to"]);
   });
+  it("says that a promise is for today or tomorrow, not whose or what", async () => {
+    await add("Ravi", { birthday: "1987-12-25" });
+    await host.run(worker, "keepintouch.promise.add.v1", { name: "Ravi", text: "Lend the tent", by: "2026-12-25" }); await host.run(worker, "keepintouch.promise.add.v1", { name: "Ravi", text: "No day" });
+    expect(await fire()).toEqual({ sent: true });
+    expect(mini.told[0]?.text).toBe("A birthday and a promise tomorrow");
+  });
   it("sends nothing when it is off, and takes itself out of the schedule", async () => {
     await add("Ravi", { birthday: "12-24" });
     mini.entries.set("morning", { id: "morning", action: "keepintouch.remind.v1", enabled: true, tzOffsetMinutes: 0, spec: { kind: "daily", at: "09:00" } });

@@ -215,6 +215,7 @@ async fn contexts_lists_workspaces_by_id_and_name_without_folders() {
 const AGENT: &str = "dev.mini.agent";
 const PEOPLE: &str = "dev.mini.people";
 const LOOKUP: &str = "people.lookup.v1";
+const KEEP_IN_TOUCH: &str = "dev.mini.keepintouch";
 /// Passes a call on, as a recipe or any other app would.
 const RELAY: &str = "dev.test.relay";
 const PHONE: &str = "+46 70 123 45 67";
@@ -247,6 +248,9 @@ async fn may(env: &Arc<dyn HostEnv>, actor: &Actor, ctx: &Context, cap: &str, op
 
 impl WorkerExecutor for Watched {
     fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, ctx: Context, task: Option<String>, env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+        if app.id == KEEP_IN_TOUCH {
+            return self.real.run(app, action, input, actor, ctx, task, env);
+        }
         if app.id != PEOPLE {
             return Box::pin(async move {
                 let input = json!({ "name": "Asha Rao", "fields": ["phone"], "unattended": false });
@@ -380,6 +384,38 @@ async fn the_agent_looks_someone_up_when_the_person_asks_and_no_record_keeps_wha
     assert!(!said.contains("Asha") && !said.contains("123 45"), "{said}");
     let (_, requests) = l.t.go("GET", "/api/v1/requests", &l.t.shell, None).await;
     assert!(!requests.to_string().contains("Asha"), "{requests}");
+}
+
+/// A lookup can ask Keep in touch about the same person. People's worker passes that on as the Agent's own run, with what the host
+/// lent it still lent to it alone, and only for reading; without that app the card is answered all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lookup_brings_what_keep_in_touch_has_on_the_same_person_and_never_two_as_one() {
+    let l = Lookups::start().await;
+    let ask = json!({ "name": "Asha Rao", "fields": ["phone", "keepintouch"], "unattended": false });
+    let (st, r) = l.invoke(&l.agent, LOOKUP, ask.clone(), Some("run_1")).await;
+    assert_eq!((st, &r["output"]["phone"][0]["value"], &r["output"]["unread"]), (200, &json!(PHONE), &json!(["Keep in touch is not installed."])), "{r}");
+
+    l.t.install_bundled(KEEP_IN_TOUCH).await;
+    let own = l.t.token(KEEP_IN_TOUCH).await;
+    let (st, r) = l.invoke(&own, "keepintouch.person.add.v1", json!({ "name": "asha rao" }), None).await;
+    assert_eq!(st, 200, "{r}");
+    let there = r["output"]["person"]["id"].clone();
+    for (action, input) in [("keepintouch.gift.add.v1", json!({ "id": there, "idea": "A kite" })), ("keepintouch.promise.add.v1", json!({ "id": there, "text": "Send the photos", "by": "tomorrow" }))] {
+        let (st, r) = l.invoke(&own, action, input, None).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    l.lent();
+    let (st, r) = l.invoke(&l.agent, LOOKUP, ask.clone(), Some("run_1")).await;
+    let (out, touch) = (&r["output"], &r["output"]["keepintouch"]);
+    assert_eq!((st, &out["phone"][0]["value"], &touch["gifts"], &touch["promises"][0]["text"]), (200, &json!(PHONE), &json!(["A kite"]), &json!("Send the photos")), "{r}");
+    assert_eq!(l.lent(), vec![(LOOKUP.to_string(), vec!["get".to_string(), "getMany".into(), "list".into()])], "one run of People's worker, lent what a lookup is lent");
+
+    // A second Asha Rao in Keep in touch: whose gift idea it is can no longer be told, so it is not given.
+    let (st, r) = l.invoke(&own, "keepintouch.person.add.v1", json!({ "name": "Asha Rao", "sameName": true }), None).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, r) = l.invoke(&l.agent, LOOKUP, ask, Some("run_1")).await;
+    assert_eq!((st, &r["output"]["keepintouch"], &r["output"]["maybe"]), (200, &Value::Null, &json!(["Asha Rao"])), "{r}");
+    assert!(!r.to_string().contains("kite"), "{r}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

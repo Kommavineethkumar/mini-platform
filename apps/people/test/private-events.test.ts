@@ -91,15 +91,17 @@ describe("no copy is kept", () => {
 });
 
 describe("no AI sees them", () => {
-  it("the Agent's lookup asks Schedule nothing and gives no event, whatever it asks for", async () => {
-    const host = fakeHost(worker, { lends: true }), id = "c_0000000000000001", calls = vi.fn();
+  it("the Agent's lookup never asks for them, whatever it asks for, and leaves out one that Schedule gives it", async () => {
+    const asked: string[] = [], id = "c_0000000000000001";
+    const events = [{ id: "e1", title: "Surprise lunch with Asha Rao", start: "2099-01-01T12:00", end: "2099-01-01T13:00", private: true }, { title: "A private event", start: "2099-01-02T12:00", end: "2099-01-02T13:00", busy: true }];
+    const host = fakeHost(worker, { lends: true, others: Object.fromEntries([OWN, EVENTS].map((a) => [a, () => { asked.push(a); return { events }; }])) });
     host.store.set(`p/${id}`, contact(id, "Asha Rao", { emails: [{ value: "asha@example.com" }] }));
-    const agent = { actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" }, task: "r1", invoke: calls } as never;
-    for (const fields of [undefined, ["events"], ["meetings", "email"], ["about"]]) {
+    const agent = { actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" }, task: "r1" } as never;
+    for (const fields of [undefined, ["events"], ["meetings", "email"], ["about"], ["keepintouch", "calltimes", "meetings"]]) {
       const out = await Promise.resolve(host.run("people.lookup.v1", { name: "Asha Rao", ...(fields ? { fields } : {}), unattended: false } as never, agent)).catch((e: unknown) => String(e));
-      expect(JSON.stringify(out)).not.toMatch(/Surprise lunch|schedule/i);
+      expect(JSON.stringify(out)).not.toMatch(/Surprise|private event|2099/i);
     }
-    expect(calls.mock.calls.filter(([a]) => String(a).startsWith("schedule."))).toEqual([]);
+    expect(new Set(asked)).toEqual(new Set([EVENTS]));
   });
 
   it("People asks for no model", () => {

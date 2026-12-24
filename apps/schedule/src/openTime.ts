@@ -7,10 +7,12 @@
 //
 // The person's own working hours (workHours.ts) count only for the person and for Board's "Plan time" (`asksForOwnTimes`).
 // Anyone else, an assistant among them, is answered by the common hours, as before.
+//
+// An ask can name the hours it is about (`after`, `before`, `weekends`), for a time that is not work, such as a call with a friend.
 import { localStamp } from "./agentEvents";
 import { spacedTimes, takesTimeOf } from "./freeTime";
-import { MINUTE, addDays, dayFromKey, daysBetween, expandEvents, startOfDay, type Person, type Stored } from "./model";
-import type { WorkHours } from "./workHours";
+import { DAY_MINUTES, MINUTE, addDays, dayFromKey, daysBetween, expandEvents, startOfDay, type Person, type Stored } from "./model";
+import { COMMON, usualOf, type WorkHours } from "./workHours";
 
 export const OPEN_TIME_ACTION = "schedule.time.open.v1";
 
@@ -35,6 +37,7 @@ export interface OpenTimes {
 const PROBLEM = {
   minutes: `Say how many whole minutes, from ${SHORTEST} to ${LONGEST}.`,
   date: "Give the days as YYYY-MM-DD, for example 2026-03-14.",
+  clock: "Give the hours as HH:mm on a 24-hour clock, the earlier one as after and the later one as before.",
   reversed: "The last day is before the first day. Give the first day, then the last.",
 };
 
@@ -42,6 +45,22 @@ const whole = (x: unknown, fallback: number, most: number): number =>
   typeof x === "number" && Number.isFinite(x) ? Math.min(most, Math.max(1, Math.floor(x))) : fallback;
 /** The day a field names, undefined when it is left out, null when it is not a day. */
 const dayOf = (x: unknown): number | null | undefined => x === undefined || x === null ? undefined : typeof x === "string" ? dayFromKey(x) : null;
+
+/** The minute of the day a field names, undefined when it is left out, null when it is not a time. "24:00" is midnight. */
+function minuteOf(x: unknown): number | null | undefined {
+  if (x === undefined || x === null) return undefined;
+  const m = typeof x === "string" ? /^(\d{2}):(\d{2})$/.exec(x) : null, at = m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+  return m && Number(m[2]) < 60 && at >= 0 && at <= DAY_MINUTES ? at : null;
+}
+/** The hours the ask is about: the ones it names, on the days that are worked or on all seven. Undefined when it names none. */
+function hoursOf(o: Record<string, unknown>, own: WorkHours): WorkHours | null | undefined {
+  const from = minuteOf(o.after), to = minuteOf(o.before), week = o.weekends === true;
+  if (from === null || to === null) return null;
+  if (from === undefined && to === undefined && !week) return undefined;
+  const usual = usualOf(own), start = from ?? usual.from, end = to ?? usual.to;
+  if (end - start < SHORTEST) return null;
+  return { days: own.days.map((d) => (d || week ? { from: start, to: end } : null)), lunch: null };
+}
 
 /**
  * The open times an ask gets. `me` is null when it is not known who this person is on a shared schedule: then every event there
@@ -54,13 +73,15 @@ export function openTimesFor(events: Stored[], input: unknown, now: number, me: 
   if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < SHORTEST || minutes > LONGEST) return refuse(PROBLEM.minutes);
   const from = dayOf(o.from), until = dayOf(o.until);
   if (from === null || until === null) return refuse(PROBLEM.date);
+  const named = hoursOf(o, hours ?? COMMON);
+  if (named === null) return refuse(PROBLEM.clock);
   const first = Math.max(from ?? 0, startOfDay(now));
   if (until !== undefined && until < (from ?? until)) return refuse(PROBLEM.reversed);
   const days = until === undefined ? whole(o.days, DAYS, MAX_DAYS) : Math.min(MAX_DAYS, daysBetween(first, until) + 1);
   const busy = days < 1 ? [] : expandEvents(events, { start: first, end: addDays(first, days) })
     .filter((x) => x.private || me === null || takesTimeOf(x, me, me)).map((x) => x.value);
   return {
-    times: spacedTimes({ busy, length: minutes * MINUTE, from: first, now, days, most: whole(o.limit, LIMIT, MAX_LIMIT), hours })
+    times: spacedTimes({ busy, length: minutes * MINUTE, from: first, now, days, most: whole(o.limit, LIMIT, MAX_LIMIT), hours: named ?? hours })
       .map((s) => ({ start: localStamp(s.start), end: localStamp(s.end) })),
     now: localStamp(now),
     ...(incomplete ? { incomplete: true } : {}),

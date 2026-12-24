@@ -16,10 +16,10 @@ export function talkWords(w: InTouch, today: string): string {
   return w.rhythm ? `${last} Say hello ${w.rhythm}.` : last;
 }
 
-export interface KeepInTouchProps { contact: Contact; today: string; onSay: (text: string, o: { sub?: string; kind?: StackToast["kind"]; actions?: StackToast["actions"] }) => void }
+export interface KeepInTouchProps { contact: Contact; /** Someone else in People has this name too. */ namesake?: boolean; today: string; onSay: (text: string, o: { sub?: string; kind?: StackToast["kind"]; actions?: StackToast["actions"] }) => void }
 
-export function KeepInTouchSection({ contact: c, today, onSay }: KeepInTouchProps) {
-  const { found, read, put } = useWhileShown(JSON.stringify([c.name, c.birthday]), (o) => loadInTouch(c, o));
+export function KeepInTouchSection({ contact: c, namesake = false, today, onSay }: KeepInTouchProps) {
+  const { found, read, put } = useWhileShown(JSON.stringify([c.name, c.birthday, namesake]), (o) => loadInTouch(c, o, namesake));
   const [busy, setBusy] = useState(false);
   const root = useRef<HTMLElement>(null);
   const again = () => { forgetInTouch(); read(true); };
@@ -60,7 +60,7 @@ export function KeepInTouchSection({ contact: c, today, onSay }: KeepInTouchProp
     line = sentWords(sentFor(c, today));
     acts = <Button size="sm" disabled={busy} onClick={() => void add()}>Add them</Button>;
   } else if (found.at === "unsure") {
-    line = found.why === "birthday" ? <><bdi>{c.name}</bdi> is there with another birthday, so it may be someone else.</> : "Several people there have this name, so it is not clear who is meant.";
+    line = found.why === "birthday" ? <><bdi>{c.name}</bdi> is there with another birthday, so it may be someone else.</> : found.why === "namesake" ? <>You know more than one <bdi>{c.name}</bdi>, and it is not clear which one is there. A birthday on both cards tells them apart.</> : "Several people there have this name, so it is not clear who is meant.";
     acts = <Button size="sm" kind="ghost" onClick={() => openThere()}>Open</Button>;
   } else line = <>{found.why === "refused" ? "People is not allowed to read Keep in touch." : "Keep in touch could not be read."} <LinkButton size="inline" tone="inherit" onClick={again}>Try again</LinkButton></>;
   return (

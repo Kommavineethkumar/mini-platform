@@ -262,6 +262,20 @@ describe("one person", () => {
     await press("Change: Headlamp"); await type("Given on (optional)", ""); await press("Save changes");
     expect(has("Headlamp, given today")).toBe(true);
   });
+  it("keeps a promise until it is done", async () => {
+    await press("Add a promise");
+    await type("What you promised", "Lend the tent"); await key(await type("For which day (optional)", "2026-12-26"), "Enter");
+    expect(side()).toMatch(/You promised.*Lend the tentFor Saturday 26 Dec/);
+    expect(group("You promised")).toContain("Lend the tent");
+    await press("Lend the tent, done");
+    expect(side()).toContain("Done 24 December 2026");
+    expect(group("You promised")).toBe("");
+    await press("Undo");
+    expect(group("You promised")).toContain("Lend the tent");
+    await press("Change: Lend the tent"); await press("Remove");
+    expect(side()).not.toContain("Lend the tent");
+    expect(has("Add a promise")).toBe(true);
+  });
   it("notes a talk of another day with what was said, and shows it", async () => {
     await press("Another day");
     await type("Day you talked", "2026-12-20");

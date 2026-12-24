@@ -92,6 +92,13 @@ const HELD_OUT: [string, string[]][] = [
   ["where did I put my drill", ["belongings.search.v1", "belongings.list.v1"]],
   ["post my daily check-in", ["checkin.post.v1"]],
   ["draw a diagram on a board", ["canvas.board.draw.v1"]],
+  ["whose birthday is coming up", ["keepintouch.coming.v1"]],
+  ["what did I promise Ravi", ["people.lookup.v1", "keepintouch.coming.v1", "keepintouch.person.get.v1"]],
+  ["remember that I promised to send the photos", ["keepintouch.promise.add.v1"]],
+  ["mark a promise as done", ["keepintouch.promise.update.v1"]],
+  ["gift ideas for mum", ["people.lookup.v1", "keepintouch.person.get.v1", "keepintouch.coming.v1", "keepintouch.gift.add.v1"]],
+  ["when is a good time to call my sister", ["people.lookup.v1", "schedule.time.open.v1"]],
+  ["who have I not talked to in a while", ["keepintouch.coming.v1"]],
 ];
 
 describe("find_tools", () => {

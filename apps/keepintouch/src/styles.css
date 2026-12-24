@@ -65,6 +65,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .kt-acts .kt-did { min-height: var(--hit); }
 .kt-grow { flex: 1; }
+.kt-adds { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .kt-facts { display: grid; gap: var(--sp-15); margin: 0; }
 /* The labels share a column: as wide as they need, up to about a third, so a long one is not a tower of short words. */
 .kt-facts { grid-template-columns: fit-content(31%) minmax(0, 1fr); }

@@ -42,6 +42,17 @@ describe("openTimesFor", () => {
     expect(times([], { minutes: 30, limit: 500 })).toHaveLength(20);
   });
 
+  it("goes by the hours and the weekend an ask names, round the same events", () => {
+    const friday = at(9, 12);
+    expect(times([], { minutes: 30, after: "18:00", before: "20:00", limit: 2 }, friday)).toEqual(["2024-02-09T18:00", "2024-02-12T18:00"]);
+    expect(times([], { minutes: 30, after: "18:00", before: "20:00", weekends: true, limit: 2 }, friday)).toEqual(["2024-02-09T18:00", "2024-02-10T18:00"]);
+    expect(times([stored({ start: at(9, 18), end: at(9, 19, 15) })], { minutes: 30, after: "18:00", before: "20:00", limit: 1 }, friday)).toEqual(["2024-02-09T19:15"]);
+    expect(times([], { minutes: 30, before: "09:00", limit: 1 }, friday)).toEqual(["2024-02-12T08:00"]);
+    for (const wrong of [{ after: "6pm" }, { after: "25:00" }, { before: "10:75" }, { after: "20:00", before: "18:00" }, { after: "18:00" }]) {
+      expect(openTimesFor([], { minutes: 30, ...wrong }, friday, me)).toMatchObject({ times: [], problem: expect.stringContaining("HH:mm") });
+    }
+  });
+
   it("counts the events a person is on and their Only me events, and nobody else's", () => {
     const team = (o: Partial<ScheduleEvent>) => stored({ start: at(5, 8), end: at(5, 18), ...o }, false);
     const first = (e: Stored, who: Person | null = me) => times([e], { minutes: 60, limit: 1 }, at(5, 9, 5), who)[0];

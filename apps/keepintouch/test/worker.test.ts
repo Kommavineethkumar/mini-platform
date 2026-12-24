@@ -118,6 +118,60 @@ describe("talking", () => {
   });
 });
 
+describe("promises", () => {
+  it("are kept with their day, said with what is coming, done, opened again and removed", async () => {
+    const { id } = await add("Ravi", { birthday: "1987-01-02" });
+    const photos = await run("keepintouch.promise.add.v1", { name: "ravi", text: " Send the photos ", by: "tomorrow" });
+    const tent = await run("keepintouch.promise.add.v1", { id, text: "Lend the tent" });
+    await run("keepintouch.promise.add.v1", { id, text: "Fix the bike", by: "2026-12-20" });
+    await run("keepintouch.promise.add.v1", { id, text: "Go skiing", by: "2027-06-01" });
+    const owed = async () => (await run("keepintouch.coming.v1", {})).promises.map((p) => [p.text, p.when]);
+    expect(await owed()).toEqual([["Fix the bike", "was for 20 Dec"], ["Send the photos", "for tomorrow"], ["Lend the tent", undefined]]);
+    expect((await run("keepintouch.home.v1", {})).promises).toHaveLength(4);
+    const done = await run("keepintouch.promise.update.v1", { id, promise: photos.promise, done: "today" });
+    expect((await get(id)).promises[0]).toEqual({ id: photos.promise, text: "Send the photos", by: "2026-12-25", done: TODAY });
+    expect((await owed()).map(([t]) => t)).toEqual(["Fix the bike", "Lend the tent"]);
+    await undo(done.undo);
+    expect((await owed()).map(([t]) => t)).toContain("Send the photos");
+    await run("keepintouch.promise.update.v1", { id, promise: photos.promise, by: "", text: "Send all the photos" });
+    expect((await get(id)).promises[0]).toEqual({ id: photos.promise, text: "Send all the photos" });
+    const gone = await run("keepintouch.entry.remove.v1", { id, entry: tent.promise });
+    await undo(gone.undo);
+    expect((await get(id)).promises.map((p) => p.text)).toEqual(["Send all the photos", "Lend the tent", "Fix the bike", "Go skiing"]);
+    expect((await run("keepintouch.people.search.v1", { query: "tent" })).people).toMatchObject([{ name: "Ravi", found: "Lend the tent" }]);
+    await undo((await run("keepintouch.person.delete.v1", { id })).undo);
+    expect(await owed()).toHaveLength(3);
+  });
+  it("say in a sentence what is wrong", async () => {
+    const { id } = await add("Ravi");
+    await expect(run("keepintouch.promise.add.v1", { id, text: "" })).rejects.toThrow("Write what you promised");
+    await expect(run("keepintouch.promise.add.v1", { id, text: "x", by: "Friday" })).rejects.toThrow("Give the day as a date");
+    await expect(run("keepintouch.promise.update.v1", { id, promise: "x", done: "today" })).rejects.toThrow("That promise is not there any more");
+    await add("Ravi", { sameName: true });
+    await expect(run("keepintouch.promise.add.v1", { name: "Ravi", text: "x" })).rejects.toThrow("Several people fit “Ravi”");
+  });
+  it("never reach Schedule, the widget or the launcher", async () => {
+    await add("Ravi", { birthday: "1987-01-02" });
+    await run("keepintouch.promise.add.v1", { name: "Ravi", text: "Lend the tent", by: "tomorrow" });
+    const self = { actor: { kind: "app" as const, appId: "dev.mini.keepintouch" } };
+    for (const [action, input] of [["keepintouch.widget.coming.v1", {}], ["keepintouch.launcher.find.v1", { query: "Ravi" }]] as const) expect(JSON.stringify(await host.run(worker, action, input, self))).not.toContain("tent");
+  });
+});
+
+describe("what is worth knowing before a day", () => {
+  it("gives the gift ideas that are still open with a birthday, and nothing that was given", async () => {
+    const { id } = await add("Ravi", { birthday: "1987-01-02" });
+    await add("Mina", { birthday: "01-03" });
+    await run("keepintouch.gift.add.v1", { id, idea: "A kite" }); await run("keepintouch.gift.add.v1", { id, idea: "Socks", given: "2026-01-02" });
+    expect((await run("keepintouch.coming.v1", {})).coming.map((c) => [c.name, c.gifts])).toEqual([["Ravi", ["A kite"]], ["Mina", undefined]]);
+  });
+  it("names the others when someone of exactly that name was taken", async () => {
+    await add("Priya"); await add("Priya Nair"); await add("Priyanka");
+    expect(await run("keepintouch.person.get.v1", { name: "priya" })).toMatchObject({ person: { name: "Priya" }, also: ["Priya Nair"] });
+    expect(await run("keepintouch.person.get.v1", { name: "Priya Nair" })).not.toHaveProperty("also");
+  });
+});
+
 describe("notes and gift ideas", () => {
   it("are added, changed, given, removed and put back in their place", async () => {
     const { id } = await add("Hannah");

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -31,8 +31,8 @@
   "actions": [
     {
       "id": "keepintouch.coming.v1",
-      "title": "See what is coming up",
-      "description": "Lists birthdays and other dates in the next days (30 when left out), and who it is time to say hello to because the rhythm the person chose has passed. Use this when they ask whose birthday is next or who they have not spoken to in a while. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+      "title": "See birthdays, promises and who to talk to",
+      "description": "Lists birthdays and other dates in the next days (30 when left out) with the gift ideas saved for each, what the person promised someone and has not done, and who it is time to say hello to because the rhythm the person chose has passed. Use this when they ask whose birthday is next, what they promised, or who they have not spoken to in a while. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
       "input": {
         "type": "object",
         "properties": {
@@ -95,6 +95,13 @@
                 "text": {
                   "type": "string",
                   "description": "All of it in a line, like “Ravi's birthday, Saturday 2 Jan, turns 40”"
+                },
+                "gifts": {
+                  "type": "array",
+                  "description": "Gift ideas saved for them and not given yet",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -104,6 +111,47 @@
                 "kind",
                 "date",
                 "days",
+                "text"
+              ]
+            }
+          },
+          "promises": {
+            "type": "array",
+            "description": "Promises that are not done yet: those whose day has passed first, then by day, then those without a day",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The person's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "promise": {
+                  "type": "string",
+                  "description": "The promise's id"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string",
+                  "description": "The day it is for, YYYY-MM-DD"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "Days from today; below 0 its day has passed"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "“for tomorrow” or “was for 2 Dec”"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "promise",
                 "text"
               ]
             }
@@ -181,6 +229,7 @@
           "today",
           "days",
           "coming",
+          "promises",
           "hello"
         ]
       },
@@ -190,7 +239,7 @@
     {
       "id": "keepintouch.people.search.v1",
       "title": "Find people",
-      "description": "Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes and gift ideas. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+      "description": "Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
       "input": {
         "type": "object",
         "properties": {
@@ -276,7 +325,7 @@
                 },
                 "found": {
                   "type": "string",
-                  "description": "The note or gift idea the words were found in"
+                  "description": "The note, gift idea or promise the words were found in"
                 }
               },
               "required": [
@@ -301,8 +350,8 @@
     },
     {
       "id": "keepintouch.person.get.v1",
-      "title": "See one person",
-      "description": "Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, and when they last talked and what was said. The phone number, email and address are left out, and “has” says which there are. Ask for one person with contact: true to get them, and only when the person needs them.",
+      "title": "See one person's notes, gift ideas and promises",
+      "description": "Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, what they promised them, and when they last talked and what was said. The phone number, email and address are left out, and “has” says which there are. Ask for one person with contact: true to get them, and only when the person needs them.",
       "input": {
         "type": "object",
         "properties": {
@@ -449,6 +498,33 @@
                   ]
                 }
               },
+              "promises": {
+                "type": "array",
+                "description": "What the person promised them",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "The day it is for, YYYY-MM-DD"
+                    },
+                    "done": {
+                      "type": "string",
+                      "description": "The day it was done. Absent while it is still open"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              },
               "talks": {
                 "type": "array",
                 "items": {
@@ -509,10 +585,18 @@
               "dates",
               "notes",
               "gifts",
+              "promises",
               "talks",
               "talksInAll",
               "has"
             ]
+          },
+          "also": {
+            "type": "array",
+            "description": "Others whose name fits too. When the person may have meant one of them, ask which",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -1681,6 +1765,271 @@
       }
     },
     {
+      "id": "keepintouch.promise.add.v1",
+      "title": "Add a promise",
+      "description": "Keeps something the person promised someone, with the day it is for when there is one, like “I told Priya I would send the photos by Friday”. Only what the person promised, not what was promised to them (that is a note). When they say it is done, use keepintouch.promise.update.v1. It sends nothing to anyone.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The person's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The person's name, or enough of it to fit only one, like “Priya”"
+          },
+          "text": {
+            "type": "string",
+            "description": "What was promised, like “Send the photos”",
+            "maxLength": 400
+          },
+          "by": {
+            "type": "string",
+            "description": "The day it is for: YYYY-MM-DD, “today” or “tomorrow”. Leave it out when no day was said"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "circles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "how": {
+                "type": "string",
+                "description": "How the person knows them"
+              },
+              "birthday": {
+                "type": "string",
+                "description": "YYYY-MM-DD, or MM-DD when the year is not known"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "week",
+                  "2weeks",
+                  "month",
+                  "3months",
+                  "6months",
+                  "year"
+                ]
+              },
+              "rhythm": {
+                "type": "string",
+                "description": "How often the person wants to talk, like “every month”"
+              },
+              "last": {
+                "type": "string",
+                "description": "The day of the last talk, YYYY-MM-DD"
+              },
+              "lastText": {
+                "type": "string",
+                "description": "In words, like “last talked 5 weeks ago”"
+              },
+              "talkedToday": {
+                "type": "boolean"
+              },
+              "hello": {
+                "type": "string",
+                "description": "Since when it is time to say hello, YYYY-MM-DD. Absent when it is not"
+              },
+              "later": {
+                "type": "string",
+                "description": "Not shown under “Say hello” before this day, because the person said not now"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "talkedToday"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          },
+          "promise": {
+            "type": "string",
+            "description": "The promise's id"
+          }
+        },
+        "required": [
+          "person",
+          "promise"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds “{text}” to what you promised “{name}”"
+      }
+    },
+    {
+      "id": "keepintouch.promise.update.v1",
+      "title": "Change a promise or say it is done",
+      "description": "Says that a promise was done, or changes its words or its day. An empty “by” takes the day away, and an empty “done” opens it again. The ids are in keepintouch.coming.v1 and keepintouch.person.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The person's id"
+          },
+          "promise": {
+            "type": "string",
+            "description": "The promise's id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "by": {
+            "type": "string",
+            "description": "The day it is for: YYYY-MM-DD, “today” or “tomorrow”"
+          },
+          "done": {
+            "type": "string",
+            "description": "The day it was done: YYYY-MM-DD, “today” or “yesterday”"
+          }
+        },
+        "required": [
+          "id",
+          "promise"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "circles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "how": {
+                "type": "string",
+                "description": "How the person knows them"
+              },
+              "birthday": {
+                "type": "string",
+                "description": "YYYY-MM-DD, or MM-DD when the year is not known"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "week",
+                  "2weeks",
+                  "month",
+                  "3months",
+                  "6months",
+                  "year"
+                ]
+              },
+              "rhythm": {
+                "type": "string",
+                "description": "How often the person wants to talk, like “every month”"
+              },
+              "last": {
+                "type": "string",
+                "description": "The day of the last talk, YYYY-MM-DD"
+              },
+              "lastText": {
+                "type": "string",
+                "description": "In words, like “last talked 5 weeks ago”"
+              },
+              "talkedToday": {
+                "type": "boolean"
+              },
+              "hello": {
+                "type": "string",
+                "description": "Since when it is time to say hello, YYYY-MM-DD. Absent when it is not"
+              },
+              "later": {
+                "type": "string",
+                "description": "Not shown under “Say hello” before this day, because the person said not now"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "talkedToday"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "person"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes this promise, its day, or whether it is done"
+      }
+    },
+    {
       "id": "keepintouch.talk.update.v1",
       "title": "Correct a past talk",
       "description": "Changes the day of a past talk, or what was said.",
@@ -1811,8 +2160,8 @@
     },
     {
       "id": "keepintouch.entry.remove.v1",
-      "title": "Remove a note, gift idea or talk",
-      "description": "Takes away one note, gift idea or past talk of a person, by its id. The answer says how to put it back.",
+      "title": "Remove a note, gift idea, promise or talk",
+      "description": "Takes away one note, gift idea, promise or past talk of a person, by its id. The answer says how to put it back.",
       "input": {
         "type": "object",
         "properties": {
@@ -1822,7 +2171,7 @@
           },
           "entry": {
             "type": "string",
-            "description": "The id of the note, the gift idea or the talk"
+            "description": "The id of the note, the gift idea, the promise or the talk"
           }
         },
         "required": [
@@ -2343,6 +2692,29 @@
                   },
                   "maxItems": 100
                 },
+                "promises": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "The day it is for, YYYY-MM-DD"
+                      },
+                      "done": {
+                        "type": "string",
+                        "description": "The day it was done"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  }
+                },
                 "talks": {
                   "type": "array",
                   "items": {
@@ -2551,6 +2923,33 @@
                     ]
                   }
                 },
+                "promises": {
+                  "type": "array",
+                  "description": "What the person promised them",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "The day it is for, YYYY-MM-DD"
+                      },
+                      "done": {
+                        "type": "string",
+                        "description": "The day it was done. Absent while it is still open"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ]
+                  }
+                },
                 "talks": {
                   "type": "array",
                   "items": {
@@ -2578,6 +2977,7 @@
                 "name",
                 "notes",
                 "gifts",
+                "promises",
                 "talks"
               ]
             }
@@ -2662,6 +3062,47 @@
                 "kind",
                 "date",
                 "days",
+                "text"
+              ]
+            }
+          },
+          "promises": {
+            "type": "array",
+            "description": "Promises that are not done yet: those whose day has passed first, then by day, then those without a day",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The person's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "promise": {
+                  "type": "string",
+                  "description": "The promise's id"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string",
+                  "description": "The day it is for, YYYY-MM-DD"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "Days from today; below 0 its day has passed"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "“for tomorrow” or “was for 2 Dec”"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "promise",
                 "text"
               ]
             }
@@ -2799,6 +3240,7 @@
           "today",
           "summary",
           "coming",
+          "promises",
           "passed",
           "people",
           "circles",
@@ -3019,7 +3461,6 @@
         "kind": "list",
         "unit": "coming up",
         "title": "Keep in touch",
-        
         "glance": {
           "text": "Birthday tomorrow",
           "icon": "cal"
@@ -3117,7 +3558,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "Says when there is a birthday or another date today or tomorrow, without the name. Only while Mini is open.",
+      "description": "Says when there is a birthday, another date or a promise for today or tomorrow, without the name. Only while Mini is open.",
       "default": false
     },
     {

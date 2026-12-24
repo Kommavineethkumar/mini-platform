@@ -67,19 +67,19 @@ describe("contact files", () => {
 
 const RAVI: Whole = {
   name: "Ravi; Menon, Jr", circles: ["Friends", "Rock, paper"], how: "Climbing", birthday: "01-02", every: "month", phone: "+91 98", email: "r@example.org", address: "14 Lake Road\nBengaluru", dates: [{ title: "Exam", date: "2027-01-05", yearly: false }],
-  notes: [{ id: "1", text: "Children:\nMeera, \"Moo\" 😀 क्षेत्र ".trim() }], gifts: [{ id: "2", idea: "Lamp" }, { id: "3", idea: "Atlas", given: "2026-01-03" }], talks: [{ id: "4", date: "2026-11-01", note: "New job" }, { id: "5", date: "2026-12-01" }],
+  notes: [{ id: "1", text: "Children:\nMeera, \"Moo\" 😀 क्षेत्र ".trim() }], gifts: [{ id: "2", idea: "Lamp" }, { id: "3", idea: "Atlas", given: "2026-01-03" }], promises: [{ id: "6", text: "Lend the tent", by: "2027-01-08" }, { id: "7", text: "Photos", done: "2026-12-02" }], talks: [{ id: "4", date: "2026-11-01", note: "New job" }, { id: "5", date: "2026-12-01" }],
 };
 
 describe("contacts written", () => {
   it("come back exactly, with everything", () => {
-    const { notes, gifts, talks, ...rest } = RAVI, strip = <T extends { id: string }>(l: T[]) => l.map(({ id: _id, ...x }) => x);
-    expect(read(writeVcards([RAVI, { name: "Bo", notes: [], gifts: [], talks: [] }]))).toEqual([{ ...rest, notes: notes.map((n) => n.text), gifts: strip(gifts), talks: strip(talks) }, { name: "Bo" }]);
+    const { notes, gifts, promises, talks, ...rest } = RAVI, strip = <T extends { id: string }>(l: T[]) => l.map(({ id: _id, ...x }) => x);
+    expect(read(writeVcards([RAVI, { name: "Bo", notes: [], gifts: [], promises: [], talks: [] }]))).toEqual([{ ...rest, notes: notes.map((n) => n.text), gifts: strip(gifts), promises: strip(promises), talks: strip(talks) }, { name: "Bo" }]);
   });
   it("say everything in words for other address books, in lines of at most 75 bytes", () => {
     const text = writeVcards([RAVI]), open = text.replace(/\r\n /g, "");
     for (const l of text.split("\r\n")) expect(new TextEncoder().encode(l).length).toBeLessThanOrEqual(75);
     expect(open).toContain("BDAY:--01-02");
-    expect(open).toContain("Talk every month\\nGift ideas:\\nLamp\\nAtlas (given 3 January 2026)\\nTalked:\\n1 December 2026\\n1 November 2026: New job");
+    expect(open).toContain("Talk every month\\nGift ideas:\\nLamp\\nAtlas (given 3 January 2026)\\nPromises:\\nLend the tent (for 8 January 2027)\\nPhotos (done 2 December 2026)\\nTalked:\\n1 December 2026\\n1 November 2026: New job");
   });
 });
 

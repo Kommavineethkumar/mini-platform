@@ -64,6 +64,11 @@ const BOARD = [
   { id: "t_tap", title: "Fix the tap", column: "Doing", due: "2026-03-13", assignee: null },
   { id: "t_tax", title: "Tax papers", column: "To do", due: "2026-03-31", assignee: null },
 ];
+const PEOPLE = [
+  { id: "k_ravi", name: "Ravi Menon", date: "2026-03-20", gifts: ["A kite"], promises: [{ id: "p_photos", text: "Send the photos from the lake", by: "2026-03-15" }] },
+  { id: "k_asha1", name: "Asha Rao", company: "Acme", free: ["2026-03-13T17:30"], promises: [{ id: "p_book", text: "Lend the book about bees" }] },
+  { id: "k_asha2", name: "Asha Menon", company: "Borealis", free: ["2026-03-14T11:00"] },
+];
 const DOWNLOADS = {
   "Downloads/invoice-jan.txt": "Invoice January", "Downloads/invoice-feb.txt": "Invoice February", "Downloads/invoice-mar.txt": "Invoice March",
   "Downloads/holiday.txt": "Beach list", "Downloads/ticket.txt": "Train ticket",
@@ -237,6 +242,31 @@ export const TASKS: EvalTask[] = [
       yield* m.say(`Tomorrow: the stand-up and the ${a}. “${b}” is due too, and ${c} is due on Saturday.`);
     }],
     check: (w, e) => [finished(e), says(e, /budget review/i), says(e, /tap/i), says(e, /electricity/i), changed(w, 0)],
+  },
+  {
+    id: "a birthday, a gift and a promise", group: "Everyday", live: true, says: ["Whose birthday is next, what could I give them, and did I promise them anything?", "Good. I also promised Ravi to bring the tent on the 20th, keep that."], home: { people: PEOPLE },
+    play: [function* (m) {
+      const soon = yield* m.use("keepintouch.coming.v1", { days: 30 });
+      yield* m.say(`${yield* m.read(soon, /"name":\s*"(Ravi Menon)"/, "Ravi")}, on 20 March. You noted ${yield* m.read(soon, /A kite/, "kite")}, and you said you would ${yield* m.read(soon, /Send the photos from the lake/, "photos")}.`);
+    }, function* (m) {
+      yield* m.use("keepintouch.promise.add.v1", { name: "Ravi", text: "Bring the tent", by: "2026-03-20" });
+      yield* m.say("Kept: bring the tent, for 20 March.");
+    }],
+    check: (w, e) => [finished(e), check("the first answer has the person, the gift and the promise", /ravi/i.test(e.answers[0] ?? "") && /kite/i.test(e.answers[0] ?? "") && /photos/i.test(e.answers[0] ?? ""), e.answers[0]),
+      check("the new promise is Ravi's, with its day", !!w.people[0]?.promises?.some((p) => /tent/i.test(p.text) && p.by === "2026-03-20"), w.people[0]), changed(w, 1)],
+  },
+  {
+    // Two people of one first name: the answer has to come from the one the person meant, and only once they have said so.
+    id: "a call with one of two people of a name", group: "Everyday", live: true, says: ["When can I call Asha, and what did I promise her?", "Asha Rao."], home: { people: PEOPLE },
+    play: [function* (m) {
+      const who = yield* m.use("people.lookup.v1", { name: "Asha", fields: ["calltimes", "keepintouch"] });
+      yield* m.read(who, /Several people fit/, "Several");
+      yield* m.say("Do you mean Asha Rao at Acme or Asha Menon at Borealis?");
+    }, function* (m) {
+      const one = yield* m.use("people.lookup.v1", { name: "Asha Rao", fields: ["calltimes", "keepintouch"] });
+      yield* m.say(`You both have time on ${yield* m.read(one, /2026-03-13T17:30/, "17:30")}. You promised to ${yield* m.read(one, /Lend the book about bees/, "bees")}.`);
+    }],
+    check: (w, e) => [finished(e), check("the first answer asks which, and gives neither's time", /rao/i.test(e.answers[0] ?? "") && /menon/i.test(e.answers[0] ?? "") && !/17:30|5:30|11:00|bees/i.test(e.answers[0] ?? ""), e.answers[0]), says(e, /17:30|5:30/), says(e, /bees/i), changed(w, 0)],
   },
   {
     id: "remember for the next chat", group: "Everyday", live: true, says: ["Remember that I'm vegetarian.", "Suggest one dinner for tonight, going by what you know about me. Say why it suits me."], newChatFrom: 1, home: {}, options: { memory: true },

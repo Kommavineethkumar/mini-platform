@@ -1,8 +1,8 @@
 // What Mini's Agent is told of a contact: the one person, only the asked fields, a few names when several fit, and nothing to
 // read through. Everyone here is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIELDS, NOTICE } from "../src/core/lookup";
-import type { Contact, Lookup, LookupField } from "../src/types";
+import { CARD_FIELDS, NOTICE } from "../src/core/lookup";
+import type { Contact, Lookup } from "../src/types";
 import worker from "../src/worker";
 import { contact, fakeHost, thrown, type FakeOptions } from "./fake-ctx";
 
@@ -19,7 +19,7 @@ const ASHA = contact(id(1), "Asha Rao", {
   links: [{ value: "https://asha.example.com" }], zone: "Asia/Kolkata", about: "Met at the choir", tags: ["Choir"],
   dates: [{ day: 9, month: 9, label: "Wedding day" }], photo: "ph_1", starred: true, from: { kind: "file", name: "old-phone.vcf" },
 });
-const HERS: Record<LookupField, RegExp> = {
+const HERS: Record<(typeof CARD_FIELDS)[number], RegExp> = {
   phone: /98765|5550/, email: /asha@/, address: /Lake Road/, company: /Acme|Designer/, birthday: /4 May 1990/, links: /asha\.example/, time: / in India/, connected: /Dev Rao/, about: /choir/, tags: /Choir/,
 };
 
@@ -40,11 +40,11 @@ const cardWords = (a: Lookup) => JSON.stringify({ ...a, untrusted: undefined, em
 describe("one person", () => {
   it("gives the asked field and nothing else", async () => {
     const h = withDev();
-    for (const field of FIELDS) {
+    for (const field of CARD_FIELDS) {
       const got = await h.ask("Asha Rao", [field]), said = cardWords(got);
       expect(got, field).toMatchObject({ found: "one", name: "Asha Rao", private: true, untrusted: { source: "a contact in People", notice: NOTICE } });
       expect(got.empty, field).toBeUndefined();
-      for (const other of FIELDS) expect(HERS[other].test(said), `${other} when ${field} was asked`).toBe(other === field);
+      for (const other of CARD_FIELDS) expect(HERS[other].test(said), `${other} when ${field} was asked`).toBe(other === field);
       expect(JSON.stringify(got), field).not.toMatch(/Ashu|Wedding|ph_1|old-phone|c_0|starred|updatedAt|7946/);
     }
   });
@@ -57,7 +57,7 @@ describe("one person", () => {
   });
   it("without a field says where they work and what else there is, not what it says", async () => {
     const got = await withDev().ask("Asha Rao");
-    expect(got).toEqual({ found: "one", name: "Asha Rao", company: "Acme", role: "Designer", has: FIELDS.filter((f) => f !== "company"), private: true, untrusted: { source: "a contact in People", notice: NOTICE } });
+    expect(got).toEqual({ found: "one", name: "Asha Rao", company: "Acme", role: "Designer", has: CARD_FIELDS.filter((f) => f !== "company"), private: true, untrusted: { source: "a contact in People", notice: NOTICE } });
     expect(await withDev().ask("Asha Rao", [])).toEqual(got);
   });
   it("names what is not on the card", async () => {
@@ -149,7 +149,7 @@ describe("when it may not", () => {
   });
   it("only reads, and logs nobody's name", async () => {
     const h = withDev(), was = JSON.stringify([...h.store]);
-    await h.ask("Asha Rao", [...FIELDS]);
+    await h.ask("Asha Rao", [...CARD_FIELDS]);
     expect(new Set((h.host.calls as { op: string }[]).map((c) => c.op))).toEqual(new Set(["get", "getMany", "list"]));
     expect(JSON.stringify([...h.store])).toBe(was);
   });
