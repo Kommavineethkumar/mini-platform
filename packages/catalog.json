@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.48.0",
-    "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
-    "size": 2117710,
+    "sha256": "ac19d5ea7eddbbd48fe7d86bd249c973d05d0fed8cbc3fad87d20f9f8e767d51",
+    "size": 2117719,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -14417,8 +14417,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.41.0",
-    "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
-    "size": 1258512,
+    "sha256": "b942a27e140fd14e3bb5c3a5fe6fbe9b52688015bf85e14b7f16285f5a02f683",
+    "size": 1258563,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -19017,8 +19017,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.11.0",
-    "sha256": "f91a4a7d7770b166e9e4018166dfc8eb06a0a651b4afaf1fb5628c01d20b5c5d",
-    "size": 1155676,
+    "sha256": "73292c76a6782fbf17c4222d1eda987b46b01b3f950a70645225b902bf29cef3",
+    "size": 1155669,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -22799,14 +22799,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.17.0",
-    "sha256": "b64c10ad054680296408d30370215730f5a0553552d62ac198c3fb9d4e3a67fe",
-    "size": 307057,
+    "version": "0.18.0",
+    "sha256": "3e013447ab65dc64d05dc41a395c7ca7ae9a6e217c27f336aa91634bb2af2efd",
+    "size": 317411,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23142,6 +23142,114 @@
           },
           "sideEffect": "local",
           "handler": "worker"
+        },
+        {
+          "id": "checkin.remind.set.v1",
+          "title": "Remind me to check in",
+          "description": "Sets this project's own reminder to check in: on which days (0 for Sunday to 6 for Saturday) and at what time (HH:MM, where the person is). At that time a card asks for a check-in, unless there is one from today, nothing happened since the last one, or a focus block runs. Nothing is posted.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "minItems": 1,
+                "maxItems": 7
+              },
+              "time": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "days",
+              "time"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "checkin.remind.off.v1",
+          "title": "Stop reminding me to check in",
+          "description": "Turns off this project's reminder to check in.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "checkin.remind.run.v1",
+          "title": "Ask for a check-in now, if one is due",
+          "description": "Runs at the time of a reminder to check in: looks at the check-ins and tasks, and shows the card or stays silent.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "again": {
+                "type": "boolean"
+              },
+              "scheduledFor": {
+                "type": "number"
+              },
+              "tries": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "checkin.remind.answer.v1",
+          "title": "Answer a reminder to check in",
+          "description": "Takes the reminder's card down: write opens the form, later asks again in an hour, posted and dismissed end it for today.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "write",
+                  "later",
+                  "posted",
+                  "dismissed"
+                ]
+              }
+            },
+            "required": [
+              "answer"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         }
       ],
       "widgets": [
@@ -23279,7 +23387,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, or take it back, only when you press, and show your own check-in reminder when you turned it on"
+          "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, whether a focus block runs before Mini reminds you to check in, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, or take it back, only when you press, and show your own reminder before a check-in day when you turned it on"
         },
         {
           "id": "shell.views",
@@ -23287,7 +23395,11 @@
         },
         {
           "id": "schedule",
-          "reason": "Run your weekly project check on time with no window open, and catch the newest window missed while Mini was closed, and your own check-in reminder when you turned it on"
+          "reason": "Run your weekly project check, and your own reminder to check in, on time with no window open, and catch the newest one missed while Mini was closed"
+        },
+        {
+          "id": "notify",
+          "reason": "Show a card at the top of Mini at the time you set to be reminded to check in, and nothing until you set one"
         }
       ],
       "roles": [
@@ -23299,14 +23411,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.13.0",
-    "sha256": "79d650d5ff99bed73199918d793d5567908a8f9b22b6849ab270101a1a14b0ff",
-    "size": 245827,
+    "version": "0.14.0",
+    "sha256": "359c75a46b1d94efb8c74931cfd35035b4f385cec33c77c34c55c3f762279a69",
+    "size": 247596,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23585,6 +23697,27 @@
                       "description": "Everyone who takes turns, whoever is next first",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "next": {
+                      "type": "array",
+                      "description": "Whose turn it is the next times it is due, if it is done on each of these days",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "day",
+                          "who"
+                        ],
+                        "properties": {
+                          "day": {
+                            "type": "string",
+                            "description": "YYYY-MM-DD"
+                          },
+                          "who": {
+                            "type": "string",
+                            "description": "“You” for the person"
+                          }
+                        }
                       }
                     },
                     "away": {
@@ -31525,8 +31658,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.19.0",
-    "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
-    "size": 1188738,
+    "sha256": "aa4b31e0db672dfbca31bd15b7bbeb52e58d71933a3102d5e2e4b6429f54d663",
+    "size": 1188743,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -53710,8 +53843,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.17.0",
-    "sha256": "39c04719b16192026cce99843a53582c92ba4b73c85d6b5ea761582f816b6427",
-    "size": 831482,
+    "sha256": "8224227fd0f1bc18cbf76e8ef3bbfc4d463dbebc3ea7a842092fbc46d658a0a4",
+    "size": 831484,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -54529,8 +54662,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.13.0",
-    "sha256": "b7b7b6c64a8bdf8fe7bf2cc6465ee872e9b2244bbd58b28feac97b3c380a5983",
-    "size": 1068276,
+    "sha256": "6a28a6e8e2dc047f715fb229033bbe4ec2866922066233dc4e5faa34fc6c7420",
+    "size": 1068273,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -57891,14 +58024,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.12.0",
-    "sha256": "fe6dbcb3d81c0df9768b0c5b824be7a21d3dd4f9fd4c64ae7f64beb1c3896cfc",
-    "size": 371655,
+    "version": "1.13.0",
+    "sha256": "19d8e13ba55bffa953796b8a668799f0088527110aff6cd549a3e8ff2afadab8",
+    "size": 373273,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
