@@ -29,7 +29,7 @@ const open = async (people: Record<string, boolean | Partial<Contact>>, who = 1)
   await flush();
 };
 const card = (n: number) => host.store.get(`p/${id(n)}`) as Contact;
-const faces = (sel: string) => [...document.querySelectorAll(`${sel} img.pp-face`)].map((i) => i.getAttribute("src"));
+const faces = (sel: string) => [...document.querySelectorAll(`${sel} .pp-face > img`)].map((i) => i.getAttribute("src"));
 const kept = (n: number) => host.store.get(`photo/${card(n).photo}`) as string | undefined;
 const row = (name: string) => [...root.querySelectorAll<HTMLElement>(".pp-row")].find((r) => r.textContent?.includes(name));
 const file = (b: Uint8Array<ArrayBuffer>, name = "a.jpg", type = "image/jpeg") => new File([b], name, { type });
@@ -166,7 +166,7 @@ it("shows a quiet disc while a photo is read, not initials that then change; and
   store.worker = (action, input) => (action === "people.photos.v1" ? new Promise((ok) => { answer = ok; }) : host.run(action as never, input as never));
   await act(async () => { for (const cb of store.listeners.get("visibility") ?? []) cb(true); });
   await flush(10);
-  expect(row("Tomas Lind")?.querySelector("span.pp-face")).not.toBeNull();
+  expect(row("Tomas Lind")?.querySelector(".pp-face:empty")).not.toBeNull();
   expect(row("Tomas Lind")?.textContent).toBe("Tomas Lind");
   await act(async () => { answer({ photos: {} }); });
   await flush();

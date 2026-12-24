@@ -14,7 +14,7 @@ import "./photo.css";
 export function FaceOf({ name, size, src, onBroken }: { name: string; size: number; src: string | null | undefined; onBroken?: () => void }) {
   if (src === null) return <Avatar name={name} size={size} />;
   const style = { width: size, height: size };
-  return src === undefined ? <span class="pp-face" style={style} aria-hidden="true" /> : <img class="pp-face" style={style} src={src} alt="" width={size} height={size} draggable={false} decoding="sync" onError={onBroken} />;
+  return <span class="pp-face" style={style} aria-hidden={src === undefined ? "true" : undefined}>{src !== undefined && <img src={src} alt="" width={size} height={size} draggable={false} decoding="sync" onError={onBroken} />}</span>;
 }
 
 /** `photo`: the id on their card. */
