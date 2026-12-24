@@ -21,7 +21,7 @@ export function readUnits(draft: Draft): void {
 export function readConditions(draft: Draft): void {
   const { line } = draft, C = "(C\\d+)", V = "(V\\d+)", intro = "(?:(?:where|only|with|whose|if|when|that|which|and) )?(?:the )?";
   // "Average order total" is a total; "order" only says of what.
-  line.take(`${C} (?=C\\d+ )`, (m) => { const ref = line.ref(m[1], "col"), next = line.ref(draft.next(m[1]), "col"); return ref?.part && next?.cols.some((i) => draft.kind(i) === "number") ? ";" : null; });
+  line.take(`${C}(?= C\\d+ )`, (m) => { const ref = line.ref(m[1], "col"), next = line.ref(draft.next(m[1]), "col"); return ref?.part && next?.cols.some((i) => draft.kind(i) === "number") ? "the" : null; });
   line.take(`${C} (?:value|amount|worth)`, (m) => line.ref(m[1], "col")?.part ? "amount" : null);
 
   line.take(`${intro}${C} (not )?(?:do(?:es)? (not )?)?(?:contains|has|with|says?)(?: the word)? (Q\\d+|V\\d+|\\p{L}+)`, (m, at) => {

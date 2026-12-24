@@ -112,6 +112,10 @@ describe("two periods", () => {
     const sheet = spent();
     expect(headline(sheet, answer(sheet, compare), Date.UTC(2026, 6, 1)).lines).toEqual([]);
   });
+  it("are not called the same when neither has a row", () => {
+    show({ ...compare, compare: { column: 2, of: [{ from: d("2027-03-01"), to: d("2027-04-01") - 1 }, { from: d("2027-04-01"), to: d("2027-05-01") - 1 }] } });
+    expect(lead().slice(1)).toEqual(["$0.00", "There are no rows in Mar 2027 or Apr 2027"]);
+  });
   it("are both taken along, with the change as a figure", () => {
     const sheet = spent(), a = answer(sheet, compare);
     for (const together of [true, false]) expect(answerTable(sheet, a, together)).toEqual([["Date", "Amount added up"], ["Mar 2026", "$70.00"], ["Apr 2026", "$10.00"], ["Change", "-$60.00"]]);

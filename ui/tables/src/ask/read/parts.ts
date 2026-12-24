@@ -232,6 +232,11 @@ export function readPicks(draft: Draft): void {
     if (!person || (/earliest/.test(m[2] ?? m[3]) && !/\boldest\b/.test(draft.typed)) || (m[4] && draft.counted(m[4])?.of !== "rows")) return null;
     return pick(m[2] ?? m[3], m[1], null, { who: true }) ? ";" : null;
   });
+  // "The biggest order": one row, where the table has a row for each.
+  line.take(`(?:(?:what|which|the) )*(highest|lowest) (C\\d+)(?! (?:C\\d|number|count))`, (m) => {
+    if (!line.ref(m[2], "col")?.part || plural(m[2]) || draft.counted(m[2])?.of !== "rows") return null;
+    return pick(m[1], undefined, null, { whole: true }) ? ";" : null;
+  });
   // One thing, that is to be named rather than measured.
   line.take(`(?:(?:what|which|the) )*(cheapest|most expensive) (${THINGS}|C\\d+)`, (m) => { const left = rows(m[2], true); if (left === null) return null; const whole = !!line.ref(m[2], "col")?.part; if (whole && draft.counted(m[2])?.of !== "rows") draft.doubt = true; return pick(m[1], undefined, null, { whole, many: plural(m[2]) }) ? left : null; });
   line.take(`(?:the )?latest (${ROWS}|C\\d+|V\\d+)`, (m) => { if (line.ref(m[1], "col")?.cols.some((i) => draft.kind(i) === "date" && !line.ref(m[1], "col")?.part)) return null; const left = rows(m[1], false); return left !== null && pick("latest", undefined, null, { many: plural(m[1]) }) ? left : null; });

@@ -94,6 +94,12 @@ describe("times in words", () => {
   });
 });
 
+it("takes the biggest order for a row, and an order total for its column", () => {
+  const sheet = sheetOf(["Order no", date("Date"), number("Quantity"), money("Total")], [["SO-1", "2026-03-01", "2", "$5.00"], ["SO-2", "2026-03-02", "9", "$3.00"], ["SO-3", "2026-04-02", "1", "$8.00"]]);
+  expect(said(sheet, "biggest order in march")).toBe("Show the row with the highest Total among those in Mar 2026");
+  expect(read(sheet, "biggest order in march", NOW).sure).toBe(true);
+  expect(read(sheet, "average order total", NOW)).toMatchObject({ sure: true, question: { measure: { of: "average", column: 3 }, only: [] } });
+});
 it("never hides a group that was asked for by name among everything else", () => {
   const sheet = sheetOf(["Who", money("Amount")], [["Ann", "$9.00"], ["Bo", "$5.00"], ["Cy", "$3.00"], ["Di", "$1.00"]]);
   const q = fits(sheet, { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [], share: true, mark: ["Cy"], top: 1 }), a = q && answer(sheet, q);

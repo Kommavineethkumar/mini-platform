@@ -47,6 +47,7 @@ function lead(sheet: Sheet, a: Answer, now: number): Omit<Headline, "said"> {
   if (running && (a.mean ? a.groups.some((g) => g.label === running) : q.order === "least" && a.groups[0]?.label === running)) lines.push(`${running} is not over yet.`);
 
   if (a.change && q.compare) {
+    if (none) return { ...out, from: `There are no rows in ${q.compare.of.map((p) => showPeriod(p)).join(" or ")}` };
     const { change } = a, [first, last] = a.groups, still = q.compare.of.find((p) => begun(p, today));
     if (still) lines.push(`${showPeriod(still)} is not over yet.`);
     if (change.value === null) return { ...out, big: change.shown, from: change.words };
