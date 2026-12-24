@@ -13,15 +13,17 @@ import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
 import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
+import { folderFor, nameFor } from "./moveTo";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { inside, keeper, originStore } from "./story/origins";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
-import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
+import { type WordsActions, wordsActions } from "./words/readWords";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & ArriveActions & MadeActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & WordsActions & ArriveActions & MadeActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number; /** Folders whose name matches too. */ folders?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -35,7 +37,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
-  "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
+  "files.move.v1": { input: { path: string; to: string; name?: string; makeFolder?: boolean }; output: { path: string; from: string; text: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.picture.keep.v1": { input: { name: string; mediaType: PictureType; data: string; source?: { url?: string; title?: string } }; output: { path: string; name: string; bytes: number } };
   "files.pdf.keep.v1": { input: { beside: string; name: string; data: string }; output: { path: string; name: string; bytes: number } };
   "files.picture.read.v1": { input: { path: string }; output: { path: string; mediaType: PictureType; data: string; bytes: number } };
@@ -449,7 +451,10 @@ const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: require
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackMany, isConflict, kv, skipped: SKIPPED_FOLDERS });
 const made = madeActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, state: stateOf, isConflict });
 
+const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
+
 export default defineWorker<FilesActions>({
+  ...words,
   ...tidy,
   ...writeMany,
   ...pageFiles,
@@ -832,18 +837,22 @@ export default defineWorker<FilesActions>({
 
   async "files.move.v1"(input, ctx) {
     const from = requireItemPath(input?.path, "The workspace folder itself cannot be moved.");
-    const folder = await requireFolder(ctx, input.to);
-    const name = leafOf(from);
-    if (folder === from || folder.startsWith(`${from}/`)) throw coded("invalid_input", "A folder cannot be moved into itself.");
-    if (folder === parentPath(from)) throw coded("invalid_input", `“${name}” is already in that folder.`);
-    const source = await stat(ctx, from);
-    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
-    const to = await renameToFreeName(ctx, from, folder, name, source.kind ?? "file");
+    const source = input.name || input.makeFolder === true ? await stat(ctx, from) : undefined;
+    if (source && !source.exists) throw coded("not_found", `${from} no longer exists.`);
+    // The name is looked at before a folder is made for it.
+    const had = leafOf(from), name = nameFor(had, input.name, source?.kind ?? "file");
+    const asked = requireOutsideTrash(input.to);
+    if (asked === from || asked.startsWith(`${from}/`)) throw coded("invalid_input", "A folder cannot be moved into itself.");
+    const folder = input.makeFolder === true ? await folderFor(ctx, asked, { list: listWire, hostPath }) : await requireFolder(ctx, asked);
+    if (folder === parentPath(from) && name === had) throw coded("invalid_input", `“${had}” is already in that folder.`);
+    const kind = (source ?? await stat(ctx, from)), to = kind.exists ? await renameToFreeName(ctx, from, folder, name, kind.kind ?? "file") : undefined;
+    if (to === undefined) throw coded("not_found", `${from} no longer exists.`);
+    const text = `Moved “${had}” to ${folder || "the workspace folder"}${leafOf(to) === had ? "" : ` as “${leafOf(to)}”`}.`;
     const tracked = await retrack(ctx, from, to);
-    if (source.kind === "file") await origins.renamed(ctx, from, to);
-    if (!tracked) return { path: to, from, trackingIncomplete: true };
-    const undo = undoMove(from, to);
-    return { path: to, from, ...(undo ? { undo } : {}) };
+    if (kind.kind === "file") await origins.renamed(ctx, from, to);
+    if (!tracked) return { path: to, from, text, trackingIncomplete: true };
+    const undo = name === had ? undoMove(from, to) : undoNamedMove(from, to);
+    return { path: to, from, text, ...(undo ? { undo } : {}) };
   },
 
   async "files.picture.keep.v1"(input, ctx) {

@@ -14,7 +14,7 @@
 import { BROWSER_APP_ID } from "./startPage";
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, present, splitMixed, startOfDay, timeOf,
+  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, presentFlat, splitMixed, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -113,7 +113,7 @@ export function onScreenKeys(layout: ShellLayout, entries: readonly SbEntry[]): 
 
 type Later = { entry: SbEntry; label: string }[];
 /** Favourites live in the grid above the list; everything else is on it. */
-const listed = (entries: readonly SbEntry[], now: number) => present(entries, now).filter((e) => !(e.pinned && (e.kind === "tab" || e.kind === "item")));
+const listed = (entries: readonly SbEntry[], now: number) => presentFlat(entries, now).filter((e) => !(e.pinned && (e.kind === "tab" || e.kind === "item")));
 /** An entry nobody has a time for counts as now, like Day's "current" hour. */
 const stamp = (e: SbEntry, now: number) => (e.state?.active ? now : timeOf(e) ?? now);
 const isActive = (e: SbEntry) => !!(e.selected || e.state?.active);
