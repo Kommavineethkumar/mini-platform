@@ -143,6 +143,16 @@ fn run(call: CapCall) -> MiniResult<Value> {
                     ));
                 }
             }
+            // A file written beside another and put in its place (a safe save) must not be easier to read than the one it replaces.
+            #[cfg(unix)]
+            if to_exists && from_md.is_file() {
+                use std::os::unix::fs::PermissionsExt;
+                let to_md = std::fs::symlink_metadata(&to).map_err(|e| io_err(e, "path"))?;
+                if to_md.is_file() {
+                    let mode = to_md.permissions().mode() & 0o777;
+                    std::fs::set_permissions(&from, std::fs::Permissions::from_mode(mode)).map_err(|e| io_err(e, "file"))?;
+                }
+            }
             std::fs::rename(&from, &to).map_err(|e| {
                 // EXDEV: not the same volume, which cannot be atomic. Never fall back to copy+delete.
                 if e.raw_os_error() == Some(libc::EXDEV) {

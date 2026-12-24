@@ -1,4 +1,4 @@
-// Ultra-fast native-Go esbuild bundler for Mini's JS/TS workspace (sdk/js, ui/shell, and all 27 apps/*).
+// Ultra-fast native-Go esbuild bundler for Mini's JS/TS workspace (sdk/js, ui/shell, and all 28 apps/*).
 //
 // Replaces 28 slow Rollup/Vite builds (~50-95s cold) with concurrent native esbuild calls over a
 // single shared esbuild service (~3-6s true-cold from zero cache), while preserving exact Mini
