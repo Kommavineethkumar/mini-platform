@@ -1,5 +1,5 @@
 // The dialogs about a group itself: a new one, its name and currency, and its people.
-import { BusyButton, Button, Dialog, ErrorNote, Field, Select } from "@mini/kit";
+import { BusyButton, Button, Dialog, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
 import { andWords, NAME_MAX, splitNames } from "./group";
@@ -70,7 +70,8 @@ export function PeopleDialog({ desk, group: g, onClose }: { desk: Desk; group: G
     adding.current?.querySelector("input")?.focus();
   }
   const remove = async (id: string): Promise<void> => { if (await run(id, () => costs.call("sharedcosts.person.remove.v1", { group: g.id, person: id }))) adding.current?.querySelector("input")?.focus(); };
-  const others = g.people.filter((p) => !p.me);
+  const others = g.people.filter((p) => !p.me), list = useRef<HTMLUListElement>(null);
+  useListMotion(list, others.map((p) => p.id));
   return (
     <Dialog title="People" sub="Someone new joins new costs only. To count them in an older cost, edit it." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <div ref={adding} class="add-person">
@@ -78,10 +79,10 @@ export function PeopleDialog({ desk, group: g, onClose }: { desk: Desk; group: G
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add</Button>
         <p id="person-says" class={error?.id === "new" ? "problem" : "hint"} role={error?.id === "new" ? "alert" : "status"}>{error?.id === "new" ? error.help : said}</p>
       </div>
-      <ul class="people">
+      <ul ref={list} class="people">
         <li class="person"><span class="person-me">Me</span><span class="muted">You keep this group</span></li>
         {others.map((p) => (
-          <li key={p.id} class="person" onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(p.id, p.name); }}>
+          <li key={p.id} class="person" data-flip-key={p.id} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(p.id, p.name); }}>
             <Field ariaLabel={`Name of ${p.name}`} value={names[p.id] ?? p.name} onInput={(v) => setNames({ ...names, [p.id]: v.slice(0, NAME_MAX) })} onEnter={() => void rename(p.id, p.name)} error={error?.id === p.id ? error.help : undefined} />
             {p.entries ? <span class="muted" title={`${p.name} cannot be removed: the costs would no longer add up`}>{`In ${countWord(p.entries, "entry", "entries")}`}</span>
               : others.length > 1 && <Button size="sm" kind="ghost" label={`Remove ${p.name}`} onClick={() => void remove(p.id)}>Remove</Button>}

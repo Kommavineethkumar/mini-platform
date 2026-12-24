@@ -243,3 +243,6 @@ settings-tabs.e2e.mjs
 # version, records, stopping, asking an admin, and the app as a file. 9 of 9 checks against a debug binary built from the same
 # tree. About a minute.
 builder-share.e2e.mjs
+# Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
+# Needs packed apps (`pnpm build`), and no browser.
+widgets-in-place.e2e.mjs

@@ -40,8 +40,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-starters { justify-content: center; }
 
 /* ---------------------------------------------------------------- lists */
-.tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
-.tr-card :is(.mini-lr, .mini-lr-main) { border-radius: 0; }
+.tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
+.tr-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
+.tr-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
+.tr-card :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
 .tr-card .mini-lr-title { font-weight: var(--fw-medium); }
 .tr-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .tr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-inline-start: var(--sp-1); font-size: var(--fs-sm); }

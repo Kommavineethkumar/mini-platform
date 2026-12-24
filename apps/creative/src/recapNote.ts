@@ -15,7 +15,8 @@ export const NOTE_CUT = "The rest of the cards are in the session in Creative.";
 
 /** The lane that is a list of actions by itself, and the one whose cards are done with: an Action there is not to do. */
 const ACTIONS_LANE = "actions", DONE_LANE = "done";
-const toDo = (lane: Lane, c: CardView) => lane.id === ACTIONS_LANE || (c.card.label === "action" && lane.id !== DONE_LANE);
+/** Whether a card is an action still to do: any card of a list of actions, and one labelled Action anywhere but in Done. */
+export const toDo = (lane: Lane, c: CardView) => lane.id === ACTIONS_LANE || (c.card.label === "action" && lane.id !== DONE_LANE);
 
 /** An action as a checklist row, saying the lane it was written in and its votes: "- [ ] Book the venue (Decided, 2 votes)". */
 function actionLine(lane: Lane, c: CardView): string {
