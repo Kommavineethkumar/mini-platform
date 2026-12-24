@@ -30671,14 +30671,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.21.0",
+    "version": "1.22.0",
     "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
     "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -69949,14 +69949,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "sha256": "15e1b23d3ffe2b965d677077b8956b711020fe2a832da0162aa7896d65cd7b0f",
     "size": 672448,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.24.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
