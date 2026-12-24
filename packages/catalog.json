@@ -19673,14 +19673,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.17.1",
+    "version": "0.18.0",
     "sha256": "56b8f8c129ed38013e26d02fc3c743e9f64ea9b623f242e801662db3543b7130",
     "size": 776612,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.17.1",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28609,14 +28609,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.25.0",
+    "version": "0.26.0",
     "sha256": "534e4ac1921e80021b3184e09bcbcc132ff7015e8cc6586df5f94039c75129c3",
     "size": 775173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49793,6 +49793,131 @@
           "handler": "worker"
         },
         {
+          "id": "platform.widget.clock.v1",
+          "title": "World clock widget",
+          "description": "The cities on the person's World clock and the time in each now, as the World clock widget shows them.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.clock.add.v1",
+          "title": "Add a city to the World clock",
+          "description": "Puts a city on the World clock widget, by its name or its time zone. With first, it goes to the top; a city that is there already is moved.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "A city (\"Tokyo\"), a short zone (\"PST\") or a time zone (\"Europe/Paris\")."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The name to show, when it is not the city's own."
+              },
+              "first": {
+                "type": "boolean",
+                "description": "Put it at the top."
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "zone": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "zone",
+                    "label"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "cities"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.clock.remove.v1",
+          "title": "Take a city off the World clock",
+          "description": "Takes one city off the World clock widget, by its time zone.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "zone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "The time zone, such as \"Asia/Tokyo\"."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Only the one shown under this name, when two share a time zone."
+              }
+            },
+            "required": [
+              "zone"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "zone": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "zone",
+                    "label"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "cities"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "platform.reminder.remove.v1",
           "title": "Remove a reminder",
           "description": "Stops one reminder, by its id.",
@@ -52174,14 +52299,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "651dafff3ef9cb1bad8eb11b3864f6190fbaea47d0bf2ecd6d7481bb880d0913",
     "size": 822846,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56533,14 +56658,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.34.0",
-    "sha256": "652290ffa3cf629d994265128a2071a9a2716a1bc51947ab5ecc01cc83764135",
-    "size": 433749,
+    "version": "0.35.0",
+    "sha256": "54a29716661e8d549f4685f46f81f674f867f29343587682b9b60365f5d1c115",
+    "size": 418495,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.34.0",
+      "version": "0.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -57995,6 +58120,13 @@
           "type": "boolean",
           "title": "Labs: After a meeting",
           "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDuring",
+          "type": "boolean",
+          "title": "Labs: While a meeting is on",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
