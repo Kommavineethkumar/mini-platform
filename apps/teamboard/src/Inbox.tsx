@@ -20,12 +20,9 @@ import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
 import { INBOX_LAB, boardLab } from "./labs";
-import { backWords, placeOf, type Aside } from "./aside";
-import { isTyping, stepIndex } from "./keys";
-import { useAsides } from "./useAsides";
-import { useHeldSend } from "./useHeldSend";
-import { RECENT, answerBody, lineKey, standingOf, type Line, type Standing, type Turn } from "./brief";
-import { AttentionTabs, BriefItems, Days, Facts, HeldStrip, KindMenu, LaterButton, MailMark, NothingWaits, TurnChip, WaitingFirst, lastWords, shortWhen, turnWords, useBriefThread, type Attention, type ChipKind, type Waiting } from "./InboxBrief";
+import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty,
+  triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
+import "./inboxBrief.css";
 
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
 type InboxRow = MailItem & { acknowledgedRead?: number };
@@ -75,7 +72,7 @@ function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
   return [ref, w];
 }
 
-/** Labs: conversations as briefs (InboxBrief.tsx), followed live. */
+/** Labs: conversations as briefs (@mini/briefs), followed live. */
 function useBriefLab(): boolean {
   const read = (settings: unknown) => boardLab(settings, INBOX_LAB);
   const [on, setOn] = useState(() => { try { return read(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -461,55 +458,24 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     const ids = drafts.unsentIds();
     return new Set(convs.filter(c => ids.has(c.id) && canWrite(c, me)).map(c => c.id));
   }, [drafts, draftRevision, convs, state, error?.source, me]);
-  // Labs: whose turn each conversation is on. One whose last messages are not here yet says nothing.
-  const standings = useMemo(() => {
-    const out = new Map<string, Standing>();
-    if (brief) for (const c of convs) {
-      const recent = recents[c.id];
-      if (recent?.at(-1)?.seq === c.head) out.set(c.id, standingOf(c, recent, me, names));
-    }
-    return out;
-  }, [brief, convs, recents, me, names]);
-  // Labs: what was put aside, for later or as done. It is out of every tab but its own until its day comes or someone writes.
-  const asides = useAsides(brief, `${id.account}/${id.org}/${me}`, ctx.workspace, () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes."));
-  const { inside, away, due } = useMemo(() => {
-    const inside: InboxRow[] = [], away = new Map<string, Aside>(), due = new Set<string>();
-    for (const c of convs) {
-      const aside = asides.all.get(c.id), place = placeOf(aside, c.head, recents[c.id], me, asides.now);
-      if (aside && place === "away") { away.set(c.id, aside); continue; }
-      if (place === "due") due.add(c.id);
-      inside.push(c);
-    }
-    // One whose day has come is as new as that moment.
-    const at = (c: InboxRow) => (due.has(c.id) ? Math.max(c.lastAt, asides.all.get(c.id)?.until ?? 0) : c.lastAt);
-    if (due.size) inside.sort((a, b) => at(b) - at(a));
-    return { inside, away, due };
-  }, [convs, recents, asides.all, asides.now, me]);
-  const [place, setPlace] = useState<"in" | "later" | "done">("in");
-  useEffect(() => { if (!brief) setPlace("in"); }, [brief]);
-  const laterCount = [...away.values()].filter(a => a.how === "later").length;
-  const waiting = useMemo<Waiting[]>(() => inside.flatMap(c => {
-    const ask = standings.get(c.id)?.ask;
-    return ask ? [{ c, title: conversationTitle(c, names, me), ask }] : [];
-  }), [inside, standings, names, me]);
+  // Labs: whose turn each conversation is on, what waits for the reader, and what was put aside.
+  const triage = useTriage({ on: brief, convs, recents, names, me, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace,
+    onLost: () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes.") });
   // Unread uses the same current person's count as the row badge, not the unread totals of their bots.
   const shown = useMemo(() => {
-    const matching = place !== "in" ? convs.filter(c => away.get(c.id)?.how === place)
-      : draftsOnly ? convs.filter(c => draftRows.has(c.id))
-      : unreadOnly ? inside.filter(c => unreadOf(c, me) > 0)
-      : attention === "yours" || attention === "theirs" ? inside.filter(c => standings.get(c.id)?.turn === attention)
-      // A search looks everywhere, so nothing put aside is ever lost.
-      : q.trim() ? convs : inside;
+    const matching = draftsOnly && triage.place === "in" ? convs.filter(c => draftRows.has(c.id))
+      : unreadOnly && triage.place === "in" ? triage.inside.filter(c => unreadOf(c, me) > 0)
+      : triageRows(triage, convs, attention, !!q.trim());
     return filterConversations(matching, kind, q, names, me);
-  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, standings, place, inside, away]);
-  const counts: Record<Attention, number> = { all: inside.length, yours: waiting.length, theirs: inside.filter(c => standings.get(c.id)?.turn === "theirs").length,
-    unread: brief ? inside.filter(c => unreadOf(c, me) > 0).length : 0, drafts: draftRows.size };
+  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, triage.standings, triage.place, triage.inside, triage.away]);
   const shownIds = useMemo(() => shown.map(c => c.id), [shown]);
   const rowsRef = useRef<HTMLUListElement>(null);
   // Reading the last unread message takes a conversation out of Unread; sending one takes it to the top.
-  useListMotion(rowsRef, shownIds, { view: JSON.stringify([kind, attention, q.trim(), ...(place === "in" ? [] : [place])]) });
+  useListMotion(rowsRef, shownIds, { view: JSON.stringify([kind, attention, q.trim(), ...(triage.place === "in" ? [] : [triage.place])]) });
   const [creating, setCreating] = useState<ConversationKind | null>(null);
-  const [rootRef, width] = useWidth<HTMLDivElement>();
+  const rootEl = useRef<HTMLDivElement | null>(null);
+  const [measure, width] = useWidth<HTMLDivElement>();
+  const rootRef = useCallback((el: HTMLDivElement | null) => { rootEl.current = el; measure(el); }, [measure]);
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
@@ -528,18 +494,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       search.focus({ preventScroll: true });
     }
   }, [convs, unreadOnly, creating, navigation, me]);
-  const filtersActive = attention !== "all" || place !== "in" || kind !== "all" || !!q.trim();
+  const filtersActive = attention !== "all" || triage.place !== "in" || kind !== "all" || !!q.trim();
   const canClearFilters = !error && filtersActive && convs.length > 0;
   const filterEmpty = draftsOnly
     ? (kind !== "all" || q.trim() ? "No local drafts match these filters." : "No drafts in this open Inbox.")
     : unreadOnly
     ? (kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations.")
-    : place === "later" ? "Nothing here comes back later."
-    : place === "done" ? "Nothing here is done."
-    : away.size && !filtersActive ? "Nothing left here."
-    : attention === "yours" ? "Nothing waits for your reply here."
-    : attention === "theirs" ? "You are not waiting for anyone here."
-    : "Nothing matches.";
+    : triageEmpty(triage, attention, filtersActive) ?? "Nothing matches.";
   const toggleDrafts = (event: MouseEvent) => {
     const search = searchRef.current;
     const doc = search?.ownerDocument;
@@ -554,7 +515,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     setQ("");
     setKind("all");
     setAttention("all");
-    setPlace("in");
+    triage.setPlace("in");
   };
   const listPosition = useRef<InboxListPosition>();
   const forwardFocus = useRef<{ id: string; revision: number; origin: HTMLButtonElement; root: HTMLElement }>();
@@ -585,68 +546,22 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [navigation, narrow, openId, creating]);
 
   const openQuestion = (cid: string, event: MouseEvent) => {
-    const ask = standings.get(cid)?.ask;
+    const ask = triage.standings.get(cid)?.ask;
     landing.current = ask ? { id: cid, message: ask.message, line: ask.line } : undefined;
     openFromRow(cid, event);
   };
-  // Labs: puts one aside and goes back to what is left, with the way back for a few seconds.
-  const [undone, setUndone] = useState<{ id: string; words: string; was: Aside | null }>();
-  useEffect(() => {
-    if (!undone) return;
-    const t = setTimeout(() => setUndone(undefined), 8_000);
-    return () => clearTimeout(t);
-  }, [undone]);
-  const putAside = (c: InboxRow, how: "done" | "later", until?: number) => {
-    const aside: Aside = { how, seq: c.head, at: Date.now(), ...(until === undefined ? {} : { until }) };
-    const title = conversationTitle(c, names, me);
-    setUndone({ id: c.id, was: asides.all.get(c.id) ?? null, words: how === "done" ? `Done: ${title}` : `${backWords(aside, Date.now())}: ${title}` });
-    asides.put(c.id, aside);
-    // The keyboard goes on to the row that takes its place, so a list is cleared key by key.
-    const at = shownIds.indexOf(c.id);
-    onward.current = shownIds[at + 1] ?? shownIds[at - 1];
+  // Labs: puts one aside and goes back to what is left, the keyboard on the row that takes its place.
+  const putAside = (c: InboxRow, how: Aside["how"], until?: number) => {
+    keys.leaving(c.id);
+    triage.put(c, how, until);
     if (openIdRef.current === c.id) chooseConversation(null);
   };
-  const onward = useRef<string>();
-  useLayoutEffect(() => {
-    const to = onward.current, doc = listRef.current?.ownerDocument;
-    onward.current = undefined;
-    if (to && doc?.hasFocus() && (doc.activeElement === doc.body || !doc.activeElement?.isConnected)) rowAt(to)?.focus({ preventScroll: false });
-  }, [shownIds, openId]);
-  const rowAt = (cid: string) => [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-conversation]") ?? [])].find(b => b.dataset.conversation === cid);
-  // Labs: single keys, each doing what a button on screen does. They stay out of fields, menus and dialogs.
-  const onKey = useRef<(e: KeyboardEvent) => void>();
-  onKey.current = (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat && e.key !== "j" && e.key !== "k") return;
-    const at = e.target as HTMLElement | null;
-    if (isTyping(at) || creating || document.querySelector('[role="menu"], [role="dialog"]')) return;
-    const root = document.querySelector<HTMLElement>(".tb-in[data-brief]");
-    const focused = at?.closest<HTMLElement>("button[data-conversation]")?.dataset.conversation;
-    const press = (selector: string) => { const b = root?.querySelector<HTMLButtonElement>(selector); b?.click(); return !!b; };
-    const done = () => {
-      const c = convs.find(x => x.id === (focused ?? openId));
-      if (!c || away.get(c.id)?.how === "done") return false;
-      putAside(c, "done");
-      return true;
-    };
-    const step = (dir: 1 | -1) => {
-      const next = shownIds[stepIndex(shownIds.length, shownIds.indexOf(focused ?? openId ?? ""), dir)];
-      const row = next && rowAt(next);
-      if (row) row.focus();
-      return !!row;
-    };
-    const reply = () => { const box = root?.querySelector<HTMLTextAreaElement>(".tb-in-input textarea"); box?.focus(); return !!box; };
-    const did = e.key === "j" ? step(1) : e.key === "k" ? step(-1) : e.key === "e" ? done() : e.key === "l" ? press(".tb-br-later button")
-      : e.key === "r" ? reply() : e.key === "z" ? press(".tb-br-held button") || press(".tb-br-undo button") : false;
-    if (did) e.preventDefault();
-  };
-  useEffect(() => {
-    if (!brief) return;
-    const press = (e: KeyboardEvent) => onKey.current?.(e);
-    document.addEventListener("keydown", press);
-    return () => document.removeEventListener("keydown", press);
-  }, [brief]);
-  const putBack = (c: InboxRow) => { setUndone(undefined); asides.put(c.id, null); };
-  const undoAside = () => { if (undone) { asides.put(undone.id, undone.was); setUndone(undefined); } };
+  const keys = useTriageKeys({ on: brief, root: () => rootEl.current, ids: shownIds, openId, blocked: !!creating, onDone: (cid) => {
+    const c = convs.find(x => x.id === cid);
+    if (!c || triage.away.get(cid)?.how === "done") return false;
+    putAside(c, "done");
+    return true;
+  } });
 
   const backReturn = useRef<{ id: string; revision: number; keyboard: boolean; position?: InboxListPosition }>();
   const backToList = (cid: string, keyboard: boolean) => {
@@ -701,7 +616,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
         {brief && convs.length > 0
-          ? <p class="tb-br-sum ell">{inside.length} conversation{inside.length === 1 ? "" : "s"}{waiting.length ? ` · ${waiting.length} for you` : ""}</p>
+          ? <TriageSum t={triage} />
           : <span class="grow" />}
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
         <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
@@ -709,13 +624,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
           <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          {brief && (kind !== "all" || place !== "in" || away.size > 0 || new Set(convs.map((c) => c.kind)).size > 1) && <KindMenu value={kind} onChange={(k) => { setPlace("in"); setKind(k); }}
-            place={place} later={laterCount} done={away.size - laterCount} onPlace={(p) => { setAttention("all"); setKind("all"); setPlace(p); }} />}
+          {brief && <TriageMenu t={triage} convs={convs} kind={kind} onKind={setKind} onPlace={() => { setAttention("all"); setKind("all"); }} />}
           {!brief && (convs.length > 0 || unreadOnly) && <Button size="sm" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
           {!brief && (draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
-        {brief && convs.length > 0 && (place === "in" ? <AttentionTabs value={attention} counts={counts} onChange={setAttention} />
-          : <div class="tb-br-place"><b>{place === "later" ? "Comes back later" : "Done"}</b><Button size="sm" onClick={() => setPlace("in")}>Back to Inbox</Button></div>)}
+        {brief && convs.length > 0 && <TriageTabs t={triage} value={attention} unread={convs.length ? triage.inside.filter(c => unreadOf(c, me) > 0).length : 0} drafts={draftRows.size} onChange={setAttention} />}
         {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
@@ -744,16 +657,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
               : c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
               : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
-            const turn = standings.get(c.id)?.turn ?? undefined;
-            const aside = away.get(c.id);
-            const chip: ChipKind | undefined = aside ? aside.how : due.has(c.id) ? "due" : turn;
-            const turnLabel = aside ? backWords(aside, asides.now) : due.has(c.id) ? "Back now" : turn ? turnWords(turn, c, names, me) : "";
+            const chip = triage.chipOf(c);
             const words = (c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line) || (c.head > 0 ? " " : "No messages yet");
             const archiveTime = c.kind === "mail" && c.head > 0 ? archivedInboxTime(c.lastAt, currentYear) : null;
             return (
               <li key={c.id} data-flip-key={c.id}>
                 <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
-                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${turnLabel ? `. ${turnLabel}` : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
+                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${chip ? `. ${chip.words}` : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
                   {brief && c.kind === "mail" && preview?.seq === c.head && !preview.notice ? <MailMark from={preview.from} names={names} me={me} /> : <ConversationMark kind={c.kind} title={title} />}
                   <span class="tb-in-main">
                     <span class="tb-in-top">
@@ -764,7 +674,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
                         : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
                     </span>
-                    {chip ? <span class="tb-br-sub"><TurnChip turn={chip}>{turnLabel}</TurnChip><span class="tb-in-line ell">{words}</span></span>
+                    {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="tb-in-line ell">{words}</span></span>
                       : <span class="tb-in-line ell">{words}</span>}
                   </span>
                   {unread > 0 && <Badge kind="progress">{unread}</Badge>}
@@ -774,13 +684,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           })}
         </InboxRows>
       )}
-      {brief && undone && <div class="tb-br-undo" role="status"><span class="ell">{undone.words}</span><Button size="sm" onClick={undoAside}>Undo</Button></div>}
+      {brief && <TriageUndo t={triage} />}
     </section>
   );
 
   const thread = openId ? (
     <Thread key={openId} land={landing.current?.id === openId ? landing.current : undefined}
-      aside={brief && open ? { is: away.get(openId), put: (how, until) => putAside(open, how, until), back: () => putBack(open) } : undefined} cid={openId} brief={brief} turn={standings.get(openId)?.turn ?? null} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} cid={openId} brief={brief} turn={triage.turnOf(openId)} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
       onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
@@ -789,9 +699,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         void load();
       }} onChanged={load} />
   ) : (
-    <div class="tb-in-thread tb-in-thread-empty">{state === "ready" && (waiting.length > 0 ? <WaitingFirst rows={waiting} names={names} me={me} onOpen={openQuestion} />
-      : brief && convs.length > 0 ? <NothingWaits rows={convs.flatMap(c => { const aside = away.get(c.id); return aside?.how === "later" ? [{ c, title: conversationTitle(c, names, me), back: backWords(aside, asides.now), until: aside.until }] : []; })}
-        theirs={counts.theirs} onOpen={openFromRow} onTheirs={() => { setPlace("in"); setKind("all"); setQ(""); setAttention("theirs"); }} />
+    <div class="tb-in-thread tb-in-thread-empty">{state === "ready" && (brief && convs.length > 0 ? <TriageFirst t={triage} convs={convs} names={names} me={me} onAsk={openQuestion} onOpen={openFromRow} onTheirs={() => { setKind("all"); setQ(""); setAttention("theirs"); }} />
       : <Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." />)}</div>
   );
 

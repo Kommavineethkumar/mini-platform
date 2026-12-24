@@ -18884,7 +18884,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep the messages you send offline until the portal can be reached"
+          "reason": "Keep the messages you send offline until the portal can be reached, and the conversations you put aside in Messages"
         }
       ],
       "settings": [
@@ -18900,6 +18900,13 @@
           "type": "boolean",
           "title": "Labs: The org at a glance",
           "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsMessagesBrief",
+          "type": "boolean",
+          "title": "Labs: Portal messages as briefs",
+          "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
