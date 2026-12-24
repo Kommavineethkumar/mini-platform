@@ -325,8 +325,11 @@ shell test suite.
   the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
-- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
-  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+- The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
+  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
+  palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
   inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
   host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
