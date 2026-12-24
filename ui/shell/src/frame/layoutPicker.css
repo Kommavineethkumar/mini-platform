@@ -54,7 +54,7 @@
 /* The two checks and the two buttons do not fit one 328px row: the buttons wrap onto their own line, kept right. */
 .lp-save-row .lp-savebtn.ghost { margin-left: auto; }
 .lp-save-glyph { color: var(--muted); display: flex; }
-.lp-input { flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
+.lp-input { text-overflow: ellipsis; flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
 .lp-input::placeholder { color: var(--faint); opacity: 1; }
 .lp-input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-check { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
@@ -68,6 +68,9 @@
 .lp-savebtn.ghost:hover:not(:disabled) { background: var(--hover); filter: none; }
 .lp-savebtn:disabled { opacity: var(--op-disabled); filter: none; }
 .lp-savebtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Pressed: one wash over whatever fill the control has, as in the sidebar. */
+.lp :is(.lp-preset, .lp-chip, .lp-apply, .lp-ib, .lp-savebtn):active:not(:disabled) { background-image: linear-gradient(var(--press), var(--press)); }
 
 :root[data-motion="reduced"] .lp-preset, :root[data-motion="reduced"] .lp-ib { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lp-preset, :root:not([data-motion="full"]) .lp-ib { transition: none; } }

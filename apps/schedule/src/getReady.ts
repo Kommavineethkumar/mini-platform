@@ -59,7 +59,7 @@ export interface GetReady {
 
 export function gather(o: { who: string; points: readonly TalkPoint[]; open: LastTime | null; /** The latest earlier time that left next steps. */ left: Pick<Earlier, "start" | "steps"> | null; things: readonly Brought[]; me: Person }): GetReady {
   const points = o.points.filter((p) => !p.done).map((p) => ({ id: p.id, text: p.text }));
-  const steps = o.left ? [...o.left.steps].sort((a, b) => Number(samePerson(b.who, o.me)) - Number(samePerson(a.who, o.me))).map((s) => ({ id: s.id, text: s.text, sub: stepSub(s, o.me) })) : [];
+  const steps = o.left ? o.left.steps.filter((s) => !s.done).sort((a, b) => Number(samePerson(b.who, o.me)) - Number(samePerson(a.who, o.me))).map((s) => ({ id: s.id, text: s.text, sub: stepSub(s, o.me) })) : [];
   const open = (o.open?.points ?? []).map((p) => ({ id: p.id, text: p.text, sub: "Not talked about yet" }));
   const start = Math.max(o.open?.start ?? 0, steps.length > 0 ? o.left?.start ?? 0 : 0);
   return {
