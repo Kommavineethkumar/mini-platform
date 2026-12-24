@@ -45,6 +45,13 @@ fn body(link: Option<&str>, token: Option<&str>) -> String {
 /// running Mini that refuses the link (it is not a `mini:` address it carries) is still asked to show its window, so
 /// the click does not start a second Mini that then fails on the profile lock.
 pub fn ask_running_to_open_link(profile: &Path, link: &str) -> bool {
+    // A place in Mini itself (`mini://settings/about`): the same allow-list as for a link macOS hands over.
+    if let Some(route) = crate::deeplink::parse(link) {
+        if let Some(view) = route.view_open() {
+            ask(profile, "POST", VIEW, &view.to_string());
+        }
+        return ask_running_to_open(profile);
+    }
     let body = body(Some(link), activation_token(|k| std::env::var(k).ok()).as_deref());
     ask(profile, "POST", LINK, &body) || ask_running_to_open(profile)
 }
@@ -63,6 +70,7 @@ pub fn running(profile: &Path) -> bool {
 const OPEN: &str = "/api/v1/background/open";
 const STATUS: &str = "/api/v1/background";
 const LINK: &str = "/api/v1/links/open";
+const VIEW: &str = "/api/v1/views/open";
 
 fn ask(profile: &Path, method: &str, path: &str, body: &str) -> bool {
     let Ok(rt) = mini_host::read_runtime(profile) else {
@@ -191,6 +199,30 @@ mod tests {
         let seen = server.join().unwrap();
         assert!(seen[0].starts_with("POST /api/v1/links/open "), "{}", seen[0]);
         assert!(seen[0].ends_with(r#"{"url":"mini://open?app=dev.mini.canvas&view=main"}"#), "{}", seen[0]);
+        assert!(seen[1].starts_with("POST /api/v1/background/open "), "{}", seen[1]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_link_to_a_place_in_mini_opens_it_in_the_running_one() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..2 {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 1024];
+                let n = s.read(&mut buf).unwrap();
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                seen.push(String::from_utf8_lossy(&buf[..n]).into_owned());
+            }
+            seen
+        });
+        let dir = profile_with(port, "place");
+        assert!(ask_running_to_open_link(&dir, "mini://settings/about"));
+        let seen = server.join().unwrap();
+        assert!(seen[0].starts_with("POST /api/v1/views/open "), "{}", seen[0]);
+        assert!(seen[0].contains(r#""viewId":"settings""#) && seen[0].contains(r#""section":"about""#), "{}", seen[0]);
         assert!(seen[1].starts_with("POST /api/v1/background/open "), "{}", seen[1]);
         let _ = std::fs::remove_dir_all(&dir);
     }

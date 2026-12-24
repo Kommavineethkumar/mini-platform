@@ -700,7 +700,19 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     }
     let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
     if let Some(link) = &launch_link {
-        bg_handle.open_link(link);
+        match crate::deeplink::parse(link) {
+            // Said once the shell listens, as for a link macOS hands over while Mini starts (`Event::Opened` below).
+            Some(route) => {
+                let later = proxy.clone();
+                let _ = std::thread::Builder::new().name("mini-deeplink".into()).spawn(move || {
+                    std::thread::sleep(STARTUP_LINK_GRACE);
+                    let _ = later.send_event(UserEvent::DeepLink(route));
+                });
+            }
+            None => {
+                bg_handle.open_link(link);
+            }
+        }
     }
     let link_bg = bg_handle.clone();
     // A standalone app started Mini's engine (`--for-own-apps`): no window and no Dock icon of Mini's own, whatever the

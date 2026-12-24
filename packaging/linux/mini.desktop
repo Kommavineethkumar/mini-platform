@@ -10,6 +10,12 @@ Icon=mini
 Terminal=false
 StartupNotify=true
 StartupWMClass=mini
+SingleMainWindow=true
 Categories=Utility;
 MimeType=x-scheme-handler/mini;
 Keywords=browser;agent;terminal;notes;editor;workspace;ai;
+Actions=settings;
+
+[Desktop Action settings]
+Name=Settings
+Exec=mini mini://settings
