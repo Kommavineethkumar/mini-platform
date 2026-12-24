@@ -506,8 +506,8 @@ mod tests {
         attach(&window, std::env::var_os("MINI_TEST_NO_TOP_EDGE").is_none(), move |on| sink.borrow_mut().push(on));
         // The web view: a child as large as the window, which takes the keyboard, below the strip.
         let size = window.inner_size();
-        // SAFETY: a plain child window of our own.
-        let child = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, WS_CHILD | WS_VISIBLE, 0, 0, size.width as i32, size.height as i32, Some(hwnd_of(&window)), None, None, None) }.unwrap();
+        // SAFETY: a plain child window of our own. SS_NOTIFY (0x100): it takes the mouse, as the web view does.
+        let child = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, WS_CHILD | WS_VISIBLE | WINDOW_STYLE(0x100), 0, 0, size.width as i32, size.height as i32, Some(hwnd_of(&window)), None, None, None) }.unwrap();
         window.set_visible(true);
         window.set_focus();
         unsafe {
@@ -516,24 +516,38 @@ mod tests {
         }
         let before = window.inner_size().height;
         let at = window.inner_position().unwrap();
+        let handle = window.hwnd();
         let hand = std::thread::spawn(move || {
             let (x, y) = (at.x + 300, at.y + 2);
-            let wait = || std::thread::sleep(Duration::from_millis(120));
+            let wait = || std::thread::sleep(Duration::from_millis(80));
             // SAFETY: input to the desktop this test was asked to run on.
             unsafe {
-                std::thread::sleep(Duration::from_millis(900));
-                let _ = SetCursorPos(x, y);
-                wait();
-                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-                for step in 1..=8 {
+                let top = || {
+                    let mut rect = RECT::default();
+                    let _ = GetWindowRect(HWND(handle as *mut _), &mut rect);
+                    rect.top
+                };
+                let start = top();
+                // Wine loses a press now and then while its desktop is still starting: a few tries.
+                for _ in 0..4 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    let _ = SetCursorPos(x, y);
                     wait();
-                    let _ = SetCursorPos(x, y - step * 10);
+                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                    for step in 1..=8 {
+                        wait();
+                        let _ = SetCursorPos(x, y - step * 10);
+                    }
+                    wait();
+                    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                    wait();
+                    if top() != start {
+                        break;
+                    }
                 }
-                wait();
-                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
             }
         });
-        let until = Instant::now() + Duration::from_secs(4);
+        let until = Instant::now() + Duration::from_secs(8);
         let mut tao_said = Vec::new();
         events.run_return(|event, _, flow| {
             *flow = if Instant::now() >= until { ControlFlow::Exit } else { ControlFlow::WaitUntil(until) };
