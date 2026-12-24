@@ -1,5 +1,5 @@
 // Writing a thing down, and changing it. A name is enough; the rest waits under "More details", open when some of it is filled in.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea, useFieldId } from "@mini/kit";
 import { useMemo, useState } from "preact/hooks";
 import { explain } from "./api";
 import { currencyOf } from "./currencies";
@@ -54,6 +54,7 @@ export function ThingForm({ row, name: named = "", places, today, currency, onSa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [priceError, setPriceError] = useState("");
+  const errorId = useFieldId("bl-error"), unnamed = !!error && !text.name.trim();
   const set = (k: keyof typeof text) => (v: string) => setText((all) => ({ ...all, [k]: v }));
   // A price kept in a currency with more decimals is left as it is unless it is typed again.
   const read = useMemo(() => (!price.trim() ? null : row?.price && price === String(row.price) ? { minor: toKept(row.price) } : readPrice(price, currency)), [price, currency]);
@@ -91,7 +92,7 @@ export function ThingForm({ row, name: named = "", places, today, currency, onSa
     <Dialog title={row ? "Edit thing" : "Add thing"} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={enter}>{row ? "Save changes" : "Add thing"}</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); enter(); }}>
-        <Field label="What is it" value={text.name} onInput={set("name")} placeholder="Washing machine" onEnter={enter} autoFocus />
+        <Field label="What is it" invalid={unnamed} describedBy={errorId} value={text.name} onInput={set("name")} placeholder="Washing machine" onEnter={enter} autoFocus />
         <div class="bl-field">
           <Field label="Where it is kept" value={text.place} onInput={set("place")} placeholder="Kitchen" onEnter={enter} />
           {known.length > 0 && <ChipGroup label="Places you use">{known.map((p) => <Chip key={p} size="sm" onClick={() => set("place")(p)}>{p}</Chip>)}</ChipGroup>}
@@ -114,13 +115,15 @@ export function ThingForm({ row, name: named = "", places, today, currency, onSa
             <TextArea label="Notes" value={text.notes} onInput={set("notes")} rows={3} placeholder="Colour, size, where the manual is" />
             {!row && <fieldset class="bl-field">
               <legend class="lbl">Photos</legend>
-              {pictures.length > 0 && <ul class="bl-photos">{pictures.map((p, i) => <li key={p.thumb} class="bl-picked"><img src={p.thumb} alt="" /><IconButton icon="x" size={14} label={`Leave out photo ${i + 1}`} onClick={() => setPictures((all) => all.filter((x) => x !== p))} /></li>)}</ul>}
+              <span class="sr-only" role="status">{pictures.length ? `${pictures.length} ${pictures.length === 1 ? "photo" : "photos"} chosen` : ""}</span>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+              {pictures.length > 0 && <ul role="list" class="bl-photos">{pictures.map((p, i) => <li key={p.thumb} class="bl-picked"><img src={p.thumb} alt="" /><IconButton icon="x" size={14} label={`Leave out photo ${i + 1}`} onClick={() => setPictures((all) => all.filter((x) => x !== p))} /></li>)}</ul>}
               <PictureAdder have={pictures.length} busy={reading} onFiles={(f) => void addPictures(f)} />
               <p class="hint">Of the thing, its receipt or its label. Photos stay on this device.</p>
             </fieldset>}
           </div>
         </Disclosure>
-        <ErrorNote error={error} />
+        <ErrorNote id={errorId} error={error} />
       </form>
     </Dialog>
   );
