@@ -1,5 +1,6 @@
 // The ideas under the question on Home (frame/HomeIdeas.tsx): a few things worth asking the Agent for, while the person is new to
 // it. They go by themselves after a few chats, or for good on this device with their ×. Which ideas there are: @mini/types agentIdeas.ts.
+import * as MINI from "@mini/types/appIds";
 import { firstIdeas, type AgentIdea } from "@mini/types";
 import { signal } from "@preact/signals";
 import type { SbEntry } from "./sidebarModel";
@@ -21,6 +22,6 @@ if (typeof window !== "undefined") window.addEventListener("storage", (e) => { i
 
 /** What Home offers, for the apps that can be opened here. Empty: the row is not drawn. */
 export function homeIdeas(apps: readonly string[], entries: readonly Pick<SbEntry, "appId">[], off: boolean): AgentIdea[] {
-  if (off || !apps.includes("dev.mini.agent") || entries.filter((e) => e.appId === "dev.mini.agent").length >= IDEAS_CHATS) return [];
+  if (off || !apps.includes(MINI.agent) || entries.filter((e) => e.appId === MINI.agent).length >= IDEAS_CHATS) return [];
   return firstIdeas(apps, IDEAS_SHOWN);
 }

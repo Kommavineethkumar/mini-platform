@@ -2,6 +2,7 @@
 // two rows, only for words that plainly mean a goal (@mini/types `searchGoals`), and never above something named by the same
 // words: an app, a command or a page the person typed the name of, or an everyday word for ("calendar" for Schedule), keeps
 // its place, and the goals follow it.
+import * as MINI from "@mini/types/appIds";
 import { agentIdea, goalMissing, ideaNeeds, searchGoals, startGoal } from "@mini/types";
 import { bundledApps, loadBundledApps } from "../state/bundledApps";
 import { launchable, openView, refreshApps, toast } from "../state/store";
@@ -53,7 +54,7 @@ export function startGoalFor(from: string, view: string, params: unknown): boole
   return true;
 }
 
-const AGENT_APP_ID = "dev.mini.agent";
+const AGENT_APP_ID = MINI.agent;
 /** Opens the Agent at what it can do, or with one idea in its message box. Nothing is sent. */
 export const openIdeas = (idea?: string): unknown => openView({ appId: AGENT_APP_ID, params: idea ? { idea } : { ideas: true } });
 
