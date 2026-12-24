@@ -219,6 +219,11 @@ describe("a day to settle up by", () => {
     expect(by("2026-12-31", [later, dinner, paid("2027-01-04")])).toBeUndefined();
     expect(by("2026-12-31", [later, dinner, paid("2027-01-09")])).toBe("2026-12-31");
     expect(by("2027-01-31", [later, dinner, paid("2026-12-30")])).toBe("2027-01-31");
+    // Settled on the very day or later, and something new was bought before that day was over.
+    const at = (e: Entry, n: number): Entry => ({ ...e, at: n }), tea = (date: string) => cost({ amount: 60, date });
+    expect(by("2026-12-31", [at(tea("2026-12-31"), 3), at(paid("2026-12-31"), 2), dinner])).toBeUndefined();
+    expect(by("2026-12-31", [at(tea("2027-01-04"), 3), at(paid("2027-01-04"), 2), dinner])).toBeUndefined();
+    expect(by("2026-12-31", [at(tea("2026-12-31"), 2), at(paid("2026-12-31"), 3), dinner])).toBe("2026-12-31");
     // Before the day, a new cost is one more to settle by then.
     expect(by("2026-12-31", [cost({ amount: 60, date: "2026-12-20" }), dinner, paid("2026-12-12")])).toBe("2026-12-31");
   });

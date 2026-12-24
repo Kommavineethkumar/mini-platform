@@ -17,6 +17,9 @@ import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/lib
 import { studyKey } from "./study/model";
 import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 import type { CiteDetails } from "@mini/sdk/cite";
+import { homeKey } from "./home/home";
+import { pdfPageLinks } from "./pageLinks";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { datesInRange, datesRefused, mayReadDates, parseDatesInput, type DatesInput, type DatesList } from "@mini/sdk/dates";
 
 export type ReaderActions = {
@@ -32,6 +35,7 @@ export type ReaderActions = {
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
   "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
+  "reader.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "reader.dates.list.v1": { input: DatesInput; output: DatesList };
   "reader.dates.done.v1": { input: { id: string; done?: boolean }; output: { done: boolean; undo: { action: string; input: { id: string; done: boolean } } } };
 };
@@ -258,6 +262,13 @@ export default defineWorker<ReaderActions>({
       if (details) documents.push({ path, details });
     }
     return { documents };
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the PDFs that came from a web page, for the Browser acting for the person and nobody else. */
+  async "reader.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const home = await kv.get<unknown>(ctx, homeKey(ctx.context.workspace));
+    return home ? pdfPageLinks(home, await library(ctx, MAX_RECENT), docKey) : { items: [] };
   },
 
   /** `dates.items` v1: the dates kept from PDFs (Labs, dates/), for Schedule and the person, and nobody else. Off, nothing is read. */

@@ -23,6 +23,7 @@ import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
 import { effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, liquidBlocked, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
 import { probeGlassMachine, setLowPowerMode } from "./glassCapability";
+import { painted } from "./painted";
 import { chromeRatio, foggedAlpha, hostility, parseBackdrop, regionTone, withTint, type Backdrop, type Size } from "./glassFog";
 import { isDesktop, postDesktop } from "./occlusion";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "../frame/rect";
@@ -429,17 +430,6 @@ function remeasureShell(zoom: number, restyle = false): Measured[] | null {
     if (sized) out.push(placeShellGlass(g, rect, zoom));
   }
   return out;
-}
-
-/**
- * False for an element that is laid out but draws nothing: hidden, or under an ancestor at opacity 0. The Island app's
- * frame is laid out that way while it measures itself (IslandHost's probe box), and glass under it would be a panel
- * with nothing on it.
- */
-function painted(el: Element): boolean {
-  if (getComputedStyle(el).visibility === "hidden") return false;
-  for (let n: Element | null = el; n; n = n.parentElement) if (getComputedStyle(n).opacity === "0") return false;
-  return true;
 }
 
 /**
