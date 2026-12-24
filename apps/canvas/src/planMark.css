@@ -7,7 +7,7 @@
 .canvas-app .made-mark.mark-room { visibility: hidden; pointer-events: none; }
 @media (pointer: coarse) { .canvas-app .made-mark.mark-room { min-height: 28px; } }
 /* Under another mark the gap is the pill's own, not the wider one that clears the resize handle. */
-.canvas-app .plan-pins .mark-room + .plan-mark { margin-top: var(--sp-1); }
+.canvas-app .plan-pins .mark-room + .plan-mark, .canvas-app .mark-room + .mark-room { margin-top: var(--sp-1); }
 /* Zoomed far out both are icons, side by side, so the shapes below stay clear. */
 .canvas-app .plan-pins[data-small] .pin-at { flex-direction: row-reverse; gap: var(--sp-05); }
 .canvas-app .plan-pins[data-small] .mark-room + .plan-mark { margin-top: var(--sp-2); }

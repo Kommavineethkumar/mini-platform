@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PlannedSlot } from "@mini/kit/src/planTimeModel";
 import { linkOfParams, linkOfTask, shapeTask, TASK_MAX, type LinkPlace } from "../src/links";
 import type { ShapeId } from "../src/model";
-import { afterAnswer, ASK_MAX, boardTimeLab, KEEP_MS, markName, markWords, PLANS_MAX, plansHere, plansToKeep, readPlans, shapeOf, withPlan } from "../src/plannedTimes";
+import { afterAnswer, ASK_MAX, boardTimeLab, freeRow, KEEP_MS, markName, markWords, panelAt, PLANS_MAX, plansHere, plansToKeep, readPlans, shapeOf, withPlan } from "../src/plannedTimes";
 
 const S = "ab12:3" as ShapeId, HERE = { workspace: "acc_1/ws_1", project: null }, PROJECT = { workspace: "acc_1/ws_1", project: "launch" };
 const task = (n: number, board: string | null = null, place: LinkPlace = HERE) => shapeTask(`s:${n}` as ShapeId, board, place) as string;
@@ -88,4 +88,47 @@ describe("the words", () => {
 it("is off unless the switch says true", () => {
   for (const s of [undefined, null, {}, { labsBoardTime: "true" }]) expect(boardTimeLab(s)).toBe(false);
   expect(boardTimeLab({ labsBoardTime: true })).toBe(true);
+});
+
+describe("where the panel opens", () => {
+  const win = { w: 1000, h: 700 }, stage = { left: 0, top: 40, right: 1000, bottom: 700 };
+  const at = (left: number, top: number, w = 160, h = 160, o = { stage, win }) => panelAt({ left, top, right: left + w, bottom: top + h }, o.stage, o.win);
+  const SIZE = { w: 288, h: 228 };
+  const covers = (p: { x: number; y: number }, left: number, top: number) => p.x < left + 160 && left < p.x + SIZE.w && p.y < top + 160 && top < p.y + SIZE.h;
+
+  it("is under the shape, and beside or above it where there is no room", () => {
+    expect(at(100, 100)).toEqual({ x: 100, y: 272 });
+    expect(at(100, 500)).toEqual({ x: 272, y: 464 });
+    expect(at(800, 500)).toEqual({ x: 500, y: 464 });
+    const narrow = { win: { w: 400, h: 700 }, stage: { left: 0, top: 40, right: 400, bottom: 700 } };
+    expect(at(140, 440, 160, 160, narrow)).toEqual({ x: 104, y: 206 });
+  });
+
+  it("never covers a note that has room on any side, and stays in the window", () => {
+    for (let left = 0; left <= 840; left += 40) for (let top = 40; top <= 540; top += 40) {
+      const p = at(left, top);
+      expect(covers(p, left, top)).toBe(false);
+      expect(p.x >= 8 && p.x + SIZE.w <= 992 && p.y >= 8 && p.y + SIZE.h <= 692).toBe(true);
+    }
+  });
+
+  it("goes by what is seen of a shape that reaches out of view, and stays inside beside one that fills it", () => {
+    expect(at(-120, 100)).toEqual({ x: 8, y: 272 });
+    const p = at(-500, -500, 3000, 3000);
+    expect(p.x >= 8 && p.x + SIZE.w <= 992 && p.y >= 8 && p.y + SIZE.h <= 692).toBe(true);
+  });
+});
+
+describe("a frame's mark and those of the notes in its corner", () => {
+  const frame = { x: 324, y: 304, row: 0, w: 110 }, task = { x: 300, y: 280, row: 0, w: 100 }, time = { x: 300, y: 280, row: 1, w: 110 };
+  it("goes to the first row that is free, and stays where nothing is in the way", () => {
+    expect(freeRow(frame, [])).toBe(0);
+    expect(freeRow(frame, [task])).toBe(0);
+    expect(freeRow(frame, [task, time])).toBe(1);
+    expect(freeRow({ ...frame, row: 1 }, [task, time])).toBe(1);
+    expect(freeRow({ ...frame, x: 900 }, [task, time])).toBe(0);
+  });
+  it("does not wander off when every row near it is taken", () => {
+    expect(freeRow(frame, Array.from({ length: 9 }, (_, i) => ({ ...frame, row: i })))).toBe(0);
+  });
 });

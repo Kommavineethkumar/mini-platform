@@ -17,7 +17,7 @@ import { KIND_NAME } from "./kinds";
 import { LINK_APP, shapeTask, type LinkPlace } from "./links";
 import { MarkRoom } from "./MarkRoom";
 import type { Doc, Rect, ShapeId } from "./model";
-import { afterAnswer, boardTimeLab, markName, markWords, plansHere, plansToKeep, PLAN_LENGTH_KEY, PLANS_KEY, readPlans, shapeOf, withPlan, type PlanRow } from "./plannedTimes";
+import { afterAnswer, boardTimeLab, markName, markWords, freeRow, panelAt, pillWidth, plansHere, plansToKeep, PLAN_LENGTH_KEY, PLANS_KEY, readPlans, shapeOf, withPlan, type MarkAt, type PlanRow } from "./plannedTimes";
 import { around, meets, useSize, WORDS_ZOOM } from "./TaskMark";
 import type { Viewport } from "./tools";
 import "./madeMark.css";
@@ -31,6 +31,8 @@ const NOTICE_MS = 8000;
 const AGAIN_MS = 1000;
 /** Narrower than this on screen, a mark at each bottom corner would meet in the middle. */
 const NARROW = 340;
+/** About as many letters as a task mark has ("Ben · Doing"). */
+const TASK_LETTERS = 12;
 
 /** Another app's action, or null when it is refused, waits for an approval or fails: the board just goes without. */
 async function ask(action: string, input: unknown): Promise<unknown> {
@@ -208,9 +210,9 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
   const begin = () => {
     if (!only || !task) return;
     const s = doc.get(only), b = host.bounds(only), r = host.stage.current?.getBoundingClientRect(), { vp } = host;
-    // Under the shape, inside the board: the panel itself keeps clear of the window's edges.
-    const within = (n: number, most: number) => Math.max(8, Math.min(n, most));
-    const at = b && r ? { x: r.left + within((b.x - vp.x) * vp.zoom, r.width - 8), y: r.top + within((b.y + b.h - vp.y) * vp.zoom + 8, r.height - 8) } : { x: 8, y: 8 };
+    const edge = (x: number, y: number) => ({ x: (r?.left ?? 0) + (x - vp.x) * vp.zoom, y: (r?.top ?? 0) + (y - vp.y) * vp.zoom });
+    const from = b && edge(b.x, b.y), to = b && edge(b.x + b.w, b.y + b.h);
+    const at = from && to && r ? panelAt({ left: from.x, top: from.y, right: to.x, bottom: to.y }, r, { w: window.innerWidth, h: window.innerHeight }) : { x: 8, y: 8 };
     setNotice(null);
     setAsking({ here, shape: only, task, title: titleOf(only), from: (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(), at });
   };
@@ -234,7 +236,23 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
   });
   const marked = new Set(marks.map((m) => m.shape));
   const narrow = (id: ShapeId) => (host.bounds(id)?.w ?? 0) * host.vp.zoom < NARROW;
-  const rowOf = (id: ShapeId) => (host.tasks.has(id) || (host.made.has(id) && narrow(id)) ? 1 : 0);
+  const ownRow = (id: ShapeId) => (host.tasks.has(id) || (host.made.has(id) && narrow(id)) ? 1 : 0);
+  // A frame's mark goes below those of the notes in its corner. Far out they are icons, and nothing is moved.
+  const rows = new Map<ShapeId, number>();
+  if (host.vp.zoom >= WORDS_ZOOM && marks.some((m) => doc.get(m.shape)?.kind === "frame")) {
+    const { zoom } = host.vp;
+    const standing: MarkAt[] = [], put = (id: ShapeId, row: number, letters: number): MarkAt | null => { const b = host.bounds(id); return b ? { x: (b.x + b.w) * zoom, y: (b.y + b.h) * zoom, row, w: pillWidth(letters) } : null; };
+    for (const id of host.tasks) { const at = put(id, 0, TASK_LETTERS); if (at) standing.push(at); }
+    // The smaller first, so that a frame in a frame has its place before the one around it.
+    const size = (id: ShapeId) => (doc.get(id)?.kind === "frame" ? host.bounds(id)?.w ?? 0 : -1);
+    for (const m of [...marks].sort((a, b) => size(a.shape) - size(b.shape))) {
+      const at = put(m.shape, ownRow(m.shape), m.words.length);
+      if (!at) continue;
+      if (size(m.shape) >= 0) { at.row = freeRow(at, standing); rows.set(m.shape, at.row); }
+      standing.push(at);
+    }
+  }
+  const rowOf = (id: ShapeId) => rows.get(id) ?? ownRow(id);
 
   const panel = asking && asking.here === here && doc.has(asking.shape) && !host.hidden ? asking : null;
   const close = () => { setAsking(null); host.focus(); };

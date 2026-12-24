@@ -254,3 +254,7 @@ builder-share.e2e.mjs
 # Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
 # Needs packed apps (`pnpm build`), and no browser.
 widgets-in-place.e2e.mjs
+# Added 2026-12-24 with time for a shape on the board (Labs `labsBoardTime`, docs/design/cross-app-flow.md): Canvas and Schedule side by
+# side on the real host, each in a page of its own, then a project in a real Portal with Board's tasks. 13 of 13 checks, seven times in a
+# row against a debug binary. About 45 seconds. Needs packed apps (`pnpm build`).
+canvas-plan-time.e2e.mjs
