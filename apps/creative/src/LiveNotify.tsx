@@ -53,7 +53,8 @@ function useFollows(): Follows {
 
 function useScope(): string | null {
   const [scope, setScope] = useState(scopeKey);
-  useEffect(() => { const c = collabApi(); if (!c) return; setScope(scopeKey()); return c.onScope((s) => setScope(s.key)); }, []);
+  // A host that cannot say when the workspace changes keeps the one it opened with.
+  useEffect(() => { const c = collabApi(); if (!c) return; setScope(scopeKey()); try { return c.onScope((s) => setScope(s.key)); } catch { return undefined; } }, []);
   return scope;
 }
 
