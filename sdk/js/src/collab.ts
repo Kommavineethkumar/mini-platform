@@ -1575,7 +1575,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       // Only now that the queue holds these changes itself.
       await dropCopies();
       if (accessRemoved) await savingCache;
-      else if (online) { if (syncing) flushRequested = true; else void sync(); }
+      // Also while still offline: a run that has already emptied the queue may be about to say the room is live.
+      else if (syncing) flushRequested = true;
+      else if (online) void sync();
       return queued ? { ...result, queued: true } : result;
     },
     presence(p) {
