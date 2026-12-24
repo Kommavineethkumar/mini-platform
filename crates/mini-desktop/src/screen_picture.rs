@@ -64,11 +64,22 @@ pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(180);
 /// The menu bar window has to be gone from the screen before the picture is taken.
 pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// What this computer can take a picture of. Empty: the box does not offer it.
-pub fn offered() -> &'static [Want] {
-    #[cfg(any(target_os = "macos", windows))]
+/// What this computer can take a picture of. Empty: the box does not offer it. `lab` is the person's switch for Windows, off until
+/// they turn it on (lab `labs.winpicture`): it has not been tried on a Windows computer. Everywhere else it changes nothing.
+pub fn offered(lab: bool) -> &'static [Want] {
+    #[cfg(not(windows))]
+    let _ = lab;
+    #[cfg(target_os = "macos")]
     {
         &[Want::Window, Want::Area, Want::Screen]
+    }
+    #[cfg(windows)]
+    {
+        if lab {
+            &[Want::Window, Want::Area, Want::Screen]
+        } else {
+            &[]
+        }
     }
     #[cfg(target_os = "linux")]
     {
@@ -245,6 +256,17 @@ mod tests {
         }
         assert_eq!(Want::from_id("camera"), None);
         assert_eq!(Want::from_id(""), None);
+    }
+
+    #[test]
+    fn only_windows_waits_for_the_switch_in_labs() {
+        #[cfg(windows)]
+        {
+            assert!(offered(false).is_empty(), "off, the box is as it was");
+            assert_eq!(offered(true), [Want::Window, Want::Area, Want::Screen]);
+        }
+        #[cfg(not(windows))]
+        assert_eq!(offered(false), offered(true));
     }
 
     #[test]
