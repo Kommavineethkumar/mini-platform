@@ -626,7 +626,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

@@ -89041,14 +89041,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.12.0",
-    "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
-    "size": 587260,
+    "version": "0.13.0",
+    "sha256": "4f5eeeb5ec6b86a65f942bb08f7ea956b80331e9a9c1e48aae15a807c02ac34d",
+    "size": 590647,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
