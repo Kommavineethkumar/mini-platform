@@ -91,4 +91,8 @@ describe("top bar visual calm", () => {
     scan("voice.css", rules(VOICE), (r) => r.selector.startsWith(".island"));
     expect(found).toEqual([]);
   });
+  it("lays out the open island's rows with the styles that are always there, not with Voice's", () => {
+    expect(STYLE_RULES.some((r) => r.selector === ".island-card .isl-act")).toBe(true);
+    expect(rules(VOICE).filter((r) => /\.isl-(act|tools|body|kv)\b/.test(r.selector)).map((r) => r.selector)).toEqual([]);
+  });
 });
