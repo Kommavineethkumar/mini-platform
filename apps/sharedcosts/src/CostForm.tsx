@@ -9,7 +9,7 @@ import { decimalsToShow, digitsOf, example } from "./money";
 import { Reveal } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
-import { costSentence } from "./words";
+import { costSentence, questionWords } from "./words";
 
 const SPLIT_NAMES: { value: Split; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }];
 const SEVERAL = "";
@@ -26,11 +26,13 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
   const typedOf = (list: readonly { person: string; amount: number }[]): Typed => Object.fromEntries(list.map((s) => [idOf(s.person) ?? "", write(s.amount, entry?.currency ?? home)]));
   const [what, setWhat] = useState(entry?.what ?? start?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : ""), [date, setDate] = useState(entry?.date ?? start?.date ?? desk.today);
   // A name that is not in the group, or could be two people, leaves the choice as it always starts.
-  const startPayer = (): string | undefined => { const p = start?.paidBy ? personIn(group.people, start.paidBy) : ""; return typeof p === "string" ? undefined : p.id; };
-  const [payer, setPayer] = useState(() => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : startPayer() ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL);
+  const called = (name: string | undefined): string | undefined => { const p = name ? personIn(group.people, name) : ""; return typeof p === "string" ? undefined : p.id; };
+  /** Only when each of them is in the group: a split that leaves somebody out by mistake is worse than one to change. */
+  const startAmong = (): string[] => { const its = (start?.splitBetween ?? []).map(called); return its.length && its.every((id) => id !== undefined) ? (its as string[]) : group.people.map((p) => p.id); };
+  const [payer, setPayer] = useState(() => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : called(start?.paidBy) ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL);
   const [paid, setPaid] = useState<Typed>(() => (entry?.paid && entry.paid.length > 1 ? typedOf(entry.paid) : {}));
   const [split, setSplit] = useState<Split>(entry?.split ?? "equally");
-  const [among, setAmong] = useState<ReadonlySet<string>>(() => new Set(entry?.split === "equally" ? entry.shares?.map((s) => idOf(s.person) ?? "") : group.people.map((p) => p.id)));
+  const [among, setAmong] = useState<ReadonlySet<string>>(() => new Set(entry?.split === "equally" ? entry.shares?.map((s) => idOf(s.person) ?? "") : startAmong()));
   const [shares, setShares] = useState<Record<Split, Typed>>(() => {
     const none = { equally: {}, amounts: {}, percent: {}, parts: Object.fromEntries(group.people.map((p) => [p.id, "1"])) };
     const kept = entry?.shares ?? [];
@@ -85,6 +87,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {problem?.at === "all" && <ErrorNote error={problem.help} />}
+        {entry?.question && <p class="asks" data-open={entry.question.kept ? undefined : ""}>{`${questionWords(entry.question)}.${entry.question.kept ? "" : " Once you save, that is answered."}`}</p>}
         <div data-at="what"><Field label="What for" value={what} placeholder="Dinner" onInput={(v) => change(() => setWhat(v))} {...marks("what")} /></div>
         <div class="pair">
           <div data-at="amount"><Field label={`Amount (${symbol})`} value={amount} placeholder={example(currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")}

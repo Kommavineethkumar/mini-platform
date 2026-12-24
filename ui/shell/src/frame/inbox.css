@@ -78,3 +78,6 @@
 .inbox-aside-note { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 /* Bring back and Unmute are what these lists are for, so they do not wait for the pointer. */
 .inbox-aside .mini-lr-actions { opacity: 1; }
+/* Waiting on others: a date that is past is said in the row's words, and stands out. */
+.inbox-late { color: var(--warn-ink); }
+.inbox-aside .inbox-say { margin: 0 var(--sp-2) var(--sp-2); }
