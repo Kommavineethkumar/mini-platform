@@ -31,6 +31,7 @@ const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
 const loadTeam = () => import("./TeamToday");
 const loadTeamLinks = () => import("./TeamLinksEditor");
+const loadSince = () => import("./Since");
 const loadNotices = () => import("./Notices");
 const loadNotice = () => import("./NoticeDialog");
 const loadQuestions = () => import("./Questions");
@@ -159,6 +160,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
   const teamLinksMod = useLazy(loadTeamLinks, m?.t === "team-links");
   const noticesOn = noticesHere(store);
+  const sinceMod = useLazy(loadSince, noticesOn);
   const noticesMod = useLazy(loadNotices, noticesOn);
   const noticeMod = useLazy(loadNotice, m?.t === "notice" && noticesOn);
   const questionsMod = useLazy(loadQuestions, noticesOn);
@@ -223,6 +225,10 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const datesMod = useLazy(loadDates, datesShown);
   const goalsShown = noticesOn && store.goalsHidden.value === false && store.setup.value !== null && !teamWaits;
   const goalsMod = useLazy(loadGoals, goalsShown);
+  // Since you last looked tells of the parts that are on this Dashboard: false is one the person has off, undefined one that still waits.
+  const onIt = (off: boolean | null, shown: boolean) => (off === true ? false : shown || undefined);
+  const linksOn = !!doc?.items.some((i) => i.ref.t === "builtin" && i.ref.id === "team-links");
+  const here = { notices: true, questions: true, dates: onIt(store.datesHidden.value, datesShown), goals: onIt(store.goalsHidden.value, goalsShown), duties: onIt(store.fixed.value || store.teamHidden.value, teamShown && !teamWaits), links: linksOn || (store.dayParts.on ? undefined : false) };
   // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
   const partsOn = Boolean(doc && store.dayParts.on);
   const partsMod = useLazy(loadParts, partsOn);
@@ -244,6 +250,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {showCatalog && catalogMod && <catalogMod.Catalog />}
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => setScrolled((e.currentTarget as HTMLElement).scrollTop > 2)}>
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+          {noticesOn && sinceMod && <sinceMod.SinceTop store={store} here={here} />}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}

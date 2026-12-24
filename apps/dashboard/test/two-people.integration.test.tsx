@@ -675,3 +675,77 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn
     await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("since you last looked: Ben comes back after days and reads what Asha changed, his own left out, and nobody can tell that he did", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [DASH] }), DAY = 24 * 3_600_000;
+  const pages: { leave(): void }[] = [];
+  const dayAt = (n: number) => { const d = new Date(Date.now() + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  try {
+    const ben = t.of("Ben"), asha = t.of("Asha"), ma = await asha.mini(DASH), mb = await ben.mini(DASH);
+    const NAMES = ["notices", "questions", "goals", "dates", "duties"] as const;
+    const roomsOf = async (m: Mini) => Object.fromEntries(await Promise.all(NAMES.map(async (n) => [n, await m.collab.room<Record<string, unknown>>(n, { presenceMs: 0 })] as const)));
+    const ra = await roomsOf(ma), rb = await roomsOf(mb), put = (n: string, id: string, v: Record<string, unknown>, r = ra) => r[n]?.update(id, v) as Promise<unknown>;
+    const until14 = Date.now() + 14 * DAY, zone = Intl.DateTimeFormat().resolvedOptions().timeZone, people = [{ id: asha.id, name: "Asha" }, { id: ben.id, name: "Ben" }];
+    await put("goals", "goal.g", { title: "Customers", name: "Asha", born: Date.now(), start: 0, target: 9000 });
+    await put("dates", "date.x", { title: "Release", day: dayAt(5), name: "Asha" });
+    await put("dates", "date.gone", { title: "Party", day: dayAt(6), name: "Asha" });
+    await put("duties", "duty.d", { title: "Support", people, every: "2weeks", start: dayAt(-1), zone, name: "Asha" });
+
+    // The first time ever: all of that is there, and none of it is called new.
+    const first = await page(mb); pages.push(first);
+    await until("the cards", () => ["Customers", "Release", "Support: Asha"].every((w) => first.root.textContent?.includes(w)));
+    const key = `dashboard.since.v1:${mb.collab.scope().key}`;
+    type Kept = { at: number; on: number; base: Record<string, Record<string, string>> };
+    const kept = () => mb.kv.get(key) as Promise<Kept | null>;
+    await until("it is remembered", async () => { const b = (await kept())?.base; return !!b?.goals?.g && !!b.dates?.gone && b.duties?.d === asha.id && b.questions; });
+    expect(first.root.querySelector('[data-testid="since"]')).toBeNull();
+    first.leave();
+    // As if that had been two days ago.
+    await new Promise((r) => setTimeout(r, 300));
+    const was = await until("the record", kept);
+    await mb.kv.set(key, { ...was, at: was.at - 2 * DAY, on: was.on - 2 * DAY });
+
+    // Asha changes a few things, one of them twice, and takes one away. Ben changes one himself, from another computer.
+    await put("notices", `notice.n.${asha.id}`, { text: "Office closed on Tuesday", name: "Asha", until: until14, rev: 1 });
+    await put("questions", `ask.q.${asha.id}`, { ask: "Where for lunch?", answers: ["Thai", "Pizza"], many: false, name: "Asha", until: until14, rev: 1 });
+    await put("goals", "step.g.s1", { d: 1000, name: "Asha" }); await put("goals", "step.g.s2", { d: 2000, name: "Asha" });
+    await put("dates", "date.x", { title: "Release", day: dayAt(7), name: "Asha", did: "changed" }); await put("dates", "date.x", { title: "Release", day: dayAt(8), name: "Asha", did: "changed" });
+    await ra.dates?.remove("date.gone");
+    await put("duties", "turns.d", { turns: { [dayAt(-1)]: { to: people[1], every: "2weeks" } }, name: "Asha" });
+    await put("dates", "date.own", { title: "My day", day: dayAt(9), name: "Ben" }, rb);
+    await until("Ben's host has it", () => rb.duties?.get("turns.d") && rb.dates?.get("date.x")?.by === asha.id && !rb.dates?.get("date.gone") && rb.goals?.get("step.g.s2"));
+
+    const b = await page(mb); pages.push(b);
+    const box = () => b.root.querySelector<HTMLElement>('[data-testid="since"]'), lines = () => [...(box()?.querySelectorAll<HTMLElement>(".sl-line") ?? [])];
+    const line = await until("the line", () => box()?.querySelector("button")), day = new Date(was.at - 2 * DAY).toLocaleDateString(undefined, { weekday: "long" });
+    expect(line.textContent).toBe(`5 things changed since ${day}`);
+    line.click(); await until("the list", () => lines().length);
+    expect(lines().map((l) => l.textContent)).toEqual([
+      "Asha asks: Where for lunch?", expect.stringMatching(/^Your turn: Support/), "Asha put up a notice: Office closed on Tuesday", "Goal moved: Customers from 0 to 3 of 9", expect.stringMatching(/^Date moved: Release from /),
+    ]);
+
+    // What Asha does now he sees happen: it is not counted. What she takes back is not listed any more.
+    await put("dates", "date.live", { title: "Offsite", day: dayAt(3), name: "Asha" });
+    await until("it is on his card", () => b.root.querySelector('[data-testid="team-dates"]')?.textContent?.includes("Offsite"));
+    expect(lines()).toHaveLength(5);
+    await ra.notices?.remove(`notice.n.${asha.id}`);
+    await until("one less", () => box()?.querySelector("button")?.textContent === `4 things changed since ${day}`);
+
+    // A press goes to the thing itself.
+    lines()[1]?.click();
+    await until("his duty has the keyboard", () => document.activeElement?.getAttribute("data-duty") === "d");
+    [...(box()?.querySelectorAll("button") ?? [])].find((x) => x.textContent === "All seen")?.click();
+    await until("folded up", () => !box());
+    // Chat reads the same from this device's copies, through the host as it would.
+    const told = await b.store.host.invokeRead("dashboard.team.list.v1", {}) as { place?: string; minutesOld?: number; questions: object[]; duties: object[]; goals: object[]; dates: { title: string }[] };
+    expect(told).toMatchObject({ minutesOld: 0, questions: [{ ask: "Where for lunch?", by: "Asha", open: true, answered: false }], duties: [{ title: "Support", who: "you", yours: true }], goals: [{ title: "Customers", at: "3 of 9", percent: 33 }] });
+    expect(told.dates.map((d) => d.title)).toEqual(["Offsite", "Release", "My day"]);
+    // Nothing of all this is in a room: the only entry of Ben's is the date he added.
+    expect(NAMES.flatMap((n) => ra[n]?.entries().filter((e) => e.by === ben.id).map((e) => e.id) ?? [])).toEqual(["date.own"]);
+    b.leave();
+    const again = await page(mb); pages.push(again);
+    await until("the cards again", () => ["Customers", "Offsite", "Where for lunch?"].every((w) => again.root.textContent?.includes(w)));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(again.root.querySelector('[data-testid="since"]')).toBeNull();
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);

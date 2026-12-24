@@ -6,6 +6,7 @@ import { Button, MenuItem, useKeepFocus, useListMotion } from "@mini/kit";
 import { awayFor, awayWords, changeWords, onlyOne, thenWords, untilWords, type AwayNow, type Duty, type Person, type Turn } from "../core/duties";
 import type { Duties } from "../dutiesState";
 import { modal } from "./ctx";
+import { useWanted } from "./goto";
 import { MoreMenu } from "./MoreMenu";
 
 /** Duties before "Show all". */
@@ -18,6 +19,7 @@ export function DutyLines({ team, list, away, now }: { team: Duties; list: reado
   const mine = (d: Duty) => d.on && d.turn.who.id === me;
   const sorted = [...list.filter(mine), ...list.filter((d) => !mine(d))], shown = all ? sorted : sorted.slice(0, SHOWN);
   useListMotion(lines, shown.map((d) => d.key));
+  useWanted("duties", (key) => { if (!shown.some((d) => d.key === key)) setAll(true); });
   useKeepFocus(box); // a duty can go under the keyboard: removed here, or by somebody else
   const note = team.offline.value ? "Offline. Duties are as you last saw them." : team.failed.value ? "Duties are as you last saw them." : "";
   return (
@@ -42,7 +44,7 @@ function Line({ team, d, away, now, me, writes, mine }: { team: Duties; d: Duty;
   const give = (p: Person) => void team.pressed(d, () => team.hand(d, turn, p));
   const whose = turn.who.id === me ? "You are" : `${turn.who.name} is`;
   return (
-    <li class="du-line line-in" data-duty={d.key} data-flip-key={d.key}>
+    <li class="du-line line-in" data-duty={d.key} data-flip-key={d.key} tabIndex={-1}>
       <span class="du-what">
         <span class="du-say">
           {mine ? <b class="du-name">Your turn: <bdi>{d.title}</bdi></b> : <><b class="du-name"><bdi>{d.title}</bdi>:</b> <bdi>{turn.who.id === me ? "you" : turn.who.name}</bdi></>}
