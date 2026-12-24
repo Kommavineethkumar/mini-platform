@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
+import { KEY, ROOM as DAYS, type DaysValue } from "../src/checkinDays";
+import { REMIND, reminderId } from "../src/dayReminder";
 import { key } from "../src/service";
 import { clearedId, helpId, ROOM as WAY, wayKey, type WayValue } from "../src/openBlockers";
 import { ROOM, saidKey, type SignValue } from "../src/signoffs";
@@ -323,5 +325,122 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what is in the way is one list for ever
     await later.press("Mark cleared: “Waiting on API keys”");
     await until("one line", () => lines(fresh).length === 1 && lines(later).length === 1);
     ben.close();
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+/** The view switch, and the days line's own words. */
+const viewOf = async (p: Page, name: string) => { const tab = await until(name, () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === name)); await act(async () => { tab.click(); }); };
+const daysOf = (p: Page) => p.root.querySelector(".days .who-line")?.textContent ?? "";
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("check-in days are one agreement for everyone, each says their own part, and only the person’s own timer reminds them", async () => {
+  const PLATFORM = "dev.mini.platform";
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, PLATFORM], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const [a, b, v] = await Promise.all([asha.mini(APP), ben.mini(APP), vic.mini(APP)]);
+    // The person who set the Portal up has checked in, so they are counted.
+    await t.admin("POST", `/projects/${t.project}/updates`, { health: "on_track", body: "## Completed\n- Set up\n\n## Up next\nNone\n\n## Blockers\nNone", syncProjectHealth: false });
+    const [pa, pb, pv] = [await pageOf(a), await pageOf(b), await pageOf(v)];
+    await until("both offers", () => pa.button("Set check-in days") && pb.button("Set check-in days"));
+
+    // Asha and Ben agree on something in the same moment: one of the two holds, the other is told.
+    const every = (p: Page) => ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(d => p.button(d));
+    const setTime = async (p: Page, time: string) => { const f = await until("the time", () => p.root.querySelector<HTMLInputElement>('.days-edit input[type="time"]')); await act(async () => { f.value = time; f.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    for (const [p, time] of [[pa, "23:58"], [pb, "23:59"]] as const) {
+      await p.press("Set check-in days");
+      await until("the days", () => p.button("Sunday"));
+      for (const d of every(p)) await act(async () => { d?.click(); });
+      await setTime(p, time);
+    }
+    const both = [await until("Asha’s", () => pa.button("Set for everyone")), await until("Ben’s", () => pb.button("Set for everyone"))];
+    for (const x of both) x.click();
+    await until("one agreement for Vic", () => /^Check-in day, by /.test(daysOf(pv)));
+    const loser = await until("who was second", () => [pa, pb].find(p => p.root.textContent?.includes("Someone changed them first")));
+    const [first, second] = loser === pb ? ["Asha", "Ben"] : ["Ben", "Asha"];
+    await until("said to the other", () => loser.root.querySelector('.days-edit [role="status"]')?.textContent?.startsWith(`${first} changed this while you were choosing.`));
+    await act(async () => { loser.button("Cancel")?.click(); });
+    await until("who set it", () => pv.root.querySelector(".days")?.textContent?.includes(`${first} set this today`));
+    expect(second).toBeTruthy();
+    expect(pv.button("Not today")).toBeUndefined();
+    expect(pv.button("Change days")).toBeUndefined();
+
+    // Asha checks in, and the others’ open pages say so by themselves.
+const form = await until("the form", () => pa.root.querySelector<HTMLTextAreaElement>(".composer textarea"));
+    await act(async () => { form.value = "Demo"; form.dispatchEvent(new Event("input", { bubbles: true })); });
+    await until("Post check-in", () => pa.button("Post check-in")?.disabled === false);
+    await pa.press("Post check-in");
+    await until("Asha for herself", () => /You.* have checked in/.test(daysOf(pa))).catch(() => { throw new Error(daysOf(pa)); });
+    for (const p of [pb, pv]) await until("Asha for the others", () => /Asha/.test(daysOf(p))).catch(() => { throw new Error(daysOf(p)); });
+
+    // Ben turns his own reminder on: only his Mini has it, and nobody is told.
+    const box = await until("Ben’s reminder", () => pb.root.querySelector<HTMLInputElement>('.days input[type="checkbox"]'));
+    await act(async () => { box.click(); });
+    const id = reminderId(ben.context as never, ben.id), timers = async (m: Mini) => (await m.cap("schedule", "list", {}) as { schedules: { id: string; action: string; nextAt?: number }[] }).schedules;
+    await until("his timer", async () => (await timers(b)).some(s => s.id === id && s.action === REMIND));
+    expect((await timers(a)).filter(s => s.action === REMIND)).toEqual([]);
+    const room = await a.collab.room<DaysValue>(DAYS);
+    await until("the room", () => room.get(KEY));
+    expect(JSON.stringify(room.entries())).not.toMatch(/remind/i);
+    // It rings when its time comes and at no other: run now, by the host as itself, it has nothing to say, and stays on.
+    const mins = new Date().getHours() * 60 + new Date().getMinutes();
+    if (mins > 5 && mins < 23 * 60) {
+      const ran = await b.cap("schedule", "run", { id, wait: true });
+      expect(JSON.stringify(ran)).not.toMatch(/failed|denied|error"/);
+      expect(await timers(b)).toHaveLength(1);
+      const log = async () => JSON.stringify(await ben.call("GET", "/activity?limit=50").catch(() => ben.call("GET", "/activity")));
+      expect(await log()).not.toContain("platform.notify.v1");
+      // The days are moved to twenty minutes from now: his timer follows, and the same run shows him the line, once.
+      const soon = new Date(Date.now() + 20 * 60_000), time = `${String(soon.getHours()).padStart(2, "0")}:${String(soon.getMinutes()).padStart(2, "0")}`;
+      const was = await until("his timer’s time", async () => (await timers(b))[0]?.nextAt);
+      const plan = room.get(KEY);
+      if (plan?.value.kind === "days") await room.update(KEY, { ...plan.value, time }, { ifSeq: plan.seq });
+      await until("moved", async () => { const n = (await timers(b))[0]?.nextAt; return n && n !== was; });
+      const said = await b.cap("schedule", "run", { id, wait: true });
+      expect(JSON.stringify(said)).not.toMatch(/failed|denied/);
+      await until("the notification", async () => (await log()).includes("platform.notify.v1"));
+    }
+
+    // Ben is away today: the others see it, he is no longer waited for, and he takes it back.
+    await pb.press("Not today");
+    await until("Ben’s own line", () => daysOf(pb).startsWith("Not today for you."));
+    for (const p of [pa, pv]) await until("Not today", () => [...p.root.querySelectorAll(".days .who-lists > div")].some(d => d.textContent === "Not todayBen"));
+    await pb.press("Count me in");
+    for (const p of [pa, pv]) await until("back", () => [...p.root.querySelectorAll(".days .who-lists > div")].some(d => /^Not yet.*Ben/.test(d.textContent ?? "")));
+
+    // Asha stops it for everyone and puts it back: his timer goes, and is not turned on again for him.
+    await act(async () => { pa.root.querySelector<HTMLElement>(".days .who-line")?.click(); });
+    await pa.press("Change days");
+    await pa.press("Stop having check-in days");
+    await until("gone for Vic", () => !pv.root.querySelector(".days"));
+    await until("his timer is gone", async () => !(await timers(b)).some(s => s.id === id));
+    await pa.press("Undo");
+    await until("back for Vic", () => /^Check-in day/.test(daysOf(pv)));
+    expect((await timers(b)).some(s => s.id === id)).toBe(false);
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a release on one person’s screen opens on a teammate’s by its key, and says so when it is gone", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    for (const title of ["Alpha", "Beta"]) await t.admin("POST", `/projects/${t.project}/milestones`, { title });
+    const spy = (m: Mini) => { const shown: ({ key: string; title: string } | null)[] = [], to: { open?: (key: string) => void } = {}; Object.defineProperty(m, "shared", { value: { show: (i: { key: string; title: string } | null) => { shown.push(i); }, onOpen: (cb: (key: string) => void) => { to.open = cb; return () => {}; } } }); return { shown, to }; };
+    const sa = spy(a), sb = spy(b), [pa, pb] = [await pageOf(a), await pageOf(b)];
+    await viewOf(pa, "Release gates");
+    const select = await until("the milestones", () => { const s = pa.root.querySelector<HTMLSelectElement>("select"); return s && s.options.length === 2 ? s : undefined; });
+    const other = [...select.options].find(o => o.value !== select.value);
+    await act(async () => { select.value = other?.value ?? ""; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const item = await until("named", () => { const i = sa.shown.at(-1); return i?.title === other?.textContent ? i : undefined; });
+    expect(item.key).toBe(`release:${other?.value}`);
+    // Ben has his check-ins open. The key brings him to the same release.
+    await until("Ben listens", () => sb.to.open);
+    expect(sb.shown.filter(Boolean)).toEqual([]);
+    await act(async () => { sb.to.open?.(item.key); });
+    await until("the same release", () => pb.root.querySelector<HTMLSelectElement>("select")?.value === other?.value);
+    await until("named for Ben too", () => sb.shown.at(-1)?.key === item.key);
+    await act(async () => { sb.to.open?.("release:gone"); });
+    await pb.says("That release is not among this project’s open milestones any more.");
+    expect(pb.root.querySelector<HTMLSelectElement>("select")?.value).toBe(other?.value);
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
