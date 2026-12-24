@@ -18,17 +18,18 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
+import { teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
-import { heard, resetRulesForTests, undoRun } from "./teamRulesRun";
+import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
-import { keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
-import { resetShelfForTests } from "./teamShelf";
+import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
+import { keepForTeam, resetShelfForTests } from "./teamShelf";
 
 type Board = { board: { columns: { id: string }[] }; tasks: { id: string; title: string; column: string; assignee: string | null }[] };
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it off as them, and somebody who may only look sees it", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }, { name: "Gus", role: "guest" }], apps: ["dev.mini.teamboard"] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }, { name: "Gus", role: "guest" }], apps: ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule"] });
   const sockets: WebSocket[] = [];
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vera = t.of("Vera"), gus = t.of("Gus");
@@ -76,24 +77,41 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect(await undoRun(scope, run)).toBe("Taken back, except what was written");
     expect((await board(asha)).tasks.map((x) => x.title)).toEqual(["Launch page"]);
 
+    // A note goes on the shelf: the task for it leads back to it, and a time to talk is on the team's Schedule.
+    apps.value = ["dev.mini.notes", "dev.mini.schedule", "dev.mini.teamboard"].map((id) => ({ id, enabled: true, manifest: { id, name: id } })) as never;
+    await keepRule(scope, { when: { on: "kept" }, does: [{ do: "task", title: "Read it", to: who("Asha") }, { do: "say", text: "Worth a read", to: who("Asha") }, { do: "event", title: "Talk about it", days: 1, at: 600 }] }, null);
+    const note = { scope, appId: "dev.mini.notes", viewId: "main", key: "n-1", title: "Offsite plan" };
+    expect(await keepForTeam(note)).toBe(true);
+    happened(note, { m: "kept" });
+    const kept = await until("the rule about the shelf", async () => (await readRules(scope)).runs.find((r) => r.state === "done" && r.item.key === "n-1"), 20_000);
+    expect(kept.steps.map((s) => s.words)).toEqual(["Added the task “Read it: Offsite plan” for Asha", "Wrote “Worth a read” on it and told Asha", expect.stringMatching(/^Put “Talk about it: Offsite plan” on the Schedule for /)]);
+    const read = (await board(asha)).tasks.find((x) => x.title === "Read it: Offsite plan");
+    expect(JSON.stringify(await asha.call("GET", `/portal/${asha.account}/tasks/${read?.id}`))).toContain("mini://open");
+    const day = async () => JSON.stringify(await asha.call("GET", (teamRoomPath(scope, "dev.mini.schedule", "schedule") ?? "").replace("/api/v1", "").replaceAll(ben.account, asha.account)));
+    expect(await day()).toContain("Talk about it: Offsite plan");
+    expect(await undoRun(scope, kept)).toBe("Taken back, except what was written");
+    expect(await day()).not.toContain("Talk about it");
+    expect((await board(asha)).tasks.map((x) => x.title)).toEqual(["Launch page"]);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
     // Off for Ben, then off for everybody: nothing runs.
     await rulesForMe(scope, false);
     const second = await made(ben, "Beta");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${second}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(1);
+    expect((await readRules(scope)).runs).toHaveLength(2);
     await rulesForMe(scope, true);
     const now = await readRules(scope);
     await turnRule(scope, now.rules[0] as never, false);
     const third = await made(ben, "Gamma");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${third}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(1);
+    expect((await readRules(scope)).runs).toHaveLength(2);
 
     // Vera reads the rules and what they did, and changes neither.
     scope = await be(vera);
     const seen = await readRules(scope);
-    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, 1, false]);
+    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, 2, false]);
     await expect(turnRule(scope, seen.rules[0] as never, true)).rejects.toThrow(/not change it/);
     await expect(rulesForMe(scope, false)).rejects.toThrow(/not change it/);
 

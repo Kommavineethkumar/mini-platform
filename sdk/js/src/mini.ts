@@ -675,7 +675,21 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       applyTheme(m.theme, s.material);
       emit("theme", m.theme);
     });
-    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; kvApi.invalidate?.(); emit("context", need().context); } });
+    b.on("context", (m) => {
+      if (!isRecord(m.context)) return;
+      const next = m.context as unknown as Context;
+      const cur = need().context;
+      if (
+        cur &&
+        cur.workspace === next.workspace &&
+        cur.account === next.account &&
+        cur.org === next.org &&
+        cur.project === next.project
+      ) return;
+      need().context = next;
+      kvApi.invalidate?.();
+      emit("context", next);
+    });
     b.on("visibility", (m) => {
       const next = !!m.visible;
       if (next === shown) return;

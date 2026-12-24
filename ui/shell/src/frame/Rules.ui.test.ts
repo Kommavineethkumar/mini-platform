@@ -83,7 +83,7 @@ describe("setting a rule", () => {
     expect(portal.writes).toBe(0);
     await click(button("Save rule"));
     expect(kept()).toEqual([{ v: 1, when: { on: "moved", column: { id: "review", name: "Review" } }, does: [{ do: "task", title: "Check it", to: { id: "u_priya", name: "Priya" }, days: 1 }, { do: "shelf" }], on: true, by: ME, pos: 1 }]);
-    expect(list()).toEqual(["When a task is moved to Review, add a task “Check it” for Priya, due the next day and put it on the team shelf"]);
+    expect(list()).toEqual(["When a task is moved to Review, add a task “Check it” for Priya, due the next day, and put it on the team shelf"]);
     expect((document.activeElement as HTMLElement | null)?.tagName).toBe("H3");
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(kept()).toEqual([]);
@@ -99,6 +99,16 @@ describe("setting a rule", () => {
     await open(); await click(button("Add a rule"));
     await choose("What the rule does", "move");
     expect(offered("Which column it goes to")).toEqual(["Choose a column", "To do", "Review"]);
+  });
+  it("starts from any item too, and offers only what can be done to one", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What the rule does", "give"); await choose("Who gets it", "u_priya"); await choose("What starts the rule", "good");
+    expect([offered("What the rule does"), must(named<HTMLSelectElement>("What the rule does")).value]).toEqual([["Add a task", "Write a comment on it", "Hand it to somebody", "Put it on the team shelf", "Start a note", "Put a time on the Schedule"], "hand"]);
+    expect(says()).toBe("When somebody says that something looks good, hand it to Priya.");
+    await click(button("And then…")); await choose("What the rule does, step 2", "event");
+    await type("Name of the event, step 2", "Talk about it"); await choose("Day", "7"); await choose("Time", "870");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "good" }, does: [{ do: "hand", to: { id: "u_priya", name: "Priya" } }, { do: "event", title: "Talk about it", days: 7, at: 870 }] });
   });
   it("does not add the same rule twice", async () => {
     await open(); rule("a");

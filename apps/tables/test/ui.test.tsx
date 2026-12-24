@@ -424,4 +424,16 @@ describe("a table that is no file yet", () => {
     await fill(box, "Name\tCost\nTea\t4\nCake\t5");
     expect([cell("1:0")?.value, host.title]).toEqual(["Cake", "Pasted table •"]);
   });
+
+  it("waits for the button when its cells are typed, not made at the first letter", async () => {
+    await mount();
+    await press("Paste cells");
+    const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
+    const key = async (value: string) => act(() => { if (!box) throw new Error("no box"); box.value = value; box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); });
+    await key("N");
+    expect([document.querySelector(".paste-box") !== null, host.title]).toEqual([true, "Tables"]);
+    await key("Name,Cost\nTea,4");
+    await press("Make a table");
+    expect([cell("0:0")?.value, host.title]).toEqual(["Tea", "Pasted table •"]);
+  });
 });

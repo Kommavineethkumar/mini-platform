@@ -73,7 +73,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
           <div class="poll-words"><Field label="Question" value={draft.text} disabled={busy} placeholder="Which day suits you for the review?" onInput={(text) => change({ text: [...text].slice(0, QUESTION_MAX).join("") })} /></div>
           <Fieldset legend="Answers" class="poll-part">
             <AnswerFields answers={draft.answers} readOnly={busy} onChange={(answers) => change({ answers })} />
-            {draft.answers.every((a) => !a.trim()) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => change({ answers: [...YES_NO] })}>Use Yes and No</Button>}
+            {draft.answers.every((a) => !a.trim()) && <Button class="flush" size="sm" kind="ghost" disabled={busy} onClick={() => change({ answers: [...YES_NO] })}>Use Yes and No</Button>}
           </Fieldset>
           <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
           <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? draft.closes : ""} disabled={busy} onChange={(closes) => change({ closes })} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
