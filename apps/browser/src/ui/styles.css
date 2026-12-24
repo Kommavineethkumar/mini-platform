@@ -39,8 +39,10 @@ body .btn.primary:not(:disabled) { background: var(--fill-sheen), var(--ink-fill
 @media (forced-colors: active) { .br-tabs-row > .br-strip[data-more-x][data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 .br-chip { height: 24px; max-width: 190px; min-width: 72px; display: inline-flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1) 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: transparent; font-size: var(--fs-sm); flex: none; color: var(--muted); position: relative; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .br-chip:hover { background: var(--hover); color: var(--ink); }
-.br-chip[aria-selected="true"] { background: var(--ground); box-shadow: var(--pill-shadow); color: var(--ink); font-weight: var(--fw-medium); }
-.br-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.br-chip[data-selected] { background: var(--ground); box-shadow: var(--pill-shadow); color: var(--ink); font-weight: var(--fw-medium); }
+.br-chip:has(> .br-chip-tab:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The tab itself: the chip's face up to its buttons, over the chip's own padding. The chip draws the look and the focus ring. */
+.br-chip-tab { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: inherit; margin-left: calc(-1 * var(--sp-2)); padding-left: var(--sp-2); cursor: inherit; outline: none; }
 .br-chip.private { color: var(--private); }
 .br-chip-g { width: 6px; height: 6px; border-radius: var(--r-round); flex: none; }
 /* Labs, Ask from where it asked: a permission card waits in a tab that is not in front (TabStrip AskMark). The sidebar's calm, slow
@@ -53,7 +55,7 @@ body .btn.primary:not(:disabled) { background: var(--fill-sheen), var(--ink-fill
 .br-chip-zz { flex: none; font-size: var(--fs-micro); line-height: 1; color: var(--muted); letter-spacing: -0.04em; }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
-.br-chip:hover .x, .br-chip[aria-selected="true"] .x, .br-chip:focus-within .x { opacity: 1; }
+.br-chip:hover .x, .br-chip[data-selected] .x, .br-chip:focus-within .x { opacity: 1; }
 .br-chip-sound, .br-chip-muted { position: relative; display: inline-flex; }
 /* Muted: the speaker struck through, the same stroke as a permission that is off (.ask-mark-p.no). */
 .br-chip-muted::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
@@ -717,10 +719,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 }
 @media (prefers-contrast: more) {
   :is(.qtile, .start-search, .start-shield, .start-scopes) { box-shadow: 0 0 0 1px var(--hair3); }
-  .br-chip[aria-selected="true"] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
+  .br-chip[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 }
 @media (forced-colors: active) {
-  :is(.qtile, .start-search, .start-shield, .start-scopes, .omni-field, .site-badge, .br-chip[aria-selected="true"]) { border: 1px solid CanvasText; }
+  :is(.qtile, .start-search, .start-shield, .start-scopes, .omni-field, .site-badge, .br-chip[data-selected]) { border: 1px solid CanvasText; }
   :is(.start-scope[aria-checked="true"], .dl-chip[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is(.tb-dot, .dl-bar span) { background: Highlight; }
   .dl-bar { background: GrayText; }
