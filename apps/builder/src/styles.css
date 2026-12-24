@@ -427,6 +427,9 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-compare-surface { position: absolute; inset: 0; cursor: ew-resize; touch-action: none; }
 .bd-compare-line { position: absolute; top: 0; bottom: 0; width: var(--sp-4); margin-left: calc(var(--sp-4) / -2); cursor: ew-resize; touch-action: none; }
 .bd-compare-line::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--accent); }
+/* The grip says the line can be dragged; the two strokes on it are drawn as a background so nothing is read out. */
+.bd-compare-line::after { content: ""; position: absolute; top: 50%; left: 50%; box-sizing: border-box; width: var(--sp-6); height: var(--sp-6); transform: translate(-50%, -50%); border: 2px solid var(--raised); border-radius: var(--r-round); box-shadow: var(--card-shadow); background: linear-gradient(90deg, transparent 25%, var(--on-accent) 25% 40%, transparent 40% 60%, var(--on-accent) 60% 75%, transparent 75%) center / 60% 45% no-repeat var(--accent); }
+.bd-compare-line:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bd-compare-line:focus-visible { outline: none; }
 .bd-compare-line:focus-visible::before { width: var(--sp-1); margin-left: calc(var(--sp-05) * -1); }
 .bd-compare-tags { position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: flex; justify-content: space-between; gap: var(--sp-2); pointer-events: none; }
@@ -937,8 +940,8 @@ select.inp { padding-right: var(--sp-2); }
 .bd-versions .is-undone button:hover, .bd-versions .is-undone button:focus-visible { --bd-version-pic: 0.85; }
 .bd-versions iframe { opacity: var(--bd-version-pic, 1); position: absolute; top: 0; left: 0; width: 800%; height: 800%; border: 0; transform: scale(0.125); transform-origin: 0 0; pointer-events: none; }
 .bd-versions-gone { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: var(--fs-meta); }
-.bd-versions-n { position: absolute; right: 2px; bottom: 2px; min-width: 14px; padding: 0 var(--sp-05); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-meta); line-height: 14px; text-align: center; } /* style-ok: a tiny number badge */
-.bd-versions-name { margin: 0; min-height: 1.4em; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-versions-n { position: absolute; right: 2px; bottom: 2px; box-sizing: border-box; min-width: 16px; padding: 0 var(--sp-05); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-meta); line-height: 14px; text-align: center; } /* style-ok: a tiny number badge */
+.bd-versions-name { flex: none; margin: 0; min-height: calc(var(--lh) * 1em); color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .bd-versions button { transition: none; } }
 
 /* Ask without changing (Labs): questions about the app, answered in the chat with no change to it. */
