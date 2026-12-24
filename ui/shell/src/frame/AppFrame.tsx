@@ -47,7 +47,7 @@ import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
 import { bottomRadius, bottomRadiusFromCss, computePageInset, predictPageBounds, sameRect, shellZoom, toWindowRect, type PageInset, type Rect } from "./rect";
-import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
+import { slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
@@ -62,6 +62,7 @@ import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { onRenewTokens } from "../state/frameTokens";
+import { FrameToken } from "./frameToken";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -378,36 +379,20 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       }
       return issued;
     };
-    let renewedToken: string | undefined;
     // Prefetch app settings in parallel with iframe loading and token minting so `hello` answers immediately.
     let initialSettingsP: ReturnType<typeof readSettings> | null = takePrefetchedSettings(app.id);
-    // Tokens last 24 h: push a fresh one before the app's expires (`token` message, CONTRACT § 5).
-    let renewTimer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleRenew = (expiresAt?: number) => {
-      renewTimer = setTimeout(async () => {
-        try {
-          const r = await issueToken(reg.ctx.context);
-          if (gone) return;
-          renewedToken = r.token;
-          if (reg.ctx.ready) post(reg.ctx, { type: "token", token: r.token });
-          scheduleRenew(r.expiresAt);
-        } catch { if (!gone) scheduleRenew(Date.now() + 5 * 60_000 + 3600_000); }
-      }, renewIn(expiresAt, Date.now()));
-    };
-    const stopRenew = onRenewTokens(async () => {
-      if (!reg.ctx.ready) return; // one still starting asks with the window's new token when it tries again
-      const r = await issueToken(reg.ctx.context);
-      if (gone) return;
-      renewedToken = r.token;
-      post(reg.ctx, { type: "token", token: r.token });
-      clearTimeout(renewTimer);
-      scheduleRenew(r.expiresAt);
+    // Tokens last a day by the clock on the wall, asleep or not: the app gets a new one before (`token` message, CONTRACT § 5).
+    const frameToken = new FrameToken({
+      issue: () => issueToken(reg.ctx.context),
+      deliver: (token) => { if (reg.ctx.ready) post(reg.ctx, { type: "token", token }); },
     });
+    // One still starting asks with the window's new token when it tries again.
+    const stopRenew = onRenewTokens(async () => { if (reg.ctx.ready) await frameToken.renew(); });
     const tokenR = issueToken(context).then((issued) => {
       if (!gone) {
         reg.ctx.context = issued.context ?? context;
         frameIdentities.set(reg.ctx, frameIdentity(reg.ctx.context, app));
-        if (reg.ctx.context) scheduleRenew(issued.expiresAt);
+        frameToken.start(issued, !!reg.ctx.context);
         if (viaGrant) {
           const granted = grantedFrameSrc(issued.entryUrl, app.id, view.id, item.id);
           if (granted) rememberEntryUrl(app, issued.entryUrl);
@@ -427,6 +412,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       return issued;
     });
     tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); timer.finish(false); } });
+    /** Ask the host for something as this app, with a token that is not over; `closed` instead when the frame went meanwhile. */
+    const asApp = async (ask: (token: string) => Promise<unknown>, closed?: () => void): Promise<unknown> => {
+      await tokenR;
+      const token = frameToken.good() ?? (gone ? "" : await frameToken.usable());
+      return gone ? closed?.() : ask(token);
+    };
 
     // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
@@ -639,8 +630,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           try {
             const prefetchedSettings = initialSettingsP;
             initialSettingsP = null;
-            const [issued, settings] = await Promise.all([
-              tokenR,
+            const [token, settings] = await Promise.all([
+              tokenR.then(() => frameToken.usable()),
               thisDoc.settings ??= (prefetchedSettings ?? readSettings(a.id).catch(() => ({}))),
             ]);
             if (gone || thisDoc !== handoffDoc) break;
@@ -666,7 +657,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             teamSent = teamWire(team);
             liveTold = liftsAtRest();
             post(reg.ctx, {
-              type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
+              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
               context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
@@ -742,6 +733,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
           break;
         case "words.want": wantsWords.value = true; break;
+        case "token.refused": // the new token goes first, as its own message, so the app holds it when it hears the answer
+          void frameToken.refused().then((ok) => { if (!gone) post(reg.ctx, { type: "token.refused.result", re: msg.id, ok }); });
+          break;
         case "words.open": // a hidden view opens nothing, and no app opens the list that is not given it
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
@@ -753,9 +747,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
           // app's first view, and says why not in words. The key is all the item's app is given.
           const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
-          void tokenR.then((initial) => {
-            if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) });
-          }).catch((e) => failToast(e));
+          void asApp((token) => api.openViewAs(token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) })).catch((e) => failToast(e));
           break;
         }
         case "toolbar.state":
@@ -786,9 +778,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (appId === "core" || msg.context || msg.newInstance || other) break;
             if (appId === a.id) { retargetOpenView(a.id, msg.view, params); break; }
             if (!expectQuietOpen(appId, msg.view)) break;
-            void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...(msg.slot ? { slot: msg.slot } : {}) });
-            }).catch((e) => failToast(e));
+            void asApp((token) => api.openViewAs(token, { appId, viewId: msg.view, params, ...(msg.slot ? { slot: msg.slot } : {}) })).catch((e) => failToast(e));
             break;
           }
           if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
@@ -816,10 +806,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const ask = (besideIn?: Context) => {
               const unasked = [msg.arrive ? expectGlowOpen(appId, msg.view) : undefined, besideIn ? expectBesideOpen(appId, msg.view, besideIn) : undefined];
               const unask = () => { for (const f of unasked) f?.(); };
-              void tokenR.then((initial) => {
-                if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
-                unask();
-              }).catch((e) => { unask(); failToast(e); });
+              void asApp((token) => api.openViewAs(token, { appId, viewId: msg.view, params, ...routing }), unask).catch((e) => { unask(); failToast(e); });
             };
             // A window of its own never shows another place, and the main window, which opens it, does not know it was to go beside.
             if (msg.beside && isRuntimeWindow && !isHere(msg.context)) sayNoRoomBeside(() => ask());
@@ -1147,7 +1134,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       unregisterInstant?.();
-      gone = true; clearTimeout(renewTimer); stopRenew();
+      gone = true; frameToken.stop(); stopRenew();
       timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);

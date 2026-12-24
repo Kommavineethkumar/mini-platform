@@ -145,3 +145,13 @@ it("says nothing about a block whose answer comes after the lab was switched off
   await setLabs({ labsHoldFocus: true });
   expect(line()?.textContent).not.toContain("Held");
 });
+
+it("goes to time the team keeps free of meetings first, and says so", async () => {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  lab.shared.rows = [row("a", { title: "Planning", start: on(7, 12), end: on(7, 13) })];
+  lab.kept.rows = [{ id: "team", by: asha.id, seq: 5, value: { name: "Asha", times: [{ id: "t1", days: [4], from: 840, to: 1020, zone }] } }];
+  await start();
+  await vi.waitFor(() => expect(starting("Hold Thu", need(line(), "the line"))?.title).toContain("In time kept free of meetings here."));
+  await pressHold();
+  expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ start: on(8, 14), end: on(8, 16) }));
+});

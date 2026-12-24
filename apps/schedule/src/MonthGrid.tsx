@@ -1,7 +1,7 @@
 // The month: one cell per day with the first few things on it. A press on a day's number opens that day, one on an event
 // opens the event, and one on the open room of a day starts a new event there (from the keyboard: open the day, then New event). Nothing is dragged here: the week and the day are where times are changed.
 // From the keyboard the month is one Tab stop: the arrows go from day to day, and Tab goes on to what that day holds.
-import type { Ref } from "preact";
+import type { ComponentChildren, Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
 import { iconFor, kindSaid } from "./about";
@@ -44,6 +44,8 @@ export interface MonthGridProps {
   onOpenDay(day: number): void;
   /** Starts a new event on a day. Left out where nothing can be added. */
   onCreate?: ((day: number) => void) | undefined;
+  /** What is said of the whole day, beside its number: who is away, and times to take. */
+  beside?: ((day: number, tabIndex: number) => ComponentChildren) | undefined;
   /** The whole month, for the settle when another view takes its place. */
   rootRef?: Ref<HTMLElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
@@ -52,7 +54,7 @@ export interface MonthGridProps {
 
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, onCreate, rootRef, search = "" }: MonthGridProps) {
+export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, onCreate, beside, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -109,9 +111,12 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
               const tabIndex = day === tabDay ? 0 : -1;
               return (
                 <div key={day} data-day={dayKey(day)} onFocusIn={() => setStop(day)} class={`month-day${startOfMonth(day) === shownMonth ? "" : " out"}${day === today ? " today" : ""}`}>
-                  <button type="button" class="month-open" aria-current={day === today ? "date" : undefined} tabIndex={tabIndex} aria-label={`Open ${said}${day === today ? ", today" : ""}, ${counts || "nothing planned"}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
-                    <span class="dom">{new Date(day).getDate()}</span>
-                  </button>
+                  <div class="month-top">
+                    <button type="button" class="month-open" aria-current={day === today ? "date" : undefined} tabIndex={tabIndex} aria-label={`Open ${said}${day === today ? ", today" : ""}, ${counts || "nothing planned"}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
+                      <span class="dom">{new Date(day).getDate()}</span>
+                    </button>
+                    {beside?.(day, tabIndex)}
+                  </div>
                   {/* A real list in every engine (WebKit drops the role with the bullets), named by its day: Tab goes from one day's events to the next. */}
                   {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
                   {rows.length > 0 && <ul role="list" aria-label={said}>
