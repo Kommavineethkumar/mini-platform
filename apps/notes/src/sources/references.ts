@@ -14,6 +14,8 @@ export const inNote = (style: CiteStyle): boolean => style !== "bibtex";
 export function worksOf(sources: readonly ListedSource[], known: ReadonlyMap<string, CiteDetails> = new Map()): CiteDetails[] {
   const by = new Map<string, CiteDetails>();
   for (const s of sources) {
+    // An invoice or a letter in the workspace is no work to cite.
+    if (s.open.kind === "file") continue;
     // `where` is empty when the title only repeats the site or the file's name.
     const line = detailsFromSource(s.where ? { ...s.open, title: s.title } : s.open);
     const more = s.open.kind === "document" ? known.get(s.open.path) : undefined;

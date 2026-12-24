@@ -18,6 +18,8 @@ import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useRows } from "./rows";
+import { openSource } from "./openSource";
+import { rowSource } from "./sourceFile";
 import { Start } from "./Start";
 import { TidyPanel } from "./Tidy";
 import { count, type Way } from "./words";
@@ -146,6 +148,12 @@ export function App() {
   const away = () => { asker.drop(); desk.putAway(); askInput.current?.focus(); };
   /** Escape outside the answer: first every row of it again, then the table as it was. */
   const back = (): boolean => { const v = desk.view(); if (!v?.asked) return false; if (v.chosen !== null) desk.choose(null); else away(); return true; };
+
+  /** The file a row was read from, in a table made from files. */
+  const fileOf = (row: number) => {
+    const all = file?.path && view ? rowSource(view.shown, row, file.path) : [], name = all[0]?.name;
+    return name ? { label: `Open ${name.length > 32 ? `${name.slice(0, 31)}…` : name}`, onOpen: () => void openSource(all.map((s) => s.place), place.disk).catch(problem) } : undefined;
+  };
 
   const now = useRef({ open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready });
   now.current = { ...now.current, open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready };
@@ -284,7 +292,7 @@ export function App() {
                   <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
-                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
+                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid} rowLink={fileOf} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
                         place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
                         {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: () => void addColumn(), onRows: (rows: number[], row: number, at: { x: number; y: number }) => setRowMenu({ rows, row, at, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
                   </div>

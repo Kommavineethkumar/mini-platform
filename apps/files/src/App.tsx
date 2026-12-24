@@ -76,6 +76,7 @@ import { useFilesTable } from "./filestable/useFilesTable";
 import { usePdfPages } from "./pdfpages/usePdfPages";
 import { useSmallPdf } from "./smallpdf/useSmallPdf";
 import { useKeepFolder } from "./keepfolder/useKeepFolder";
+import { useReadFolder } from "./readfolder/useReadFolder";
 import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
 import { useStory } from "./story/useStory";
@@ -1289,6 +1290,7 @@ export function App() {
     gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder),
   });
   // Files shared with the workspace (Labs: shelf/)
+  useReadFolder(); // An agent reads a folder's documents (readfolder/)
   const shelf = useShelf({ hasFolder: !noFolder, folder: path, workspace: itemWorkspace, narrow, available: itemsAvailable, run: runItem, holdsDraft, refresh: refreshShownFolder });
   shelfAsked.current = shelf.asked;
   shelfHears.current = shelf.hear;

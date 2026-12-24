@@ -20,8 +20,8 @@ function chosenSums(sheet: Sheet, rows: readonly number[], r: { v1: number; v2: 
   return [...(col.adds ? [{ label: "Added up", shown: showNumber(col, sum) }] : []), { label: "Average", shown: showNumber(col, sum / n, true) }];
 }
 
-export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
-  sheet: Sheet; rows: readonly number[]; at: { v: number; c: number } | null; range: { v1: number; v2: number; c1: number; c2: number } | null; open: boolean; formula: string | null; onOpen: (open: boolean) => void;
+export function CellReader({ sheet, rows, at, range, open, link, formula, onOpen }: {
+  sheet: Sheet; rows: readonly number[]; at: { v: number; c: number } | null; range: { v1: number; v2: number; c1: number; c2: number } | null; open: boolean; link?: { label: string; onOpen: () => void } | undefined; formula: string | null; onOpen: (open: boolean) => void;
 }) {
   const line = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
@@ -43,6 +43,7 @@ export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
         {!long && <span ref={line} class="tb-foot-tx">{text ? text.slice(0, 2_000).replace(/\s+/g, " ") : <span class="tb-foot-dim">{formula === null ? "Empty" : "Blank: the file holds no result for this formula"}</span>}</span>}
         {formula !== null && <span class="tb-foot-dim tb-foot-fx" title={formula}>Worked out by {formula.replace(/^=/, "")}</span>}
         {(cut || long) && <button type="button" class="tb-foot-more" aria-expanded={long} onClick={() => onOpen(!long)}>{long ? "Close" : "Read all"}<Icon name={long ? "down" : "up"} size={12} /></button>}
+        {link && <button type="button" class="tb-foot-more" onClick={link.onOpen}>{link.label}</button>}
       </span>
       {/* biome-ignore lint/a11y/useSemanticElements: a stretch of text that scrolls, not a set of form fields */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reachable, or the keyboard cannot read to its end */}

@@ -51,6 +51,8 @@ export interface GridProps {
   gridRef?: { current: GridHandle | null };
   /** Where to be scrolled to: when the table is first drawn, and again whenever another object is given. */
   place?: GridPlace;
+  /** Something that belongs to a row and opens elsewhere, such as the file it was read from: shown at the foot while the person is on that row. */
+  rowLink?: (row: number) => { label: string; onOpen: () => void } | undefined;
   onPlace?: (place: GridPlace) => void;
   /** The widths the person gave the columns, by column. Left out: they last as long as the table is on the page. */
   widths?: readonly (number | undefined)[];
@@ -608,7 +610,7 @@ export function Grid(props: GridProps) {
         </div>
         {!count && <p class="tb-none">{words?.trim() ? `No row holds “${words.trim().slice(0, 60)}”.` : sheet.rows ? "No rows to show." : "No rows yet."}</p>}
       </div>
-      <CellReader sheet={sheet} rows={rows} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current}
+      <CellReader sheet={sheet} rows={rows} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current} link={!several && touched.current && a.v >= 0 && rows[a.v] !== undefined ? props.rowLink?.(rows[a.v] ?? 0) : undefined}
         formula={a.v >= 0 && rows[a.v] !== undefined ? formulaAt(sheet, rows[a.v] ?? 0, a.c) : null} onOpen={(open) => { reading.current = open; paint(0); root.current?.focus({ preventScroll: true }); }} />
       <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it, Shift and F10 open a menu. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}</span>
       <span class="sr-only" role="status">{bubble?.text}</span>

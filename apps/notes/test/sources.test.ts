@@ -53,6 +53,22 @@ describe("a source line, as each writer leaves it", () => {
     expect(first(String(jotInput(doc, "thought").text))).toMatchObject({ place: { kind: "document", path: "papers/a.pdf", page: 2, title: "A · B" }, quotes: [] });
     expect(first(String(jotInput(page, "thought").text)).place).toMatchObject({ path: "papers/a.pdf", page: 2 });
   });
+  it("a file of the workspace, as the Agent and Canvas name it, opens in Files; without its app the line stays text", () => {
+    const [lease] = citesOf("The rent is 950 a month.\n> — Source: Lease 2026.docx · Home/Lease 2026.docx · via Files");
+    expect(lease).toMatchObject({ place: { kind: "file", path: "Home/Lease 2026.docx" }, words: "Lease 2026.docx · Home/Lease 2026.docx", via: "Files", quotes: [] });
+    expect(citesOf("> — Source: a.csv · via Files")[0]?.place).toEqual({ kind: "file", path: "a.csv" });
+    expect(citesOf("> — Source: March · Invoices/march.pdf, page 2 · via Files")[0]?.place).toMatchObject({ kind: "document", path: "Invoices/march.pdf", page: 2 });
+    expect([citesOf("> — Source: Lease · Home/Lease.docx"), citesOf("> — Source: x · ../../etc/passwd.txt · via Files")]).toEqual([[], []]);
+  });
+
+  it("a file is listed under its name, and running the list again changes nothing", () => {
+    const text = "# Home\n> words\n> — Source: Lease 2026.docx · Home/Lease 2026.docx · via Files", once = listMarkdown(listSources(citesOf(text)));
+    expect(once).toBe("1. Lease 2026.docx · via Files");
+    const at = withList(text);
+    expect(at).toContain(`## Sources\n\n${once}`);
+    expect(withList(at)).toBe(at);
+  });
+
   it("a quote with its link in one block", () => {
     const c = first(`Plan\n\n${quoteBlock({ text: "roasted\n\nwithin 48 hours", title: "A [b]", url: "https://www.tide.example/a(b)" })}`);
     expect(c).toMatchObject({ form: "link", line: 6, words: "A [b] · www.tide.example", place: { kind: "page", url: "https://www.tide.example/a(b)", title: "A [b]" }, quotes: [{ from: 2, to: 4, text: "roasted within 48 hours" }] });

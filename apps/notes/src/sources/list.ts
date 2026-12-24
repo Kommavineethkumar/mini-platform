@@ -37,7 +37,7 @@ export function listSources(cites: readonly Cite[]): ListedSource[] {
     for (const quote of c.quotes) s.quotes.push({ quote, open: atQuote(c, quote) });
   }
   return [...by.values()].map((s) => {
-    const name = s.open.kind === "page" ? siteOf(s.open.url) : s.open.kind === "document" ? fileOf(s.open.path) : "";
+    const name = s.open.kind === "page" ? siteOf(s.open.url) : "path" in s.open ? fileOf(s.open.path) : "";
     return { ...s, title: s.title || name, where: s.title && s.title !== name ? name : "" };
   });
 }
@@ -55,6 +55,8 @@ export function detailOf(s: ListedSource): string {
   return [s.where, s.where ? pages : pages.replace(/^p/, "P"), count ? `${count} ${count === 1 ? "quote" : "quotes"}` : ""].filter(Boolean).join(" · ");
 }
 
+/** What a file that is no PDF ends its line with, so that a line of the person's own that is only a file's name is not taken for ours. */
+const VIA_FILES = " · via Files";
 const label = (s: string): string => s.replace(/\[/g, "(").replace(/\]/g, ")");
 
 /** The sources as a numbered Markdown list. */
@@ -64,6 +66,7 @@ export function listMarkdown(sources: readonly ListedSource[]): string {
       const link = `[${label(s.title)}](${s.open.url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
       return `${i + 1}. ${link}${s.where ? ` · ${s.where}` : ""}`;
     }
+    if (s.open.kind === "file") return `${i + 1}. ${[label(s.title), s.where].filter(Boolean).join(" · ")}${VIA_FILES}`;
     return `${i + 1}. ${[label(s.title), s.where].filter(Boolean).join(" · ")}${s.pages.length ? `, ${pagesWords(s.pages)}` : ""}`;
   }).join("\n");
 }
@@ -80,7 +83,7 @@ function written(line: string): boolean {
   if (!NUMBER.test(line)) return false;
   const words = line.replace(NUMBER, "").trim(), link = /^\[(.*)\]\((https?:\/\/\S+)\)(?: · (\S+))?$/i.exec(words);
   if (link) return siteOf(link[2] ?? "") === (link[3] ?? link[1]);
-  return PDF_LINE.test(words);
+  return PDF_LINE.test(words) || words.endsWith(VIA_FILES);
 }
 
 export interface Section { /** Where its heading starts, where the heading's line ends, and where the section ends. */ at: number; from: number; to: number; lines: string[] }

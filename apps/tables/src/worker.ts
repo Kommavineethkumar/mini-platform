@@ -1,9 +1,10 @@
-// The headless half: the launcher's list of table files and its search, the widget with the ones opened lately, and taking one off that list. Reading, changing and saving a table happens in the
-// view, on the person's own press; no action here (or in the view) answers with what is in a file.
+// The headless half: the launcher's list of table files and its search, the widget with the ones opened lately, and taking one off that list, and for an agent or
+// another app a new table and rows added to one (rowsIn.ts). All else a person does in the view; no action here (or in the view) answers with what is in a file.
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { Keep, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
+import { addRows, type Change, createTable, type CreateIn, sumOf, takeBack, workerDisk } from "./rowsIn";
 import { hostPath, requireTable } from "./policy";
 import { findTables, type Listed } from "./walk";
 import { recentTables } from "./widget";
@@ -14,8 +15,26 @@ export type TablesActions = {
   "tables.forget.v1": { input: { path: string }; output: { forgotten: boolean; undo?: { action: string; input: { file: Recent }; title: string } } };
   /** Takes back a `forget`: `file` is what it answered. */
   "tables.remember.v1": { input: { file: unknown }; output: { kept: boolean } };
+  "tables.create.v1": { input: CreateIn; output: { path: string; name: string; rows: number; undo?: Undo } };
+  "tables.rows.add.v1": { input: { path: string; rows: unknown[] }; output: { path: string; name: string; rows: number; undo?: Undo } };
+  /** Takes back one of the two above, by the id it answered. */
+  "tables.change.undo.v1": { input: { id: string }; output: { undone: true; path: string } };
   "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
 };
+
+interface Undo { action: string; input: { id: string }; title: string }
+const CHANGE = "change:", CHANGES = 100;
+const change = (at: number) => `${at.toString(36)}${Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => (n % 36).toString(36)).join("")}`;
+/** Notes what a table was made or added to by, so that it can be taken back; the newest hundred are kept. Without it there is only no undo. */
+async function noted(ctx: WorkerCtx, path: string, from: number | null, text: string, title: string): Promise<{ undo?: Undo }> {
+  const at = Date.now(), id = change(at), value: Change = { v: 1, path, at, from, to: text.length, sum: sumOf(text) };
+  try {
+    await ctx.cap("storage.kv", "set", { key: CHANGE + id, value });
+    const keys = ((await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: CHANGE })).keys ?? []).sort();
+    for (const key of keys.slice(0, Math.max(0, keys.length - CHANGES))) await ctx.cap("storage.kv", "delete", { key });
+    return { undo: { action: "tables.change.undo.v1", input: { id }, title } };
+  } catch { return {}; }
+}
 
 /** The launcher waits 10 s for an answer, and a list that is there at once beats a complete one. */
 const LAUNCHER_LIMITS = { folders: 200, ms: 2500, files: 150 };
@@ -63,6 +82,24 @@ export default defineWorker<TablesActions>({
     const { unsaved: _none, ...rest } = file;
     await keep.remember({ ...rest, path });
     return { kept: true };
+  },
+
+  async "tables.create.v1"(input, ctx) {
+    const { path, name, rows, text } = await createTable(input, workerDisk((c, op, args) => ctx.cap(c, op, args)));
+    return { path, name, rows, ...(await noted(ctx, path, null, text, `Take ${name} away again`)) };
+  },
+
+  async "tables.rows.add.v1"(input, ctx) {
+    const { path, name, rows, before, added } = await addRows(input, workerDisk((c, op, args) => ctx.cap(c, op, args)));
+    return { path, name, rows, ...(await noted(ctx, path, before.length, before + added, `Take ${rows === 1 ? "the row" : `${rows} rows`} out again`)) };
+  },
+
+  async "tables.change.undo.v1"(input, ctx) {
+    const key = CHANGE + String(input?.id ?? ""), kept = (await ctx.cap<{ value?: Change | null }>("storage.kv", "get", { key }))?.value;
+    if (kept?.v !== 1 || typeof kept.path !== "string") throw Object.assign(new Error("This change can no longer be taken back."), { code: "not_found" });
+    await takeBack(kept, workerDisk((c, op, args) => ctx.cap(c, op, args)));
+    await ctx.cap("storage.kv", "delete", { key });
+    return { undone: true, path: kept.path };
   },
 
   async "tables.widget.recent.v1"(_input, ctx) {

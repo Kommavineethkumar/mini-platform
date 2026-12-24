@@ -40,5 +40,8 @@ export async function openSource(source: SourceRef, row?: string, h: OpenHost = 
     // Who sent it comes from Mini, never from the params: the shell stamps the row with Notes' own id.
     h.openView(source.kind === "page" && row ? { ...view, params: { ...view.params, kinFrom: row } } : view);
   } else if (source.kind === "page") h.openPlain(source.url);
-  else h.say(state === "off" ? "The Reader is turned off. Turn it on in the Library, then try again." : "The Reader is not installed here. Install it from the Library, then try again.");
+  else {
+    const app = source.kind === "file" ? "Files" : "The Reader";
+    h.say(state === "off" ? `${app} is turned off. Turn it on in the Library, then try again.` : `${app} is not installed here. Install it from the Library, then try again.`);
+  }
 }

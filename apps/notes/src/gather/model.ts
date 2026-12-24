@@ -88,7 +88,7 @@ export function fromKept(item: KeptItem, provider: KeptProvider, source: { label
     return { ...base, kind: "app", words: stem(item.title), cut: /…$/.test(item.title.trim()), title: source?.label ?? "", place: null };
   }
   const kind = place.kind === "page" ? "web" : "pdf";
-  const name = place.kind === "page" ? siteOf(place.url) : place.kind === "document" ? fileOf(place.path) : "";
+  const name = place.kind === "page" ? siteOf(place.url) : "path" in place ? fileOf(place.path) : "";
   if (!place.quote) return { ...base, kind, words: "", cut: false, title: item.title || name, place };
   const { words, cut, inTitle } = wordsOf(item, place.quote, !!provider.item);
   // With the words as its title, the page or PDF is named beside them; a title cut to fit gives way to the file's own name.
@@ -107,7 +107,7 @@ export function fromNotes(notes: readonly NoteView[], openId: string | null): Ga
         const place = parseSource({ ...c.place, quote: q.text });
         if (!place) continue;
         out.push({
-          key: `note\n${n.id}\n${q.from}`, kind: "notes", words: q.text, cut: false, title: place.title || (place.kind === "page" ? siteOf(place.url) : place.kind === "document" ? fileOf(place.path) : ""),
+          key: `note\n${n.id}\n${q.from}`, kind: "notes", words: q.text, cut: false, title: place.title || (place.kind === "page" ? siteOf(place.url) : "path" in place ? fileOf(place.path) : ""),
           place, via: c.via ?? "", at: n.updatedAt, private: false, note: n.title || titleOf(n.text),
         });
       }

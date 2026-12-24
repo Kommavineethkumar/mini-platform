@@ -5,6 +5,7 @@
 //   > — Source: [Title](https://…) · via Browser            (core.ts provenanceLine)
 //   > — Source: Title · papers/a.pdf, page 3 · via Reader    (capture/capture.ts docCitation, about/match.ts jotInput)
 //   > — Source: Title · https://… · papers/a.pdf, page 3 · via Reader    (a PDF that came from the web: the file is the source)
+//   > — Source: Title · Home/Lease.docx · via Files    (any other file of the workspace, as Canvas and the Agent write it)
 //   > words / > / > [Title · site](https://…)                (seams.ts quoteBlock: the quote and its link in one block)
 //   ## Title / https://… / > (colour mark) words             (the Browser's highlights from several pages)
 // The words a source belongs to are the quotes right above its line. A line that names no place (`Source: Voice`, a chat, a PDF
@@ -36,6 +37,8 @@ const SOURCE_LINE = /^\s*(?:—|–|--)\s*Source:\s*(\S.*?)\s*$/;
 const LINK = /^\[((?:\\.|[^\\\]])*)\]\((https?:\/\/\S+)\)$/i;
 const WEB = /^https?:\/\/\S+$/i;
 const PDF = /^(.*?\S\.pdf)(?:, page (\d{1,6}))?$/i;
+/** A file as Files names it: its path, with an ending. */
+const FILE = /^(\S.*?\.[A-Za-z0-9]{1,8})$/;
 const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*#*\s*$/;
 /** The colours the Browser marks a highlight with, at the start of its quote (apps/browser/src/core/highlights.ts NOTE_MARKS). */
 const MARK = /^(?:\u{1F7E1}|\u{1F535}|\u{1FA77}|\u{1F7E2})\uFE0F?(?:\s+|$)/u;
@@ -56,9 +59,14 @@ export function readSource(what: string): Pick<Cite, "place" | "words" | "via"> 
     const title = (link?.[1] ?? "").trim(), place = pageOf(address(link?.[2] ?? words), title);
     return place && { place, words: title || words, ...said };
   }
-  // Only a PDF opens again (in the Reader). A chat may well be called "Read a.pdf".
+  // A PDF opens again in the Reader, and what Files named in Files. A chat may well be called "Read a.pdf".
   if (via === "Agent") return null;
-  const file = PDF.exec(parts[parts.length - 1]?.trim() ?? "");
+  const named = parts[parts.length - 1]?.trim() ?? "", other = via === "Files" && !PDF.test(named) ? FILE.exec(named)?.[1] : undefined;
+  if (other) {
+    const title = parts.slice(0, -1).join(" · ").trim(), place = parseSource({ kind: "file", path: other, title });
+    return place && { place, words: [title, other].filter(Boolean).join(" · "), ...said };
+  }
+  const file = PDF.exec(named);
   const path = file?.[1] ?? "";
   // The address a PDF came from stands between its title and its file. It is for reading, not part of the title.
   const title = parts.slice(0, -1).filter((p, i, all) => i < all.length - 1 || !WEB.test(p.trim())).join(" · ").trim();
