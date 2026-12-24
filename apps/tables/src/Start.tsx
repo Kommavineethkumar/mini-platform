@@ -4,6 +4,7 @@ import { ago, Button, Empty, Icon, Skeleton, Spinner, useDelayed, useKeepFocus }
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
 import type { Recent } from "./keep";
+import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
 import { findTables, type Found, type Walked } from "./walk";
 import { count, isNoFolder } from "./words";
@@ -15,8 +16,11 @@ const FILTER_FROM = 9;
 type Look = { files: Found[]; part: boolean; state: "looking" | "done" | "no-folder" | "failed" };
 
 /** `turn` changes when the person comes back, and the list is looked up again under what is on screen. */
-export function Start({ place, turn, taken, onOpen, onPick }: { place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void }) {
+export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade }: {
+  place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void; onNew: () => void; onPaste: () => void; onMade: (m: Made) => void;
+}) {
   const [recent, setRecent] = useState<Recent[] | null>(null);
+  const [made, setMade] = useState<Made[]>([]);
   const [look, setLook] = useState<Look>({ files: [], part: false, state: "looking" });
   const [words, setWords] = useState("");
   const [all, setAll] = useState(false);
@@ -26,6 +30,7 @@ export function Start({ place, turn, taken, onOpen, onPick }: { place: Place; tu
   useEffect(() => {
     let live = true;
     place.keep.recents().then((r) => { if (live) setRecent(r); }, () => { if (live) setRecent((r) => r ?? []); });
+    place.keep.made().then((m) => { if (live) setMade(m); }, () => { /* the files are what matters here */ });
     if (taken) { setLook((l) => ({ ...l, state: "failed" })); return () => { live = false; }; }
     setLook((l) => (l.files.length ? l : { ...l, state: "looking" }));
     findTables((folder) => place.disk.list(folder), { stopped: () => !live }).then(
@@ -44,26 +49,41 @@ export function Start({ place, turn, taken, onOpen, onPick }: { place: Place; tu
   const rest = look.files.filter((f) => !known.has(f.path) && fits(f.path));
   const latelyShown = wanted || all ? lately : lately.slice(0, 5), restShown = wanted || all ? rest : rest.slice(0, FIRST);
   const hidden = lately.length - latelyShown.length + rest.length - restShown.length;
-  const total = known.size + look.files.filter((f) => !known.has(f.path)).length;
+  const drafts = made.filter((m) => fits(m.name));
+  const total = made.length + known.size + look.files.filter((f) => !known.has(f.path)).length;
   const waiting = recent === null || (look.state === "looking" && !look.files.length);
   const slow = useDelayed(waiting);
 
   const forget = (path: string) => { setRecent((r) => r?.filter((x) => x.path !== path) ?? null); void place.keep.forget(path).catch(() => {}); };
 
+  const drop = (m: Made) => {
+    setMade((l) => l.filter((x) => x.key !== m.key));
+    void place.keep.dropMade(m.key).catch(() => {});
+    place.undo(`Deleted ${m.name}`, () => { void place.keep.keepMade(m).then(() => setMade((l) => [m, ...l.filter((x) => x.key !== m.key)])); });
+  };
+
   if (!waiting && !total) {
     const say = look.state === "no-folder" ? "This workspace has no folder yet. You can still open a CSV or Excel file from this computer."
       : look.state === "failed" ? "The workspace folder could not be looked through. You can still open a CSV or Excel file from this computer."
         : "Put a CSV or Excel file in your workspace folder and it shows up here. You can also drop one on this page.";
-    return <div class="start start-none"><Empty level={1} icon="grid" title="No tables yet" sub={say} action={<Button kind="primary" onClick={onPick}>Open a file from this computer</Button>} /></div>;
+    return <div class="start start-none"><Empty level={1} icon="grid" title="No tables yet" sub={say} action={<div class="start-ways"><Button kind="primary" onClick={onNew}>New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>Open a file from this computer</Button></div>} /></div>;
   }
   return (
     <div class="start" ref={box}>
       <header class="start-head">
         <div><h1>Open a table</h1><p>CSV and Excel files. You can also drop one here.</p></div>
-        <Button onClick={onPick}>Open a file from this computer</Button>
+        <div class="start-ways"><Button onClick={onNew} icon="plus">New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>From this computer</Button></div>
       </header>
       {total >= FILTER_FROM && <div class="start-find"><Icon name="search" size={14} />
         <input class="inp" type="text" value={words} placeholder="Find a file" aria-label="Find a file" spellcheck={false} onInput={(e) => setWords(e.currentTarget.value)} /></div>}
+      {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files">
+        {drafts.map((m) => <li key={m.key}>
+          <button type="button" class="files-open" onClick={() => onMade(m)}>
+            <Icon name="grid" size={15} /><span class="files-name">{m.name}</span><span class="files-folder">{count(m.rows.filter((r) => r.some((c) => c.trim())).length, "row")}{m.source?.site ? `, from ${m.source.site}` : ""}</span><span class="files-time num">{ago(m.at)}</span>
+          </button>
+          <button type="button" class="files-x" aria-label={`Delete ${m.name}`} title="Delete this table" onClick={() => drop(m)}><Icon name="x" size={12} /></button>
+        </li>)}
+      </ul></section>}
       {latelyShown.length > 0 && <section aria-label="Opened lately"><h2>Opened lately</h2><ul class="files">
         {latelyShown.map((r) => <Row key={r.path} path={r.path} note={r.unsaved ? `${count(r.unsaved, "change")} not saved` : ""} time={ago(r.at)} onOpen={onOpen} onForget={r.unsaved ? undefined : () => forget(r.path)} />)}
       </ul></section>}
@@ -71,7 +91,7 @@ export function Start({ place, turn, taken, onOpen, onPick }: { place: Place; tu
         {restShown.length > 0 ? <ul class="files">{restShown.map((f) => <Row key={f.path} path={f.path} note="" time={found.get(f.path)?.mtime ? ago(f.mtime) : ""} onOpen={onOpen} />)}</ul>
           : slow && <div class="files-wait" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} height={14} width={`${62 - i * 9}%`} />)}</div>}
       </section>}
-      {wanted && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
+      {wanted && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
       {hidden > 0 && <button type="button" class="start-more" onClick={() => setAll(true)}>Show {hidden} more</button>}
       {look.part && (all || wanted) && <p class="start-note">Only part of the workspace was looked through. A file that is not listed can be opened from Files.</p>}
     </div>
@@ -83,7 +103,7 @@ function Row({ path, note, time, onOpen, onForget }: { path: string; note: strin
   return (
     <li>
       <button type="button" class="files-open" onClick={() => onOpen(path)} title={path}>
-        <Icon name="grid" size={15} />
+        <Icon name="grid" size={14} />
         <span class="files-name">{name}</span>
         <span class="files-folder">{folderOf(path)}</span>
         {note && <span class="files-note">{note}</span>}

@@ -115,7 +115,7 @@ export function forms(lines: readonly (readonly string[])[], heading = false): {
   return { text: lines.map((l) => l.map(cell).join("\t")).join("\n"), html: `<table>${lines.map((l, i) => row(l, heading && i === 0 ? "th" : "td")).join("")}</table>` };
 }
 /** The first cells of what was pasted: tabs between cells, lines between rows, quotes round a cell that holds either. */
-export function pasted(text: string, most = 5_000): string[][] {
+export function pasted(text: string, most = 200_000): string[][] {
   const out: string[][] = [[]];
   let cell = "", quoted = false, count = 0;
   const end = (): void => { out[out.length - 1]?.push(cell); cell = ""; count++; };

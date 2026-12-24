@@ -27,8 +27,8 @@ export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: re
 ];
 /** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
 export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [
-  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts dissolve at midnight", lab: "journal" },
-  { id: "tape", label: "Tape", hint: "Your desk as a film: layout and addresses, never what was in the panes", lab: "tape" },
+  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts are deleted at midnight", lab: "journal" },
+  { id: "tape", label: "Desk history", hint: "Earlier moments of your desk: layout and addresses, never what was in the panes", lab: "tape" },
 ];
 export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v) || LAB_LAYOUTS.some((layout) => layout.id === v);
 
@@ -53,6 +53,8 @@ export interface SbEntry {
   snoozedUntil?: number;
   /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
   time?: { start: number; end: number };
+  /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */
+  about?: { line?: string; points?: string[] };
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, given by the Browser for a pinned web tab; the selected pinned tile draws it (state/pinAccent.ts reads it). */

@@ -336,7 +336,7 @@ function ReloadButton({ view }: { view: BandView }) {
   );
 }
 
-const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", site: "search" };
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", site: "search", team: "users" };
 
 /** One key hint in the suggestions' footer: the keys as this computer writes them (⌘↵ on a Mac, Ctrl+Enter elsewhere), then what they do. */
 const KeyHint = ({ keys, children }: { keys: readonly string[]; children: ComponentChildren }) => (
@@ -777,7 +777,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
       </div>
     );
   }
-  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
+  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
 }
 
 /** How many page items the band shows at rest beside the bookmark: the one that applies most. */
@@ -908,7 +908,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
                   <MenuSep />
                   <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
                   <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
                 </>
               )}
             </>

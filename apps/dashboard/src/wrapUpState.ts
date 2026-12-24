@@ -13,7 +13,7 @@ import {
 } from "./core/settle";
 import { runSettle, runUndo, type SettleBoard, type SettleEnd } from "./core/settleRun";
 import type { WidgetData } from "./core/types";
-import { RUNS_ASKED, TASKS_ASKED, WRAP_KEY, dayAfter, dayOf, emptyRecord, firstTomorrow, parseRecord, withNote, type WrapInput, type WrapNote, type WrapRecord, type WrapSource } from "./core/wrapup";
+import { RUNS_ASKED, TASKS_ASKED, TODO_DAYS, WRAP_KEY, dayAfter, dayOf, emptyRecord, firstTomorrow, parseRecord, withNote, type WrapInput, type WrapNote, type WrapRecord, type WrapSource } from "./core/wrapup";
 import type { Store } from "./store";
 
 /** While the card is open the apps are asked again after this long, at the Dashboard's next minute tick (none while hidden). */
@@ -23,7 +23,7 @@ export const SLOW_MS = 2_500;
 /** Back on this window, an older answer is asked for again this soon. */
 const SOON_MS = 20_000;
 const SAVE_MS = 400;
-const NOTES_APP = "dev.mini.notes", DASHBOARD_APP = "dev.mini.dashboard";
+const NOTES_APP = "dev.mini.notes", DATED_TODOS = "notes.todos.dated.v1", DASHBOARD_APP = "dev.mini.dashboard";
 
 /** What is being changed now. `asking`: Mini asks the person first, and waits for the answer. */
 export interface Running { what: "settle" | "undo"; at: number; of: number; asking: boolean }
@@ -143,16 +143,19 @@ export class WrapUp {
   private tasks(): Promise<unknown> { return this.store.readOther("teamboard.tasks.list.v1", { limit: TASKS_ASKED, ...(this.personal() ? {} : { assignee: "me" }) }); }
   private decl(app: string, widget?: string) { return this.store.decls.peek().find((w) => w.appId === app && (!widget || w.id === widget)); }
 
-  /** What was picked for today, which of today's times are over, and what this Board can do. A missing or odd answer says nothing. */
-  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "canPick" | "fixed">> {
+  /** What was picked for today, which of today's times are over, which to-dos in Notes were for today, and what this Board can do. A missing or odd answer says nothing. */
+  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "canPick" | "fixed" | "dated">> {
     const { store } = this, all = await store.host.actions().catch(() => null), ids = new Set(all?.map((a) => a.id));
     if (!this.gone) this.canCheckin.value = !!all?.some((a) => a.appId === CHECKIN_APP);
-    if (!this.decl(TEAMBOARD_APP)) return {};
-    const [picks, passed] = await Promise.all([
+    const now = this.now(), first = new Date(now); first.setHours(12, 0, 0, 0); first.setDate(first.getDate() - TODO_DAYS);
+    const todos = this.decl(NOTES_APP, "todos") && ids.has(DATED_TODOS) ? store.readOther(DATED_TODOS, { today: dayOf(now), from: dayOf(first.getTime()), to: dayOf(now) }).catch(() => null) : null;
+    if (!this.decl(TEAMBOARD_APP)) return { dated: await todos };
+    const [dated, picks, passed] = await Promise.all([
+      todos,
       store.readOther("teamboard.today.list.v1", {}).catch(() => null),
       ids.has(PLANNED_TODAY) ? store.readOther(PLANNED_TODAY, {}).catch(() => null) : null,
     ]);
-    return { picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
+    return { dated, picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
   }
   /** The person went to another app, or the Dashboard was off screen: what is shown may be over, so the next read comes sooner. */
   stale(now = false): void { this.readAt = now ? -Infinity : Math.min(this.readAt, this.now() - READ_AGAIN_MS + SOON_MS); }
@@ -172,6 +175,7 @@ export class WrapUp {
       this.saw(got.board, day);
       this.input.value = {
         requests: got.requests !== undefined ? got.requests : had?.requests ?? null, runs: src("runs"), focus: src("focus"), notes: src("notes"), board: src("board"), schedule: src("schedule"),
+        dated: "dated" in got ? got.dated : had?.dated,
         picks: "picks" in got ? got.picks : had?.picks, passed: got.passed ?? had?.passed ?? [], canPick: got.canPick ?? had?.canPick ?? false, fixed: got.fixed ?? had?.fixed ?? false,
         ...(got.next ?? had?.next ? { next: got.next ?? had?.next } : {}),
       };
@@ -276,6 +280,8 @@ export class WrapUp {
     this.running.value = null; this.stopper = null;
     if (this.gone) return;
     if (key === this.carryKey) this.told.value = { text: words, notes: end.notes };
+    // The board's own tiles stand right under the card, and would go on calling what was moved overdue.
+    this.store.refreshApp(TEAMBOARD_APP);
     await this.read(true);
   }
 

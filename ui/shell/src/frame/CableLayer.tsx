@@ -33,7 +33,7 @@ const portEl = (root: ParentNode, item: string, port: string) => root.querySelec
 function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClose: () => void }) {
   const mine = crossings.value.filter((k) => k.cable === c.id).slice().reverse();
   return (
-    <Popover x={x} y={y} width={320} onClose={onClose} label={`Cable ${cableLine(c, nameOf)}`}>
+    <Popover x={x} y={y} width={320} onClose={onClose} label={`Connection ${cableLine(c, nameOf)}`}>
       <div class="cable-menu-head">
         <div class="t">{cableLine(c, nameOf)}</div>
         <div class="s">{c.paused === "busy" ? "Held: too much crossed too fast." : c.paused ? "Held by you: nothing crosses." : `Plugged in at ${clock(c.at)}. On this device only.`}</div>
@@ -42,15 +42,15 @@ function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClo
       {mine.length === 0
         ? <MenuItem disabled>Nothing has crossed yet</MenuItem>
         : mine.slice(0, 8).map((k) => (
-          <MenuItem key={k.id} icon="history" disabled={k.state !== "landed"} sub={`${clock(k.at)}${k.note && k.state === "landed" ? ` · ${k.note}` : ""}`}
+          <MenuItem key={k.id} icon={k.state === "landed" ? "undo" : "history"} disabled={k.state !== "landed"} sub={`${clock(k.at)}${k.note && k.state === "landed" ? ` · ${k.note}` : ""}`}
             onClick={() => { void undoCrossing(k.id); }}>
             {k.state === "landed" ? `Undo “${previewOf(k.text, 44)}”` : crossingLine(k)}
           </MenuItem>
         ))}
       {mine.length > 8 && <MenuItem disabled>And {mine.length - 8} earlier, listed in Settings › Labs</MenuItem>}
       <MenuSep />
-      <MenuItem icon={c.paused ? "play" : "pause"} onClick={() => { pauseCable(c.id, !c.paused); onClose(); }}>{c.paused ? "Let it go on" : "Hold this cable"}</MenuItem>
-      <MenuItem icon="x" danger onClick={() => { unplugCable(c.id); onClose(); }}>Unplug</MenuItem>
+      <MenuItem icon={c.paused ? "play" : "pause"} onClick={() => { pauseCable(c.id, !c.paused); onClose(); }}>{c.paused ? "Let it go on" : "Hold this connection"}</MenuItem>
+      <MenuItem icon="x" danger onClick={() => { unplugCable(c.id); onClose(); }}>Disconnect</MenuItem>
     </Popover>
   );
 }
@@ -119,7 +119,7 @@ export function CableLayer() {
   const dragFrom = drag && pick && root && origin ? boxIn(portEl(root, pick.item, pick.port), origin) : null;
   return (
     <div ref={ref} class="cable-layer" data-tick={tick}>
-      <svg class="cable-svg" role="group" aria-label="Patch cables">
+      <svg class="cable-svg" role="group" aria-label="Connected panes">
         {lines.map(({ c, a, b }) => <CableLine key={c.id} c={c} a={a} b={b} />)}
         {dragFrom && origin && <path class="cable-line dragging" d={cablePath(dragFrom, { x: drag!.x - origin.left, y: drag!.y - origin.top, w: 0, h: 0 }).d} />}
       </svg>

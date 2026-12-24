@@ -63,7 +63,7 @@ export function StainSent({ c }: { c: Controller }) {
       {list.length > 0 && (
         <>
           <div class="mem-sub">
-            Kept on this device for Stain (Labs). A value at one of these addresses can be washed with your press. Keeping an address here never skips a
+            Kept on this device for “Warn before web text is sent” (Labs). A value at one of these addresses can be washed with your press. Keeping an address here never skips a
             question Mini would ask. Forget one and the washes you pressed because of it are taken back too.
           </div>
           <ul class="mem-list">
@@ -73,7 +73,7 @@ export function StainSent({ c }: { c: Controller }) {
                   {e.address}
                   <div class="mem-sub">{allowedWhen(e.at)}</div>
                 </div>
-                <IconButton icon="trash" size={13} label={`Forget ${e.address}, and take back its washes`} onClick={() => forget(e.address, i)} />
+                <IconButton icon="trash" size={14} label={`Forget ${e.address}, and take back its washes`} onClick={() => forget(e.address, i)} />
               </li>
             ))}
           </ul>

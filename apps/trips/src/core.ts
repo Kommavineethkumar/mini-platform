@@ -15,6 +15,7 @@ export const BOOKINGS_MAX = 100;
 export const PACKING_MAX = 400;
 export const BRING_MAX = 100;
 export const DATES_MAX = 12;
+export const FOR_MAX = 50;
 export const AMOUNT_MAX = 99;
 export const NAME_MAX = 80;
 export const LINE_MAX = 200;
@@ -54,12 +55,14 @@ export interface Booking {
   code?: string; place?: string; phone?: string; note?: string;
   /** On a shared trip: who added it, and who has its code or phone number without sharing it. */
   by?: Teammate; keeper?: Teammate;
-  /** On a shared trip: the code and the phone number here are known to this person alone. */
-  mine?: true;
+  /** On a shared trip: the code and the phone number here are known to this person alone, or only the one it names. */
+  mine?: true | "code" | "phone";
   /** On a shared trip: who booked it. Left out: whoever added it. */
   who?: Teammate;
-  /** On a shared trip: nobody booked it yet. */
-  open?: true;
+  /** Nobody booked it yet. On a shared trip, `taker`: who will do it (toBook.ts). */
+  open?: true; taker?: Teammate;
+  /** On a shared trip: who it is for. Left out: everyone who goes. */
+  for?: Teammate[];
 }
 /** On a shared trip, a thing that one person brings for everyone. Without `who` nobody brings it yet. */
 export interface Bring { id: string; name: string; amount: number; packed: boolean; who?: Teammate; by?: Teammate }
@@ -118,10 +121,14 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     id, title, type: isType(o.type) ? o.type : "other",
     ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
-    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true ? (true as const) : undefined }),
-    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined }),
+    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
+    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: readMates(o.for) }),
   };
 });
+/** Whether a booking is for `self`: on a shared trip, some are only for others. */
+export const isFor = (b: Pick<Booking, "for">, self: string | undefined): boolean => !self || !b.for || b.for.some((p) => p.id === self);
+/** What of a trip is this person's to know of when it comes near: without what is only for others. */
+export const forSelf = (c: Contents, self: string | undefined): Contents => (c.bookings.every((b) => isFor(b, self)) ? c : { ...c, bookings: c.bookings.filter((b) => isFor(b, self)) });
 const amountOf = (v: unknown): number => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : 1);
 const readPacking = (v: unknown): PackItem[] => each(v, (o, id) => {
   const name = text(o.name);
@@ -267,7 +274,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };
@@ -354,7 +361,7 @@ export function full(c: Contents): Contents {
   return c;
 }
 
-/** The trip once more, from `from` on: its plan day for day and its packing list with nothing ticked, but no bookings. */
+/** The trip once more, from `from` on: its plan day for day, its packing list with nothing ticked, and of its bookings only what was still to book, with nobody on it. */
 export function duplicate(trip: Trip, c: Contents, id: string, name: string, from: string, newId: (n: number) => string): { trip: Trip; contents: Contents } {
   const by = trip.from && from ? daysBetween(trip.from, from) : null;
   const copy: Trip = { v: 1, id, name, ...some({ places: trip.places, note: trip.note }) };
@@ -363,7 +370,10 @@ export function duplicate(trip: Trip, c: Contents, id: string, name: string, fro
   // Without a first day there is no day to put a plan item on: in the order of the plan, they become ideas.
   const plan = (by === null ? [...c.plan].sort((a, b) => (`${a.day ?? "9"} ${a.time ?? "99"}` < `${b.day ?? "9"} ${b.time ?? "99"}` ? -1 : 1)) : c.plan)
     .map(({ day: on, by: _by, wants: _wants, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
-  return { trip: copy, contents: { ...emptyContents(), plan, packing: [...c.packing, ...keptOf(c.bring, trip.team?.self.id)].slice(0, PACKING_MAX).map((p) => ({ ...p, id: newId(n++), packed: false })) } };
+  const bookings = c.bookings.filter((b) => b.open).map(({ type, title, from: start, to, fromTime, toTime, place, note }): Booking => ({
+    id: newId(n++), type, title, ...some({ place, note }), ...(start && by !== null ? some({ from: addDays(start, by), fromTime, to: to && addDays(to, by), toTime }) : {}), open: true,
+  }));
+  return { trip: copy, contents: { ...emptyContents(), plan, bookings, packing: [...c.packing, ...keptOf(c.bring, trip.team?.self.id)].slice(0, PACKING_MAX).map((p) => ({ ...p, id: newId(n++), packed: false })) } };
 }
 
 // ---------------------------------------------------------------- trips as every place shows them

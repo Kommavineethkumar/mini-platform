@@ -1,5 +1,5 @@
-// The questions for the person, above the group until they are answered: did a payment reach you, and is a cost right that a teammate asks
-// to check. The balances count both from the start, so nothing waits for the answer; it is there so that everyone knows.
+// The questions for the person, above the group until they are answered: did a payment reach you, is a cost right that a teammate asks to
+// check, and did a monthly cost come again. The balances count the first two from the start, so nothing waits for the answer.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, ErrorNote, Field, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -67,6 +67,17 @@ export function IsItRight(p: Props) {
   );
 }
 
+/** To everyone who can add costs, once the day of a monthly one has come again. */
+export function CameAgain(p: Props) {
+  const { desk, group: g } = p;
+  const rows = g.archived ? [] : g.entries.filter((e) => e.next && e.next <= desk.today).map((e): Row => ({ entry: e, words: e.what, more: `${e.what} ${amountIn(p, e)}` }));
+  return (
+    <Asked id="again" title={rows.length === 1 ? "Did this cost come again?" : "Did these costs come again?"} one="more cost" rows={rows} open="Look at the last one, or say that it no longer comes every month" answer={{ label: "Add it", title: "Add the next one, paid and split like the last" }} onAnswer={p.onAnswer} onOpen={p.onOpen}>
+      {({ entry, words }) => <>{words} <b class="num">{amountIn(p, entry)}</b> <span class="muted">{entry.next && `for ${dayInWords(entry.next, desk.today)}`}</span></>}
+    </Asked>
+  );
+}
+
 const USUAL = ["I was not part of this", "The amount is wrong", "This is here twice"];
 /** A cost someone else wrote down does not look right: who wrote it down or paid it is asked, with a few words if the person has any. */
 export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: Desk; group: GroupFull; entry: EntryOut; onAsk: (text: string) => Promise<void>; onClose: () => void }) {
@@ -77,7 +88,7 @@ export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: 
     try { await onAsk(text); } catch (err) { setError(messageOf(err)); setBusy(false); }
   }
   return (
-    <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
+    <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} typed={[text]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
       <form class="fields" onSubmit={(ev) => { ev.preventDefault(); void ask(); }}>
         <ErrorNote error={error} />
         <Field label="What does not look right" value={text} placeholder="You can leave this empty" onInput={(v) => { setError(null); setText(v.slice(0, QUESTION_MAX)); }} />

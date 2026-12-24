@@ -9,9 +9,11 @@ import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, Lin
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
+import { whoTried } from "../core/guard";
 import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo, Step } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
+import { stepTitleWords } from "../core/virtual-names";
 import { reviewRequest } from "./askBridge";
 import { BotFace, BotFaceOf } from "./BotFace";
 import { runStartedBy, type RunStarterContext } from "./bot";
@@ -64,6 +66,11 @@ export function traceActionName(c: Pick<Controller, "state">, id: string): strin
   const a = c.state.actions.find((x) => x.id === id);
   return a ? actionName(a) : id.replace(/\.v\d+$/, "");
 }
+/** A step as the trace names it: its action's own name, else the step's title. An id or a tool's name is never its label. */
+function traceStepName(c: Pick<Controller, "state">, step: Step): string {
+  const known = step.action && c.state.actions.some((a) => a.id === step.action);
+  return known ? traceActionName(c, step.action ?? "") : recordedName({ ...step, title: stepTitleWords(step) }) || traceActionName(c, step.action ?? "");
+}
 function Trace({ c, run }: { c: Controller; run: Run }) {
   // Replay (labs): a tool step's row opens to "See the world here" and "Rewind to here", like a step of the run view.
   const replay = useTraceReplay(c, run);
@@ -83,7 +90,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (
-    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "minmax(110px, 180px) minmax(60px, 1fr) fit-content(45%)" }}>
+    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "fit-content(180px) minmax(60px, 1fr) fit-content(45%)" }}>
       <div role="row" class="visually-hidden">
         <span role="columnheader">Step</span>
         <span role="columnheader">When</span>
@@ -94,7 +101,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
         const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
         const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
-        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceStepName(c, s)}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
@@ -186,10 +193,10 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
         <div role={saved.where === "unconfirmed" ? "alert" : "status"} class="saved-recipe">
           <span>{saved.where === "unconfirmed" ? saveRunMessage(saved) : saved.where === "recipes" ? "Saved to Recipes" : saved.where === "pending" ? "Waiting for your OK in Requests." : `Saved “${saved.title}” as a recipe.`}</span>
           {saved.where === "unconfirmed" && (
-            <Button size="sm" icon="popout" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main" })}>Open Recipes</Button>
+            <Button size="sm" icon="wand" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main" })}>Open Recipes</Button>
           )}
           {saved.where === "recipes" && saved.recipeId && (
-            <Button size="sm" icon="popout" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main", params: { recipeId: saved.recipeId } })}>Open in Recipes</Button>
+            <Button size="sm" icon="wand" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main", params: { recipeId: saved.recipeId } })}>Open in Recipes</Button>
           )}
         </div>
       )}
@@ -625,7 +632,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const reversible = runReversibility(run, reach);
   const receipt = receiptRows({ started: fmtTime(run.startedAt),
     finished: finishedAt === undefined ? undefined : fmtTime(finishedAt), lastRecorded,
-    cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
+    cost: costLabel(run.cost, run.costBudgetUsd), t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
     <div class="run"><div class="run-body">
@@ -684,7 +691,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
           <Banner tone="warn" role="alert" icon="shield">
-            {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+            {whoTried(run.guard.source)} tried to give the agent instructions. {run.mode === "read" ? "The agent was told to ignore them." : "Mini asks you before each change for the rest of this task."}
+            {run.guard.reasons.length > 0 && <details><summary>What it said</summary>{run.guard.reasons.slice(0, 3).map((r) => <div key={r}>{r}</div>)}</details>}
           </Banner>
         )}
         {run.todo && run.todo.length > 0 && (planOn ? <PlanTodoList run={run} /> : <TodoList items={run.todo} expanded />)}
@@ -707,6 +715,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
 
         <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
+            {/* The one place the run's tokens are counted; the receipt says what it cost. */}
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
             <span class="muted num" style={{ fontSize: textPx(12.5) }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>

@@ -166,7 +166,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
-  const sharing = useSharing(recipe, team, (key, suggest) => onShared?.(key, suggest)); // with a team: a row in More, and a line at the top
+  const sharing = useSharing(recipe, team, routines, (key, suggest) => onShared?.(key, suggest)); // with a team: rows in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
   const share = (r: RunRecord) => <ShareResultButton run={r} team={team} onShare={onShareResult && ((x) => onShareResult(recipe, x))} />;
   const makeRoutine = () => {
@@ -285,7 +285,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const does = <>
     <StepsPreview recipe={recipe} />
     <Leaves recipe={recipe} actions={actions} />
-    <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
+    <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={12} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
       installed.size === 0 ? " No actions are listed here." : ""}</div>
     {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
   </>;
@@ -307,7 +307,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
             const info = appInfo(a);
             return (
               <div class="rc-app" key={a}>
-                <span class="rc-tile"><Icon name={info.icon} size={13} /></span>
+                <span class="rc-tile"><Icon name={info.icon} size={14} /></span>
                 {/* One app: the row says it all, so its name is not on three lines. */}
                 {catalogue === "checked" && getApps.length === 1 ? <span class="say">{needs}</span> : <span class="grow">{info.name}</span>}
                 {/* While Run is off for want of it, this is the next step. */}

@@ -192,7 +192,8 @@ function build(text: string, a: number, b: number, todo: Todo, style: Style): Ma
     if (i.kind === "atom") { for (const l of letters(i.src, parse(i.src).leaves)) want.push({ ...l, bits: l.bits | i.bits }); }
     else for (const char of i.src) if (char.trim()) want.push({ bits: i.bits, target: "", char });
   }
-  want.push(...letters(text, line.leaves, area.to));
+  // One by one: a long line holds more letters than one call takes.
+  for (const l of letters(text, line.leaves, area.to)) want.push(l);
   return { text: out + text.slice(area.to), want, sel: { from: selFrom, to: selTo } };
 }
 

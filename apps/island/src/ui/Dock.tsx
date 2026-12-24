@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Icon, SETTLE_SM, personActed, settle, useListMotion } from "@mini/kit";
-import type { PresentedActivity } from "@mini/sdk/island";
+import { ISLAND_TIMER, type PresentedActivity } from "@mini/sdk/island";
 import { DOCK, cardRows, describe, dockSize, iconFor, needsTick, percentOnly, pill, rowEnd, split } from "../model/present";
 import { PillHold, pillPress } from "../model/hold";
 
@@ -21,6 +21,8 @@ export interface DockProps {
   collapse: { current: (() => void) | null };
   /** The shell says a press and hold on the pill opens its island control centre (`island.state` `hold`, the lab `labs.islandcc`). */
   hold?: boolean;
+  /** The shell can start a timer (`island.state` `timers`): with nothing running, a press on the pill offers one. */
+  timers?: boolean;
 }
 
 /** The pill's visible-in-the-tooltip and spoken hint while a hold opens the shell's controls (the shell's own island says the same). */
@@ -34,7 +36,7 @@ function Face({ a, now }: { a: PresentedActivity; now: number }) {
   const dot = a.kind === "recording" || a.kind === "call";
   return (
     <>
-      {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={13} /></span>}
+      {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={14} /></span>}
       <span class="d-title" data-stale={p.stale ? "1" : undefined}>{p.title}</span>
       {p.trailing && <span class="d-num" style={{ color: tintVar(p.tint) }}>{p.trailing}</span>}
       {p.progress !== undefined && !percentOnly(p) && <span class="d-line" aria-hidden="true"><i style={{ width: `${Math.round(p.progress * 100)}%` }} /></span>}
@@ -59,7 +61,9 @@ export function Dock(p: DockProps) {
   useEffect(() => { setNow(Date.now()); }, [all]);
   useEffect(() => (tick ? mini.activeInterval(() => setNow(Date.now()), 1000, { immediate: true, resume: "always" }) : undefined), [tick]);
   useEffect(() => { p.collapse.current = () => setOpen(false); return () => { p.collapse.current = null; }; }, []);
-  useEffect(() => { if (!all.length) setOpen(false); }, [all.length]);
+  // With nothing running the card offers a timer, where the shell can start one; an entry that comes or goes closes it.
+  const offers = !all.length && p.timers === true;
+  useEffect(() => { setOpen(false); }, [all.length === 0, p.timers]);
   // The card opens calm each time: its first rows, and detail only on the first. "Show n more" and a row's details stay
   // open until the card closes.
   const [showAll, setShowAll] = useState(false);
@@ -104,8 +108,8 @@ export function Dock(p: DockProps) {
   const holder = useRef<PillHold | null>(null);
   holder.current ??= new PillHold((phase) => mini.island.hold(phase));
   const count = useRef(0);
-  count.current = all.length;
-  // With nothing running (the idle pill) there is no card: its only press is the hold.
+  count.current = all.length || (offers ? 1 : 0);
+  // With nothing running and no timer to offer there is no card: the pill's only press is the hold.
   press.current ??= pillPress(holder.current, () => setOpen((o) => (count.current ? !o : false)));
   const pp = press.current;
   useEffect(() => {
@@ -168,19 +172,28 @@ export function Dock(p: DockProps) {
               <Face a={top} now={now} />
               {(rest.length > 0 || more > 0) && (
                 <span class="d-more" aria-hidden="true">
-                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={11} /></span>)}
+                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={12} /></span>)}
                   {more > 0 && <span class="d-n">+{more}</span>}
                 </span>
               )}
             </button>
           ) : (
-            holdOn
+            holdOn || offers
               // Idle, the pill is still the island: with the shell's controls on it is a button whose only press is the hold.
-              ? <button type="button" ref={(el) => { face.current = el; }} class="pill idle" aria-label={`Mini is idle. ${HOLD_HINT}`} title={`${HOLD_HINT}.`} data-hold="1" {...holdProps}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
-              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
+              ? <button type="button" ref={(el) => { face.current = el; }} class="pill idle" aria-haspopup={offers ? "dialog" : undefined} aria-expanded={offers ? open : undefined}
+                  aria-label={["Mini is idle", ...(offers ? ["Start a timer"] : []), ...(holdOn ? [HOLD_HINT] : [])].join(". ")} title={[...(offers ? ["Click to start a timer"] : []), ...(holdOn ? [HOLD_HINT] : [])].join(". ")}
+                  data-hold={holdOn ? "1" : undefined} {...holdProps} onClick={offers || holdOn ? onPill : undefined}><Icon name="agent" size={14} /><span class="d-title">Mini</span></button>
+              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={14} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
+          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={14} />{!top && <span>Voice</span>}</button>}
         </div>
+        {open && offers && (
+          <div class="card start" role="dialog" aria-label="Start a timer">
+            <span class="start-t">Start a timer</span>
+            {ISLAND_TIMER.minutes.map((m) => <button key={m} type="button" class="act" onClick={() => { setOpen(false); mini.island.act("action", ISLAND_TIMER.key, String(m)); }}>{m} min</button>)}
+            <button type="button" class="act quiet" onClick={() => { setOpen(false); mini.island.act("open", ISLAND_TIMER.key); }}>Reminders</button>
+          </div>
+        )}
         {open && all.length > 0 && (
           <div ref={cardBox} class="card" role="dialog" aria-label="Activity">
             {card.rows.map((a, i) => {

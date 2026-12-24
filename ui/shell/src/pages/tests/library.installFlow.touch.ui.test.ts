@@ -113,12 +113,31 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
   expect(onDone).not.toHaveBeenCalled();
   const ready = document.body.querySelector('[data-testid="install-ready"]')!;
   expect(document.body.textContent).toContain("Terminal Buddy is ready");
-  expect(document.body.textContent).toContain("Installed for just me.");
-  expect(ready.textContent).toContain("It can reach its own storage, Terminal and Network. Nothing else.");
+  expect(document.body.textContent).toContain("Installed for you only.");
+  expect(ready.textContent).toContain("It can reach its own storage, Terminal and Network, and nothing else.");
   // Not in the shell's app list yet: no Open button, only Done.
   expect(button("Open Terminal Buddy")).toBeUndefined();
   act(() => button("Done")!.click());
   expect(onDone).toHaveBeenCalledTimes(1);
+});
+
+it("the ready screen leads with what the app is good for, then what it can reach", () => {
+  const app = { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", description: "From its manifest.", capabilities: [] } } as never;
+  const text = () => document.body.querySelector('[data-testid="install-ready"]')?.textContent ?? "";
+  act(() => render(h(ReadyDialog, { app, reach: ["notify"], about: "Runs your builds.", name: "Terminal Buddy", tree: undefined, onDone: () => {} }), root));
+  expect(text()).toMatch(/^Runs your builds\.It can reach Notifications, and nothing else\. You can change that in its settings, in the Library\.$/);
+  act(() => render(h(ReadyDialog, { app, reach: [], name: "Terminal Buddy", tree: undefined, onDone: () => {} }), root));
+  expect(text()).toContain("From its manifest.");
+});
+
+it("an install that failed says so in its title, with Try again", async () => {
+  vi.spyOn(api, "install").mockRejectedValue(new Error("The download stopped."));
+  act(() => render(h(InstallFlow, { target: { source: { kind: "file", path: "/tmp/tb.minipkg" }, name: "Terminal Buddy" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
+  await flush();
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Couldn’t install Terminal Buddy");
+  expect(dialog?.textContent).toContain("The download stopped.");
+  expect(button("Try again")).toBeDefined();
 });
 
 it("keeps today's install with the lab off: no ready screen, done at once", async () => {
@@ -234,7 +253,7 @@ it("offers Open on the ready screen once the app is in the shell with a view to 
   const onDone = vi.fn();
   act(() => render(h(ReadyDialog, { app, reach: ["notify"], name: "Terminal Buddy", tree: undefined, onDone }), root));
   expect(button("Open Terminal Buddy")).toBeUndefined();
-  expect(document.body.textContent).toContain("It can reach Notifications. Nothing else.");
+  expect(document.body.textContent).toContain("It can reach Notifications, and nothing else.");
   act(() => { apps.value = [{ id: "dev.test.term", enabled: true, manifest: { name: "Terminal Buddy", views: [{ id: "main" }], capabilities: [] } } as never]; });
   act(() => render(h(ReadyDialog, { app, reach: [], name: "Terminal Buddy", tree: undefined, onDone }), root));
   expect(button("Open Terminal Buddy")).toBeDefined();

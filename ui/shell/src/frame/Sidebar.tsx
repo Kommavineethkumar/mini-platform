@@ -138,7 +138,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
           <MenuSep />
         </>
       ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}
-      <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
+      <MenuItem icon="plus" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       {scope && (
         <MenuItem icon={scope.scoped ? "window" : "layers"} sub={scope.scoped ? "Choose to show everything" : "Choose to show this window's apps only"} onClick={() => { onClose(); scope.toggle(); }}>
           {scope.scoped ? "Show: This window's apps" : "Show: Everything"}
@@ -226,7 +226,7 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
         <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
       </button>
       <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
-        {busy ? <Spinner size={10} /> : <Icon name="download" size={11} stroke={1.8} />}
+        {busy ? <Spinner size={10} /> : <Icon name="download" size={12} />}
       </span>
     </span>
   );
@@ -458,7 +458,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={12} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
@@ -536,7 +536,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!placed && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap" style={railFit ? { minHeight: `${railFit.tabsPx}px` } : undefined}>
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Desk history" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
@@ -590,7 +590,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}
-          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
+          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={12} color="var(--sb-label3)" /></>}
         </button>
       </div>
 

@@ -263,3 +263,16 @@ builder-reads-apps.api.e2e.mjs
 # chosen in the app's own panel over real notes, tasks and files, and kept by its job in Mini's own worker. 7 of 7 checks, five runs in
 # a row. Needs packed apps and node_modules (`pnpm build`), and no browser. About 5 seconds.
 builder-sources.api.e2e.mjs
+# Added 2026-12-24 with made apps that stay up to date and open a thing where it lives (docs/design/builder-app-opens.md): the same way, an app
+# shows a new note by itself and opens the right note, task, event and file, in 8 checks, about 20 seconds, no browser. Needs packed
+# Builder, Notes, Board, Schedule and Files.
+builder-shows-apps.api.e2e.mjs
+# Added 2026-12-24 with time for a shape on the board (Labs `labsBoardTime`, docs/design/cross-app-flow.md): Canvas and Schedule side by
+# side on the real host, each in a page of its own, then a project in a real Portal with Board's tasks. 13 of 13 checks, seven times in a
+# row against a debug binary. About 45 seconds. Needs packed apps (`pnpm build`).
+canvas-plan-time.e2e.mjs
+
+# Added 2026-12-24 with a board for a meeting ("Time on the board", Labs): from an event in Schedule to its frame on the board and
+# back, a new name, last time's frame, Undo, narrow and dark, and nothing with it off. 9 of 9 checks, three runs in a row. Needs
+# packed apps. About 80 seconds.
+canvas-meeting-board.e2e.mjs

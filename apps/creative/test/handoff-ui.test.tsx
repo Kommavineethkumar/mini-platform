@@ -115,6 +115,29 @@ describe("from a session", () => {
     expect(JSON.stringify(o)).not.toMatch(/Rico|Amy|"me"|amy/);
   });
 
+  it("shows at most ten rows in More with several Labs on, and a step opened from the rest goes back there", async () => {
+    fx.settings = { labsWarmups: true, labsRound: true, labsGames: true, labsTemplates: true, labsBreakout: true, labsLinks: true, labsCommands: true };
+    await openSession();
+    await openMore();
+    const said = () => items().map((i) => i.textContent?.trim());
+    const front = said();
+    expect(front).toHaveLength(10);
+    for (const kept of ["Copy summary", "Show people", "Voting", "More for this session", "Most votes first"]) expect(front).toContain(kept);
+    const go = async (label: string) => { await act(async () => { item(label)?.click(); }); };
+    await go("More for this session");
+    const rest = said();
+    expect(rest[0]).toBe("Back");
+    expect(rest).toContain("Keyboard shortcuts?");
+    expect(rest.slice(1).filter((r) => front.includes(r))).toEqual([]);
+    await go("Warm up");
+    await go("Back");
+    expect(said()).toEqual(rest);
+    expect(document.activeElement?.textContent?.trim()).toBe("Warm up");
+    await go("Back");
+    expect(said()).toEqual(front);
+    expect(document.activeElement?.textContent?.trim()).toBe("More for this session");
+  });
+
   it("sends no count and no order made from votes while they are hidden", async () => {
     await openSession(true);
     await openMore();
@@ -626,10 +649,12 @@ describe("words and pages from any app, into Creative", () => {
     const { sessions, session } = await mount();
     await send(note());
     expect(sheet()?.textContent).toContain("From Notes: Launch plan");
-    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    expect(sheet()?.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe("Launch plan");
     expect(sheet()?.textContent).toContain("All 3 cards will be added.");
     expect(sessions.update).not.toHaveBeenCalled();
-    await act(async () => { button("Open in Notes", sheet())?.click(); });
+    fx.apps = [...(fx.apps as unknown[]), { id: "dev.mini.notes", enabled: true }, { id: "dev.mini.browser", enabled: true }];
+    await act(async () => { button("Open", sheet())?.click(); });
+    await flush();
     expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
     await act(async () => { button("Start session", sheet())?.click(); });
     await flush();
@@ -637,18 +662,28 @@ describe("words and pages from any app, into Creative", () => {
     expect(root.querySelector("header.bar")?.textContent).toContain("From Notes: Launch plan");
     expect(root.querySelector(".creative-notice")?.textContent).toContain("3 cards from Notes added to Ideas.");
     fx.openView.mockClear();
-    await act(async () => { button("Open in Notes", root.querySelector("header.bar"))?.click(); });
+    // Each card keeps the way back.
+    await act(async () => { root.querySelector<HTMLButtonElement>(".card-source")?.click(); });
     await flush();
     expect(fx.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
   });
 
-  it("offers a page with its address, which opens as any link does", async () => {
+  it("offers a page as one card, whose source is its address", async () => {
     await mount();
     await send(page);
     expect(sheet()?.textContent).toContain("From Browser: A post");
-    expect([...(sheet()?.querySelectorAll(".offer-list li") ?? [])].map((l) => l.textContent)).toEqual(["A post\nhttps://example.com/post", "What it says."]);
-    await act(async () => { button("Open example.com", sheet())?.click(); });
-    expect(fx.send).toHaveBeenCalledWith({ intent: "open.url", data: { url: "https://example.com/post" } });
+    expect([...(sheet()?.querySelectorAll(".offer-list li") ?? [])].map((l) => l.textContent)).toEqual(["A post\n\nWhat it says."]);
+    fx.apps = [{ id: "dev.mini.browser", enabled: true }];
+    await act(async () => { button("Open", sheet())?.click(); });
+    await flush();
+    expect(fx.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.browser", params: { url: "https://example.com/post" } }));
+  });
+
+  it("names an app Mini does not know as the installed apps have it", async () => {
+    await mount();
+    fx.apps = [{ id: "com.acme.crm", name: "Acme CRM", enabled: true }];
+    await send(note({}, "com.acme.crm"));
+    expect(sheet()?.textContent).toContain("From Acme CRM: Launch plan");
   });
 
   it("offers one send once when a restored view brings it back, and again on a fresh press", async () => {
@@ -668,7 +703,7 @@ describe("words and pages from any app, into Creative", () => {
     expect(sheet()).toBeNull();
     expect(root.textContent).toContain("Creative takes web pages only, so what Notes sent was not offered.");
     await send(note({ text: Array.from({ length: 42 }, (_, i) => `- Item ${i}`).join("\n") }));
-    expect(sheet()?.textContent).toContain("All 30 cards will be added. 12 more did not fit.");
+    expect(sheet()?.textContent).toContain("All 40 cards will be added. 2 more did not fit.");
     expect(sessions.update).not.toHaveBeenCalled();
   });
 });
@@ -695,7 +730,7 @@ describe("words and pages, while a session is open", () => {
   it("go into it as cards, in the lane the person picks, with the session still behind the sheet", async () => {
     const { sessions, session } = await mount();
     await send(note);
-    expect(sheet()?.textContent).toContain("Add to this session");
+    expect(sheet()?.textContent).toContain("Open now");
     expect(root.querySelector("main.session")).not.toBeNull();
     expect(sheet()?.querySelector('input[type="text"]')).toBeNull();
     await press([...(sheet()?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], button') ?? [])].find((b) => b.textContent?.trim() === "Decided"));
@@ -716,8 +751,8 @@ describe("words and pages, while a session is open", () => {
   it("start a session of their own instead, when the person says so", async () => {
     const { sessions, session } = await mount();
     await send(note);
-    await press([...(sheet()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === "A new session"));
-    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    await press([...(sheet()?.querySelectorAll<HTMLElement>(".add-row") ?? [])].find((b) => b.textContent?.includes("New session"))?.querySelector<HTMLElement>("input") ?? undefined);
+    expect(sheet()?.querySelector<HTMLInputElement>('input:not([type="radio"], [type="checkbox"])')?.value).toBe("Launch plan");
     await press(button("Start session"));
     expect(sessions.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "Launch plan" }));
     expect(added(session).map(([lane]) => lane)).toEqual(["ideas", "ideas", "ideas"]);
@@ -727,7 +762,7 @@ describe("words and pages, while a session is open", () => {
     await mount(true);
     await send(note);
     expect(sheet()?.textContent).toContain("You can only view the sessions here");
-    expect(sheet()?.textContent).not.toContain("Add to this session");
+    expect(sheet()?.querySelector(".foot button.primary, button.primary")?.hasAttribute("disabled") ?? true).toBe(true);
   });
 });
 
@@ -754,15 +789,19 @@ describe("one card", () => {
     expect(item("Send to…")).toBeUndefined();
   });
 
-  it("keeps the menu inside its rows with Card stacks on: the ways out wait behind one row, and Back returns to it", async () => {
-    fx.settings = { labsStacks: true };
+  it("shows at most ten rows with several Labs on, and keeps every other row one step behind", async () => {
+    fx.settings = { labsStacks: true, labsStickers: true, labsLinks: true };
     await openSession();
     await menuOf("c3");
-    expect(item("Send to…")).toBeUndefined();
-    await press("Use this card");
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+    const front = items().map((i) => i.textContent?.trim());
+    expect(front).toHaveLength(10);
+    expect(front.slice(-2)).toEqual(["More for this card", "Delete"]);
+    expect(front).toContain("Send to…");
+    expect(item("Add a sticker")).toBeUndefined();
+    await press("More for this card");
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Add a sticker", "Connect to…"]);
     await press("Back");
-    expect(document.activeElement?.textContent?.trim()).toBe("Use this card");
+    expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
   });
 });
 

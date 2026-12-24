@@ -1551,7 +1551,23 @@ CREATE TABLE IF NOT EXISTS listing_notices(
   UNIQUE(listing_id, kind, recipient_id));
 CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, recipient_id, created_at DESC);
 "# },
+    // What somebody gave their teammates, for the inbox's "Waiting on others".
+    Migration { name: "tasks_given", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS tasks_org_giver_created ON tasks(org_id, assigned_by, created_at DESC, id) WHERE assigned_by IS NOT NULL;" },
+    // Marks on a message (docs/design/collaboration-framework.md § Answering with one press).
+    Migration { name: "message_reactions", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_reactions(message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(message_id, emoji, user_id)) WITHOUT ROWID;" },
+    // When its author corrected a message, or took it back (docs/design/collaboration-framework.md § Correcting a message).
+    Migration { name: "message_changes", hooks: &[message_change_columns], sql: "SELECT 1;" },
 ];
+
+fn message_change_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("messages", "edited_at", "ALTER TABLE messages ADD COLUMN edited_at INTEGER NULL"),
+            ("messages", "removed_at", "ALTER TABLE messages ADD COLUMN removed_at INTEGER NULL"),
+        ],
+    )
+}
 
 fn listing_people_column(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("listings", "people_json", "ALTER TABLE listings ADD COLUMN people_json TEXT NULL")])
@@ -1848,8 +1864,18 @@ const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_request
 /// `state` of an assignment or a hand-over note that waits on nobody any more.
 const SETTLED: &str = "settled";
 /// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
-const HANDED: &str = "(kind = 'mention' AND comment_id IS NOT NULL AND (instr(body, 'Handed over to @{' || recipient_id || '}') = 1 \
-    OR instr(body, 'Handed over to @{user:' || recipient_id || '}') = 1 OR instr(body, 'Giving this back. @{' || recipient_id || '}') = 1))";
+const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
+/// The note that asks whoever has the task to give it back.
+const ASKED_BACK: &str = "Can I have this back?";
+/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
+const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
+/// The note that asks somebody to look at work that stays with the person who did it.
+const TO_REVIEW: [&str; 1] = ["Ready for review."];
+/// SQL for a comment's notification whose text starts with one of `firsts` and names the person it is for.
+fn note_to_reader(firsts: &[&str]) -> String {
+    let any = firsts.iter().flat_map(|f| ["@{", "@{user:"].map(|at| format!("instr(body, '{f} {at}' || recipient_id || '}}') = 1"))).collect::<Vec<_>>().join(" OR ");
+    format!("(kind = 'mention' AND comment_id IS NOT NULL AND ({any}))")
+}
 
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
@@ -3205,9 +3231,9 @@ const CONVERSATION_COLS: &str =
 const CONVERSATION_COLS_C: &str =
     "c.id, c.org_id, c.kind, c.title, c.scope_kind, c.scope_id, c.workspace_id, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open";
 const MESSAGE_COLS: &str =
-    "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at";
+    "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at, edited_at, removed_at";
 const MESSAGE_COLS_M: &str =
-    "m.id, m.conversation_id, m.seq, m.from_address, m.sender_id, m.via, m.client_id, m.subject, m.body, m.mentions_json, m.reply_to, m.hops, m.at";
+    "m.id, m.conversation_id, m.seq, m.from_address, m.sender_id, m.via, m.client_id, m.subject, m.body, m.mentions_json, m.reply_to, m.hops, m.at, m.edited_at, m.removed_at";
 
 /// A stored address: also the portal's own `system:` author of the notices it wrote.
 fn address_of(s: &str) -> MiniResult<Address> {
@@ -3269,6 +3295,8 @@ fn message_row(r: &Row) -> rusqlite::Result<MessageRow> {
         reply_to: r.get(10)?,
         hops: r.get(11)?,
         at: r.get(12)?,
+        edited_at: r.get(13)?,
+        removed_at: r.get(14)?,
     })
 }
 
@@ -3420,6 +3448,9 @@ fn org_task_sql(org_id: &str, q: &OrgTaskQuery) -> (String, Vec<rusqlite::types:
     }
     if let Some(a) = &q.assignee_like {
         arg(&mut sql, " AND assignee LIKE ?", V::Text(a.clone()));
+    }
+    if let Some(a) = &q.given_by {
+        arg(&mut sql, " AND assigned_by = ? AND assignee LIKE 'user:%' AND assignee <> ?", V::Text(a.clone()));
     }
     if q.unassigned {
         sql.push_str(" AND assignee IS NULL AND assignee_label IS NULL");
@@ -5534,7 +5565,8 @@ impl SqliteTx<'_> {
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
              CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
-               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due, \
+             EXISTS(SELECT 1 FROM messages m WHERE m.id=n.message_id AND m.subject='question' AND m.body=n.body) \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5568,6 +5600,9 @@ impl SqliteTx<'_> {
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
                     v["projectId"] = r.get::<_, Option<String>>(8)?.into();
                     v["title"] = r.get::<_, Option<String>>(9)?.into();
+                    if let Some(due) = r.get::<_, Option<String>>(20)? {
+                        v["due"] = due.into();
+                    }
                 } else {
                     let scope_kind = r.get::<_, Option<String>>(12)?;
                     let scope_id = r.get::<_, Option<String>>(13)?;
@@ -5576,6 +5611,10 @@ impl SqliteTx<'_> {
                     v["messageId"] = r.get::<_, Option<String>>(11)?.into();
                     if let Some(why) = r.get::<_, Option<String>>(19)? {
                         v["why"] = why.into();
+                    }
+                    // A question with answers to pick (sdk/types/itemQuestion.ts), when `body` has all of them.
+                    if r.get::<_, bool>(21)? {
+                        v["question"] = true.into();
                     }
                     v["workspaceId"] = match scope_kind.as_deref() {
                         Some("workspace") => scope_id.clone().into(),
@@ -5597,20 +5636,39 @@ impl SqliteTx<'_> {
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
     /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
     pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
+        let (theirs, review) = (note_to_reader(&[HANDED, WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
                 "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
                  (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
-                 ({HANDED} AND (?3 OR 'user:' || recipient_id IS NOT ?2)))"
+                 ({theirs} AND (?3 OR 'user:' || recipient_id IS NOT ?2)) OR (?3 AND {review}))"
             ),
             params![task, assignee.map(Address::to_string), done, mini_contract::now_ms()],
         )?;
         Ok(())
     }
-    /// `user` said "I have this": what gave them the task is read.
+    /// `user` said "I have this": what gave them the task is read, and so is what asked for it back, which it answers.
     pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {HANDED})"),
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[HANDED[0], HANDED[1], ASKED_BACK])),
+            params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` wrote on the task: what teammates wrote to them there is read. What gives them the task or asks for work on it
+    /// waits for its own answer.
+    pub fn notifications_answered(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        let waits = note_to_reader(&[&HANDED[..], &WANTED, &TO_REVIEW].concat());
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits}"),
+            params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` sent the work back: what asked them to look at it is read.
+    pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),
             params![task, user, mini_contract::now_ms()],
         )?;
         Ok(())
@@ -5619,6 +5677,24 @@ impl SqliteTx<'_> {
         self.one("SELECT task_id,state FROM org_notifications
                   WHERE org_id=?1 AND recipient_id=?2 AND id=?3 AND kind=?4",
             params![org,recipient,id,kind], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+    /// When `holder` was given the task they have now.
+    pub fn task_given_at(&mut self, task_id: &str, holder: &str) -> MiniResult<Option<i64>> {
+        self.one(
+            "SELECT created_at FROM org_notifications WHERE kind = 'task_assigned' AND task_id = ?1 AND recipient_id = ?2",
+            params![task_id, holder],
+            |r| r.get(0),
+        )
+    }
+    /// The newest `limit` comments of a task from `since` on, oldest first.
+    pub fn task_comments_since(&mut self, task_id: &str, since: i64, limit: usize) -> MiniResult<Vec<TaskComment>> {
+        let mut rows = self.many(
+            "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 AND created_at >= ?2 ORDER BY created_at DESC, id DESC LIMIT ?3",
+            params![task_id, since, limit as i64],
+            comment_row,
+        )?;
+        rows.reverse();
+        Ok(rows)
     }
     pub fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
@@ -8065,13 +8141,13 @@ impl SqliteTx<'_> {
     pub fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
-            format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)")
+            format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)")
         });
         self.exec(
             sql,
             params![
                 m.id, m.conversation_id, m.seq, m.from.to_string(), m.sender_id, m.via, m.client_id, m.subject, m.body,
-                js(&m.mentions), m.reply_to, m.hops, m.at
+                js(&m.mentions), m.reply_to, m.hops, m.at, m.edited_at, m.removed_at
             ],
         )?;
         let moved = self.exec(
@@ -8087,6 +8163,47 @@ impl SqliteTx<'_> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"));
         self.one(sql, params![id], message_row)
+    }
+    /// What its author changed: the words, who is named in them, and when. Its place in the conversation stays.
+    pub fn message_change(&mut self, m: &MessageRow) -> MiniResult<()> {
+        self.exec(
+            "UPDATE messages SET subject = ?2, body = ?3, mentions_json = ?4, edited_at = ?5, removed_at = ?6 WHERE id = ?1",
+            params![m.id, m.subject, m.body, js(&m.mentions), m.edited_at, m.removed_at],
+        )?;
+        Ok(())
+    }
+    pub fn message_marks_clear(&mut self, message: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM message_reactions WHERE message_id = ?1", params![message])?;
+        Ok(())
+    }
+    /// What the inbox says of a message, as it reads now.
+    pub fn notifications_reword(&mut self, message: &str, body: &str) -> MiniResult<()> {
+        self.exec("UPDATE org_notifications SET body = ?2 WHERE message_id = ?1", params![message, body])?;
+        Ok(())
+    }
+    /// Takes a message out of the inbox: one person's, or everyone's.
+    pub fn notifications_drop_message(&mut self, message: &str, recipient: Option<&str>) -> MiniResult<()> {
+        self.exec("DELETE FROM org_notifications WHERE message_id = ?1 AND (?2 IS NULL OR recipient_id = ?2)", params![message, recipient])?;
+        Ok(())
+    }
+    /// `(message, seq, emoji, user)` of the marks on the messages after `after` up to `to`, by message, each kind in the
+    /// order it first appeared and its people in the order they marked.
+    pub fn message_marks(&mut self, conversation: &str, after: i64, to: i64) -> MiniResult<Vec<(String, i64, String, String)>> {
+        self.many(
+            "SELECT m.id, m.seq, r.emoji, r.user_id FROM messages m JOIN message_reactions r ON r.message_id = m.id \
+             WHERE m.conversation_id = ?1 AND m.seq > ?2 AND m.seq <= ?3 ORDER BY m.seq, r.at, r.emoji, r.user_id",
+            params![conversation, after, to],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+    }
+    /// Puts a person's mark on a message or takes it off; whether that changed anything.
+    pub fn message_mark_set(&mut self, message: &str, user: &str, emoji: &str, on: bool, at: i64) -> MiniResult<bool> {
+        let n = if on {
+            self.exec("INSERT OR IGNORE INTO message_reactions(message_id, user_id, emoji, at) VALUES(?1, ?2, ?3, ?4)", params![message, user, emoji, at])?
+        } else {
+            self.exec("DELETE FROM message_reactions WHERE message_id = ?1 AND user_id = ?2 AND emoji = ?3", params![message, user, emoji])?
+        };
+        Ok(n > 0)
     }
     pub fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -9263,6 +9380,11 @@ mod tests {
             q.limit = Some(51);
         });
         assert!(my_page.contains("tasks_org_assignee_created (org_id=? AND assignee=? AND created_at<?)"), "{my_page}");
+        let given = q(|q| {
+            q.given_by = Some("user:u".into());
+            q.limit = Some(300);
+        });
+        assert!(given.contains("tasks_org_giver_created (org_id=? AND assigned_by=?)") && !given.contains("TEMP B-TREE"), "{given}");
         let filtered = q(|q| {
             q.bots = true;
             q.column = Some("doing".into());

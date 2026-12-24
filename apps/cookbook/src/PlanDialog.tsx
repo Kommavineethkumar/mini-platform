@@ -7,7 +7,8 @@ import { type Desk, type WeekPlan, words } from "./api";
 import { dayAndMonth, dayInWords, daysFrom, weekday } from "./days";
 import { type DishRow, findDishes, flat, LIMITS } from "./dish";
 import { useSettled } from "./motion";
-import { focusSoon, Words } from "./parts";
+import { Dots, focusSoon, Words } from "./parts";
+import type { NotFor } from "./notEaten";
 import { capital } from "./shopping";
 import { MEAL_NAME_MAX } from "./plan";
 import type { TeamRow } from "./teamDishes";
@@ -23,7 +24,7 @@ export type Side = "yours" | "shared";
 export type Weeks = Partial<Record<Side, { plan: WeekPlan["plan"]; place?: string }>>;
 interface Picked { id: string; name: string; serves: number }
 
-export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly (DishRow | TeamRow)[]; desk: Desk; onClose: () => void }) {
+export function PlanDialog({ day, dish, weeks, side, dishes, desk, notFor, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly (DishRow | TeamRow)[]; desk: Desk; /** Whom of the team a dish has something for that they do not eat. */ notFor?: NotFor; onClose: () => void }) {
   const [picked, setPicked] = useState<Picked | null>(dish ?? null), [date, setDate] = useState(day ?? desk.today);
   const [text, setText] = useState(""), [servings, setServings] = useState<number | null>(dish?.serves ?? null);
   const [active, setActive] = useState(0), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -33,6 +34,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
   useSettled(form, !picked);
   const typed = text.trim(), team = dishes.some((d) => d.id === picked?.id && "wishText" in d);
   const found = useMemo(() => (typed ? findDishes(dishes, text) : dishes).slice(0, SHOWN), [dishes, text]);
+  const clash = (d: { name: string; items?: readonly string[] } | undefined): string => (place && d && notFor?.({ name: d.name, items: d.items ?? [] })) || "", pickedClash = clash(picked ? (dishes.find((d) => d.id === picked.id) ?? picked) : undefined);
   // The last row writes the words down as they are, unless they are a dish's whole name.
   const own = typed && !found.some((d) => flat(d.name) === flat(typed)) ? typed : "";
   const rows = found.length + (own ? 1 : 0), at = Math.min(active, rows - 1);
@@ -63,7 +65,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
   const dayTitle = (d: string): string => { const near = dayInWords(d, desk.today); return near === "today" || near === "tomorrow" ? `${capital(near)}, ${dayAndMonth(d, desk.today)}` : `${weekday(d)} ${dayAndMonth(d, desk.today)}`; };
 
   return (
-    <Dialog title={day && place ? `Plan ${dayInWords(day, desk.today)} together` : day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} onClose={onClose} footer={
+    <Dialog title={day && place ? `Plan ${dayInWords(day, desk.today)} together` : day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} typed={[text.trim(), picked && [picked.id, servings], date, on]} onClose={onClose} footer={
       <><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={submit}>{picked ? "Add to plan" : "Choose"}</BusyButton></>
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -72,14 +74,15 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {!dish && <p class="picked"><Words>{picked.name}</Words> <LinkButton onClick={() => { setPicked(null); setError(""); }}>Choose another</LinkButton></p>}
             {weeks.yours && weeks.shared && <Segmented label="Which week" kind="choice" value={on} onChange={setOn} items={[{ value: "yours", label: "Your week" }, { value: "shared", label: "Shared week" }]} />}
             {!day && <Select label="Day" value={date} options={daysFrom(desk.today, DAYS).map((d) => ({ value: d, label: dayTitle(d) }))} onChange={setDate} />}
-            <div ref={people}><NumberField label="For how many" value={servings} min={1} max={LIMITS.serves} steppers onInput={(n) => { setServings(n); setError(""); }} /></div>
+            <div ref={people}><NumberField label="For how many" value={servings} min={1} max={LIMITS.serves} steppers invalid={!!error} describedBy={`${id}-error`} onInput={(n) => { setServings(n); setError(""); }} /></div>
+            {pickedClash && <p role="status">{`${pickedClash}.`}</p>}
             {place && !team && <p class="muted">{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
           </>
         ) : (
           <>
             <div>
               <label class="lbl" for={id}>A dish, or a few words of your own</label>
-              <input ref={input} id={id} class="inp" type="text" autocomplete="off" maxLength={MEAL_NAME_MAX} value={text} role="combobox" aria-expanded={rows > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={rows > 0 ? `${id}-${at}` : undefined}
+              <input ref={input} id={id} class="inp" type="text" autocomplete="off" maxLength={MEAL_NAME_MAX} value={text} role="combobox" aria-expanded={rows > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} aria-activedescendant={rows > 0 ? `${id}-${at}` : undefined}
                 placeholder={dishes.length ? (place ? "Search dishes" : "Search your dishes") : "Pasta at home"} onInput={(e) => { setText(e.currentTarget.value); setActive(0); setError(""); }}
                 onKeyDown={(e) => {
                   if (e.isComposing) return;
@@ -91,13 +94,13 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {!typed && <div class="chips">{OWN_LINES.map((t) => <Chip key={t} onClick={() => void plan({ text: t })}>{t}</Chip>)}</div>}
             {rows > 0 && (
               <div ref={list} id={`${id}-list`} class="options" role="listbox" aria-label="Dishes">
-                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={"wishText" in d && d.wishText ? `${d.wishText} · ${aboutRow(d)}` : aboutRow(d)} onClick={() => pick(d)} />)}
-                {own && <ListRow id={`${id}-${found.length}`} role="option" icon="note" active={at === found.length} selected={at === found.length} title={`Write down “${own}”`} onClick={() => void plan({ text: own })} />}
+                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[clash(d), "wishText" in d ? d.wishText : "", aboutRow(d)].filter(Boolean).join(" · ")} />} onClick={() => pick(d)} />)}
+                {own && <ListRow id={`${id}-${found.length}`} role="option" icon="note" active={at === found.length} selected={at === found.length} title={`Write down “${own}”`} sub={clash({ name: own }) || undefined} onClick={() => void plan({ text: own })} />}
               </div>
             )}
           </>
         )}
-        <ErrorNote error={error} />
+        <ErrorNote id={`${id}-error`} error={error} />
         <button type="submit" hidden>Add</button>
       </form>
     </Dialog>

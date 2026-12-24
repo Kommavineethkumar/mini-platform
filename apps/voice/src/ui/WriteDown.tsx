@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
-import { DEST, DESTS, dataFor, firstLine, isLong, suggest, tooLong, whenIn, type Dest } from "@mini/sdk/write-down";
+import { DEST, DESTS, dataFor, firstLine, isLong, suggest, tooLong, whenIn, type Dest, type When } from "@mini/sdk/write-down";
 import { askProblem, canAsk, TOO_LONG, type AskResult } from "../core/ownCalls";
 import "./writeDown.css";
 
@@ -13,11 +13,11 @@ const KEPT = DESTS.filter((d): d is Kept => d !== "ask");
 /** What is said when it did not go, "" when it did or the person changed their mind. `none`: no app here takes it. */
 interface Went { ok: boolean; said: string; none?: boolean }
 
-export async function keepAs(to: Kept, text: string, now = Date.now()): Promise<Went> {
+export async function keepAs(to: Kept, text: string, now = Date.now(), request?: (to: Kept) => { intent: string; data: Record<string, unknown> }): Promise<Went> {
   const long = tooLong(to, text);
   if (long) return { ok: false, said: long };
   try {
-    const r = await mini.intents.send({ intent: DEST[to].intent, data: dataFor(to, text, whenIn(firstLine(text), now)) });
+    const r = await mini.intents.send(request?.(to) ?? { intent: DEST[to].intent, data: dataFor(to, text, whenIn(firstLine(text), now)) });
     if (r.ok) return { ok: true, said: "" };
     switch (r.status) {
       case "cancelled": return { ok: false, said: "" };
@@ -34,14 +34,15 @@ export async function keepAs(to: Kept, text: string, now = Date.now()): Promise<
 const DONE: Record<Kept, string> = { note: "Kept as a note.", task: "Made a task from it.", event: "Sent to your calendar." };
 
 /** Under something that was said: keep it as a note, a task or an event. What it reads like comes first, with the day it names. */
-export function KeepAs({ text, words }: { /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: () => Promise<string> }) {
+export function KeepAs({ text, words, when: given, request, onDone }: { /** The day it names, when that was read already; null when it names none. Without a day it is a note first. */ when?: When | null; /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: () => Promise<string>; /** What is sent, when it is more than the words. */ request?: (to: Kept) => { intent: string; data: Record<string, unknown> }; /** It went; what to say about it. */ onDone?: (said: string) => void }) {
   const [said, setSaid] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
   useEffect(() => { setSaid(""); setDone(false); }, [text]);
-  const now = Date.now(), reads = suggest(text, now, "note").to, first: Kept = reads === "ask" ? "note" : reads, when = whenIn(firstLine(text), now);
+  const now = Date.now(), reads = given === undefined ? suggest(text, now, "note").to : given ? "event" : "note", first: Kept = reads === "ask" ? "note" : reads, when = given === undefined ? whenIn(firstLine(text), now) : given ?? undefined;
   const keep = async (to: Kept) => {
     if (busy) return;
     setBusy(true); setSaid("");
-    const r = await keepAs(to, (await words?.().catch(() => "")) || text);
+    const r = await keepAs(to, (await words?.().catch(() => "")) || text, Date.now(), request);
+    if (r.ok && onDone) { onDone(DONE[to]); return; }
     setBusy(false); setDone(r.ok); setSaid(r.ok ? DONE[to] : r.said);
   };
   return (
@@ -86,8 +87,8 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first }: { draft: 
     if (!r.ok) { setSaid(r.said && dest !== "ask" ? `${r.said} Your words are still here.` : r.said); return; }
     setPicked(null); setPasted(false); setDraft({ text: "", last: dest });
     if (form.current?.contains(document.activeElement)) box.current?.focus();
-    // Mini's own notice says where the rest went.
-    setSaid(dest === "ask" ? `Sent to ${who}.` : DONE[dest]);
+    // What becomes of a question shows in the card above and in Recent, also when the Agent could not take it.
+    setSaid(dest === "ask" ? "" : DONE[dest]);
   };
   const key = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;

@@ -36,9 +36,9 @@ const quoted = (n: string) => `“${n}”`;
 export function forkFromMoment(id: string, now = Date.now()): Room | null {
   if (!forkReady()) return null;
   const m = tapeRecord(now).moments.find((x) => x.id === id);
-  if (!m) { toast("That moment is no longer on the tape.", { icon: "warn" }); return null; }
+  if (!m) { toast("That moment is no longer kept.", { icon: "warn" }); return null; }
   if (roomsState.peek().rooms.length >= MAX_ROOMS) {
-    toast(`You have ${MAX_ROOMS} rooms, the most Mini keeps here. Delete one to fork another.`, { icon: "warn" });
+    toast(`You have ${MAX_ROOMS} rooms, the most Mini keeps here. Delete one to open another.`, { icon: "warn" });
     return null;
   }
   const env = bundleEnv();
@@ -48,7 +48,7 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
   const plan = forkPlan(m, { available: env.available, opensAddress: (a) => a !== CORE && a === page, appName: recallAppName, now, maxCols, taken: roomsState.peek().rooms.map((r) => r.name) }, { id: roomId });
   if (!plan) {
     toast(m.panes.every((p) => p.blank) && (!m.dock || m.dock.blank)
-      ? "Every pane in that moment was private, so there is nothing to fork."
+      ? "Every pane in that moment was private, so there is nothing to open."
       : "Nothing in that moment can be opened here.", { icon: "info" });
     return null;
   }
@@ -75,7 +75,7 @@ export function forkFromMoment(id: string, now = Date.now()): Room | null {
   if (!sidebarShown.peek()) sidebarSheet.value = true;
   const left = out.skipped.length ? ` ${out.skipped.length === 1 ? "One app is" : `${out.skipped.length} apps are`} not installed here.` : "";
   toast(`Opened ${quoted(room.name)}. ${forkSummary(fork)}${left} ${here ? quoted(here.name) : "The desk you were on"} is as you left it.`, {
-    icon: "check", action: "Close fork", onAction: () => { closeFork(room.id); },
+    icon: "check", action: "Close this copy", onAction: () => { closeFork(room.id); },
   });
   return room;
 }
@@ -107,7 +107,7 @@ export function backFromFork(id: string): boolean {
     announce(`Back to ${f.fromName}`);
     return true;
   }
-  toast(`The desk ${quoted(room.name)} was forked from is no longer in Rooms.`, { icon: "info" });
+  toast(`The desk ${quoted(room.name)} was copied from is no longer in Rooms.`, { icon: "info" });
   return false;
 }
 
@@ -119,7 +119,7 @@ export function closeFork(id: string): boolean {
   const room = roomsState.peek().rooms.find((r) => r.id === id);
   if (!room?.fork) return false;
   if (currentRoomId.peek() === id && !forkParent(room.fork) && !room.fork.back) {
-    toast(`${quoted(room.name)} was not closed: the desk it was forked from is gone, so there is nowhere to go back to. It stays in Rooms to keep or delete.`, { icon: "warn" });
+    toast(`${quoted(room.name)} was not closed: the desk it was copied from is gone, so there is nowhere to go back to. It stays in Rooms to keep or delete.`, { icon: "warn" });
     return false;
   }
   if (currentRoomId.peek() === id) backFromFork(id);

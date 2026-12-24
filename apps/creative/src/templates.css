@@ -1,0 +1,115 @@
+/* Session templates (Labs; TemplateGallery.tsx, GuideLine.tsx). Kind colours come from the same --k tokens as the board. */
+.creative-templates .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.creative-templates .brainstorm { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.creative-templates .build { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+.creative-templates .review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+.creative-templates .grow { flex: 1; }
+.creative-templates .muted { color: var(--muted); }
+.creative-templates .tpl-box { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); }
+
+/* Filters: what the session is for, and Surprise me. */
+.creative-templates .tpl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.creative-templates .tpl-moments { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.creative-templates .tpl-moment { min-height: var(--seg-h); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-templates .tpl-moment:hover { background: var(--fill2); }
+.creative-templates .tpl-moment[aria-pressed="true"] { border-color: var(--accent); background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-templates .tpl-moment:focus-visible, .creative-templates .tpl-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The gallery: one tile per template, each a small board, its name, its line and its ribbon of steps. */
+.creative-templates .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.creative-templates .tpl-tile-wrap { position: relative; display: flex; animation: creative-tpl-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--i, 0) * var(--t-stagger)); }
+.creative-templates .tpl-tile { flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--ground); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
+.creative-templates .tpl-tile:hover, .creative-templates .tpl-tile.playing { border-color: color-mix(in srgb, var(--k) 45%, var(--hair)); box-shadow: var(--c-card-sh, var(--hover-shadow)); transform: translateY(-2px); }
+.creative-templates .tpl-tile:active { transform: scale(var(--press-scale)); }
+.creative-templates .tpl-name { margin-top: var(--sp-1); font-weight: var(--fw-semibold); }
+.creative-templates .tpl-line { min-height: 2.6em; font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.creative-templates .tpl-tile.playing .tpl-line { color: var(--k-ink); }
+.creative-templates .tpl-facts { font-size: var(--fs-micro); }
+
+/* The small board. */
+.creative-templates .tpl-board { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-05); height: 104px; padding: var(--sp-05); border-radius: var(--r-sm); background: var(--k-wash); overflow: hidden; }
+.creative-templates .tpl-lane { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-05); border-radius: var(--r-xs); background: color-mix(in srgb, var(--ground) 55%, transparent); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.creative-templates .tpl-lane.lit { background: var(--ground); box-shadow: 0 0 0 1px color-mix(in srgb, var(--k) 60%, transparent); }
+.creative-templates .tpl-lane-name { font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--k-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.creative-templates .tpl-sticky { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding: var(--sp-05); border-radius: var(--r-2xs); background: var(--raised); color: var(--ink); font-size: var(--fs-micro); line-height: var(--lh-tight); transform: rotate(calc((var(--j, 0) - 1) * .6deg)); }
+.creative-templates .tpl-setup-look .tpl-sticky { -webkit-line-clamp: 3; font-size: var(--fs-sm); }
+.creative-templates .tpl-lane.lit .tpl-sticky { animation: creative-tpl-nudge var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--j, 0) * var(--dur-fast)); }
+
+/* The ribbon of steps: each part as wide as its minutes. */
+.creative-templates .tpl-ribbon { display: flex; gap: var(--sp-05); height: 6px; margin-top: var(--sp-1); }
+.creative-templates .tpl-part { flex: var(--w, 1) 1 0; min-width: 3px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--k) 28%, transparent); transition: background-color var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); }
+.creative-templates .tpl-part.warm { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k) 40%, transparent) 0 3px, transparent 3px 5px); }
+.creative-templates .tpl-part.lit { background: var(--k); transform: scaleY(1.6); }
+
+/* The setup page grows out of the tile that opened it. */
+.creative-templates .tpl-setup { display: flex; flex-direction: column; gap: var(--sp-3); transform-origin: var(--from-x, 50%) var(--from-y, 0); animation: creative-tpl-grow var(--dur-slow) var(--ease) both; }
+.creative-templates .tpl-setup-top { display: flex; align-items: center; gap: var(--sp-2); }
+.creative-templates .tpl-kind { color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-templates .tpl-setup-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--sp-4); }
+.creative-templates .tpl-setup-look { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-templates .tpl-setup-look .tpl-board { height: 220px; }
+.creative-templates .tpl-setup-look .tpl-ribbon { height: 8px; }
+.creative-templates .tpl-setup-line { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-templates .tpl-setup-form { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.creative-templates .tpl-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-templates .tpl-length { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-templates .tpl-steps { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; counter-reset: tpl-step; }
+.creative-templates .tpl-step { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); transition: background-color var(--dur-fast) var(--ease); }
+.creative-templates .tpl-step.lit { background: var(--k-wash); }
+.creative-templates .tpl-step-name { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: var(--fw-semibold); }
+.creative-templates .tpl-step.warm .tpl-step-name { color: var(--k-ink); }
+.creative-templates .tpl-step-time { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.creative-templates .tpl-step-say { grid-column: 1 / -1; font-size: var(--fs-sm); }
+.creative-templates .tpl-cards { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; border: 0; }
+.creative-templates .tpl-cards legend { margin-bottom: var(--sp-1); padding: 0; }
+.creative-templates .tpl-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+/* Made here (saved.ts): the shelf of templates people saved from their sessions, its heading, and Remove on your own. */
+.creative-templates .tpl-shelf { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.creative-templates .tpl-remove { position: absolute; top: var(--sp-1); right: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.creative-templates .tpl-tile-wrap:hover .tpl-remove, .creative-templates .tpl-tile-wrap:focus-within .tpl-remove { opacity: 1; }
+@media (hover: none) { .creative-templates .tpl-remove { opacity: 1; } }
+.creative-templates .tpl-removed { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-sm); }
+/* Saved: the board the template will start with, and where to find it. */
+.creative-templates .tpl-saved { display: flex; flex-direction: column; gap: var(--sp-3); animation: creative-tpl-grow var(--dur-enter) var(--ease-pop) both; }
+.creative-templates .tpl-saved p { margin: 0; }
+.creative-templates .tpl-setup-foot { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+
+/* The step line over the board (GuideLine.tsx), and the lane the step works in. */
+.creative-app .guide-line { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); border-radius: var(--r-md); background: color-mix(in srgb, var(--k) 8%, var(--raised)); font-size: var(--fs-sm); overflow: hidden; animation: creative-tpl-in var(--dur-enter) var(--ease) backwards; }
+.creative-app .guide-dots { display: flex; gap: var(--sp-05); width: 96px; flex: none; }
+.creative-app .guide-dot { flex: var(--w, 1) 1 0; min-width: 4px; height: 6px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--k) 22%, transparent); transition: background-color var(--dur-base) var(--ease), transform var(--dur-base) var(--ease-pop); }
+.creative-app .guide-dot.done { background: color-mix(in srgb, var(--k) 55%, transparent); }
+.creative-app .guide-dot.now { background: var(--k); transform: scaleY(1.5); }
+.creative-app .guide-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
+.creative-app .guide-words strong { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--k-ink); }
+.creative-app .guide-count { font-variant-numeric: tabular-nums; }
+.creative-app .guide-time { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--k-ink); }
+.creative-app .guide-line.over .guide-time { color: var(--warn-ink); }
+.creative-app .guide-fill { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--k); transform: scaleX(var(--guide-gone, 0)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
+.creative-app .guide-line.over .guide-fill { background: var(--warn); }
+.creative-app .lane[data-guide-lane] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 55%, transparent); background-image: linear-gradient(to bottom, color-mix(in srgb, var(--k) 10%, transparent), transparent 40%); transition: box-shadow var(--dur-slow) var(--ease); }
+
+@keyframes creative-tpl-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes creative-tpl-grow { from { opacity: 0; transform: scale(.94); } }
+@keyframes creative-tpl-nudge { 40% { transform: translateY(-2px) rotate(0deg); } }
+
+@media (max-width: 640px) {
+  .creative-templates .tpl-setup-body { grid-template-columns: 1fr; }
+  .creative-templates .tpl-setup-look .tpl-board { height: 150px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-templates .tpl-tile-wrap, :root:not([data-motion="full"]) .creative-templates .tpl-saved, :root:not([data-motion="full"]) .creative-templates .tpl-setup,
+  :root:not([data-motion="full"]) .creative-templates .tpl-lane.lit .tpl-sticky, :root:not([data-motion="full"]) .creative-app .guide-line { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .guide-fill { transition: none; }
+  :root:not([data-motion="full"]) .creative-templates .tpl-tile:hover, :root:not([data-motion="full"]) .creative-templates .tpl-tile.playing { transform: none; }
+}
+:root[data-motion="reduced"] .creative-templates .tpl-tile-wrap, :root[data-motion="reduced"] .creative-templates .tpl-saved, :root[data-motion="reduced"] .creative-templates .tpl-setup, :root[data-motion="reduced"] .creative-app .guide-line { animation: none; }
+:root[data-motion="reduced"] .creative-app .guide-fill { transition: none; }
+@media (forced-colors: active) {
+  .creative-templates .tpl-lane.lit, .creative-templates .tpl-step.lit { outline: 2px solid Highlight; }
+  .creative-templates .tpl-part { background: CanvasText; }
+  .creative-templates .tpl-part.lit { background: Highlight; }
+  .creative-app .guide-line { border: 1px solid CanvasText; }
+  .creative-app .guide-fill, .creative-app .guide-dot.now { background: Highlight; }
+  .creative-app .lane[data-guide-lane] { outline: 2px solid Highlight; }
+}

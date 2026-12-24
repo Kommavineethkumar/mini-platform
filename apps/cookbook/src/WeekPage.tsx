@@ -4,25 +4,25 @@
 import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, NumberField, Skeleton, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { BringDialog } from "./BringDialog";
 import { type Desk, type Done, type ToastExtra, type WeekPlan, words } from "./api";
 import { addDays, dayAndMonth, rangeWords, weekName } from "./days";
-import type { Planned } from "./dinners";
-import { type DishRow, flat, LIMITS } from "./dish";
+import { isEatingOut, type Planned } from "./dinners";
+import { type DishRow, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
 import { weekNote } from "./note";
+import type { NotFor } from "./notEaten";
 import { PlanDialog } from "./PlanDialog";
 import { counted, leftOutText } from "./sentences";
 import { capital } from "./shopping";
 import type { NeededMeal } from "./worker";
 
-/** Nobody has to cook on a day out. */
-const EATING_OUT = flat("Eating out");
 /** Faces beside "Asha and Ben cook"; the words name everyone. */
 const FACES = 3;
 
-export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra }) {
-  const { week, mayWrite, takeOn, eat } = plan;
-  const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [shopping, setShopping] = useState(false);
+export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList, notFor }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra; notFor?: NotFor }) {
+  const { week, mayWrite, takeOn, eat, bring } = plan;
+  const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [bringing, setBringing] = useState<Planned | null>(null), [shopping, setShopping] = useState(false);
   const box = useRef<HTMLDivElement>(null), shown = weekName(week.from, desk.today), planned = week.to >= desk.today && week.days.some((d) => d.meals.some((m) => m.dish));
   // A dish given another day travels there, and the days between make room. Other days are another view.
   useListMotion(box, week.days.flatMap((d) => d.meals.map((m) => m.id)), { view: week.from, layout: week.days.map((d) => d.meals.length).join(" ") });
@@ -42,7 +42,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
   const eats = (m: Planned, yes: boolean | null): Promise<void> => run(() => eat?.(m, yes) ?? Promise.reject(new Error("That did not work. Try again.")));
   const ahead = (m: Planned): boolean => mayWrite && m.date >= desk.today;
   /** One question to a row: first who cooks, then who eats along. Whoever cooks is in already. */
-  const asksCook = (m: Planned): boolean => !!takeOn && ahead(m) && !m.cooks?.people.length && flat(m.name) !== EATING_OUT;
+  const asksCook = (m: Planned): boolean => !!takeOn && ahead(m) && !m.cooks?.people.length && !isEatingOut(m.name);
   const asksEat = (m: Planned): boolean => !!eat && ahead(m) && !asksCook(m) && !m.cooks?.mine;
 
   function onKeyDown(e: KeyboardEvent): void {
@@ -65,9 +65,10 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
     ...(!mayWrite ? [] : [
       ...(takeOn && m.date >= desk.today && (m.cooks?.mine || m.cooks?.people.length) ? [m.cooks.mine ? { label: "Let someone else cook", icon: "undo" as const, onSelect: () => void say(m, false) } : { label: "Cook together", icon: "users" as const, onSelect: () => void say(m, true) }] : []),
       ...(eat && ahead(m) && !m.cooks?.mine ? [...(asksCook(m) && !m.eats?.mine ? [{ label: "I’m in", icon: "check" as const, onSelect: () => void eats(m, true) }] : []), ...(m.eats?.mine !== false ? [{ label: "Not this time", icon: "minus" as const, onSelect: () => void eats(m, false) }] : [])] : []),
-      ...(m.dish ? [{ label: "Change servings", icon: "users" as const, sub: `${m.servings ?? ""}`, onSelect: () => setServing(m) }] : []),
+      ...(bring && ahead(m) && !isEatingOut(m.name) ? [{ label: m.brings?.mine ? "Change what you bring" : "Bring something", icon: "bag" as const, onSelect: () => setBringing(m) }] : []),
+      ...(m.dish ? [{ label: "Change servings", icon: "sliders" as const, sub: `${m.servings ?? ""}`, onSelect: () => setServing(m) }] : []),
       { label: "Move to…", icon: "move" as const, shortcut: "Alt+Down", onSelect: () => {}, rows: week.days.filter((d) => d.date !== m.date).map((d) => ({ label: d.when === "today" || d.when === "tomorrow" ? capital(d.when) : d.weekday, sub: dayAndMonth(d.date, desk.today), onSelect: () => void move(m, d.date) })) },
-      { label: "Take off the plan", icon: "x" as const, shortcut: "Delete", onSelect: () => void remove(m) },
+      { label: "Take off the plan", icon: "trash" as const, shortcut: "Delete", onSelect: () => void remove(m) },
     ]),
   ];
   const extras: MoreItem[] = [...(desk.toNote && week.days.some((d) => d.meals.length) ? [{ label: "Put this week in a note", icon: "note" as const, onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }] : []), ...more];
@@ -102,6 +103,8 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                         {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />Added to shopping</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
                         {m.eats?.text && <Words class="meal-eats">{m.eats.text}</Words>}
+                        {m.brings?.text && <Words class="meal-eats">{m.brings.text}</Words>}
+                        {m.notFor && <span class="meal-not"><Icon name="info" size={13} /><Words>{m.notFor}</Words></span>}
                       </button>
                       {asksCook(m) && <Button size="sm" label={`I’ll cook ${m.name}`} onClick={() => void say(m, true)}>I’ll cook</Button>}
                       {asksEat(m) && <Button size="sm" pressed={m.eats?.mine === true} label={`I’m in for ${m.name}`} onClick={() => void eats(m, m.eats?.mine ? null : true)}>I’m in</Button>}
@@ -115,7 +118,8 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           </section>
         ))}
       </div>
-      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
+      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} notFor={notFor} onClose={() => setAdding(null)} />}
+      {bringing && bring && <BringDialog meal={bringing} place={place ?? ""} onClose={() => setBringing(null)} onSave={async (what) => { const m = bringing, r = await bring(m, what); setBringing(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {serving && <ServingsDialog meal={serving} onClose={() => setServing(null)} onSave={(n) => { const m = serving; setServing(null); void run(() => plan.change(m, { servings: n }), m.id); }} />}
       {shopping && <ShopDialog plan={plan} list={place === undefined ? "your list" : "the shared list"} title={shown === "This week" ? "Add this week to shopping" : `Add ${rangeWords(week.from, week.to, desk.today)} to shopping`} desk={desk} showList={showList} onClose={() => setShopping(false)} />}
     </>
@@ -159,8 +163,10 @@ function ShopDialog({ plan, list, title, desk, showList, onClose }: { plan: Week
     } catch (e) { setError(words(e)); setBusy(false); }
   }
   const all = can.length > 0 && there.length === can.length;
+  /** Ticked or unticked by the person: the ticks that come with the list are not theirs. */
+  const flipped = can.filter((m) => chosen.has(m.id) !== (m.state === "new")).map((m) => m.id);
   return (
-    <Dialog title={title} width={440} onClose={onClose} footer={
+    <Dialog title={title} width={440} typed={flipped} onClose={onClose} footer={
       <><Button onClick={onClose}>{chosen.size ? "Cancel" : "Close"}</Button>{can.length > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!chosen.size} onClick={() => void add()}>{chosen.size && !all ? `Add ${there.length ? "the rest: " : ""}${counted(chosen.size, "dish", "dishes")}` : chosen.size ? `Add ${counted(chosen.size, "dish", "dishes")} again` : "Add"}</BusyButton>}</>
     }>
       <div class="fields">

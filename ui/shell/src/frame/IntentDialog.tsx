@@ -40,7 +40,8 @@ function Line({ l }: { l: PreviewLine }) {
 function Sent({ sent, whole, onCopy }: { sent: SentPreview; whole: string | null; onCopy?: () => void }) {
   const address = sent.address && <p class={whole ? "ic-url" : "ic-url short"} title={whole ? undefined : sent.address}>{whole ?? sent.address}</p>;
   return (
-    <div class="ic-sent">
+    <div class={`ic-sent${sent.picture ? " with-picture" : ""}`}>
+      {sent.picture && <img class="ic-picture" src={sent.picture} alt="" />}
       <div class={`ic-sent-text${onCopy ? " with-copy" : ""}`} id="ic-sent">
         {sent.title && <div class="ic-sent-title">{sent.title}</div>}
         {address}
@@ -160,7 +161,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
           {canPick && <Button size="sm" kind="ghost" pressed={!!picked} title={`Send it to up to ${MOST_PLACES} apps at once`} onClick={() => { setPicked(picked ? null : []); find.current?.focus(); }}>Pick several</Button>}
           <span class="ic-count" role="status">{picked && full ? `${MOST_PLACES} is the most` : ""}</span>
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
-          <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent)}</Button>
+          <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent, (picked ? places[0] : cur)?.kind)}</Button>
         </div>
       </div>
     </Dialog>

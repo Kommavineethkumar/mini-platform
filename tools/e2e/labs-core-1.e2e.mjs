@@ -309,12 +309,12 @@ try {
 
   // ---------------------------------------------------------------- paper
   if (wants("paper")) {
-    const PASS = "Pass this pane…";
+    const PASS = "Lend or copy this pane…";
     const WINDOWS = "mini.passingPaper.windows.v1";
     await check("paper off (as shipped): no passing in the pane's menu, and nothing kept about this window", async () => {
       await openApp("Notes");
       const items = await viewMenu();
-      assert.ok(!items.includes(PASS) && !items.includes("What crossed"), `menu: ${items.join(", ")}`);
+      assert.ok(!items.includes(PASS) && !items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       await page.keyboard.press("Escape");
       assert.equal(await page.evaluate((k) => localStorage.getItem(k), WINDOWS), null, "no window record with the lab off");
       await snap(page, "labs-core-1-paper-off");
@@ -324,7 +324,7 @@ try {
       const passable = async () => {
         await openApp("Notes");
         const items = await viewMenu();
-        assert.ok(items.includes(PASS) && items.includes("What crossed"), `menu: ${items.join(", ")}`);
+        assert.ok(items.includes(PASS) && items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       };
       await passable();
       await page.locator("button.mi", { hasText: PASS }).click();
@@ -454,7 +454,7 @@ try {
       for (const win of [page, holder]) assert.equal(await win.getByRole("button", { name: /Ask .*back|Give it back|End lend/ }).count(), 0, "no lend button to press");
       await page.bringToFront();
       const items = await viewMenu();
-      assert.ok(!items.includes(PASS) && !items.includes("What crossed"), `menu: ${items.join(", ")}`);
+      assert.ok(!items.includes(PASS) && !items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       await page.keyboard.press("Escape");
       assert.equal(await stored(), before, "the lend is still on record, as it was");
       assert.equal(await page.evaluate((k) => localStorage.getItem(k), LIVE), live, "nothing written about what the pane shows");
@@ -485,8 +485,8 @@ try {
       assert.equal(await strip(page).count(), 0);
       await page.bringToFront();
       await viewMenu();
-      await page.locator("button.mi", { hasText: "What crossed" }).click();
-      const crossed = page.locator("[role=dialog]", { hasText: "What crossed" });
+      await page.locator("button.mi", { hasText: "Lent and copied panes" }).click();
+      const crossed = page.locator("[role=dialog]", { hasText: "Lent and copied panes" });
       await crossed.waitFor();
       assert.match(await crossed.textContent() ?? "", /Ended at its end time/);
       await page.keyboard.press("Escape");
@@ -605,7 +605,7 @@ try {
       await setLab("seams", true);
       await carryAcross(await twoPanes());
       await badge.waitFor();
-      assert.equal(await badge.getAttribute("aria-label"), "Seam between Notes and Editor: 1 crossed this session");
+      assert.equal(await badge.getAttribute("aria-label"), "Between Notes and Editor: 1 moved this session");
       await snap(page, "labs-core-1-seams-on");
       await badge.click();
       assert.match(await page.locator(".seam-ledger").textContent() ?? "", /Notes → Editor: 1 piece of text/);

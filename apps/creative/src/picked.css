@@ -6,9 +6,10 @@
 /* Several selected cards dragged at once: the picture under the pointer says how many go. */
 .creative-app .card:where(.lifting) { position: relative; }
 .creative-app .drag-count { position: absolute; top: var(--sp-1); inset-inline-end: var(--sp-1); z-index: 2; /* style-ok: local stacking, over the card's own marks in the drag picture */ padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-/* What to do with the selected cards: one row under the board, there only while some are selected. In a narrow or short
+/* What to do with the selected cards: one row under the board, there only while some are selected; what does not fit waits under
+   its More (PickedBar.tsx). In a narrow or short
    window, where the page scrolls as one, it rests at the foot of the screen in place of the dock. */
-.creative-app .picked-bar { grid-column: 1; justify-self: center; box-sizing: border-box; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-05) var(--sp-1); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--pill-shadow); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .picked-bar { grid-column: 1; justify-self: center; box-sizing: border-box; max-width: 100%; display: flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-1) + 1px) calc(var(--sp-15) + 1px) calc(var(--sp-1) + 1px) calc(var(--sp-3) + 1px); border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-lift); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .picked-n { margin-inline-end: var(--sp-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .creative-app .work:has(> .picked-bar):not(:has(> .lane-switch)) { grid-template-rows: minmax(0, 1fr) auto; }
 .creative-app .work > .picked-bar { grid-row: 2; }
@@ -17,11 +18,11 @@
 @media (max-height: 560px) { .creative-app .work > .picked-bar { position: sticky; bottom: var(--sp-2); z-index: 5; /* style-ok: above the cards it floats over, below menus */ } }
 /* A finger resting on a card (holdPick.ts) selects the card, not its words. */
 .creative-app .card[data-hold-pick] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-/* On a phone: how many and the X on one line, and the steps under them, sharing the width. */
+.creative-app .picked-bar > :is(.btn, .ib, .picked-n) { flex: none; }
+/* On a phone the bar takes the width: how many at one side, the steps and the X at the other. */
 @media (max-width: 560px) {
-  .creative-app .picked-bar { justify-self: stretch; padding-inline: var(--sp-2); }
-  .creative-app .picked-n { flex: 1 1 calc(100% - 60px); margin-inline: var(--sp-1) 0; }
-  .creative-app .picked-bar > .btn { order: 1; flex: 1 1 0; justify-content: center; padding-inline: var(--sp-1); }
+  .creative-app .picked-bar { justify-self: stretch; padding-inline: calc(var(--sp-2) + 1px) calc(var(--sp-1) + 1px); }
+  .creative-app .picked-n { margin-inline: var(--sp-1) auto; }
 }
 @media (pointer: coarse) { .creative-app .picked-bar :is(.btn, .ib) { min-height: 44px; min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .picked-bar { animation: none; } }

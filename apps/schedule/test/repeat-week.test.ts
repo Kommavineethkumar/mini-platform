@@ -50,6 +50,9 @@ describe("a copy", () => {
     expect(c && copyToWrite(c, true).attendees).toEqual([asha]);
     expect(c && tickedFirst(c)).toBe(false);
     expect(c && copyNotes(c)).toEqual([{ text: "This time was set aside for one task. The copy is not linked to it.", warn: false }]);
+    const [n] = plan([stored("Sketch", { start: on(6, 9), end: on(6, 10), about: { app: "dev.mini.canvas", task: "go=ab:1", title: "Sketch" } })]).copies;
+    expect(n?.value).not.toHaveProperty("about");
+    expect(n && copyNotes(n)[0]?.text).toBe("This time was set aside for one note. The copy is not linked to it.");
   });
   it("is hosted by this person, with the old host as a guest when people stay on", () => {
     const [c] = plan([stored("Sync", { host: asha, attendees: [me, { id: "u3", name: "Ben" }] })]).copies;
@@ -147,8 +150,10 @@ describe("the weeks", () => {
     expect(weeksFrom(on(5), on(5))).toHaveLength(13);
   });
   it("says which is this week and the next", () => {
-    expect(weekOption(on(5), on(7, 9))).toContain("(this week)");
-    expect(weekOption(on(12), on(7, 9))).toContain("(next week)");
+    expect(weekOption(on(5), on(7, 9))).toMatch(/^This week, /);
+    expect(weekOption(on(12), on(7, 9))).toMatch(/^Next week, /);
+    // The words come first and the year is left out, so the week is read whole in a narrow box even over New Year.
+    expect(weekOption(new Date(2026, 11, 27).getTime(), new Date(2026, 11, 24, 9).getTime())).toMatch(/^Next week, (?!.*202)/);
     expect(weekOption(addDays(on(5), -364), on(7, 9))).toContain("2023");
   });
 });

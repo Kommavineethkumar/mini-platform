@@ -54,13 +54,17 @@ or project for the next one (`frame/KeepShapeDialog.tsx`). Everyone in the works
 who saved it, and goes through the same preview.
 
 * **What is kept.** A task's title and its day. A note's title, its headings and its checklist lines, unticked. An event's title, kind,
-  length, time and how it repeats. The names of frames on the canvas, as empty columns. Everything else stays: descriptions, comments,
+  length, time and how it repeats. The names of frames on the canvas, as empty columns. The team's first steps, with the note each one
+  opens when that note is in the set too. The topics of "Who to ask", never who looks after them. Everything else stays: descriptions, comments,
   who did what, the rest of what was written, who was invited, join links. A set goes to the whole workspace while a project may not be
   open to all of it, so the dialog lists every line it keeps and each item can be left out.
 * **Days** are counted from the day the project led up to, which starts out as the last day anything was due. A weekly series keeps
   its weekday.
 * **The name** gives way: wherever the project's name stands as a word of its own, the next one's will. The dialog marks each place.
-* **How much.** Forty tasks, six notes, twelve events and six frames in a set, and twelve sets in a workspace. The dialog says what
+* **The two lists for people.** Starting from a set that has them, the preview shows the first steps to tick and asks who looks after
+  each topic now; a topic with nobody is left out. A place that has a list of its own keeps it: the set's is left out, and the write
+  is refused when a teammate was first. "Undo" takes the lists out too, unless somebody has changed one or ticked a step since.
+* **How much.** Forty tasks, six notes, twelve events, six frames, ten first steps and thirty topics in a set, and twelve sets in a workspace. The dialog says what
   does not fit. Notes from the team shelf come first, since a set's tasks link to its first note.
 * **Where.** One entry `set-…` for each in the workspace's core room `starters`, beside the entry that says who started the workspace.
   Whoever may add to the workspace may save one and take one out, with "Undo". It is read as someone else's word: what is not right
@@ -111,6 +115,27 @@ with three things, all optional: a first task, a time to say hello, and a few wo
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
 
+## Someone is coming
+
+The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task and a few words
+for somebody who has not joined the workspace or project yet (`frame/ComingDialog.tsx`). When they open Mini here for the first time,
+both are on their Home.
+
+* **Who it is for** is found by the address they will join with, so they need not have been invited yet. The address is not kept where
+  the team can read it: what is written is a hash of it that is of no use in another organisation. The name is only for the team, until
+  the person brings their own. For somebody who is here already the dialog turns to "Get Ben started…" instead.
+* **The task stays free on the board** until they take it, because the Portal gives a task only to somebody who is in the place. The
+  dialogs say for whom it is kept, and nobody is kept from taking it. On their Home it says "Kept for you by Asha", and "Take the first
+  task" makes it theirs. If somebody was faster, only the words are left.
+* **Nothing is sent**, to them or to the team. What waits is listed in the dialog, where whoever wrote it can change it or take it out.
+* **On Home**, whoever invited somebody here is offered to get ready for them, until something is ready, they are here, or "Not now".
+  The Portal tells only an owner or admin of the organisation who was invited, so nobody else is offered it there.
+* **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
+* **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
+
+The rules are in `state/coming.ts` (pure), what is read and written in `state/comingStore.ts`. `state/coming.e2e.test.ts` gets a day
+ready as one person and takes it up as another, on a Portal of its own.
+
 ## First steps
 
 The things everybody new has to do in a place, written once by the team: "Read the brief", "Say hello to Asha", "Ask for access to the
@@ -149,8 +174,36 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 * **What is kept.** One entry `who-to-ask` in the place's `starters` room. It holds names and what the team typed, and nothing about how
   often somebody is asked.
 
-The rules are in `state/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
-in a team's place, when somebody is welcomed, and by its dialog.
+The rules are in `sdk/types/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
+in a team's place, when somebody is welcomed, and by its dialog. Agents read it with the team's words (below).
+
+## The words you use
+
+"The NPI review slips to next QBR" says nothing to somebody who came on Monday, and few people ask twice. The team keeps its own words
+in one list (`frame/TeamWordsDialog.tsx`).
+
+* **Looking one up.** By typing it in the command bar: the row says what it means, so nothing has to be opened. The whole list is under
+  "Words we use…" there and on the welcome card. The words are the workspace's, also from a project in it, and viewers can read them.
+* **Where it is used.** In a discussion, and in what teammates write to you on Home, a word of the list has a dotted line under it.
+  Resting on it, with the pointer or the keyboard, shows what it means and who wrote that; pressing it opens the list there. Each word is
+  marked once in a text. "NPI" and "IT" are found as they are written, "Ship room" in any case, and never inside another word, a link or a
+  file's name. Only words of the same workspace are marked, because another one may mean something else. Whoever knows them all switches
+  the marks off in the list, on that computer. Apps can do the same with `markWords` of the kit (`ui/kit/src/teamWords.tsx`).
+* **Asking.** A word that is not there is asked with one press. Teammates who may change the workspace hear of it once, with "Explain it",
+  and it waits at the top of the list until somebody has. Whoever asked is told once when it is explained.
+* **Writing.** Anybody who may change the workspace may add, change and take out words. If a teammate has changed one meanwhile, the form
+  shows what they wrote before it saves over it. Everything has "Undo", which leaves what somebody has changed since.
+* **A list from somewhere else** is pasted: one word to a line, then a colon, a dash, a tab or a table's bar, and what it means. Bullets
+  and bold are left out. Mini shows what it read before it adds anything. Words the team has stay as they are, and a word somebody asked about is answered.
+* **Agents** look a word up before they guess what it stands for, and answer "who do I ask about billing?" from the same list, with who left
+  the team and who covers for somebody who is away (`platform.team.words.read.v1`). They can write down what a word means when the person
+  tells them to: the person sees the word and the meaning first, and the list says "Ben via Claude" (`platform.team.words.explain.v1`).
+  They never change a word that is explained already.
+* **What is kept.** One entry `word:<id>` for each in the workspace's `words` room: the word, what it means, who asked, who wrote it and through which agent. At
+  most 500, a word of 60 characters and a meaning of 400. An entry without a meaning is a question. Nothing is kept about who looks what up.
+
+The rules are in `sdk/types/teamWords.ts` and, for finding words in a text, `sdk/types/wordMarks.ts` (both pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
+comes up and kept live after that, because the command bar finds words by typing them.
 
 ## Hand over your work
 
@@ -178,6 +231,26 @@ answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command ba
 The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
 `state/handWorkStore.ts`.
 
+## While you are away
+
+Handing work over gives it away. Somebody who is out for a week wants it looked after and to have it when they are back. "Going away…"
+(`frame/AwayDialog.tsx`, in the command bar and in "Here now") asks for the day they are back, who covers, and what that person should know.
+
+* **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
+  Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.
+* **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing
+  changes hands; "Hand over your work instead…" is there for whoever wants that.
+* **What the one who covers finds.** A notice, once for each absence, and a card on Home (`frame/CoverCard.tsx`) for as long as it lasts: until
+  when, the note, and the tasks that cannot wait, each one press away in its own project. Nothing waits behind this card, because it is up
+  for days. There they keep a note for when the other is back, and add to it as things come up.
+* **Back again.** "I am back" on Home ends it early, for everybody. What was noted for them stays on Home until "Got it".
+* **What is kept.** Who covers is part of the entry in the workspace's `status` room (`cover: { id, name, note? }`), so it counts only when the
+  person who is away wrote it, and it is not told to their other workspaces, whose work it is not about. Changing the words of a status
+  keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
+  Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
+
+The rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
+
 ## The story so far
 
 For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next
@@ -186,14 +259,39 @@ the place, viewers too ("Read the story so far…").
 
 * **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is next: open
   milestones, and the tasks and events of the coming three weeks, with what is late marked. Then week by week, the newest first:
-  milestones closed, tasks finished, notes written, events, earlier updates, and what was put on the team shelf. It ends with who
-  started the place and with which set. A year is told, four weeks at first.
+  milestones closed, tasks finished, notes written, events, Creative sessions, earlier updates, and what was put on the team
+  shelf. It ends with who started the place and with which set. A year is told, four weeks at first.
 * **Where it comes from.** What the apps and the Portal already keep. Nothing is written, nothing is kept, and nobody is told who
   looked. Each person sees only what they could open anyway. "Only me" events are not in the team's room, so they are not here.
 * **It says no more than is known.** A board keeps no list of when each task was finished, so a finished task stands in the week it was
   last changed, and its line says "last changed". An event is one that was on the calendar, not one that people came to. A series is
-  one row in a week, with how often it was. What did not answer is named, so nobody takes a part for the whole.
+  one row in a week, with how often it was. A Creative session is its kind and title, once its time is over; one held for an event stands
+  in that event's place, and both stay when they cannot be matched for sure. What did not answer is named, so
+  nobody takes a part for the whole.
 * **Every row opens its item** where it lives. One whose app is not here is only read, and so are milestones and updates.
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
 in a project and another read it.
+
+## Wrap up a project
+
+The last day of a project, in one place (`frame/WrapUpDialog.tsx`). It opens from the command bar ("Wrap up this project…"), and Home
+suggests it when at least three tasks are finished and no task or milestone is open. Only somebody who looks after the project sees
+either, because only they may change where it stands. "Not now" holds until more is finished.
+
+* **What is asked.** How many tasks are finished and open. Where what is still open goes on: the workspace, or another project in it
+  that is not finished itself, or nowhere. How it went, in a few words that everybody reads. And whether its shape is kept as a set,
+  which opens the step from "A team's own sets" afterwards.
+* **What happens.** The project is marked completed in the Portal first. If that is refused, nothing else has happened. The words are a
+  project update, so they are also in Portal, in the story so far and in the news. Nothing in the project is taken away.
+* **A task that goes on is a new task in the other place.** The Portal keeps a task on one board. The new one has its words, day,
+  labels and person, and says which project it is from. The old one is given back and says where it went. Its comments stay with the old
+  one. Somebody who is not in the other place, or a bot, is left out there, and the notice says how many go without a person. A task
+  that a teammate changed a moment before stays with them.
+* **Everybody in it is told** on their Home, with the words, until "Got it" (`frame/FinishedCard.tsx`). A project that is opened again
+  and finished again is news again.
+* **The way back.** Undo in the notice opens the project again, takes the words back and puts each task back, except one that somebody
+  has worked on since: that one stays where it went. Later, the same dialog has "Open it again".
+
+What counts as finished, the words and where a task may go are in `state/wrapUp.ts` (pure). `wrapUpStore.ts` is what Home knows, and
+`wrapUpDo.ts` does it, loaded with the dialog. `wrapUp.e2e.test.ts` has one person finish a project and another find their task in the next.

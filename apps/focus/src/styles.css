@@ -69,7 +69,7 @@ body {
 .intent-name { display: inline-flex; align-items: center; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .intent-name:hover { background: var(--hover); color: var(--ink); }
 /* The pencil follows the last word: beside a name on two lines it stood away from the words, at the edge of the box. */
-.intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--faint); }
+.intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--muted); }
 .intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 .intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
@@ -82,6 +82,8 @@ body {
 .from-line .still { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .from-line .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .from-line svg { flex: none; }
+.from-line.small { justify-content: flex-start; max-width: 100%; }
+.from-line.small .from-open { min-height: 0; padding: 0 var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); color: var(--muted); }
 .from-line .from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
 
 /* Architectural 204px SVG ring, larger with larger text so the time stays inside it */
@@ -167,7 +169,7 @@ body {
   padding: 0 11px;
   border-radius: var(--c-field-r, var(--r-md));
   background: var(--raised);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   cursor: text;
 }
 .intention:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
@@ -211,10 +213,14 @@ body {
 .duration:hover:not(:disabled) { color: var(--ink); }
 /* "More durations" sits in the row as one more segment. */
 .durations .mini-ib { height: max(26px, var(--hit-sm)); width: max(26px, var(--hit-sm)); }
+.duration-w { font-family: var(--sans); }
+/* "Other", while its length is typed: a field in the chip's place, as wide as the word. */
+.duration-in { width: 7ch; min-height: max(26px, var(--hit-sm)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: center; outline: none; appearance: textfield; }
+.duration-in::-webkit-inner-spin-button, .duration-in::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .duration[aria-pressed="true"] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--c-thumb-sh, var(--card-shadow));
+  box-shadow: var(--c-thumb-sh, var(--pill-shadow));
 }
 
 /* Primary & secondary controls */
@@ -260,6 +266,12 @@ body {
   justify-content: center;
   align-items: center;
   gap: var(--sp-15);
+}
+/* On the narrowest phones the three stay on one line: Cancel alone under them read as something else. */
+@media (max-width: 340px) {
+  .stage-card.timer .actions { gap: var(--sp-05); }
+  .stage-card.timer .actions .cta { padding-inline: var(--sp-35); }
+  .stage-card.timer .actions .sec-btn { padding-inline: var(--sp-25); }
 }
 /* When the block ends and the button that moves it, on one quiet line under the dial. */
 .ends-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-1); }
@@ -335,7 +347,7 @@ body {
   border: 0;
   border-radius: var(--c-field-r, 7px);
   background: var(--raised);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 /* A field that stopped the preset from being saved has the kit's red edge, as well as the words under it. */
 .custom-row input[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-strong) var(--danger); }
@@ -361,6 +373,9 @@ body {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+/* Three or more may take a second line, which must not begin with a dot: room between them parts them instead. */
+.stats:has(> .stat:nth-child(3)) { gap: var(--sp-1) var(--sp-4); }
+.stats:has(> .stat:nth-child(3)) > .stat::before { content: none; }
 .stat { white-space: nowrap; }
 .stat + .stat::before {
   content: "·";
@@ -397,12 +412,12 @@ body {
   .week .today .week-bar i { background: Highlight; }
 }
 
-/* In focus now: who else is in a block, and the choice to be on the list (InFocusView.tsx). As wide as the setup fields. */
-.focus > .in-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
+/* In focus now: who else is in a block, and the choice to be on the list (InFocusView.tsx). As wide as the recent blocks below, so their left edges are one line. */
+.focus > .in-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
 .in-focus h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .in-focus .mini-chip { gap: var(--sp-1); }
 .in-focus ul { margin: 0; padding: 0; list-style: none; }
-.in-focus-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.in-focus-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
 .in-focus li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); min-height: var(--hit-sm); padding-block: var(--sp-05); }
 .in-focus-line { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
 .in-focus-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); margin-inline-start: auto; }
@@ -431,12 +446,13 @@ body {
 .note-for { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .note-for select { flex: 1; min-width: 0; }
 .note-field { gap: var(--sp-2); }
+.note-box .note-field { max-width: none; }
 .note-spare { flex: none; font-variant-numeric: tabular-nums; }
 .note-problem { color: var(--danger-ink); }
 .notes-left { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
 .notes-left h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .in-focus li.note-left { display: grid; justify-content: stretch; justify-items: start; gap: var(--sp-05); }
-.focus > .notes-for-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
+.focus > .notes-for-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .notes-for-me h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .notes-got { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .note-from { font-weight: var(--fw-medium); color: var(--ink2); }
@@ -447,6 +463,8 @@ body {
 
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
 .coming { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
+.coming > h2 { margin-bottom: calc(-1 * var(--sp-1)); }
+.coming > ul > li { padding-block: var(--sp-15); } /* A plan is two or three lines: with less room, one ran into the next. */
 .coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
 .coming-words, .coming-news { color: var(--ink2); }
 .in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-1); } /* A plan being changed: the form takes the place of its buttons. */
@@ -456,10 +474,15 @@ body {
 .propose-open { margin: 0; }
 .propose-open .mini-linkbtn { max-width: 100%; white-space: normal; text-align: start; }
 .propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
-.propose-row label { display: grid; flex: 1 1 104px; gap: var(--sp-05); min-width: 0; }
+.propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
 .propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
+/* One line for the note a block came from. */
+.line-note { width: 100%; max-width: 420px; display: grid; gap: var(--sp-15); }
+.line-note-row { display: flex; gap: var(--sp-2); }
+.line-note-row input { flex: 1; min-width: 0; }
+.line-note-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); outline: none; }
 .recent {
   display: grid;
   gap: var(--sp-15);
@@ -537,14 +560,14 @@ body {
 .focus.dry { position: relative; }
 .stage-card.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-2); border-radius: var(--r-lg); }
 .focus > .bar-dry {
-  position: absolute; z-index: 3; /* style-ok: above the timer card, below kit dialogs and popovers */
-  left: 0; right: 0; bottom: var(--sp-3); margin: 0 auto; width: auto; max-width: 380px; /* style-ok: the same column width as the timer card */
+  position: fixed; z-index: 3; /* style-ok: above the timer card, below kit dialogs and popovers. Fixed: at the end of a long page nobody saw it. */
+  left: var(--sp-4); right: var(--sp-4); bottom: calc(var(--sp-3) + var(--safe-bottom, 0px)); margin: 0 auto; width: auto; max-width: 380px; /* style-ok: the same column width as the timer card */
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
   border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
 }
-.bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.bar-dry-cap { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
-.bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-dry-what { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
 .bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
@@ -585,7 +608,7 @@ body {
 .park-line { display: flex; justify-content: center; gap: var(--sp-15); min-height: calc(1.45 * var(--fs-sm)); margin: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .park-said { color: var(--ok-ink); }
 .parked ul { gap: var(--sp-2); }
-.parked li { display: grid; }
+.parked li { display: grid; gap: 0; }
 .parked-t { color: var(--ink2); font-size: var(--fs-body); }
 .parked-acts { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
 .parked-said { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); margin: 0; }
@@ -613,6 +636,7 @@ body {
 .hours-table { border-collapse: collapse; font-size: var(--fs-sm); }
 .hours-table caption { padding-bottom: var(--sp-1); text-align: start; font-weight: var(--fw-medium); color: var(--ink2); }
 .hours-table th { padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; text-align: start; font-weight: var(--fw-regular); }
+.hours-table thead th:last-child { padding-inline-end: 0; text-align: end; }
 .hours-table td { padding-block: var(--sp-05); text-align: end; color: var(--ink2); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {
   .hours-bar { background: CanvasText; forced-color-adjust: none; }
@@ -621,14 +645,14 @@ body {
 
 /* Leave yourself a next step: the line under a finished block, and the one card that offers it later (NextStep.tsx). */
 .next-ask, .next-step { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: center; }
-.next-card { display: grid; gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.next-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .next-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
 .next-title { font-weight: var(--fw-medium); }
 .next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 @media (forced-colors: active) { .next-card { border: 1px solid CanvasText; } }
 
 /* Plan a few blocks: the list on the setup screen, and what comes after the block that runs (BlockPlanView.tsx). */
-.plan { display: grid; gap: var(--sp-2); width: 100%; max-width: 320px; justify-items: center; }
+.plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); width: 100%; max-width: 320px; justify-items: center; }
 .plan h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .plan ol { width: 100%; margin: 0; padding: 0; list-style: none; }
 .plan-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-block: var(--sp-15); }
@@ -652,26 +676,30 @@ body {
 .dial-words { max-width: 160px; font-size: var(--fs-body); }
 .dial.last .arc { stroke: var(--accent); stroke-width: 4; }
 .dial.last .dial-words { color: var(--ink); font-weight: var(--fw-medium); }
+/* With the ring alone, the time it ends has its own line: hidden beside "Add 5 min", it pushed that off the middle. */
+.ends-row.ends-below { flex-direction: column; row-gap: var(--sp-05); }
+.ends-below .ends { order: 1; }
 .ends-off { visibility: hidden; }
 .stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
 
 /* Start what you planned: the same card as a next step, with what comes later folded in it (PlannedCard.tsx). */
-.planned-when { color: var(--muted); }
+/* On a line of its own, so a title is never broken after its first word. */
+.planned-when { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .planned-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.planned-list { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
+.planned-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .planned-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); }
 .planned-b { display: grid; min-width: 0; line-height: var(--lh-tight); }
 .planned-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
 .planned-m { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .planned-row .mini-linkbtn { flex: none; }
 
-/* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
 /* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
-.block-todos { width: min(100%, 420px); text-align: start; }
+.block-todos { width: min(100%, 380px); text-align: start; }
 .block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
 .block-todos .ticked .planned-t { color: var(--muted); }
 .block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }
+/* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
 .planned-later { margin-inline: calc(-1 * var(--sp-2)); }
 /* What can be done with a finished block's task stands on one line where the pane has room. */
 .task-after { max-width: 100%; }
@@ -683,12 +711,12 @@ body {
 
 /* Where your time went: a line for each task with its minutes and a plain bar (TimeByTask.tsx). */
 /* The fold's own edges stand out, so its arrow and words line up with the list above. */
-.spent-fold { margin-inline: calc(-1 * var(--sp-2)); }
-.spent-body { display: grid; gap: var(--sp-2); justify-items: start; padding-top: var(--sp-1); }
+.spent-fold, .hours-fold, .goal-fold { margin-inline: calc(-1 * var(--sp-2)); }
+.spent-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); justify-items: start; padding-top: var(--sp-1); }
 .spent-body p { margin: 0; text-wrap: pretty; }
 .spent-say { font-size: var(--fs-body); color: var(--ink2); }
 .recent .spent { width: 100%; gap: var(--sp-2); }
-.spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
+.spent-row, .recent .spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
 .spent-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
 .spent-m { font-variant-numeric: tabular-nums; }
 .spent-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
@@ -718,14 +746,14 @@ body {
 .btn.sites-choose { font-weight: var(--fw-regular); }
 .sites-acts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-3); }
 .sites-acts .btn { font-weight: var(--fw-medium); }
-.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 340px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 320px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .sites-edit h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); text-align: center; }
 .sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }
-.sites-chips { justify-content: center; }
+.sites-chips { justify-content: center; min-width: 0; max-width: 100%; }
 .sites-edit .sites-chips .chip { max-width: 100%; }
 .sites-edit .intention { max-width: none; background: var(--ground); }
 .sites-error { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); text-align: center; text-wrap: balance; }
-.kept-pages { width: 100%; max-width: 340px; }
+.kept-pages { width: 100%; max-width: 320px; }
 .kept-gone { justify-items: center; }
 .kept-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
 .kept-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
@@ -741,7 +769,7 @@ body {
 
 /* A goal for the week: one line that opens the week by day, the things with their share, and the form (WeekGoal.tsx). */
 .week-goal { width: 100%; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
-.focus > .week-goal { max-width: 320px; }
+.focus > .week-goal { max-width: 380px; } /* style-ok: the column of the recent blocks below it */
 .lab-tasks-fold { width: 100%; max-width: 320px; }
 .goal-line { display: flex; align-items: baseline; gap: var(--sp-15); font-weight: var(--fw-medium); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .goal-line[data-none] { font-size: var(--fs-sm); color: var(--muted); }
@@ -750,7 +778,7 @@ body {
 .goal-body { display: grid; gap: var(--sp-3); }
 .goal-body p { margin: 0; text-wrap: pretty; }
 .goal-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
-.goal-said:not(:has(button)) { display: contents; } /* Stays there for a screen reader, and takes no room. */
+.goal-said:not(:has(button)) { position: absolute; } /* Stays there for a screen reader, and takes no room. */
 .goal-problem { color: var(--danger-ink); }
 
 .goal-days { display: grid; gap: var(--sp-1); margin: 0; }

@@ -117,7 +117,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect([...root.querySelectorAll(".bs-bot")].map((b) => must(b.querySelector("b"), "the bot name").textContent).sort()).toEqual(["Relay", "Scout"]);
     expect(must(root.querySelector('.bs-bot[aria-current="true"]'), "the current bot").textContent).toContain("Scout");
     // A bot that has never run is in the neutral colour, and says so in the words the chat header uses.
-    expect([...root.querySelectorAll(".bs-bot .bs-dot")].map((d) => [d.className.trim(), d.getAttribute("aria-label")])).toEqual([["bs-dot", "No runs yet"], ["bs-dot", "No runs yet"]]);
+    expect([...root.querySelectorAll(".bs-bot .bs-dot")].map((d) => [d.className.trim(), d.getAttribute("aria-label")])).toEqual([["bs-dot", "New"], ["bs-dot", "New"]]);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning briefing", "Board triage", "Workspace health check", "Research digest", "Code reviewer", "Build and test watchdog", "Docs maintainer", "Custom bot"]);
     expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
@@ -189,7 +189,7 @@ describe("Bot Studio v2: Builder", () => {
     await show(c);
     const b = panel("builder");
     expect(b.querySelector(".bs-count")!.textContent).toBe("10 / 500");
-    const persona = b.querySelector<HTMLElement>('[role="tablist"][aria-label="Tone preset"]')!;
+    const persona = b.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Tone preset"]')!;
     expect([...persona.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Concise", "Thorough", "Friendly", "Skeptical", "Custom"]);
     await act(() => { btn("Skeptical", persona)!.click(); });
     await act(() => { btn("Insert tone snippet", b)!.click(); });
@@ -228,7 +228,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await act(() => { c.openBotStudio(id, "triggers"); });
     await show(c);
     const p = panel("triggers");
-    const how = p.querySelector<HTMLElement>('[role="tablist"][aria-label="How often"]')!;
+    const how = p.querySelector<HTMLElement>('[role="radiogroup"][aria-label="How often"]')!;
     expect([...how.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Repeating", "Daily", "Weekdays", "Custom days"]);
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Weekdays at 09:00");
     await act(() => { btn("Custom days", how)!.click(); });
@@ -461,7 +461,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect([...table.querySelectorAll("th")].map((x) => x.textContent)).toEqual(["Status", "Trigger", "Started", "Duration", "Steps", "Tokens", "Trace"]);
     expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
     expect(table.querySelector("tbody tr")!.textContent).toContain("deadletter:dlq_alpha");
-    const filter = panel("runs").querySelector<HTMLElement>('[role="tablist"][aria-label="Filter runs"]')!;
+    const filter = panel("runs").querySelector<HTMLElement>('[role="radiogroup"][aria-label="Filter runs"]')!;
     await act(() => { btn("Failed", filter)!.click(); });
     expect(panel("runs").textContent).toContain("No runs match this filter.");
   });
@@ -508,7 +508,7 @@ describe("agent.css", () => {
   it("styles every v2 class, and keeps the rules older tests rely on", () => {
     const classes = [
       "ag-workspace", "ag-topbar", "ag-topbar-badges", "ag-filter-bar", "ag-status-dot", "ag-fork-badge", "ag-branch-bar", "ag-turn-actions",
-      "ag-inspector", "ag-inspector-sheet", "ag-inspector-body", "ag-ctx-breakdown", "ag-ctx-bar", "ag-ctx-legend", "ag-pin-list", "ag-rule-list", "ag-checkpoint-list",
+      "ag-inspector", "ag-inspector-sheet", "ag-inspector-body", "ag-ctx-breakdown", "mem-bar", "mem-parts", "mem-ways", "ag-pin-list", "ag-rule-list", "ag-checkpoint-list",
       "ag-plus-menu", "ag-queue-tray", "ag-queue-chip", "ag-mention-menu", "ag-slash-group",
       "ag-palette-backdrop", "ag-palette", "ag-palette-input", "ag-palette-list", "ag-palette-item", "ag-shortcuts-grid",
       "md-table-wrap", "md-quote", "md-hr", "md-task", "md-lang", "md-code-head", "diff-card", "diff-head", "diff-table", "diff-add", "diff-del", "diff-hunk",

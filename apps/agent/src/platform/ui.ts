@@ -1,10 +1,11 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
+import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -14,6 +15,8 @@ export interface UiPlatformOptions {
   onEvent: (ev: AgentEvent) => void;
   /** Ask the person whether a run over its token budget may go on. */
   onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
+  /** The title of a run's chat while the person can see that chat in this view. */
+  chatOnScreen?: (run: Run) => string | undefined;
   /** Bots' mail (`platform/mail.ts`). */
   mail?: MailPort;
 }
@@ -65,7 +68,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     runHealthSetting: () => runHealthSettingOf(mini.settings?.runHealth, platform.store, Date.now),
     selfReportScope: async () => reportScopeOf({ runHealth: mini.settings?.runHealth !== false, reportIssueChats: mini.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
-    bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
+    bgStart: (start, scope) => { const { op, input } = bgOperation(start); return mini.cap("host.process", op, { ...input, context: scope }); },
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
@@ -136,7 +139,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
-      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
@@ -153,7 +156,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode` nor a retry key, so a call with either goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key });
     },
     ask(task, q, onRequest, signal) {
@@ -255,7 +258,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         // No progress fraction: `progress` is steps taken against the step budget, which says nothing about how far the
         // task is, so it is not drawn as a progress bar either.
         try {
-          mini.ui.island(ev.state, islandText(ev.text, runs.values()), undefined);
+          mini.ui.island(ev.state, endedText(islandText(ev.text, runs.values()), runs.values(), (run) => o.chatOnScreen?.(run)), undefined);
         } catch {
           // outside the shell
         }

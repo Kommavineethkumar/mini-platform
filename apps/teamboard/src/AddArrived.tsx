@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { AppIcon, Button, DateField, Dialog, ErrorNote, Field, Icon, LinkButton, Select, TextArea, modPressed } from "@mini/kit";
-import { originWords, undated } from "./arrive";
+import { appIconAt, originWords, undated } from "./arrive";
 import type { Arrival, Origin } from "./arrive";
 import { explain, missingRequired } from "./core";
 import type { Column, FieldDef, FieldValues, Person, Task } from "./core";
@@ -17,7 +17,7 @@ export function OriginLine({ from }: { from: Origin }) {
   const words = originWords(from), back = from.back;
   if (!words) return null;
   const at = mini.hostUrl;
-  return <span class="arr-from">{at ? <AppIcon src={`${at.replace(/\/+$/, "")}/api/v1/apps/${encodeURIComponent(from.app)}/icon`} size={14} fallback="link" /> : <Icon name="link" size={12} />}
+  return <span class="arr-from">{at ? <AppIcon src={appIconAt(at, from.app)} size={14} fallback="link" /> : <Icon name="link" size={14} />}
     {back ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: from.app, view: back.view, params: back.params }); }}>{words}</LinkButton> : <span>{words}</span>}</span>;
 }
 

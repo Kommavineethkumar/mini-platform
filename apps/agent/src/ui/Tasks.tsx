@@ -2,12 +2,14 @@
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
+import { agoInline } from "./agoInline";
 import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
+import { runStartedBy } from "./bot";
 import { inShell, openRunInPane } from "./common";
 import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
@@ -43,11 +45,13 @@ function Group({ title, sub, label, count, tools, children }: { title: string; s
 function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
   const a = s.tasks.advice;
   if (!a) return null;
-  const go = async (t: UsageTip["target"]) => {
+  const go = async ({ id, target: t }: UsageTip) => {
     if (t.kind === "issues") { c.toggleInspector(true, "issues"); onOpenChat(); return; }
     await c.open(t.id);
     if (c.state.conv?.id !== t.id) return; // it could not be opened, or the person moved on; the reason is on screen
     if (t.kind === "bot") c.openBotStudio(t.id);
+    // A long chat opens where its memory and the ways to save in it are.
+    else if (id === "long_chat") c.toggleInspector(true, "context");
     onOpenChat();
   };
   const small = { fontSize: "var(--fs-sm)" };
@@ -65,7 +69,7 @@ function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: (
                 <div>{t.title}</div>
                 <div class="muted" style={small}>{t.why}</div>
               </div>
-              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t.target)}>{t.action}</Button>
+              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t)}>{t.action}</Button>
             </li>
           ))}
         </ul>
@@ -114,7 +118,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={q.title}>{q.title}</div>
-        <div class="s muted">{mine ? `Waits for a free slot. Queued ${ago(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${ago(q.at)}.`}</div>
+        <div class="s muted">{mine ? `Waits for a free slot. Queued ${agoInline(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${agoInline(q.at)}.`}</div>
       </div>
       <Pill kind="neutral" icon="clock">Queued</Pill>
       {removable && (
@@ -214,9 +218,9 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
   // For interrupted runs endedAt can be the last saved heartbeat, not a finish time.
   const timing = r.status === "interrupted"
     ? r.endedAt !== undefined && Number.isFinite(r.endedAt) && r.endedAt > r.startedAt
-      ? `last recorded ${ago(r.endedAt)}` : `started ${ago(r.startedAt)}`
-    : going ? `started ${ago(r.startedAt)}`
-    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt);
+      ? `last recorded ${agoInline(r.endedAt)}` : `started ${agoInline(r.startedAt)}`
+    : going ? `started ${agoInline(r.startedAt)}`
+    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${agoInline(r.endedAt)}` : ago(r.startedAt);
   return (
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
@@ -226,7 +230,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
             {bot && <LinkButton label={`Open bot ${bot.title}`} disabled={chatStatus === "opening"} onClick={open}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
-            {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
+            {r.triggerSource && <Pill kind="neutral" icon="zap">{runStartedBy(r, { convs: c.state.convs })}</Pill>}
           </div>
         )}
         <div class="s muted" style={{ overflowWrap: "anywhere" }}>

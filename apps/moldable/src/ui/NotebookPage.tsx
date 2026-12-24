@@ -3,8 +3,11 @@ import { Banner, Button, Dialog, ErrorNote, Field, MenuItem, MenuSep, TextArea, 
 import { backlinks, copyPage, copyTitle, fromMarkdown, newSnippet, toMarkdown, type Page, type Snippet, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
 import { countsSaid, pageMark, type PageRun, type TeamRun } from "../core/pageRuns";
+import type { Change } from "../core/pageSeen";
 import type { Pin } from "../core/pins";
+import { secretLine } from "../core/teamPages";
 import type { TeamBook } from "../teamBook";
+import { tellTeam } from "../teamDid";
 import type { Place, TeamPins } from "../teamPins";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DiscussButton } from "./DiscussButton";
@@ -12,6 +15,7 @@ import { useFocusAfter, useKeptFocus } from "./hooks";
 import { MadeViews } from "./MadeViews";
 import { MenuButton } from "./MenuButton";
 import type { PageEdits } from "./pageEdits";
+import { PageNews, SnippetNews, usePageSeen } from "./PageNews";
 import { PageRuns, ShareRun } from "./PageRuns";
 import { PinResult } from "./PinResult";
 import { SnippetView } from "./SnippetView";
@@ -73,10 +77,16 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const [telling, setTelling] = useState<PageRun>();
   const lastRun = useRef(0);
   const [dialog, setDialog] = useState<"delete" | "import">();
+  // What a teammate left here, while who looks after the team is asked whether it can go.
+  const [clearing, setClearing] = useState<Pin | TeamRun>();
   const [note, setNote] = useState("");
   // The snippet deleted last and where it stood, until it is put back or something else is said.
   const [gone, setGone] = useState<{ snippet: Snippet; at: number; after?: string }>();
-  const say = (text: string) => { setNote(text); setGone(undefined); };
+  // Takes back the last putting back of earlier words, until something else is said.
+  const [undo, setUndo] = useState<{ run(): void }>();
+  const say = (text: string, back?: () => void) => { setNote(text); setGone(undefined); setUndo(back && { run: back }); };
+  const seen = usePageSeen(book, page.id, services.team?.items);
+  const [showing, setShowing] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   // The keyboard goes to a snippet that was added, copied or put back (the button that did it is elsewhere on the page), and to
   // the one the person's own words went to when a teammate changed the same words. `write`: start in its text.
@@ -110,15 +120,16 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const undoDelete = () => {
     if (!gone) return;
     const after = page.snippets.findIndex((s) => s.id === gone.after);
-    insert(gone.snippet, after < 0 ? Math.min(gone.at, page.snippets.length) : after + 1);
+    if (edits) landing.current = { id: edits.insert(gone.snippet, after < 0 ? Math.min(gone.at, page.snippets.length) : after + 1, true) };
     say("Put the snippet back.");
   };
   const remove = (i: number) => {
     const snippet = page.snippets[i];
     if (!snippet) return;
     // An empty snippet has nothing to put back.
-    if (snippet.source.trim()) { setNote("Deleted the snippet."); setGone({ snippet, at: i, after: page.snippets[i - 1]?.id }); } else say("");
+    if (snippet.source.trim()) { say("Deleted the snippet."); setGone({ snippet, at: i, after: page.snippets[i - 1]?.id }); } else say("");
     edits?.remove(snippet.id);
+    seen?.deleted(snippet.id);
     requestAnimationFrame(() => {
       const near = list.current?.querySelectorAll<HTMLElement>(".sf-snip")[Math.min(i, page.snippets.length - 2)];
       (near ?? list.current?.closest(".sf-page")?.querySelector<HTMLElement>('.sf-toolbar button[aria-haspopup="menu"]'))?.focus();
@@ -126,6 +137,31 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   };
   // A shared snippet comes back by itself when a teammate had just changed it: then there is nothing to undo.
   const back = !!gone && page.snippets.some((s) => s.id === gone.snippet.id);
+  const secretIn = (words: string) => { const line = secretLine(words); return line ? `Line ${line} looks like a secret, so it was not put back.` : ""; };
+  const earlier = () => (book?.status === "offline" ? "The earlier words are back here. Your team gets them when you are online again." : "Put the earlier words back.");
+  const swap = async (id: string, words: string, over: string, done: () => string, undoing: boolean, back?: () => void) => {
+    if (!book) return;
+    focusAfter(() => part(id));
+    const problem = await book.putBack(page.id, id, words, over, undoing);
+    say(problem ?? done(), problem ? undefined : back);
+  };
+  /** Earlier words in the place of `over`, which the person has just seen beside them. They are written, not run. */
+  const putBack = (id: string, words: string, over: string) => {
+    const secret = secretIn(words);
+    if (secret) return say(secret);
+    void swap(id, words, over, earlier, false, () => void swap(id, over, words, () => "Undone.", true));
+  };
+  const putBackRemoved = (c: Change) => {
+    const words = c.before ?? "", secret = secretIn(words);
+    if (secret) return say(secret);
+    if (!book) return;
+    const id = book.insert(page.id, c.kind, words, page.snippets.findIndex((s) => s.id === c.after) + 1, "put back");
+    if (!book.page(page.id)?.snippets.some((s) => s.id === id)) return;
+    landing.current = { id };
+    seen?.putBack(c.id, id);
+    say("Put the snippet back.", () => { focusAfter(() => onPage(".sf-news button") ?? part(page.snippets[0]?.id ?? "")); book.removePart(page.id, id); seen?.deleted(id); say(""); });
+  };
+  const news = seen?.changes ?? [];
   const exportMarkdown = async () => say((await copy(toMarkdown(page))) ? "Copied the page as markdown." : "Could not copy to the clipboard.");
   // A copy the person makes, as a notebook note in Notes; the page here stays as it is.
   const keepInNotes = async () => {
@@ -140,9 +176,11 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     if (!page.snippets.some((s) => s.id === id)) throw new Error("Someone deleted this snippet while you were here, so there is nothing to pin the result to.");
     await pinned?.pin(page.id, id, entry, isGone);
     setPinning(undefined);
+    tellTeam(services.team, pinned, "pinned a result", { key: page.id, title: page.title });
     say("Pinned the result.");
   };
   const unpin = async (p: Pin) => {
+    if (!p.mine) return setClearing(p);
     focusAfter(() => part(p.part));
     await pinned?.remove(p);
     say("Removed your pin.");
@@ -163,9 +201,17 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     say("Shared how it ran.");
   };
   const unshareRun = async (run: TeamRun) => {
+    if (!run.mine) return setClearing(run);
     focusAfter(() => onPage(".sf-ran button") ?? onPage(".sf-run-page"));
     await pinned?.remove(run);
     say("Removed how it ran for you.");
+  };
+  const clear = () => {
+    const what = clearing;
+    setClearing(undefined);
+    if (!what) return;
+    focusAfter(() => ("part" in what ? part(what.part) : onPage(".sf-ran button") ?? onPage(".sf-run-page")));
+    pinned?.remove(what).then(() => say("part" in what ? `Removed ${what.by}’s pin.` : `Removed how it ran for ${what.by}.`), (e: Error) => say(e.message));
   };
   const goTo = (id: string) => {
     const at = part(id);
@@ -197,10 +243,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {(close) => (
             <>
               {own && <MenuItem icon="pin" onClick={() => { close(); own.onPin(); }}>{page.pinned ? "Unpin page" : "Pin to the top"}</MenuItem>}
-              {own?.onShare && <MenuItem icon="users" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
-              {own && <MenuItem icon="layers" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
+              {own?.onShare && <MenuItem icon="share" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
+              {own && <MenuItem icon="copy" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
               {shared && <MenuItem icon="usercopy" onClick={() => { close(); shared.onKeep(); }}>Keep my own copy</MenuItem>}
-              <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
+              <MenuItem icon="doc" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
               {own && <MenuItem icon="upload" onClick={() => { close(); setDialog("import"); }}>Import markdown…</MenuItem>}
               {edits && <MenuSep />}
@@ -216,28 +262,35 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {page.snippets.some((s) => s.kind !== "text") && " Scripts run only when you press Run."}
         </p>
       )}
-      {runsHere.length > 0 && <PageRuns runs={runsHere} snippets={page.snippets} onGo={goTo} onRemove={pinned?.canWrite ? unshareRun : undefined} />}
+      {seen && book && news.length > 0 && (
+        <PageNews seen={seen} book={book} parts={page.snippets.map((s) => s.id)} open={showing} onOpen={(on) => { setShowing(on); if (on) seen.showed(); }} onGo={goTo}
+          onSeen={() => { focusAfter(() => onPage(".sf-run-page")); setShowing(false); seen.markSeen(); }} onPutBack={edits ? putBackRemoved : undefined} />
+      )}
+      {runsHere.length > 0 && <PageRuns runs={runsHere} snippets={page.snippets} onGo={goTo} onRemove={pinned?.canWrite ? unshareRun : undefined} all={pinned?.manages} />}
       {/* Not for a page whose scripts have changed since: running it again gives the one to tell of. */}
       {ran && ran.scripts > 0 && pinned?.canWrite && ran.mark === mark && (
         <div class="sf-note sf-ran-mine"><p class="sf-muted">For you, {countsSaid(ran)}.</p><Button size="sm" onClick={() => setTelling(ran)}>Share how it ran…</Button></div>
       )}
-      <div class="sf-note"><p role="status" class="sf-muted">{back ? "" : note}</p>{gone && !back && edits && <Button size="sm" kind="ghost" onClick={undoDelete}>Undo</Button>}</div>
+      <div class="sf-note"><p role="status" class="sf-muted">{back ? "" : note}</p>{(undo || (gone && !back)) && edits && <Button size="sm" kind="ghost" onClick={undo ? undo.run : undoDelete}>Undo</Button>}</div>
       {book && <div class="sf-note"><p role="status" class="sf-muted">{waits}</p></div>}
       {refused && <div class="sf-page-about"><ErrorNote error={refused} /></div>}
       {pins?.state === "failed" && <div class="sf-note"><p role="alert" class="sf-muted">Pinned results, and how the page ran for others, could not be opened.</p><Button size="sm" onClick={pins.retry}>Try again</Button></div>}
       {pinned?.problem && <Banner tone="danger" layout="bleed" onDismiss={() => pinned.dismiss()}>{pinned.problem}</Banner>}
       {shared && <MadeViews from={session} mine={services.session} />}
       <div ref={list} class="sf-snips">
-        {page.snippets.map((s, i) => (
-          <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
+        {page.snippets.map((s, i) => {
+          const change = showing && book ? news.find((c) => c.id === s.id) : undefined;
+          return <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
             onRun={() => void run(s)} session={session} onInspect={inspect} onOpenTitle={onOpenTitle}
             edits={edits ? { write: (source, from) => edits.write(s.id, source, from), move: (by) => edits.move(s.id, by), duplicate: () => duplicate(i), remove: () => remove(i) } : undefined}
             shared={book && {
               start: landing.current?.id === s.id && !!landing.current.write, writer: book.writer(page.id, s.id), note: book.notes.get(s.id), problem: book.problem(page.id, s.id),
               onWriting: (on) => book.at(page.id, on ? s.id : undefined),
-              pins: pinned?.of(page.id, s.id) ?? [], onPin: pinned?.canWrite ? () => startPin(s.id) : undefined, onUnpin: unpin,
-            }} />
-        ))}
+              pins: pinned?.of(page.id, s.id) ?? [], onPin: pinned?.canWrite ? () => startPin(s.id) : undefined, onUnpin: unpin, manages: pinned?.manages,
+              news: change && <SnippetNews change={change} source={s.source} mine={book.isMine(page.id, s.id)} who={book.nameOf(change.by)}
+                onPutBack={edits && change.before !== undefined ? (over) => putBack(s.id, change.before ?? "", over) : undefined} />,
+            }} />;
+        })}
         {shared && !page.snippets.length && <p class="sf-muted">{edits ? "This page is empty. Add a snippet to start." : "This page is empty."}</p>}
       </div>
       {linked.length > 0 && (
@@ -258,6 +311,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       {dialog === "delete" && shared && (
         <ConfirmDialog title="Remove this page for everyone?" message={`“${title}” will be gone for everyone in ${shared.team}. Anyone who has it open can keep a copy.`}
           confirm="Remove for everyone" onConfirm={() => { setDialog(undefined); shared.onRemove(); }} onCancel={() => setDialog(undefined)} />
+      )}
+      {clearing && shared && (
+        <ConfirmDialog title={"part" in clearing ? "Remove this pin?" : "Remove how it ran?"} message={`What ${clearing.by} shared here goes for everyone in ${shared.team}. Only ${clearing.by} can share it again.`}
+          confirm="Remove for everyone" onConfirm={clear} onCancel={() => setClearing(undefined)} />
       )}
       {dialog === "import" && own && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}

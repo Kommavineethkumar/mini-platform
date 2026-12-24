@@ -233,3 +233,61 @@ describe("rows in the sidebar", () => {
     expect(cell("0:0")?.value).toBe("plum");
   });
 });
+
+describe("Save a copy, with the keyboard", () => {
+  const dialogs = () => all('[role="dialog"]').length, leaveByKey = () => key("Escape", { ctrlKey: false }), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input');
+  it("closes at once on Escape while the name was left alone, and asks before a typed one is lost", async () => {
+    await mount();
+    await open("money/a.csv");
+    const start = async () => { await press("More"); await press("Save a copy…"); };
+    await start();
+    name()?.focus();
+    await leaveByKey();
+    expect(dialogs()).toBe(0);
+    await start();
+    await fill(name(), "for the bank");
+    name()?.focus();
+    await leaveByKey();
+    expect([dialogs(), document.body.textContent?.includes("Leave without saving?")]).toEqual([2, true]);
+    await press("Keep editing");
+    expect([dialogs(), name()?.value]).toEqual([1, "for the bank"]);
+  });
+});
+
+describe("a table that is no file yet", () => {
+  const given = async (data: unknown) => { await act(async () => { await host.hand({ intent: "open.table", data, from: "dev.mini.browser" }); }); await wait(); };
+  const table = { name: "Tea prices", columns: ["Item", "Price"], rows: [["Black\u202e", "4.50"], ["<b>Green</b>", "5"]], source: { url: "https://www.shop.example/prices?x=1", title: "Tea shop", at: Date.UTC(2026, 2, 4, 12) } };
+
+  it("comes from a page with a line that says so, and is saved under a name", async () => {
+    await mount();
+    await given(table);
+    expect([host.title, line(), cell("0:0")?.value, cell("1:0")?.value]).toEqual(["Tea prices •", expect.stringMatching(/^From “Tea shop” on shop\.example, read /), "Black", "<b>Green</b>"]);
+    expect(document.querySelector(".line a")).toBeNull();
+    await press("Save");
+    await press("Save table");
+    expect([host.text("Tea prices.csv"), host.title, line()]).toEqual(["Item,Price\r\nBlack,4.50\r\n<b>Green</b>,5\r\n", "Tea prices.csv", ""]);
+  });
+
+  it("is refused in words when it is not a table", async () => {
+    await mount();
+    await given({ name: "x", columns: "a", rows: [] });
+    expect(host.toasts.at(-1)).toMatchObject({ text: "This table could not be read, so it was not opened.", error: true });
+  });
+
+  it("is offered on the start screen until it is saved, and can be deleted there and brought back", async () => {
+    await mount();
+    await given(table);
+    await press("More"); await press("Close table");
+    expect(document.querySelector('[aria-label="Not saved yet"]')?.textContent).toContain("2 rows, from shop.example");
+    await press("Delete Tea prices");
+    expect([document.querySelector('[aria-label="Not saved yet"]'), host.toasts.at(-1)]).toMatchObject([null, { text: "Deleted Tea prices", action: "Undo" }]);
+  });
+
+  it("is made of cells that are pasted, and says when there were none", async () => {
+    await mount();
+    await press("Paste cells");
+    const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
+    await fill(box, "Name\tCost\nTea\t4\nCake\t5");
+    expect([cell("1:0")?.value, host.title]).toEqual(["Cake", "Pasted table •"]);
+  });
+});

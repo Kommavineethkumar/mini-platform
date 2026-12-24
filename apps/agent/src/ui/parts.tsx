@@ -1,3 +1,4 @@
+import { PROJECT_WAITS } from "../core/hook-projects";
 import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
@@ -15,6 +16,7 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -213,7 +215,7 @@ function StepOutputNote({ step, shown, c, masked }: OutputNoteProps) {
   };
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
-      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
+      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={12} />{label}</span>}
       {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={masked ? stepTitleMasked(step) : step.title} totalChars={step.outputChars} masked={masked} onClose={() => setView(undefined)} />}
@@ -243,9 +245,9 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
   return (
     <div class="term-view" style={{ borderRadius: "var(--r-md)", background: "var(--term-bg)", color: "var(--term-ink)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
-        <code style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
+        <code style={{ flex: 1, minWidth: 0, paddingBlock: "var(--sp-1)", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
         {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
-        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
+        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={14} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
       {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
       {commandFailed(step.status, code) && <FailedPlaces command={written} output={terminalOut(step)} masked={masked} />}
@@ -279,7 +281,7 @@ function ReadView({ step, masked }: { step: Step; masked?: boolean }) {
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)", minWidth: 0 }}>
           <Icon name="search" size={12} />
           {target && <span style={{ fontFamily: "var(--mono)", color: "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={target}>{target}</span>}
-          {count && <span style={{ flex: "none" }}>{count}</span>}
+          {count && <span style={{ flex: "none", fontFamily: "var(--sans)" }}>{count}</span>}
         </div>
       )}
       {img ? <ResultView value={step.output} /> : step.output !== undefined && step.output !== null && <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={masked ? linesMasked(asText(valueMasked(step.output))) : asText(step.output)} lines={READ_LINES} /></div>}
@@ -462,7 +464,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       <div class="sub-head">
         {c?.state
           ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={visibleState} bare={unconfirmed} size="xs" />
-          : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
+          : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={14} color="var(--agent)" />}
         <b class="sub-name">{who}</b>
         {role && role !== who && <span class="sub-role">{role}</span>}
         {/* The state is a word, not a pill: muted, agent-ink while it waits on you, danger-ink when it failed or was lost (the stylesheet's). */}
@@ -608,7 +610,7 @@ function FanoutCard({ step, runId, c }: { step: Step; runId?: string; c?: Contro
   return (
     <div class="fan-card" role="group" aria-label={line ? `Parallel sub-agents: ${line}` : "Parallel sub-agents"}>
       <div class="fan-top">
-        <Icon name="users" size={13} color="var(--agent)" />
+        <Icon name="users" size={14} color="var(--agent)" />
         <b>{kids.length === 1 ? "1 sub-agent in parallel" : `${kids.length} sub-agents in parallel`}</b>
         {line && <span class="muted num">{line}</span>}
       </div>
@@ -664,9 +666,9 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   }, [c, checkRun, step.id]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : botmem ? "Customs: the bot's memory kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Tool results kept in another room" : botmem ? "The bot's memory kept in another room" : stores ? `Items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Terminal sessions kept in another room" : panes ? `${stop.itemId === "tab" ? "Tabs" : stop.itemId === "file" ? "Workspace files" : stop.itemId === "session" ? "Terminal sessions" : "Notes"} you put in another room` : files ? "Workspace files kept in another room" : notes ? "Notes in Notes kept in another room" : "Kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
-      <Pill kind="warn" icon="lock">Customs</Pill>
+      <Pill kind="warn" icon="lock">Other room</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
         ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>
@@ -696,8 +698,8 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
  * A step's title, with the task a sub-agent was given cut on a word and closed with an ellipsis where the engine cut it
  * mid-word ("Explore · List every note… Report the titles o" reads "…Report the titles…"). Any other title is as it is.
  */
-export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
-  const title = step.title;
+export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
+  const title = stepTitleWords(step);
   if (!step.subRunId && step.virtual !== "delegate" && step.virtual !== "handoff") return title;
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;
@@ -718,7 +720,7 @@ export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "
  * A sub-agent's step as the task alone ("List every note and say which ones are still open…"), for a row drawn above
  * the sub-agent's own card: the card's head names who does it, how it stands and how long it took.
  */
-export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
+export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
   const title = subTaskTitle(step);
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;
@@ -742,9 +744,9 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   const words = markWords(mark);
   return (
     <div class="step-mark">
-      <button type="button" class="lnk" aria-label={`${words}. Open it in the Trust ledger`} title="Open it in the Trust ledger"
+      <button type="button" class="lnk" aria-label={`${words}. Open it in What you've allowed`} title="Open it in What you've allowed"
         onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
-        <Icon name="shield" size={11} />{words}
+        <Icon name="shield" size={12} />{words}
       </button>
     </div>
   );
@@ -829,7 +831,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
         {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
         {/* A tool's id is not a label: the title says what it did, and the opened step holds the id to copy. */}
         {(compact || fanout || step.virtual) && <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : ""}</span>}
-        {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
+        {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
       </button>
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
       {!open && !compact && step.status === "error" && error && <div class="step-err">{error}</div>}
@@ -875,7 +877,7 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
         <StepLead glyph={batchGlyph(steps)} status={live ? "running" : "ok"} quiet={quiet} small={compact} />
         {/* The time is part of the line's text (" · 2s"), not a flex item of its own: the head's gap would stand before the dot as a double space. */}
         <span class="t">{live ? "Exploring" : "Explored"} {counts}<span class="muted num"> · {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span></span>
-        <Icon name={open ? "down" : "right"} size={10} />
+        <Icon name={open ? "down" : "right"} size={12} />
       </button>
       {open && <div class="explore-body" id={bodyId}><QuietLiveSteps.Provider value={live}>{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</QuietLiveSteps.Provider></div>}
     </div>
@@ -995,7 +997,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
           <button type="button" class="steps-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setChosen(!open)}>
             {running
               ? <span class="sicon"><Spinner size={11} color="var(--muted)" /></span>
-              : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
+              : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
             {/* One line of text, every piece parted by " · " and nothing else (no flex gap between them), the same at
                 every width (the line ends in an ellipsis when it is cut). The steps are counted by kind alone ("1 read ·
                 3 sub-tasks"): a separate "4 steps" would only say the sum again. */}
@@ -1019,7 +1021,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
 }
 
 /** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
-export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean }) {
+export function ThreadNote({ kind, text, live, onChecks }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean; /** Opens Automatic checks, for the notice that a project's commands wait there. */ onChecks?: () => void }) {
   if (kind === "steer") {
     return (
       <div class="steer-note" role="note">
@@ -1030,7 +1032,8 @@ export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "in
     );
   }
   return (
-    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
+    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}
+      action={onChecks && text === PROJECT_WAITS ? <Button size="sm" onClick={onChecks}>Look at them</Button> : undefined}>{text}</Banner>
   );
 }
 
@@ -1083,6 +1086,8 @@ export interface RunHooks {
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
+  /** The row under the chat's latest answer when it is a list of things to do or one moment (AnswerNext.tsx). */
+  next?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /**
@@ -1309,7 +1314,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   );
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1338,7 +1343,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
     <>
       {groups.map((g, i) =>
         g.kind === "note" ? (
-          <ThreadNote key={i} kind={g.note} text={g.text} live={live} />
+          <ThreadNote key={i} kind={g.note} text={g.text} live={live} onChecks={c.hooks ? () => c.hooks.open() : undefined} />
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
@@ -1366,6 +1371,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">

@@ -20,22 +20,24 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
- * open another (the Terminal keeps its own tabs). The changes and the places the Editor was asked to show are the same: a list from yesterday must
+ * open another (the Terminal keeps its own tabs), and nor may a table handed to Tables, which keeps it itself. The changes, the places and the search the Editor was asked to show are the same: a list from yesterday must
  * not open over the person's files again. So is a link to put on a task: whichever app takes it asks which task, once. One found in
  * something saved is dropped: nobody is asking for it now, and a link may name a file or a chat that has no place in a saved layout.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "task.link"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "open.table", "task.link"]);
 /**
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
  */
 const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
 const REMOTE = "dev.mini.remote", REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
+/** A picture sent to a board or a session is on it, or offered, from the first delivery; kept with the pane it would weigh down the saved layout. */
+const PICTURE_ONCE: ReadonlySet<string> = new Set(["dev.mini.canvas", "dev.mini.creative"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (PICTURE_ONCE.has(appId) && params.intent === "share.file") || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

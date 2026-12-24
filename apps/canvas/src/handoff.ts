@@ -6,6 +6,7 @@
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
 import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
+import type { SmallPicture } from "@mini/sdk/picture";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
 import { DEFAULT_FILL } from "./kinds";
@@ -260,7 +261,7 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
 }
 
 /** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
-export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null }
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture }
 
 /**
  * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
@@ -289,7 +290,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}),
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.picture ? { picture: p.picture } : {}),
     };
     const id = ids[i];
     if (id === undefined) continue;
@@ -487,25 +488,30 @@ export interface SendHost {
 export type Sent = { ok: true } | { ok: false; message: string };
 export const APPS_PATH = "/api/v1/apps?context=current";
 
-export const notInstalled = (to: SenderKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
-export const turnedOff = (to: SenderKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+export const notInstalled = (name: string) => `${name} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (name: string) => `${name} is turned off. Turn it on in the Library, then try again.`;
+/** An app to open: its id, and the name a person knows it by. */
+export interface OpenedApp { id: string; name: string }
 
 /**
  * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
  * the installed apps are asked first and a missing or switched-off app is said in plain words. When the list cannot be read
  * the view is opened anyway.
  */
-export async function sendTo(to: SenderKey, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
+export const sendTo = (to: SenderKey, params: unknown, host: SendHost, where?: { view: string; slot?: string }): Promise<Sent> => openApp({ id: APP_ID[to], name: APP_NAME[to] }, params, host, where);
+
+/** `sendTo` for any app, by its id and name (Add to a task… opens Board, addWork.ts). */
+export async function openApp(to: OpenedApp, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
   try {
     const apps = await host.request("GET", APPS_PATH).catch(() => null);
     if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
-      if (!app) return { ok: false, message: notInstalled(to) };
-      if (app.enabled === false) return { ok: false, message: turnedOff(to) };
+      const app = apps.find((a) => rec(a)?.id === to.id) as { enabled?: unknown } | undefined;
+      if (!app) return { ok: false, message: notInstalled(to.name) };
+      if (app.enabled === false) return { ok: false, message: turnedOff(to.name) };
     }
-    host.openView({ app: APP_ID[to], ...where, params });
+    host.openView({ app: to.id, ...where, params });
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, message: `${to.name} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
   }
 }

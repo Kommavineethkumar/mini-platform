@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { AGENT_APP_ID, REMINDER_SET, emptySnapshot, runningNow, timerInput, timerLength } from "../src/model";
+import { AGENT_APP_ID, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, emptySnapshot, fieldTime, momentLabel, moments, putBackInput, readReminders, reminderWhen, runningNow, timerInput, timerLength } from "../src/model";
 import type { RemoteLiveActivity } from "../src/protocol";
 import { RunningNow, SetTimer } from "../src/ui/RunningNow";
 import type { RemoteCtl } from "../src/ui/state";
@@ -83,5 +83,74 @@ describe("a timer from the phone", () => {
     await act(async () => { button(root, "5 min")!.click(); });
     expect(close).not.toHaveBeenCalled();
     expect(button(root, "5 min")!.disabled).toBe(false);
+  });
+});
+
+describe("reminders from the phone", () => {
+  const LIST = { reminders: [
+    { id: "vit", text: "Take vitamins", when: "Every day at 9:00 AM", nextAt: T0 + 22 * 3_600_000, daily: "13:30" },
+    { id: "tea", text: "Tea", when: "Once", nextAt: T0 + 90_000 },
+    { id: "mum", text: "Call mum", when: "Once", nextAt: T0 + 5 * 3_600_000 },
+  ] };
+  const listing = (activities: RemoteLiveActivity[] = []) => {
+    const { ctl, send } = ctlWith(activities);
+    send.mockImplementation((async (c: { action: string }) => (c.action === REMINDER_LIST ? { ok: true, output: LIST } : { ok: true })) as never);
+    return { ctl, send };
+  };
+  const type = (root: HTMLElement, sel: string, value: string) => act(() => { const i = root.querySelector<HTMLInputElement>(sel)!; i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); });
+
+  it("offers this evening only while it is ahead, and says when in words", () => {
+    const noon = new Date(2026, 2, 1, 12).getTime(), late = new Date(2026, 2, 1, 17, 30).getTime();
+    expect(moments(noon).map((m) => m.label)).toEqual(["This evening", "Tomorrow morning"]);
+    expect(moments(late).map((m) => m.label)).toEqual(["Tomorrow morning"]);
+    expect(momentLabel(moments(noon)[0]!.at, noon)).toMatch(/^Today, /);
+    expect(momentLabel(moments(noon)[1]!.at, noon)).toMatch(/^Tomorrow, /);
+    expect(new Date(fieldTime(late)).getTime()).toBe(late);
+  });
+
+  it("says when as the computer's own page does", () => {
+    const at = new Date(2026, 2, 1, 9).getTime(), nine = new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    expect(reminderWhen({ id: "a", text: "A", repeat: "Daily at 09:00", at, daily: "09:00" })).toBe(`Every day at ${nine}`);
+    expect(reminderWhen({ id: "a", text: "A", repeat: "Every 2 hours", at, every: "2h" })).toBe(`Every 2 hours, next ${nine}`);
+  });
+
+  it("says the days one comes on, and keeps them when it is put back", () => {
+    const [r] = readReminders({ reminders: [{ id: "bins", text: "Bins", when: "Mon, Thu at 13:30", nextAt: T0 + 22 * 3_600_000, daily: "13:30", days: [1, 4] }] });
+    expect(reminderWhen(r!)).toMatch(/^Every Monday and Thursday at /);
+    expect(putBackInput(r!)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
+  });
+
+  it("puts a daily one back in the zone it was set in", () => {
+    expect(putBackInput(readReminders(LIST).find((r) => r.id === "vit")!)).toEqual({ id: "vit", text: "Take vitamins", daily: "13:30", tzOffsetMinutes: 330 });
+    expect(putBackInput({ id: "x", text: "X", repeat: "Repeats", at: null })).toBeNull();
+  });
+
+  it("asks what for, then sets it for the time picked", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const { ctl, send } = listing(), close = vi.fn();
+    const root = show(<SetTimer ctl={ctl} onClose={close} />);
+    expect(button(root, "Remind me")!.disabled).toBe(true);
+    type(root, 'input[type="datetime-local"]', fieldTime(T0 + 3 * 3_600_000));
+    send.mockClear();
+    await act(async () => { button(root, "Remind me")!.click(); });
+    expect(send).not.toHaveBeenCalled();
+    type(root, 'input[type="text"]', "Call the bank");
+    await act(async () => { button(root, "Remind me")!.click(); });
+    expect(send).toHaveBeenCalledWith({ op: "invoke_action", action: REMINDER_SET, input: { text: "Call the bank", at: new Date(T0 + 3 * 3_600_000).toISOString() } }, "at:picked");
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("lists what is set, less what already counts down, and takes one off and puts it back", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const { ctl, send } = listing([TEA]);
+    const root = show(<SetTimer ctl={ctl} onClose={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    expect([...root.querySelectorAll(".kept strong")].map((x) => x.textContent)).toEqual(["Call mum", "Take vitamins"]);
+    await act(async () => { button(root, "Take off")!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(send).toHaveBeenLastCalledWith({ op: "invoke_action", action: REMINDER_REMOVE, input: { id: "mum" } }, "off:mum");
+    expect(root.querySelector(".kept .gone")?.textContent).toContain("Taken off");
+    await act(async () => { button(root, "Put back")!.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(send).toHaveBeenLastCalledWith({ op: "invoke_action", action: REMINDER_SET, input: { id: "mum", text: "Call mum", at: new Date(T0 + 5 * 3_600_000).toISOString() } }, "off:mum");
+    expect(root.querySelector(".kept .gone")).toBeNull();
   });
 });

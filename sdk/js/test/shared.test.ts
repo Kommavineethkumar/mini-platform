@@ -1,6 +1,6 @@
 // Shared items (`mini.shared`, CONTRACT § 5 "Shared items").
 import { describe, expect, it, vi } from "vitest";
-import { DID_MAX, SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, sharedKeyOf } from "@mini/types/sharedItem";
+import { DID_MAX, SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem, sharedKeyOf } from "@mini/types/sharedItem";
 import { readyMini, tick } from "./harness";
 
 const shows = (fromApp: { type?: string; item?: unknown }[]) => fromApp.filter((m) => m.type === "shared.show").map((m) => m.item);
@@ -15,6 +15,13 @@ describe("the checks (shared with the shell)", () => {
     expect(parseSharedItem({ key: "b1", title: "é".repeat(400) })?.title).toHaveLength(SHARED_TITLE_MAX);
     for (const bad of [null, "b1", { key: "b1" }, { key: "b1", title: " \n " }, { title: "x" }]) expect(parseSharedItem(bad)).toBeNull();
   });
+  it("lets the app say it has its own discussion, with an exact false, and never takes that from a teammate's item", () => {
+    const item = { key: "b1", title: "Launch" };
+    expect(parseShownItem({ ...item, discussion: false, params: 1 })).toEqual({ ...item, discussion: false });
+    for (const discussion of [true, undefined, null, 0, "false"]) expect(parseShownItem({ ...item, discussion })).toEqual(item);
+    expect(parseShownItem({ key: "b1", discussion: false })).toBeNull();
+    expect(parseSharedItem({ ...item, discussion: false })).toEqual(item);
+  });
   it("reads the key only from params that hold nothing else", () => {
     expect(sharedKeyOf({ sharedItem: "b1" })).toBe("b1");
     for (const bad of [{ sharedItem: "b1", path: "/x" }, { sharedItem: 1 }, { path: "/x" }, ["b1"], "b1", null]) expect(sharedKeyOf(bad)).toBeNull();
@@ -22,6 +29,8 @@ describe("the checks (shared with the shell)", () => {
   it("reads anything wrong in an answer as none", () => {
     expect(parseSharedInfo({ available: true, comments: 3, unread: 9, resolved: true })).toEqual({ available: true, comments: 3, unread: 3, resolved: true });
     expect(parseSharedInfo({ available: "yes", comments: -1, unread: 1.5 })).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+    expect(parseSharedInfo({ available: true, here: 2 }).here).toBe(2);
+    for (const here of [0, -1, 1.5, "2", ["Priya"], undefined]) expect(parseSharedInfo({ available: true, here })).not.toHaveProperty("here");
   });
 });
 
@@ -35,6 +44,25 @@ describe("mini.shared over the bridge", () => {
     mini.shared.show(null);
     await tick(5);
     expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch" }, { key: "b1", title: "Launch plan" }, null]);
+  });
+
+  it("says that the app draws who is there, and when it stops", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.show({ key: "b1", title: "Launch", ownPresence: true });
+    mini.shared.show({ key: "b1", title: "Launch", ownPresence: true });
+    mini.shared.show({ key: "b1", title: "Launch", ownPresence: "yes" } as never);
+    await tick(5);
+    expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch", ownPresence: true }, { key: "b1", title: "Launch" }]);
+  });
+
+  it("says again when only the discussion changed", async () => {
+    const { mini, shell } = await readyMini();
+    const item = { key: "b1", title: "Launch" };
+    mini.shared.show({ ...item, discussion: false });
+    mini.shared.show({ ...item, discussion: false });
+    mini.shared.show(item);
+    await tick(5);
+    expect(shows(shell.fromApp)).toEqual([{ ...item, discussion: false }, item]);
   });
 
   it("an item it cannot name is none, with a warning", async () => {
@@ -71,6 +99,19 @@ describe("mini.shared over the bridge", () => {
     expect(shell.fromApp.filter((m) => m.type === "shared.did").map((m) => m.words)).toEqual(["added 3 tasks", undefined, "x".repeat(DID_MAX), undefined]);
   });
 
+  it("says that the person changed an item it names, whatever is on show, and nothing when that is no item", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.did("took it", { key: "c1", title: " Camera ", scope: "x" } as never);
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.did("brought it back", { key: "c1", title: "Camera" });
+    for (const bad of [null, { key: "", title: "Camera" }, { key: "c1" }]) mini.shared.did("took it", bad as never);
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.did").map(({ words, item }) => ({ words, item }))).toEqual([
+      { words: "took it", item: { key: "c1", title: "Camera" } }, { words: "brought it back", item: { key: "c1", title: "Camera" } },
+    ]);
+    expect(shell.fromApp.filter((m) => m.type === "shared.show").map((m) => m.item)).toEqual([{ key: "b1", title: "Launch" }]);
+  });
+
   it("asks only once Mini said there is a team, and forgets that with the item", async () => {
     const { mini, shell } = await readyMini();
     const heard: number[] = [];
@@ -81,13 +122,17 @@ describe("mini.shared over the bridge", () => {
     shell.send({ type: "shared.info", key: "b1", available: true, comments: 2, unread: 1, resolved: false });
     await tick(5);
     expect(mini.shared.info()).toEqual({ available: true, comments: 2, unread: 1, resolved: false });
+    shell.send({ type: "shared.info", key: "b1", available: true, comments: 2, unread: 1, resolved: false, here: 3 });
+    await tick(5);
+    expect(mini.shared.info().here).toBe(3);
     mini.shared.discuss();
     mini.shared.handOver();
     mini.shared.show({ key: "b2", title: "Budget" });
     mini.shared.discuss();
     await tick(5);
     expect(shell.fromApp.filter((m) => m.type === "shared.ask").map((m) => m.act)).toEqual(["discuss", "handOver"]);
-    expect(heard).toEqual([0, 2, 0]);
+    expect(heard).toEqual([0, 2, 2, 0]);
+    expect(mini.shared.info()).not.toHaveProperty("here");
   });
 
   it("gives a teammate's key to onOpen and to nobody else", async () => {

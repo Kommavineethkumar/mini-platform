@@ -33,6 +33,7 @@ import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
+import { noteTrailSaved } from "./projectTrail";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
@@ -55,6 +56,7 @@ import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, 
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
+import { darkPending, darkStart } from "./darkPagesLab";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
@@ -1328,7 +1330,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
+    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab) });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
       await wv.close(id).catch(() => {}); return "failed";
@@ -2287,6 +2289,9 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
 /** Put the page back at this scroll position once it has loaded (reopening a closed tab). */
 export const restoreScrollOnLoad = (tabId: string, at: { x: number; y: number }) => { scrollRestore.set(tabId, at); };
 
+/** Where a page that is not loaded will be scrolled to once it is: it slept there, or came back and was not looked at yet. */
+export const waitingScroll = (tabId: string): { x: number; y: number } | undefined => scrollRestore.get(tabId) ?? sleptAt.get(tabId) ?? undefined;
+
 /** The tab's scroll position now, or undefined when it has none, is at the top, or the page does not answer in time. */
 export const scrollOf = (tabId: string, waitMs = 300) => (pages.value[tabId]?.wvId ? readScroll(tabId, waitMs) : Promise.resolve(undefined));
 
@@ -2782,11 +2787,21 @@ async function readPageColor(tab: Tab) {
   }
 }
 
+/** Dark websites (Labs): the page changed its colours. Read the one Mini's bar takes again, or let the bar keep its own. */
+export function pageColorAgain(tabId: string, read: boolean): void {
+  const t = tabs.peek().tabs.find((x) => x.id === tabId), page = pages.peek()[tabId];
+  if (!t || !page || t.private || t.agent || t.peek) return;
+  if (!read) setPage(tabId, { color: undefined });
+  // While the page still loads, `afterLoad` reads it.
+  else if (!page.loading) void readPageColor(t);
+}
+
 function afterLoad(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t || t.private || t.peek) return;
   if (!t.agent) {
-    void readPageColor(t);
+    // Dark websites (Labs): a page about to be turned has its colour read after (darkPages.ts).
+    if (!darkPending(t)) void readPageColor(t);
     if (answersScripts(tabId)) void fetchIcon(t.url, (s) => evalIn(tabId, s));
   }
   scheduleThumb(tabId);
@@ -2927,6 +2942,8 @@ function onEvent(e: WebviewEvent) {
       const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
       if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
       const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
+      // Labs, Projects: Downloads can show one project's (projectTrail.ts).
+      if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
       if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
       if (policy.rule === "block") {
         if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }

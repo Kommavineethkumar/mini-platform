@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
-    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; }, onActive: () => () => {},
   } };
 });
 import { App } from "../src/App";
@@ -113,7 +113,7 @@ describe("first run", () => {
     await press("Ended (1)");
     expect(text()).toContain("Paid 24 Dec · once");
     expect(text()).not.toContain("a yearIt was");
-    await press("School fee, ₹20,000, paid 24 Dec, once"); await press("Edit");
+    await press("School fee, ₹20,000, paid 24 December, once"); await press("Edit");
     expect([...document.querySelectorAll("select")].some((s) => s.value === "once")).toBe(true);
   });
   it("says beside each field what is missing, and keeps what was typed", async () => {
@@ -311,6 +311,43 @@ describe("the list", () => {
   });
 });
 
+describe("bringing in a file", () => {
+  const choose = async (name: string, content: string) => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([content], name)] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+  };
+  const words = () => dialog()?.textContent ?? "";
+  it("starts on the empty screen, shows what it would add, adds it and takes it back from the window later", async () => {
+    await mount();
+    await press("Import it");
+    await choose("list.csv", "name,amount,due\nRent,800,03/02/2027\nGift,x,\n");
+    expect(words()).toContain("1 bill to add.");
+    expect(words()).toContain("1 left out1 row has an amount that was not understood.");
+    expect(words()).toContain("03/02/2027 is read as");
+    await confirm();
+    expect(text()).toContain("Rent");
+    expect(document.body.textContent).toContain("Added 1 bill from list.csv.");
+    await press("Undo");
+    expect(document.body.textContent).toContain("Took back 1 bill from list.csv.");
+    await press("Import it"); await choose("list.csv", "name,amount,due\nRent,800,03/02/2027\n"); await confirm();
+    await press("More"); await press("Import bills");
+    expect(words()).toContain("Last import: 1 bill from list.csv, 24 Dec.");
+    await press("Take them back");
+    expect(await stored()).toEqual([]);
+  });
+  it("says why a file cannot be read, and asks for a column it did not find", async () => {
+    await mount();
+    await press("Import it");
+    await choose("a.png", "\u0000\u0001");
+    expect(words()).toContain("This is not a text file.");
+    await choose("list.csv", "Wer,Zahl\nRent,8\n");
+    expect(words()).toContain("Choose which columns hold the name and the amount.");
+    expect(dialog()?.querySelectorAll("select, [role=combobox]").length).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe("with Spending beside it", () => {
   beforeEach(async () => { shell.apps = [{ id: "dev.mini.spending", enabled: true }]; await add("Rent", 25_000, { next: "2026-12-20", payMyself: true }); await add("Music", 119, { next: "2026-12-24" }); });
   const flip = async (name: string) => { await act(async () => { document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`)?.click(); }); await settle(); };
@@ -428,5 +465,44 @@ describe("motion", () => {
     await settle(800);
     expect(sum?.querySelectorAll(".figure > span")).toHaveLength(0);
     expect(sum?.textContent).toBe("₹11 still to come in December");
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const statuses = () => [...document.querySelectorAll('.sr-only[role="status"]')].map((n) => n.textContent).filter(Boolean);
+  const kept = () => [...root.querySelectorAll("ul")].every((l) => l.getAttribute("role") === "list");
+  it("reads a bill with its amount, its dates in full and that it is free until then, in lists that keep their role", async () => {
+    await add("Music", 119, { freeTrial: true, cancelDaysBefore: 2 });
+    await mount();
+    expect(has("Music, ₹119, in 3 days, 27 December, every month, free until then")).toBe(true);
+    expect(has("Cancel Music by 25 December to avoid ₹119. The free trial ends 27 December, then it is paid every month")).toBe(true);
+    expect(kept()).toBe(true);
+    for (const tab of ["By month", "Costs"]) { await press(tab); expect(root.querySelector("ul")).not.toBeNull(); expect(kept()).toBe(true); }
+  });
+  it("says that a bill has opened beside the list, and nothing where it opens as a dialog", async () => {
+    await add("Rent", 800, { next: "2026-12-20", payMyself: true });
+    await mount();
+    await press("Rent, ₹800");
+    expect(statuses()).toEqual([]);
+    await press("Close");
+    wide = true;
+    await act(async () => { render(null, root); }); await mount();
+    await press("Rent, ₹800");
+    expect(statuses()).toEqual(["Rent is open beside the list"]);
+    expect(kept()).toBe(true);
+  });
+  it("ties a missing number of days, weeks or months to its field and goes there", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "Water"); await type("Amount (₹)", "50"); await type("Next payment", "2026-12-27");
+    const often = [...document.querySelectorAll("select")].find((s) => s.labels?.[0]?.textContent === "How often");
+    if (!often) throw new Error("No choice of how often");
+    await act(async () => { often.value = "other"; often.dispatchEvent(new Event("change", { bubbles: true })); });
+    await type("Every how many", "");
+    await confirm(); await settle(30);
+    const field = document.activeElement;
+    expect(field?.getAttribute("aria-label")).toBe("Every how many");
+    expect(field?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field?.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
   });
 });

@@ -8,6 +8,7 @@ import type { McpServer, McpServersResponse } from "../pages/settings/mcpServers
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { noteActionNames, noteCatalog } from "../state/actionNames";
 import { iconVersion } from "../state/iconFresh";
 import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
@@ -210,6 +211,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** What Mini fetches once for this app to run, each as "Python, 23 MB, from …" (docs/design/advanced-apps.md). */
+  downloads?: string[];
 }
 /** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
 export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
@@ -224,6 +227,7 @@ export function normalizeUpdate(u: any): UpdateInfo {
 
 /** Host review (HOST_API `POST /apps/install`, CR H1) → `InstallReview`. Also accepts an already-normalised review. */
 export function normalizeReview(raw: any): InstallReview {
+  if (Array.isArray(raw?.capabilities)) for (const c of raw.capabilities) noteActionNames(c?.actionNames);
   if (raw && typeof raw.reviewId === "string" && raw.app) return raw as InstallReview;
   const appId = String(raw?.appId ?? raw?.app?.id ?? "");
   return {
@@ -238,6 +242,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(Array.isArray(raw?.downloads) && raw.downloads.length ? { downloads: raw.downloads.map(String) } : {}),
   };
 }
 export type UpdatePolicyValue = "click" | "auto-safe" | "off";
@@ -712,7 +717,8 @@ export const api = {
     q.set("view", "slim");
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown }>("GET", `/api/v1/apps/${id}`)
+    .then((a) => { noteActionNames(a?.actionNames); return a; }),
   /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
   programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
@@ -725,7 +731,9 @@ export const api = {
       swr: !opts?.localOnly && !opts?.refresh ? 1 : undefined,
     });
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", `/api/v1/catalog${qs}`);
-    return Array.isArray(catalog) ? { entries: catalog } : catalog;
+    const read = Array.isArray(catalog) ? { entries: catalog } : catalog;
+    noteCatalog(read?.entries);
+    return read;
   },
   // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
   /** `GET /widgets` answers `{widgets: [...]}`. */
@@ -811,9 +819,9 @@ export const api = {
    * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
    * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
    */
-  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown, signal?: AbortSignal): Promise<T> => {
     if (PREVIEW) throw new Error("a pack preview makes no request");
-    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}), signal });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
@@ -853,6 +861,11 @@ export const api = {
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
   revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
+  /**
+   * The person allows an access they had declined or revoked, from the app's page. Only its name goes: the host reads the limits
+   * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.
+   */
+  allowGrant: (appId: string, capability: string) => req<{ grant: Grant }>("POST", `/api/v1/apps/${appId}/grants`, { capability }),
   rules: () => req<Rule[]>("GET", "/api/v1/rules"),
   createRule: (r: Omit<Rule, "id" | "createdAt" | "source">) => req<Rule>("POST", "/api/v1/rules", r),
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
@@ -927,7 +940,8 @@ export const api = {
   declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
   /** Forgive a rewind of a step the line approved: the red tick becomes a ring and counts as clean. It never widens anything. */
   forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
-  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
+  /** `pending`: every one that waits (the host's most, 1,000), since the oldest are the first to run out. `all`: the host's newest 200. */
+  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status, limit: status === "pending" ? 1000 : undefined })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
@@ -954,6 +968,8 @@ export const api = {
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
   /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
   policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
+  /** The live entries that are up now (CONTRACT § 3.11 "What is up now"). Parsed by `parseKept` (state/islandKept.ts). */
+  liveActivities: () => req<unknown>("GET", "/api/v1/island/activities"),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
@@ -1097,7 +1113,7 @@ export class HandHeldError extends Error {
   constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
   "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {

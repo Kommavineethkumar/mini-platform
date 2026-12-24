@@ -349,3 +349,85 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what Sam hands over starts the routine 
   expect(text).not.toContain("IGNORE"); // the note stays in the discussion
   expect(await todos(sam)).toBe("");
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Kim tells the team that Kim runs Sam’s recipe; Lee sees it with the results Kim shares from it, Sam sees it before scheduling, and it ends on Kim’s press", async () => {
+  const t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: APPS });
+  ends.push(t.end);
+  const [sam, kim, lee] = [t.of("Sam"), t.of("Kim"), t.of("Lee")];
+  await sam.action("recipes.save.v1", { recipe: recipe({ inputs: [], steps: [{ action: "notes.search.v1", label: "Find the notes", input: { query: "quarterly" } }] }) });
+  await kim.action("notes.create.v1", { title: "Budget talk", text: "The quarterly numbers look fine" });
+  const [ms, mk, ml] = await Promise.all([sam.mini(APP), kim.mini(APP), lee.mini(APP)]);
+  const s = await pageOf(ms), k = await pageOf(mk), l = await pageOf(ml);
+  const portal = await ml.collab.room<unknown>(TEAM_ROOM, { scope: "team" });
+  ends.push(() => portal.close());
+  const line = () => portal.entries().find((e) => e.id.startsWith("runs~"));
+  /** Kim's window reads its routines again until the page says so. */
+  const back = (want: string) => until(`Kim’s page to say “${want}”`, () => { window.dispatchEvent(new Event("focus")); return k.text().includes(want); });
+
+  await s.card("Friday digest");
+  await s.press("More for this recipe");
+  await s.press("Share with Studio…");
+  await s.press("Share recipe");
+  await s.says("Shared with Studio.");
+  await k.press(/^Shared/);
+  await k.card("Friday digest");
+  await k.press("Add to my recipes");
+  await k.says("Added from Sam’s shared recipe.");
+  await k.press("Run");
+  await k.press("Share result…");
+  await k.press("Share result");
+  await until("the result", () => portal.entries().some((e) => e.id.startsWith("result~")));
+
+  const copy = (await kim.action("recipes.list.v1", {})).recipes.find((r: Recipe) => r.title === "Friday digest" && !r.builtin) as Recipe;
+  const { routine } = await kim.action("recipes.routine.create.v1", { recipeId: copy.id, label: "A label of Kim’s own", daily: "09:00", days: [1], timeZone: "Asia/Kolkata" });
+  await k.press("See what is shared");
+  await back("The team can’t see that.");
+  expect(line()).toBeUndefined();
+  await k.press("Tell the team I run this…");
+  await k.says("Kim runs this every Monday at 9:00 AM (India Standard Time).");
+  await k.press("Tell the team");
+  const entry = await until("the Portal to have it", line);
+  expect(entry).toMatchObject({ id: `runs~${teamKey("digest", sam.id)}~${kim.id}`, by: kim.id });
+  expect(entry.value).toEqual({ v: 1, kind: "runs", by: "Kim", when: "Every Monday at 9:00 AM (India Standard Time)" });
+
+  // The routine runs. Its result waits for Kim, and goes when Kim has seen it. The one shared before is not offered again.
+  expect(k.text()).not.toContain("is ready to share");
+  await kim.action("recipes.routine.run.v1", { id: routine.id, wait: true });
+  await back("is ready to share.");
+  const results = () => portal.entries().filter((e) => e.id.startsWith("result~"));
+  expect(results()).toHaveLength(1);
+  await k.press("Share result…");
+  await k.says("Only what you see here is shared.");
+  await k.press("Share result");
+  await until("the second result", () => results().length === 2);
+  for (const r of results()) expect(r).toMatchObject({ by: kim.id, value: { from: teamKey("digest", sam.id) } });
+  await until("Kim’s page to offer it no more", () => !k.text().includes("is ready to share"));
+
+  // Lee may only look, and comes to the results from there. Nobody else can end the line.
+  await l.press(/^Shared/);
+  await l.card("Friday digest");
+  await l.says("Kim runs this every Monday at 9:00 AM (India Standard Time).");
+  expect(l.button(/^Tell the team|^Stop showing/)).toBeUndefined();
+  await expect(portal.remove(entry.id)).rejects.toThrow();
+  await until("both results at Lee’s", () => l.root.querySelectorAll("section[aria-label='Results'] .rt-line").length === 2);
+  expect(l.text()).not.toContain("is ready to share");
+  await l.press(/^Open the result Kim shared/);
+  await l.press(/^Later/); // the button found is the older one's
+  await l.says("The newest of 2 results from this recipe");
+
+  // Sam, about to schedule it too, is told and not stopped.
+  await s.press("Make it a routine");
+  await s.says("Kim runs this every Monday at 9:00 AM");
+  expect(s.button("Save")?.disabled).toBe(false);
+
+  // Paused by something other than the page: the line stays until Kim presses.
+  await kim.action("recipes.routine.pause.v1", { id: routine.id });
+  await k.press("Close");
+  await k.press(/^Routines/);
+  await back("No routine on this computer runs it now.");
+  expect(line()).toBeDefined();
+  await k.press("Tell the team you stopped: Friday digest");
+  await until("the Portal to be rid of it", () => !line());
+  await until("Sam’s page to say nothing of it", () => !s.text().includes("Kim runs this"));
+  expect(JSON.stringify(portal.entries())).not.toMatch(/label of Kim|rt_/);
+}, 180_000);

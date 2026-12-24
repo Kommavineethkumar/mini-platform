@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LaneSwitch, type LaneTab } from "../src/LaneSwitch";
+import { LaneSwitch, tabScroll, type LaneTab } from "../src/LaneSwitch";
 
 const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
 const lines = css.split("\n");
@@ -61,10 +61,16 @@ describe("lane tabs: the pill glides", () => {
     expect(row.classList.contains("ready")).toBe(true);
     act(() => render(<LaneSwitch lanes={LANES} active={2} onPick={() => {}} />, host));
     expect(thumb().style.transform).toBe("translate(212px, 4px)");
-    // Still a plain row of tabs: the pill is not a tab and the shown tab is still marked in words and with a tick.
+    // Still a plain row of tabs: the pill is not a tab and the shown tab is still marked in words, beside its lane's mark.
     expect(host.querySelectorAll('[role="tab"]').length).toBe(3);
     expect(host.querySelector('[aria-selected="true"]')?.textContent).toContain("Ideas");
     expect(host.querySelector('[aria-selected="true"] svg')).not.toBeNull();
+  });
+
+  it("brings the shown tab to the middle of a row longer than the pane, and leaves a row that fits alone", () => {
+    expect(tabScroll({ left: 300, width: 100 }, { left: 0, width: 320 }, 460, 320)).toBe(190);
+    expect(tabScroll({ left: -60, width: 100 }, { left: 0, width: 320 }, 460, 320)).toBe(-170);
+    expect(tabScroll({ left: 300, width: 100 }, { left: 0, width: 320 }, 320, 320)).toBe(0);
   });
 
   it("draws no pill where nothing is laid out, and the shown tab keeps its own", () => {

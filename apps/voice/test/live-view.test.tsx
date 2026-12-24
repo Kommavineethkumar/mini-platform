@@ -13,7 +13,7 @@ import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activities: { onOpen: () => () => {} },
+  context: { workspace: "local:mine" }, on: () => () => {}, activities: { onOpen: () => () => {} },
   app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
   kv: { get: async (k: string) => voice.kv.get(k), set: async () => undefined, compareExchange: async (k: string, _was: unknown, v: unknown) => { voice.kv.set(k, v); return true; } },
   ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
@@ -142,6 +142,20 @@ describe("an error", () => {
     expect(buttonByText(el, "Copy words")).toBeDefined();
     expect(buttonByText(el, "Say it again")).toBeDefined();
   });
+
+  it("without a model for the Agent leads to one, offers the words as something else, and the box to type in stays while words go out", async () => {
+    const el = await error({ kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Models, or keep your words as something else." }, "Is the lift booked?");
+    expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent)).toEqual(["Add a model"]);
+    expect(buttonByText(el, "Say it again")).toBeUndefined();
+    expect([...el.querySelectorAll(".wd-keep button")].map((b) => b.textContent)).toEqual(["Note", "Task", "Event"]);
+    // The box is the same one through the whole of a send, so the keyboard stays in it for the next line.
+    const box = must(el.querySelector<HTMLElement>('[aria-label="Type it"]')), host = fakeHost(true), current = readSettings({}); box.focus();
+    for (const phase of ["starting", "thinking", "answering", "off"] as const) {
+      voice.state = { ...emptyVoiceSession(), engineLabel: "On this device", phase, face: phase, heard: "Is the lift booked?" };
+      await act(() => render(<Main host={host} settings={{ current }} />, el)); await flush();
+      expect(document.activeElement).toBe(box);
+    }
+  });
 });
 
 describe("the talk card", () => {
@@ -241,6 +255,13 @@ describe("a first look", () => {
     const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });
     expect(later.querySelectorAll(".starter, .lead")).toHaveLength(0);
   });
+  it("is not for somebody who keeps requests of their own: those come next instead, also with nothing recent", async () => {
+    voice.kv.set("voice.often", ["What is on today"]);
+    const el = await mount({});
+    voice.kv.delete("voice.often");
+    expect(el.querySelectorAll(".starter, .lead")).toHaveLength(0);
+    expect([...el.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Ask often"]);
+  });
 });
 
 describe("Live screen at rest", () => {
@@ -263,7 +284,7 @@ describe("Live screen at rest", () => {
     expect(el.querySelector(".mini-banner")?.textContent).toContain("Agent app is not installed");
     const talk = el.querySelector('[data-mini-region="talk"]');
     expect(talk?.textContent).toContain("Works while Mini is the active window.");
-    expect(talk?.querySelector("[title]")?.getAttribute("title")).toContain("Wayland does not allow it.");
+    expect(talk?.querySelector("[title]:not(.orb)")?.getAttribute("title")).toContain("Wayland does not allow it.");
   });
 });
 

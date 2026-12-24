@@ -7,7 +7,7 @@ import { aboutRow } from "./answers";
 import { type Desk, words } from "./api";
 import { type DishRow, findDishes } from "./dish";
 import { useScrolledOn } from "./motion";
-import { More, type MoreItem, Words } from "./parts";
+import { Dots, More, type MoreItem, Words } from "./parts";
 import type { Side } from "./PlanDialog";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
@@ -24,7 +24,7 @@ const FACES = 3;
 export interface TeamActs { open: (d: TeamRow) => void; wish: (d: TeamRow, on: boolean) => void; plan?: (d: TeamRow) => void; keep: (d: TeamRow) => void; takeOff: (d: TeamRow) => void }
 export const teamMenu = (d: TeamRow, acts: TeamActs, mayWrite: boolean): MoreItem[] => [
   { label: "Save to your dishes", icon: "plus", onSelect: () => acts.keep(d) },
-  ...(mayWrite ? [{ label: "Take off the shared dishes", icon: "x" as const, onSelect: () => acts.takeOff(d) }] : []),
+  ...(mayWrite ? [{ label: "Take off the shared dishes", icon: "trash" as const, onSelect: () => acts.takeOff(d) }] : []),
 ];
 
 /** Who would like it, and when it comes. */
@@ -68,16 +68,18 @@ function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[];
   return (
     <>
       <header class="head">
-        <h1 aria-live="polite">{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
-        {mayWrite && onShare && <Button kind="primary" icon="plus" onClick={onShare}>Share your dishes</Button>}
+        <h1>{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
+        {mayWrite && onShare && <Button kind="primary" icon="share" onClick={onShare}>Share your dishes</Button>}
       </header>
       {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><Field icon="search" type="search" ariaLabel="Search by name or ingredient" placeholder="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
+      {/* Nothing found is said by the panel below. */}
+      <p class="sr-only" role="status">{query.trim() && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul ref={list} class="rows" role="list" aria-label="Shared dishes">
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<>{`${aboutRow(d)} · From ${d.from}`}<Wished row={d} /></>} data-dish={d.id} onClick={() => acts.open(d)}
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={`${aboutRow(d)} · From ${d.from}`} /><Wished row={d} /></>} data-dish={d.id} onClick={() => acts.open(d)}
               actions={<>
                 {mayWrite && <WishButton row={d} acts={acts} />}
                 <More label={`More for ${d.name}`} items={[...(acts.plan && mayWrite ? [{ label: "Plan for a day", icon: "cal" as const, onSelect: () => acts.plan?.(d) }] : []), ...teamMenu(d, acts, mayWrite)]} />
@@ -110,7 +112,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
   }
   const again = !!one && there.has(one.id);
   return (
-    <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} onClose={onClose}
+    <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} typed={[...chosen].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" disabled={!shared.live} onClick={() => void go()}>{one || !chosen.size ? "Share" : `Share ${counted(chosen.size, "dish", "dishes")}`}</BusyButton></>}>
       <div class="fields">
         <p>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
@@ -119,7 +121,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
         {!one && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="ticks options" role="list" aria-label="Your dishes">
-            {found.map((d) => <li key={d.id}><Checkbox checked={chosen.has(d.id)} onChange={(on) => toggle(d.id, on)} label={<Words>{d.name}</Words>} sub={there.has(d.id) ? "Shared already. Choose it to share your newest version" : aboutRow(d)} /></li>)}
+            {found.map((d) => <li key={d.id}><Checkbox checked={chosen.has(d.id)} onChange={(on) => toggle(d.id, on)} label={<Words>{d.name}</Words>} sub={there.has(d.id) ? "Shared already. Choose it to share your newest version" : <Dots text={aboutRow(d)} />} /></li>)}
           </ul>
         )}
         {!one && !found.length && <p class="muted">No dish has all of these.</p>}

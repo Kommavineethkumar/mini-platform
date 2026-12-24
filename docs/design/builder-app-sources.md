@@ -35,7 +35,7 @@ an app written by a model to the choice, whatever its code asks. It is no fence 
 page: such code shares a realm with the runtime and could, for one, replace `JSON.parse` before an answer is read. A real fence is a
 narrowed grant in the host (see "What would make it better").
 
-- **The gate** (`sourceGate`, `apps/builder/src/core/app/sources.ts`) stands around `mini.use`: for the page, its jobs and its tools,
+- **The gate** (`sourceGate`, `apps/builder/src/core/app/sources.ts`) stands around `mini.use`, and `mini.watch`, which reads through it: for the page, its jobs and its tools,
   in the page and in `worker.js`. It copies the input, reads the choice, narrows what is sent and filters what comes back.
 - **The choice** is one key for each app, `mb:reads:<app>`, in the made app's own storage. `localStorage` (`ls:`) and `mini.table`
   (`tb:`) put their own prefix before every name, so neither can say that key. Two ways around them on `window.__mb` are closed: the

@@ -6,7 +6,7 @@ import { PortalError, toPortalError } from "../host";
 import { Async, EmptyState, Page, PageHead, SearchBox, confirmDialog, toast, useResource } from "../kitx";
 import { withdrawWorkspaceAccess } from "../myRequests";
 import { useSession } from "../session";
-import { bare, plural } from "../util";
+import { FORMER, bare, plural } from "../util";
 import type { Workspace } from "../types";
 import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
 import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
@@ -263,10 +263,12 @@ function MemberWorkspaces() {
     }
   };
   const open = (ws: Workspace) => s.go("workspaces", { workspace: bare(ws.id) });
+  /** Its Home on the Projects page: its projects, and what the team works from. `at` makes it a new visit each time. */
+  const openHome = (ws: Workspace) => s.go("projects", { openWorkspace: bare(ws.id), at: String(Date.now()) });
   const leadOf = (ws: Workspace) => {
     if (!ws.leadUserId) return "";
     const name = s.nameOf(ws.leadUserId);
-    return name === "Someone" || name === "System" ? "" : name;
+    return name === "Someone" || name === FORMER || name === "System" ? "" : name;
   };
   const options = asks.loading || asks.error ? [] : asks.data?.available ?? [];
   const optionFor = (id: string) => options.find((o) => bare(o.workspaceId) === bare(id));
@@ -302,7 +304,10 @@ function MemberWorkspaces() {
             <li key={r.ws.id}>
               <ListRow icon="layers" title={title} sub={facts || undefined} wrap
                 trail={<Chip tone={roleTone(r.ws.role)}>{roleLabel(r.ws.role)}</Chip>}
-                actions={<LinkButton label={`Open ${title}`} onClick={() => open(r.ws)}>Open</LinkButton>}
+                actions={<>
+                  <LinkButton tone="muted" label={`See work in ${title}`} onClick={() => openHome(r.ws)}>See work</LinkButton>
+                  <LinkButton label={`Open ${title}`} onClick={() => open(r.ws)}>Open</LinkButton>
+                </>}
                 onClick={() => open(r.ws)} />
             </li>
           );

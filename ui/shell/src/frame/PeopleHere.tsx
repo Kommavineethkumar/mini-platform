@@ -9,13 +9,14 @@ import { presenceLabel } from "../state/inboxLogic";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { acceptAsk, askShowsMore, askToJoin, askedPeople, asksToMe, canAsk, canAskAll, declineAsk, joinClock, joinItem, wireJoinMe } from "../state/joinMe";
 import { askedNote, whom } from "../state/joinMeLogic";
-import { follow, followedPerson, following, goToPerson, peopleHere, peopleOpen, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "../state/peopleHere";
+import { follow, followedPerson, followersHere, following, goToPerson, peopleHere, peopleOpen, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "../state/peopleHere";
 import { announce } from "../state/announce";
 import { followNote, placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel, toast } from "../state/store";
 import { awayWithStatus, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { openAsk } from "../state/whoToAskStore";
+import { canGoAway, openAway } from "../state/coverStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { MyStatus } from "./MyStatus";
@@ -129,13 +130,13 @@ function PeopleList({ onClose }: { onClose: () => void }) {
         <h2 class="people-h">Here now</h2>
         <span class="muted inbox-org" title={where.project ?? where.workspace}>{where.project ?? where.workspace}</span>
       </header>
-      {!picking && <MyStatus />}
+      {!picking && <MyStatus onClose={onClose} />}
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {!people.length ? <Empty icon="users" title="Nobody else is here now" sub="When a teammate opens Mini in this workspace, you see here what they have open." /> : (
           <ul class="inbox-list">
             {people.map((p) => {
               const theirs = item ? undefined : asksToMe.value.get(p.id);
-              const note = askedNote(p, askedPeople.value.get(p.id), joinClock.value);
+              const note = askedNote(p, askedPeople.value.get(p.id), joinClock.value) || (followersHere.value.some((f) => f.id === p.id) ? "Following you" : "");
               const place = theirs ? `Asks you to join them in ${theirs.item.title}` : placeOf(p);
               const goes = theirs?.item ?? p.item;
               const says = statusOf(p.id), status = says ? statusWords(says, statusClock.value) : "";
@@ -155,7 +156,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
                     <div class="inbox-actions">
                       {goes && <Button size="sm" label={`Go to ${goes.title}`} title={`Go to ${goes.title}`} onClick={() => go(p)}>Go there</Button>}
                       {theirs ? <Button size="sm" kind="ghost" label={`Tell ${p.name} not now`} onClick={() => declineAsk(theirs)}>Not now</Button>
-                        : (p.app || followed === p.id) && <Button size="sm" kind="ghost" label={followed === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`} title={followed === p.id ? "Stop going where they go" : "Go where they go"} onClick={() => toggleFollow(p)}>{followed === p.id ? "Stop" : "Follow"}</Button>}
+                        : (p.app || followed === p.id) && <Button size="sm" kind="ghost" label={followed === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`} title={followed === p.id ? "Stop going where they go" : "Go where they go. They see that you follow."} onClick={() => toggleFollow(p)}>{followed === p.id ? "Stop" : "Follow"}</Button>}
                     </div>
                   )}
                 </li>
@@ -185,7 +186,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
         {statusFailed.value && !picking && <p class="people-old">Mini cannot read what your team says of themselves right now.</p>}
       </div>
       <AskBar picking={picking} onPick={setPicking} />
-      {!picking && activeTeamScope.value?.self && <div class="people-who"><Button size="sm" kind="ghost" icon="chat" title="Who in your team looks after what" onClick={() => { onClose(); openAsk(); }}>Who to ask…</Button>{canHand.value && <Button size="sm" kind="ghost" title="Give what you do here to a teammate" onClick={() => { onClose(); openHand(); }}>Hand over your work…</Button>}</div>}
+      {!picking && activeTeamScope.value?.self && <div class="people-who"><Button size="sm" kind="ghost" icon="chat" title="Who in your team looks after what" onClick={() => { onClose(); openAsk(); }}>Who to ask…</Button>{canHand.value && <Button size="sm" kind="ghost" title="Give what you do here to a teammate" onClick={() => { onClose(); openHand(); }}>Hand over your work…</Button>}{canGoAway.value && <Button size="sm" kind="ghost" title="Say until when, and who covers for you" onClick={() => { onClose(); openAway(); }}>Going away…</Button>}</div>}
       <div class="people-foot">
         <span aria-hidden="true">Show teammates what I have open</span>
         <Toggle label="Show teammates what I have open" on={showOpen.value !== false} onChange={setShowOpen} />

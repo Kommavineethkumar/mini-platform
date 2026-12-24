@@ -2,10 +2,10 @@
 // each row's More menu (VOI-06). Everything goes through the `voice.session` calls Voice already answers (`say`, `end`, `keep`).
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
+import { Button, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { CHAT_LABEL, CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, COPIED_START, FIX_LABEL, KEEP_LABEL, MORE_LABEL, OFTEN_KEPT, OFTEN_LABEL, PUT_BACK_FAILED, REMOVE_FAILED, REMOVE_LABEL, closingAnnouncement, historyId, mayBeCut, replayMessage, talkClock, wordsLabel } from "../core/liveBits";
-import { isKeptRow } from "../core/recent";
+import { dayOf, findRecent, isKeptRow, RECENT_SHOWN } from "../core/recent";
 import { moreProblem, type AskResult } from "../core/ownCalls";
 import type { Chats } from "./useChats";
 import { fixFrom, type WordFix } from "../core/wordFixes";
@@ -98,6 +98,7 @@ const FOCUS_TRIES = 30;
  */
 export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend, keep: keepAs, wordsOf, fix, onRemove, onPutBack, chats, onOpenChat, onMore, onKeepFix, often, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; /** "Send to…": this row's words and its answer. */ onSend?: (row: { id: string; text: string; reply: string }) => void; /** Under the newest request when the Agent could not take it: what else can become of the words. */ keep?: (row: { id: string; text: string }) => preact.ComponentChildren; wordsOf?: (id: string) => Promise<string>; fix?: { who: string; send: (text: string) => Promise<AskResult | undefined> }; onRemove?: (row: { id: string; at: number }) => Promise<boolean>; onPutBack?: () => Promise<boolean>; chats?: Chats; onOpenChat?: (chat: string) => void; onMore?: (id: string) => Promise<AskResult | undefined>; /** Keeps a correction for next time. Without it none is offered. */ onKeepFix?: (fix: WordFix) => Promise<boolean>; /** Keeps a request under Ask often (ui/Often.tsx). Without it none can be kept. */ often?: Often; empty?: boolean }) {
   const [msg, setMsg] = useState("");
+  const [find, setFind] = useState(""), [all, setAll] = useState(false);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** The answers opened up: a row shows two lines of one until then. `cut` is whether the open menu's row has more to show. */
   const [whole, setWhole] = useState<readonly string[]>([]);
@@ -140,11 +141,14 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
   };
   // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
   if (s.history.length === 0 && !gone) return empty && s.phase === "off"
-    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
+    ? <><div class="hist-head"><h2 class="cap">Recent</h2></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
     : null;
   // The newest row of the session that is still open: each of its turns has one ("h4", then "h4.1").
   const openId = s.phase === "off" ? "" : s.history.find((h) => h.id === historyId(s.n) || h.id.startsWith(`${historyId(s.n)}.`))?.id;
-  const rows = gone ? s.history.filter((h) => h.at !== gone.at) : s.history;
+  const list = gone ? s.history.filter((h) => h.at !== gone.at) : s.history, many = list.length > RECENT_SHOWN;
+  const found = many ? findRecent(list, find) : list, finding = many && find.trim() !== "", rows = all ? found : found.slice(0, RECENT_SHOWN);
+  // One heading for each day, once there is more than one. The newest day needs none while it is today.
+  const now = Date.now(), days = rows.map((h) => dayOf(h.at, now)), dated = new Set(days).size > 1 || (finding && days.length > 0);
   const wasAt = gone ? rows.filter((h) => h.at > gone.at).length : -1;
   const removed = gone && <li key="gone" data-row="gone" class="msg-gone"><span role="status">Removed from Recent. Any chat in Agent stays.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
   const replay = async (reply: string) => {
@@ -162,8 +166,17 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   return (
     <>
-      <div class="hist-head"><span class="cap">Recent{rows.length > 1 && <span class="faint num" title={`${rows.length} recent requests`}> · {rows.length}</span>}</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
+      <div class="hist-head"><h2 class="cap">Recent{list.length > 1 && <span class="faint num" title={`${list.length} recent requests`}> · {list.length}</span>}</h2><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
       {offer && onKeepFix && <FixOffer key={`${offer.from} ${offer.to}`} fix={offer} onKeep={onKeepFix} onClose={(words) => { setOffer(null); setMsg(words); if (rows[0]) focusIn(rows[0].id, ".hist-more button"); }} />}
+      {many && (
+        <div class="hist-find">
+          <Icon name="search" size={14} />
+          <input type="search" class="hist-find-in" aria-label="Find something you said" placeholder="Find something you said" value={find} onInput={(e) => { setFind(e.currentTarget.value); setAll(false); }}
+            onKeyDown={(e) => { if (e.key === "Escape" && find) { e.preventDefault(); e.stopPropagation(); setFind(""); } }} />
+        </div>
+      )}
+      {many && <span class="sr-only" role="status">{finding ? (found.length === 1 ? "1 request" : `${found.length} requests`) : ""}</span>}
+      {finding && !found.length && <p class="hist-none faint">Nothing here has “{find.trim()}”. Older requests are in Agent.</p>}
       <ul ref={listEl} class="history" aria-label="Recent requests">
         {rows.map((h, i) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;
@@ -182,6 +195,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
           return (
             <Fragment key={h.id}>
             {i === wasAt && removed}
+            {dated && days[i] !== days[i - 1] && <li class="hist-day"><h4 class="cap">{days[i]}</h4></li>}
             <li data-row={h.id}>
               {inBox && fixIt ? <FixWords words={fixing.words} cut={cutShort} who={fixIt.who} onSend={fixIt.send} onClose={(sent) => stopFixing(h.id, sent)} /> : <div class="q">{h.text}{mayBeCut(h.text) && "…"}</div>}
               {h.reply && !inBox && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
@@ -218,6 +232,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
         })}
         {wasAt === rows.length && removed}
       </ul>
+      {rows.length < found.length && <Button size="sm" kind="ghost" class="hist-all" onClick={() => { const next = found[rows.length]; setAll(true); if (next) focusIn(next.id, ".hist-more button"); }}>Show {found.length - rows.length} more</Button>}
       <p class="hist-status faint" role="status" aria-live="polite">{msg}</p>
     </>
   );

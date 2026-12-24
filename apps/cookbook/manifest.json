@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.10.0",
+  "version": "0.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,6 +45,30 @@
     {
       "id": "shell.views",
       "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning what is for dinner tonight"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "provides": [
@@ -880,7 +904,7 @@
     {
       "id": "cookbook.team.v1",
       "title": "See what the team shares",
-      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
+      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -942,6 +966,25 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "brings": {
+                  "type": "array",
+                  "description": "What people bring along, “You” for the person",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "what"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -950,7 +993,8 @@
                 "name",
                 "cooks",
                 "eatAlong",
-                "notThisTime"
+                "notThisTime",
+                "brings"
               ]
             }
           },
@@ -1026,6 +1070,26 @@
               ]
             }
           },
+          "goesShopping": {
+            "type": "array",
+            "description": "Who said they go shopping for the shared list, the first to go first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “today at 6:00 PM”"
+                }
+              },
+              "required": [
+                "who",
+                "when"
+              ]
+            }
+          },
           "untrusted": {
             "type": "object",
             "properties": {
@@ -1046,6 +1110,311 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.dishes.export.v1",
+      "title": "Read whole recipes",
+      "description": "Returns up to 50 dishes with every line as it was written. Cookbook uses it to export them; to read one dish, or for another number of servings, use Read a dish.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "The ids of the dishes."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "serves": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ingredients": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "serves",
+                "ingredients",
+                "steps",
+                "tags"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dishes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.import.v1",
+      "title": "Import recipes",
+      "description": "Adds up to 50 dishes from a file. A dish whose name is already in the cookbook is not added again. Cookbook uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single dish, use Add a dish.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The file's name, to show the person."
+          },
+          "dishes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "What it is called.",
+                  "maxLength": 120
+                },
+                "serves": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How many people it is for (4 without it)."
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "description": "Minutes from start to table."
+                },
+                "ingredients": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "One ingredient in each, as a person would write it: 200 g paneer, cubed."
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "One step in each."
+                },
+                "notes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The web page it came from, http or https only."
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "A few short words, like quick or soup."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dishes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "alreadyHere": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "added",
+          "alreadyHere"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the recipes from {name}; Undo takes them back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.import.last.v1",
+      "title": "See the last import of recipes",
+      "description": "Tells which file was imported last and how many dishes it added, or that there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              },
+              "dishes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "at",
+              "dishes"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.import.undo.v1",
+      "title": "Take back an import of recipes",
+      "description": "Removes the dishes one import added. Dishes the person changed since then stay, and so do dishes planned for today or later.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from Import recipes or See the last import."
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the dishes that import added, except the ones planned or changed since"
+      },
       "handler": "worker"
     },
     {
@@ -2686,6 +3055,32 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "cookbook.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is for dinner tonight"
+      }
     },
     {
       "id": "cookbook.widget.tonight.v1",

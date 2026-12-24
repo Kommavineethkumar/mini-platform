@@ -1,6 +1,6 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
 import { reviveIcon } from "./appIcon";
-import { readIcon } from "./draw/iconArt";
+import { readIcon } from "@mini/draw";
 import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
@@ -88,6 +88,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
     ...(icon ? { icon } : {}),
     ...(drawn?.ok ? { drawn: drawn.art } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),

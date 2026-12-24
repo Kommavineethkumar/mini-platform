@@ -41,16 +41,22 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 
 ## How the page works
 
-* It opens as a list of groups, all closed: the parts of Mini, then the mini apps by name. Each says how many of its switches
-  are on. Apps that are not installed, or are turned off, wait together under one more fold at the end.
+* It opens with three things: **Find a switch**, three labs to try first, and a **Turned on** card with every switch that is on, the
+  ones the person turned on first. One turned off there stays in sight for that visit.
+* Everything else waits in one fold, **All experiments**. Inside is a list of groups, all closed: the parts of Mini, then the mini
+  apps by name. Each says how many of its switches are on. A link or a search pick for a group or a switch opens the fold. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. The name is filled as its card is, so the rows never show
   through it. Groups a person opened stay open while the window lives.
 * A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files and Notes today. A lab with no
   part shows last, under More. Give a group parts when it passes fifteen labs.
+* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today one,
+  Coding, with nine in Terminal, Editor and Files. A set's row says what it gives and how many are on, turns all on or all off with one
+  Undo, and opens to the ordinary rows. It has no switch of its own: its rows are the page's own, a turn goes through the page's own
+  queue, and each lab keeps its place in its app's group, where links go. A lab whose app is not here is left out, and the row says so.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
   Every word has to match. Closer matches come first. Escape clears it.
-* **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
-* While **Turned on** is pressed, one button puts every switch a person moved back to how Mini came, with one Undo for all.
+* The **Turned on** chip keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
+* While that chip is pressed, one button puts every switch a person moved back to how Mini came, with one Undo for all.
   A lab that comes with another counts as moved only once its own switch was moved, and putting it back lets it follow again.
 * A person who has not moved a switch yet is offered three labs to try first (`TRY_FIRST` in `labsGroups.ts`): easy to see at
   work, nothing to set up, easy to turn off, and not on already. The card goes away on the next visit after the first switch is moved.

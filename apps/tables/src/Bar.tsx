@@ -14,7 +14,7 @@ const atEnd = (el: HTMLElement, width: number): At => { const r = el.getBounding
 export interface BarProps {
   desk: Desk; file: OpenFile; unsaved: number; canSave: boolean;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
-  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void;
+  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void;
 }
 
 export function Bar(p: BarProps) {
@@ -33,12 +33,12 @@ export function Bar(p: BarProps) {
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (p.words) p.onWords(""); else p.onFinding(false); if (!p.words) p.onLeaveFind(); }
               else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); p.onLeaveFind(); }
             }} />
-          {p.words && <button type="button" class="find-x" aria-label="Clear the words" onClick={() => { p.onWords(""); p.findRef.current?.focus(); }}><Icon name="x" size={12} /></button>}
+          {p.words && <button type="button" class="find-x" aria-label="Clear the words" title="Clear the words" onClick={() => { p.onWords(""); p.findRef.current?.focus(); }}><Icon name="x" size={12} /></button>}
         </div>
         <span class="find-open"><IconButton icon="search" label="Find" shortcut="Mod+F" pressed={p.finding || !!p.words} onClick={() => p.onFinding(!(p.finding || p.words))} /></span>
       </>}
       {ready && p.unsaved > 0 && <span class="save">
-        <span class="save-n num" id="save-n">{count(p.unsaved, "change")}</span>
+        <span class="save-n num" id="save-n">{file.made ? "Not saved" : count(p.unsaved, "change")}</span>
         <BusyButton kind="primary" size="sm" busy={file.saving} busyLabel="Saving…" disabled={!p.canSave} title={`Save (${formatShortcut("Mod+S")})`} describedBy="save-n" onClick={p.onSave}>Save</BusyButton>
       </span>}
       <MoreMenu {...p} desk={desk} />
@@ -46,7 +46,9 @@ export function Bar(p: BarProps) {
   );
 }
 
-function FileButton({ desk, file, onHome, unsaved }: BarProps) {
+const placeOf = (f: OpenFile): string => (f.made ? "Not saved yet" : folderOf(f.path) || (f.path ? "Workspace folder" : "This computer"));
+
+function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
   const [at, setAt] = useState<At>();
   const others = desk.files.filter((f) => f !== file), close = () => setAt(undefined);
   const pick = (go: () => void) => () => { close(); go(); };
@@ -57,9 +59,10 @@ function FileButton({ desk, file, onHome, unsaved }: BarProps) {
       <Icon name="down" size={12} />
     </button>
     {at && <Popover x={at.x} y={at.y} width={320} label="Files" onClose={close}>
-      <MenuItem icon="grid" check sub={folderOf(file.path) || (file.path ? "Workspace folder" : "This computer")} onClick={close}>{file.name}</MenuItem>
-      {others.slice(0, 7).map((f) => <MenuItem key={f.id} icon="grid" sub={desk.unsaved(f) ? "Not saved" : folderOf(f.path) || (f.path ? "Workspace folder" : "This computer")} onClick={pick(() => { desk.show(f); void desk.look(f); })}>{f.name}</MenuItem>)}
+      <MenuItem icon="grid" check sub={placeOf(file)} onClick={close}>{file.name}</MenuItem>
+      {others.slice(0, 7).map((f) => <MenuItem key={f.id} icon="grid" sub={desk.unsaved(f) ? "Not saved" : placeOf(f)} onClick={pick(() => { desk.show(f); void desk.look(f); })}>{f.name}</MenuItem>)}
       <MenuSep />
+      <MenuItem icon="plus" onClick={pick(onNew)}>New table</MenuItem>
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
     </Popover>}
   </>;
@@ -74,13 +77,13 @@ function MoreMenu({ desk, file, unsaved, onCopy, onClose, onHome, onUndo, onRedo
   return <>
     <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} onClick={(e) => setAt(at ? undefined : atEnd(e.currentTarget as HTMLElement, MORE_W))} />
     {at && <Popover x={at.x} y={at.y} width={MORE_W} label="More" onClose={close}>
-      {back && <MenuItem icon="rotate-left" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
-      {again && <MenuItem icon="rotate-right" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
-      {unsaved > 0 && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
-      {(back || again || unsaved > 0) && <MenuSep />}
-      {ready && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
+      {back && <MenuItem icon="undo" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
+      {again && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
+      {unsaved > 0 && !file.made && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
+      {(back || again || (unsaved > 0 && !file.made)) && <MenuSep />}
+      {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
-      <MenuItem icon="x" onClick={pick(() => onClose(file))}>Close file</MenuItem>
+      <MenuItem icon="x" onClick={pick(() => onClose(file))}>{file.made ? "Close table" : "Close file"}</MenuItem>
     </Popover>}
   </>;
 }

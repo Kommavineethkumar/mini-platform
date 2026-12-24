@@ -1,6 +1,7 @@
 // Asks the apps for what a phrase about when is after (byTime.ts), each through its own read-only action, in the workspace in
 // front only. The rows are made by the search's own readers (crossSearch.ts, crossSources.ts), so what an app keeps private
 // stays out here as it does there; this file only keeps those of the right time and words and remembers when each one was.
+// Live sessions are found among the sidebar's rows, which the shell holds: no app is asked for them.
 // An app that is not here is left out without a word; one that fails or is slow is named.
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 import type { ByKind, ByTime, ByWhat } from "./byTime";
@@ -8,7 +9,9 @@ import { hitsFromBookmarks, hitsFromConversations, hitsFromFiles, hitsFromHistor
 import { DOCUMENTS_LIST, EVENTS_LIST, NOTEBOOK_LIST, eventsOf, hitsFromDocuments, hitsFromEvents, hitsFromNotebook } from "./crossSources";
 import { dayKey, sharedBoard } from "./dayGlance";
 import { TASKS_LIST } from "./dayGlanceAsk";
+import { sessionsWithin } from "./liveSessions";
 import { addDays, startOfDay } from "./quickAdd";
+import type { SbEntry } from "./sidebarModel";
 import { hasWords } from "./words";
 
 /** A found thing, with the moment it was found by. `day`: that is a day, with no time of its own. */
@@ -16,7 +19,7 @@ export interface TimedHit { hit: CrossHit; at: number; day?: true; what: ByWhat 
 export interface ByTimeAnswer { workspace: string; found: TimedHit[]; /** Apps that did not answer, by name. */ failed: string[] }
 
 type Row = Record<string, unknown>;
-type One = Exclude<ByKind, "any" | "picture">;
+type One = Exclude<ByKind, "any" | "picture" | "session">;
 const ACTION: Record<One, readonly string[]> = {
   note: ["notes.list.v1", "notes.search.v1"], file: ["files.search.v1"], pdf: [DOCUMENTS_LIST, "files.search.v1"], task: [TASKS_LIST], page: ["browser.history.search.v1"],
   bookmark: ["browser.bookmarks.list.v1"], chat: ["agent.conversations.search.v1"], notebook: [NOTEBOOK_LIST], event: [EVENTS_LIST],
@@ -44,12 +47,16 @@ export function byTimeSources(b: ByTime, actions: readonly ActionInfo[]): Map<st
 }
 function kindsOf(b: ByTime): readonly One[] {
   if (b.kind === "picture") return ["file"];
+  if (b.kind === "session") return [];
   if (b.kind !== "any") return [b.kind];
   return b.what === "changed" ? ["note", "file", "task", "notebook"] : EVERYTHING;
 }
 
-/** Resolves once every app has answered or run out of time; never rejects. Newest first; what is due or ahead, soonest first. */
-export async function askByTime(b: ByTime, actions: readonly ActionInfo[], invoke: (r: InvokeRequest) => Promise<InvokeResponse>, context: Context | undefined, now: number): Promise<ByTimeAnswer> {
+/** Can the sidebar's rows hold some of what `b` is after? */
+export const byTimeRows = (b: ByTime): boolean => b.kind === "session" || (b.kind === "any" && b.what !== "changed");
+
+/** `rows` are the sidebar's (state/sidebar.ts `searchRows`). Resolves once every app has answered or run out of time; never rejects. Newest first; what is due or ahead, soonest first; sessions as `sessionsWithin` has them. */
+export async function askByTime(b: ByTime, actions: readonly ActionInfo[], invoke: (r: InvokeRequest) => Promise<InvokeResponse>, context: Context | undefined, now: number, rows: readonly SbEntry[] = []): Promise<ByTimeAnswer> {
   const workspace = context?.workspace ?? "", failed: string[] = [], sources = byTimeSources(b, actions), words = b.words;
   const from = b.span?.from ?? 0, to = b.span?.to ?? Number.POSITIVE_INFINITY, within = (t: number): boolean => t >= from && t < to;
   const ask = async <T>(id: string, input: Record<string, unknown>, read: (out: unknown, appId: string) => T): Promise<T | undefined> => {
@@ -131,10 +138,12 @@ export async function askByTime(b: ByTime, actions: readonly ActionInfo[], invok
     },
   };
   const parts = await Promise.all(kindsOf(b).filter((k) => ACTION[k].some((id) => sources.has(id))).map((k) => read[k]()));
-  const all = parts.flat().flatMap((p) => p ?? []), ahead = b.what === "due" || !b.span || (b.kind === "event" && to > now);
+  // What did I do: the sessions that have begun.
+  const sessions = byTimeRows(b) ? sessionsWithin(rows, words, { from, to: b.kind === "any" ? Math.min(to, now + 1) : to }, now).map((s): TimedHit => ({ ...s, what: "" })) : [];
+  const all = [...parts.flat().flatMap((p) => p ?? []), ...sessions], ahead = b.what === "due" || !b.span || (b.kind === "event" && to > now);
   // One PDF is in the Reader and in Files: the row that knows the page stays.
   const inReader = new Set(all.flatMap((t) => (t.hit.kind === "document" ? [t.hit.ref] : [])));
-  const found = all.filter((t) => t.hit.kind !== "file" || !inReader.has(t.hit.ref)).sort((x, y) => (ahead ? x.at - y.at : y.at - x.at) || 0)
+  const found = all.filter((t) => t.hit.kind !== "file" || !inReader.has(t.hit.ref)).sort((x, y) => (b.kind === "session" ? 0 : ahead ? x.at - y.at : y.at - x.at) || 0)
     .map((t) => (context ? { ...t, hit: { ...t.hit, workspace } } : t));
   return { workspace, found, failed };
 }

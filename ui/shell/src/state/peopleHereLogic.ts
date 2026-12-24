@@ -11,6 +11,8 @@ import { CORE } from "./layout";
 export const PEOPLE_TARGET = "core/people";
 /** Windows kept for one teammate; past it the one unheard longest goes, so nobody can fill the book. */
 export const SESSIONS_MAX = 8;
+/** The most of a teammate's name that is kept, in characters. */
+export const NAME_MAX = 80;
 /** Following waits until the person has not typed or pressed for this long. */
 export const FOLLOW_IDLE_MS = 3000;
 
@@ -24,7 +26,13 @@ export interface Live {
   since: number;
   /** They were brought there by following someone. Nobody follows that, so two people who follow each other stay put. */
   via?: "follow";
+  /** Whom this window follows, by user id: they are told (state/withYou.ts). */
+  with?: string;
+  /** Whom this person asked to follow them no longer, for a minute. */
+  alone?: readonly string[];
 }
+/** Most people in `alone`: ids are short, and a heartbeat holds 4 KB in all. */
+export const ALONE_MAX = 24;
 
 /** Apps that are never named: which passwords or personal hours a person looks at is theirs alone. */
 const UNNAMED: ReadonlySet<string> = new Set([CORE, "dev.mini.vault", "dev.mini.capital"]);
@@ -62,11 +70,12 @@ export function parseLive(raw: unknown, now: number): Live | null {
   const app = idOf(raw.app);
   const item = app ? parseSharedItem(raw) : null;
   const view = idOf(raw.view);
+  const leads = str(raw.with).slice(0, 200), alone = (Array.isArray(raw.alone) ? raw.alone.slice(0, ALONE_MAX) : []).filter((x): x is string => typeof x === "string" && x.length <= 200);
   // A clock ahead of ours must not keep an old window on top for ever.
   const since = typeof raw.since === "number" && Number.isFinite(raw.since) && raw.since > 0 ? Math.min(raw.since, now) : 0;
   return {
     v: 1, since, ...(app && app !== CORE ? { app } : {}), ...(item && app !== CORE ? { key: item.key, title: item.title, ...(view ? { view } : {}) } : {}),
-    ...(raw.via === "follow" ? { via: "follow" as const } : {}),
+    ...(raw.via === "follow" ? { via: "follow" as const } : {}), ...(leads ? { with: leads } : {}), ...(alone.length ? { alone } : {}),
   };
 }
 
@@ -96,7 +105,7 @@ export function applyPeople(book: PeopleBook, ev: PresenceEvent & { target?: { i
   }
   const next = new Map(book);
   const live = parseLive((ev.data?.peer as { live?: unknown } | undefined)?.live, now);
-  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", session, account, org, workspace, project, seenAt: now, live });
+  next.set(key, { id, name: str(ev.data?.peer?.name).trim().slice(0, NAME_MAX) || "A teammate", session, account, org, workspace, project, seenAt: now, live });
   if (!was) {
     const theirs = [...next].filter(([, s]) => s.id === id && s.account === account && s.org === org);
     if (theirs.length > SESSIONS_MAX) next.delete(theirs.reduce((a, b) => (b[1].seenAt < a[1].seenAt ? b : a))[0]);
@@ -156,6 +165,24 @@ export function reachedIn(book: PeopleBook, active: Context | undefined, now: nu
     if (now - s.seenAt <= PRESENCE_TTL_MS && s.account === active.account && s.org === bare(active.org) && s.workspace === bare(active.workspace) && s.project === bare(active.project)) out.add(s.id);
   }
   return out;
+}
+
+/** Whether this is the item they have open. */
+export const isAt = (p: Pick<Person, "app" | "item">, item: { appId: string; key: string }): boolean => !!p.app && p.app.id === item.appId && p.item?.key === item.key;
+
+/** The people of `list` at this item. `was`, the last answer, comes back while nothing a person would see has changed, so nothing is drawn again. */
+export function peopleAt(list: readonly Person[], item: { appId: string; key: string }, was: readonly Person[] = []): readonly Person[] {
+  const at = list.filter((p) => isAt(p, item));
+  return at.length === was.length && at.every((p, i) => p.id === was[i]?.id && p.name === was[i]?.name && p.item?.viewId === was[i]?.item?.viewId) ? was : at;
+}
+
+/** People named in full before the rest become a number. */
+const NAMED = 3;
+/** "Priya and Leo have this open", "Priya, Leo, Ana and 2 others have this open". */
+export function openSays(people: readonly { name: string }[]): string {
+  const more = people.length - NAMED;
+  const all = [...people.slice(0, NAMED).map((p) => p.name), ...(more > 0 ? [`${more} ${more === 1 ? "other" : "others"}`] : [])];
+  return `${all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all.join("")} ${people.length === 1 ? "has" : "have"} this open`;
 }
 
 /** "Sprint plan in Canvas", "In Canvas", or "Online". */

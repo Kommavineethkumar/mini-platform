@@ -147,7 +147,6 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
   return conv?.bot ? conv.title.trim() || "This bot" : "Agent";
 }
 
-/** The line under a request card: where else it is waiting, and where it is answered. */
 /**
  * Why a change inside Mini still asks in a chat set to make changes (Vibe): the host uses the stricter of the chat's mode and
  * Mini's own agent mode, which starts as Ask, and rules can ask too. The run's own drop to Ask first (a page tried to
@@ -156,7 +155,10 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
   run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
 
-export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
+/** The line under a request card: where else it is waiting. */
+export const REQUEST_NOTE = "This is also in Requests.";
+/** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
+const REVIEW_LABEL = "Review to allow or deny";
 
 /**
  * Whether a What cell only says the card's title again ("What: Create a note" under "Create a note"): such a row is left
@@ -228,7 +230,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith("Deny & steer")) ?? messageBox(),
-    { only: ".ask-text, .req" });
+    { only: ".ask-text, .req", whenBack: true });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
     const field = steerField.current;
@@ -289,7 +291,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
   const whatCell: ApprovalCell = card ? card.what.text : sameAsTitle(stepTitle, title) ? words || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
-    <div ref={root} class="req-thread req-card">
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+    <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
@@ -297,7 +300,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
-        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
+        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel={REVIEW_LABEL}
         note={<>
           {card?.agentId && (
             <span class="req-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
@@ -308,7 +311,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         </>}
         actions={canSteer && !said ? <>
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
-          {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
+          {canBlock && <Button size="sm" kind="ghost" label={`Block in this chat: ${what}`} onClick={() => void block()}>Block in this chat</Button>}
         </> : undefined} />
       {heldByMini(runId ? c.state?.runs?.[runId] : undefined, riskClass) && (
         <div class="muted" role="note" style={{ fontSize: "var(--fs-meta)" }}>
@@ -347,7 +350,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Deny and send</Button>
         </form>
       )}
-      {said && <div role="status" class="muted ask-note">{said}</div>}
+      <div role="status" class={said ? "muted ask-note" : "visually-hidden"}>{said}</div>
     </div>
   );
 }
@@ -434,7 +437,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
                   {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>Recommended</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{numbersMasked(ch.description)}</span>}
                 </span>
               </button>
@@ -504,7 +507,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
   const canEdit = () => current() && !submitted.current;
   // An answered question has nothing left to press: the keyboard goes on in the message box.
   const root = useRef<HTMLDivElement>(null);
-  useKeepFocus(root, messageBox);
+  useKeepFocus(root, messageBox, { whenBack: true });
   const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ ...begun, composing: false });
   /** What is written so far waits for the card to come back; words that look like a key or password are not held on to. */
   const keep = () => {
@@ -616,7 +619,7 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
   const [head, ...more] = prompt?.split(/\n\s*\n/) ?? [];
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
+    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`} tabIndex={-1} data-waits={step.id}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>

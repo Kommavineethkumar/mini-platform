@@ -13,6 +13,7 @@ import { closeApp, closeViewGlided, dockSpan, itemTitle, layout, maxPanes, moveD
 import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
+import { ItemPeople } from "./ItemPeople";
 import { discussable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { sharedViews } from "../state/sharedItems";
@@ -127,7 +128,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       )}
       <MenuSep />
       <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
-      {isApp && <MenuItem icon="trash" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
+      {isApp && <MenuItem icon="stop" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
     </Popover>
   );
 }
@@ -150,5 +151,5 @@ export function ViewActions({ item, popOutButton = true, glyph = "more" }: { ite
  *  menu, so the right side keeps one ⋯ (More actions). Simple first: only View options shows here; Pop out is in it, as Open in
  *  new window. */
 export function PaneBandActions({ item }: { item: ViewItem }) {
-  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><DiscussionButton itemId={item.id} /><ViewActions item={item} popOutButton={false} glyph="down" /></div>;
+  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><DiscussionButton itemId={item.id} /><ViewActions item={item} popOutButton={false} glyph="down" /><ItemPeople key={item.id} itemId={item.id} /></div>;
 }

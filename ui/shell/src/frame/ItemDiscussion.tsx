@@ -1,28 +1,33 @@
 // The sheet at the window's right edge for a shared item's discussion (docs/design/collaboration-framework.md, "Discussions"): its
 // messages, writing one, resolving it, handing the item to a teammate, and the list of a workspace's discussions. What comes of a
-// comment (a decision, a task) is ItemOutcomes.tsx. Loaded when
+// comment (a decision, a task) is ItemOutcomes.tsx, a question with answers is ItemQuestion.tsx. Loaded when
 // first opened. It is no modal: the app beside it stays in view and in use, and Escape closes it. Message text is drawn as
 // text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
-import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
-import { mentionPeople, mentionQuery, segments, suggest, type Person } from "@mini/sdk/conversations";
-import { parseAddress, type Message } from "@mini/types";
+import { Fragment, type ComponentChildren } from "preact";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, markWords, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
+import { segments, type Person } from "@mini/sdk/conversations";
+import type { Message } from "@mini/types";
 import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
 import { listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
+import { parseQuestion } from "../state/itemQuestionLogic";
+import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
-import { findPeople } from "../state/sharedLayouts";
 import { viewsOnShow } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
+import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
+import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
+import { coverFor } from "../state/teamStatus";
+import { openWord, wordsIn } from "../state/teamWordsStore";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -40,7 +45,7 @@ function SheetFrame({ s }: { s: DiscussionSheet }) {
   const box = useRef<HTMLElement>(null);
   const id = useId();
   const label = s.mode === "list" ? "Discussions" : titleOf(s.item) || "Discussion";
-  // The mention list answers Escape first (Composer), and so does the form for a task.
+  // The mention list answers Escape first (Composer), and so do the forms for a task and a question.
   useFocusScope(box, { onEscape: closeDiscussions, canEscape: () => !box.current?.querySelector('[role="combobox"][aria-expanded="true"]') && !document.activeElement?.closest(".idisc-task"), trap: false, first: FIRST });
   useOverlayHold("sheet");
   useExit(box);
@@ -73,14 +78,24 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [task, setTask] = useState<Message | null>(null);
+  const [asking, setAsking] = useState(false);
   // The comment a decision was pressed for: a new object each time, so pressing it again goes there again.
   const [lit, setLit] = useState<{ id: string } | null>(null);
   /** The box to write in comes back after a task's form, and the keyboard goes to the comment instead. */
   const toComment = useRef(false);
   const handButton = useRef<HTMLDivElement>(null);
   useEffect(() => { const stop = followThread(); void openThread(item); return stop; }, [ref]);
+  useEffect(() => followPicks(item.scope), [item.scope.key]);
   // Asked again for the same item, from its menu or its app: go to the hand-over, or back to writing.
-  useEffect(() => { setHand(!!s.hand); if (s.hand) setTask(null); }, [s]);
+  // Somebody to mention goes into the comment being written, once for each time it was asked.
+  const [put, setPut] = useState(0);
+  useEffect(() => {
+    setHand(!!s.hand);
+    if (s.hand || s.mention) { setTask(null); setAsking(false); }
+    if (!s.mention) return;
+    keepDraft(ref, withMention(draftOf(ref), { address: `user:${s.mention.id}`, name: s.mention.name }));
+    setPut((n) => n + 1);
+  }, [s]);
 
   const t = thread.value?.ref === ref ? thread.value : null;
   const entry = entryOf(item), me = item.scope.self?.id;
@@ -94,7 +109,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
     setBusy(false);
     if (why) setFailed(why); else announce(kind === "resolve" ? "Resolved." : kind === "reopen" ? "Open again." : "Done.");
   };
-  const goTo = async (d: Decision) => {
+  const goTo = async (d: Pick<Message, "id" | "seq">) => {
     setFailed(null);
     if (await reach(ref, d)) setLit({ id: d.id }); else setFailed("Mini could not go back to that comment. Check the connection and press it again.");
   };
@@ -112,17 +127,19 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         {entry?.with && <div class="idisc-with"><Icon name="users" size={13} /><span>{withWords(entry.with, me)}</span></div>}
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{resolvedWords(entry.resolved, me)}</span></div>}
         <div class="idisc-acts" ref={handButton}>
-          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setHand(true); }}>Hand over…</Button>}
+          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand over…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
-          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" kind="ghost" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
+          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
       {failed && <div class="idisc-note"><ErrorNote error={failed} /></div>}
+      {t?.status === "ready" && <WaitingQuestion t={t} nameOf={(a) => nameOf(t, a)} onGo={(m) => void goTo(m)} />}
       {t && entry?.decided && <Decisions t={t} decided={entry.decided} nameOf={(a) => nameOf(t, a)} onGo={(d) => void goTo(d)} />}
-      <Body t={t} item={item} decided={entry?.decided} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setTask(m); }} />
+      <Body t={t} item={item} decided={entry?.decided} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(false); setTask(m); }} />
       {t?.status === "ready" && (t.canWrite
-        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} /> : <Composer key={ref} t={t} item={item} still={toComment.current} />
+        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
+          : asking ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={() => { toComment.current = false; setAsking(false); }} /> : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking(true)} />
         : <p class="idisc-foot idisc-quiet">You can read this discussion but not write in it.</p>)}
     </>
   );
@@ -218,14 +235,14 @@ const nameOf = (t: Thread, address: string): string => (address === `user:${t.it
 function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask }: {
   m: Message; run: boolean; t: Thread; now: number; decided: Decision | undefined; lit: boolean; stop: boolean; onStop: (id: string) => void; onLeft: () => void; onTask: (m: Message) => void;
 }) {
-  const who = nameOf(t, m.from), via = viaWords(m.via);
+  const who = nameOf(t, m.from), via = viaWords(m.via), q = parseQuestion(m);
   return (
     <li class="idisc-msg" data-id={m.id} data-run={run ? "" : undefined} data-lit={lit ? "" : undefined} tabIndex={lit ? -1 : undefined}
       onBlur={lit ? (e) => { if (e.target === e.currentTarget) onLeft(); } : undefined} onFocusCapture={(e) => { if ((e.target as HTMLElement).classList.contains("idisc-more")) onStop(m.id); }}>
       <span class="idisc-face">{!run && <Avatar name={who} size={24} />}</span>
       <div class="idisc-said">
-        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}</div>}
-        <p class="idisc-text"><Words body={m.body} t={t} /></p>
+        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
+        {q ? <QuestionCard m={m} q={q} t={t} decided={!!decided} nameOf={(a) => nameOf(t, a)}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
         {decided && <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>}
         <TaskMade m={m} t={t} />
       </div>
@@ -235,6 +252,7 @@ function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask }:
 }
 
 function Words({ body, t }: { body: string; t: Thread }) {
+  const words = wordsIn(t.item.scope), seen = new Set<string>();
   return (
     <>
       {segments(body).map((s, i) => ("mention" in s
@@ -243,52 +261,20 @@ function Words({ body, t }: { body: string; t: Thread }) {
           ? <ItemLinkChip key={`${i}.${k}`} link={l.link} raw={l.raw} />
           : linkParts(l.text).map((p, j) => ("url" in p
             ? <a key={`${i}.${k}.${j}`} href={p.url} rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openUrl(p.url); }}>{p.url}</a>
-            : p.text))))))}
+            : <Fragment key={`${i}.${k}.${j}`}>{markWords(p.text, words, openWord, seen)}</Fragment>))))))}
     </>
   );
 }
 
-// ---------------------------------------------------------------- finding a person
-
-const whereOf = (item: DiscussedItem) => ({ account: item.scope.account ?? "", org: item.scope.orgId ?? "", me: item.scope.self?.id ?? "" });
-
-/** The organisation's people for what is typed, a moment after the typing stops. Null `q` asks nothing. */
-function usePeople(item: DiscussedItem, q: string | null): { people: Person[]; status: "idle" | "busy" | "ready" | "failed" } {
-  const [got, setGot] = useState<{ people: Person[]; status: "idle" | "busy" | "ready" | "failed" }>({ people: [], status: "idle" });
-  useEffect(() => {
-    if (q === null) return;
-    let live = true;
-    setGot((g) => ({ ...g, status: "busy" }));
-    const wait = setTimeout(() => {
-      findPeople(q, whereOf(item)).then(
-        (p) => { if (live) setGot({ people: p.map((x) => ({ address: `user:${x.userId}` as Person["address"], name: x.name })), status: "ready" }); },
-        () => { if (live) setGot({ people: [], status: "failed" }); },
-      );
-    }, 150);
-    return () => { live = false; clearTimeout(wait); };
-  }, [q, refOf(item)]);
-  return got;
-}
-
 // ---------------------------------------------------------------- writing
 
-function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: boolean }) {
+function Composer({ t, item, still, put, onAsk }: { t: Thread; item: DiscussedItem; still: boolean; /** Counts up when the draft was changed from outside. */ put: number; onAsk: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(t.ref));
-  const [at, setAt] = useState<{ start: number; query: string } | null>(null);
-  const [active, setActive] = useState(0);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const caret = useRef<number | null>(null);
-  const id = useId();
-  const found = usePeople(item, at ? at.query : null);
-  const options = useMemo(() => {
-    if (!at) return [];
-    const here = [...new Set(t.messages.flatMap((m) => [m.from, ...m.mentions]))].map(parseAddress).filter((a) => a !== null);
-    return suggest(mentionPeople(here, t.names, found.people, `user:${item.scope.self?.id}`), at.query);
-  }, [at, found.people, t.messages, t.names]);
-  const open = options.length > 0;
-  const on = Math.min(active, options.length - 1);
+  const change = (d: Draft) => { setDraft(d); keepDraft(t.ref, d); };
+  const at = useMentions({ t, item, field, words: draft, change });
 
   // The box comes once the discussion has loaded: the keyboard goes to it from wherever the opening sheet had to put it, never
   // out of the app beside it.
@@ -297,38 +283,33 @@ function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: b
     if (still) return;
     if (!on || on === document.body || (on.closest(".idisc") && !on.matches("input, textarea"))) field.current?.focus({ preventScroll: true });
   }, []);
-  const change = (d: Draft) => { setDraft(d); keepDraft(t.ref, d); };
-  const look = (el: HTMLTextAreaElement) => { const q = mentionQuery(el.value, el.selectionStart); setAt(q); if (q?.query !== at?.query) setActive(0); };
-  useLayoutEffect(() => {
-    if (caret.current === null) return;
-    field.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  }, [draft.text]);
-  const pick = (p: Person) => {
-    if (!at) return;
-    const head = `${draft.text.slice(0, at.start)}@${p.name} `;
-    caret.current = head.length;
-    change({ ...draft, text: head + draft.text.slice(at.start + 1 + at.query.length), picked: [...draft.picked.filter((x) => x.address !== p.address), p] });
-    setAt(null);
-    field.current?.focus();
-  };
+  const drawn = useRef(put);
+  useEffect(() => {
+    if (drawn.current === put) return;
+    drawn.current = put;
+    const d = draftOf(t.ref);
+    at.caret.current = d.text.length;
+    setDraft(d);
+    field.current?.focus({ preventScroll: true });
+  }, [put]);
   const send = async () => {
     if (sending || !draft.text.trim()) return;
-    setSending(true); setFailed(null); setAt(null);
+    setSending(true); setFailed(null); at.close();
     const r = await sendComment({ ...t, item: { ...item, title: titleOf(item) || item.title } }, draft);
     setSending(false);
     if (!r.ok) { setDraft(draftOf(t.ref)); setFailed(r.message); } else setDraft({ text: "", picked: [] });
     if (r.ok && r.warning) toast(r.warning, { icon: "warn" });
     field.current?.focus();
   };
+  // What is written already is the question. One begun before is kept, and so is the comment then.
+  const toQuestion = () => {
+    if (!askDraft(t.ref) && draft.text.trim()) { keepAsk(t.ref, { text: draft.text, people: draft.picked, answers: ["", ""], several: false }); keepDraft(t.ref, { text: "", picked: [] }); }
+    onAsk();
+  };
   const onKey = (e: KeyboardEvent) => {
     // Enter that ends a composition writes the word, it does not send.
     if (e.isComposing || e.keyCode === 229) return;
-    if (open) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((on + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
-      if (e.key === "Enter" || e.key === "Tab") { const p = options[on]; if (p) { e.preventDefault(); pick(p); return; } }
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setAt(null); return; }
-    }
+    if (at.key(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); void send(); }
   };
 
@@ -336,20 +317,15 @@ function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: b
     <form class="idisc-foot" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {failed && <div class="idisc-failed"><ErrorNote error={`Not sent. ${failed}`} /><Button size="sm" onClick={() => void send()}>Try again</Button></div>}
       <div class="idisc-write">
-        {open && (
-          <div class="idisc-people" id={`${id}-people`} role="listbox" aria-label="People to mention">
-            {options.map((p, i) => (
-              <div key={p.address} id={`${id}-p${i}`} role="option" tabIndex={-1} aria-selected={i === on} onMouseDown={(e) => { e.preventDefault(); pick(p); }}><Avatar name={p.name} size={20} /><span class="idisc-cut">{p.name}</span></div>
-            ))}
-          </div>
-        )}
+        {at.list}
         <textarea ref={field} class="inp" rows={2} aria-label="Comment" placeholder="Comment, or mention a teammate with @" value={draft.text} readOnly={sending}
-          role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${id}-people` : undefined} aria-activedescendant={open ? `${id}-p${on}` : undefined}
-          onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); look(e.currentTarget); }}
-          onKeyDown={onKey} onClick={(e) => { if (at) look(e.currentTarget); }} onBlur={() => setAt(null)} />
+          onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={onKey} {...at.field} />
       </div>
       <StatusHint scope={item.scope} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
-      <div class="idisc-send"><Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button></div>
+      <div class="idisc-send">
+        <Button class="idisc-ask" size="sm" kind="ghost" disabled={sending} onClick={toQuestion}>Ask with answers</Button>
+        <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
+      </div>
     </form>
   );
 }
@@ -370,6 +346,8 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
   const found = usePeople(item, q);
   // The person picked stays in the list while another name is looked for, so the choice is always in view.
   const people = who && !found.people.some((p) => p.address === who.address) ? [who, ...found.people] : found.people;
+  // Somebody who is away may have said who looks after things until then.
+  const covers = who ? coverFor(item.scope, who.address.slice(5)) : undefined;
   useEffect(() => { search.current?.focus(); }, []);
   const go = async () => {
     if (!who || busy) return;
@@ -393,6 +371,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
+      {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
       <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
       <p class="idisc-quiet">{who ? `${who.name} gets a notification, and everyone here sees it is with them.` : "They get a notification, and everyone here sees who it is with."}</p>

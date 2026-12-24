@@ -32,9 +32,17 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./picture": {
+      "types": "./src/picture.ts",
+      "default": "./src/picture.ts"
+    },
     "./sendTo": {
       "types": "./src/sendTo.ts",
       "default": "./src/sendTo.ts"
+    },
+    "./readAloud": {
+      "types": "./src/readAloud.ts",
+      "default": "./src/readAloud.ts"
     },
     "./sha256": {
       "types": "./src/sha256.ts",
@@ -84,6 +92,10 @@
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
+    },
+    "./cite": {
+      "types": "./src/cite.ts",
+      "default": "./src/cite.ts"
     },
     "./dates": {
       "types": "./src/dates.ts",
@@ -186,6 +198,10 @@
     "./taskLink": {
       "types": "./src/taskLink.ts",
       "default": "./src/taskLink.ts"
+    },
+    "./showItem": {
+      "types": "./src/showItem.ts",
+      "default": "./src/showItem.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

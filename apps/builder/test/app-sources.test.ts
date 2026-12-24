@@ -419,6 +419,17 @@ describe("the panel in the installed app", () => {
     expect(win.document.activeElement?.getAttribute("aria-label")).toBe("Change: Notes");
   });
 
+  it("holds for what the app keeps up to date with mini.watch as well", async () => {
+    const WATCH = `mini.watch("notes.list.v1", { limit: 5 }, (r, problem) => { document.getElementById("out").textContent = r ? r.notes.map((n) => n.title).join(",") : ""; document.getElementById("bad").textContent = problem; });`;
+    kv.set(`${SOURCES_PREFIX}notes`, { how: "pinned" });
+    let app = await open(page(WATCH));
+    await until(() => expect(app.text("out")).toBe("Goa trip"));
+    kv.set(`${SOURCES_PREFIX}notes`, { how: "off" });
+    app = await open(page(WATCH));
+    await until(() => expect(app.text("bad")).toBe("Notes is switched off for this app."));
+    expect(asked).toEqual([]);
+  });
+
   it("off is one press back to what there was, no more", async () => {
     kv.set(`${SOURCES_PREFIX}notes`, { how: "pinned" });
     let app = await open(page(SHOW));

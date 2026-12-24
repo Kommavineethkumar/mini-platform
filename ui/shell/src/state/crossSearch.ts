@@ -2,7 +2,8 @@
 // conversations from the Agent (`agent.conversations.list.v1`, or a `…search` action when one exists). Only actions
 // that are in the catalog are called, so a missing or switched-off app is simply absent; a failing call is ignored.
 // The omni-search adds notes, files, board tasks, recipes and bots, each from its app's own read-only (`none`) action.
-// Events, PDFs, notebook pages, Capital, terminal sessions and routines come from `crossSources.ts` the same way.
+// Events, PDFs, notebook pages, Capital, terminal sessions and routines come from `crossSources.ts` the same way. Creative's
+// sessions come from the rows it shows in the sidebar, which the shell holds (`liveSessions.ts`): no app is asked for them.
 //
 // Workspace search (P8): every call carries the workspace the search started in (`context`), so each app answers from
 // its own storage for that workspace and nothing else; each hit records that workspace. The Editor adds the files it has
@@ -13,10 +14,13 @@ import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
 import { fileKind } from "./intents";
+import { hitsFromLiveRows, liveParams, liveStillThere } from "./liveSessions";
 import { titleMatch } from "./rank";
+import type { SbEntry } from "./sidebarModel";
+import { TEAM_PAGES, hitsFromTeamPages } from "./teamPageHits";
 import { findKindly, hasWords } from "./words";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "folder" | MoreKind;
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "folder" | "live" | "teampage" | MoreKind;
 /** What an app says of a thing beyond its words: what decides which actions fit it (frame/palette/hitActions.ts). Absent: not said. */
 export interface HitFacts {
   /** A note is pinned. */
@@ -32,6 +36,8 @@ export interface HitFacts {
   readOnly?: true;
   /** An event with a call: from when until when it can be joined (unix ms). */
   call?: { from: number; until: number };
+  /** A live session that is on: from when until when (unix ms). */
+  on?: { from: number; until: number };
   /** A recipe runs from its row as it is: all steps, nothing to fill in, nothing that asks. */
   runs?: true;
 }
@@ -45,6 +51,8 @@ export interface CrossHit {
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
+  /** A live session: what it came to, in its app's words (its row's `about`), shown beside the list. */
+  about?: { line?: string; points: readonly string[] };
   facts?: HitFacts;
   /** Found but for a slip in what was typed ("budgte"): the words it was found by. Listed only when nothing has the words themselves. */
   close?: string;
@@ -198,7 +206,7 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
 }
 
 export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }
-/** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history). */
+/** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history, team pages). */
 export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): HitTarget | null {
   switch (h.kind) {
     // The Browser view brings an open tab to the front by id (it never opens a new tab for an id it does not have).
@@ -213,6 +221,7 @@ export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): H
     // Teamboard's board reads `task`; `taskId` is the name the action contract uses.
     case "task": return { appId: h.appId, params: { task: h.ref, taskId: h.ref } };
     case "recipe": return { appId: h.appId, params: { recipeId: h.ref } };
+    case "live": { const params = liveParams(h); return params && { appId: h.appId, params }; }
     default: return h.params ? { appId: h.appId, params: h.params } : null;
   }
 }
@@ -224,12 +233,14 @@ export function botTriggerInput(action: Pick<ActionInfo, "input"> | undefined, b
   return { conversationId: botId, kind: "event", payload: props.payload?.type === "object" ? {} : "{}" };
 }
 
-/** Drop history and bookmark rows for pages that are already open as tabs. */
+/** Drop the other rows for pages that are already open as tabs, and a visit to a page that the team shares: that row says who shared it. */
 export function dedupe(hits: CrossHit[]): CrossHit[] {
   const open = new Set(hits.filter((h) => h.kind === "tab" && h.url).map((h) => h.url));
+  const shared = new Set(hits.filter((h) => h.kind === "teampage").map((h) => h.url));
   const seen = new Set<string>();
   return hits.filter((h) => {
     if (h.kind !== "tab" && h.url && open.has(h.url)) return false;
+    if (h.kind === "history" && shared.has(h.url)) return false;
     if (seen.has(h.id)) return false;
     seen.add(h.id);
     return true;
@@ -245,9 +256,10 @@ export interface CrossResult { workspace: string; hits: CrossHit[]; failed: stri
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
  * the sources for those kinds are asked; the others are not called at all. `perKind` raises how many of each kind come back,
- * for a search that is only about one place.
+ * for a search that is only about one place. `rows` are the sidebar's (state/sidebar.ts `searchRows`): the sessions among them
+ * are found right here, so they never wait for an app.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND, rows: readonly SbEntry[] = []): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -275,9 +287,12 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const chatSearch = find(/^agent\.(conversations|chats)\.search(\.v\d+)?$/);
   /** A source is asked only when its kind is wanted. */
   const want = (k: CrossKind, a: ActionInfo | undefined) => (!kinds || kinds.has(k) ? a : undefined);
+  const more = perKind > PER_KIND ? perKind : undefined, now = Date.now();
   const sources = [
+    Promise.resolve(!kinds || kinds.has("live") ? hitsFromLiveRows(rows, query, now, more).map(here) : []),
     call(want("tab", byId.get("browser.tabs.list.v1")), {}, hitsFromTabs),
     call(want("bookmark", byId.get("browser.bookmarks.list.v1")), {}, hitsFromBookmarks),
+    call(want("teampage", read(TEAM_PAGES)), {}, hitsFromTeamPages),
     call(want("history", byId.get("browser.history.search.v1")), { q: query, limit: Math.max(10, perKind) }, hitsFromHistory),
     call(want("recent", read("editor.files.recent.v1")), {}, hitsFromRecentFiles),
     chatSearch ? call(want("chat", chatSearch), { q: query, limit: Math.max(10, perKind) }, hitsFromConversations) : call(want("chat", byId.get("agent.conversations.list.v1")), { limit: 100 }, hitsFromConversations),
@@ -287,16 +302,16 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     // An older Recipes has no search of its own: its whole list is filtered here.
     read("recipes.find.v1") ? call(want("recipe", read("recipes.find.v1")), { want: query, limit: Math.min(10, perKind) }, hitsFromFoundRecipes) : call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: Math.max(8, perKind) }, hitsFromBots),
-    ...moreSources({ query, now: Date.now(), ...(perKind > PER_KIND ? { max: perKind } : {}), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
+    ...moreSources({ query, now, ...(more ? { max: more } : {}), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.
-  const rows: CrossHit[][] = [];
-  const snapshot = (): CrossResult => ({ workspace, hits: dedupe(rows.flat()), failed: [...failed] });
+  const answers: CrossHit[][] = [];
+  const snapshot = (): CrossResult => ({ workspace, hits: dedupe(answers.flat()), failed: [...failed] });
   let left = sources.length;
   await Promise.all(sources.map(async (source, index) => {
     const hits = await source;
-    rows[index] = hits;
+    answers[index] = hits;
     left--;
     if (onResults && left && hits.length) onResults(snapshot());
   }));
@@ -328,6 +343,8 @@ export interface CheckDeps {
   /** The context in front right now (read again after the check, in case the person switched meanwhile). */
   context: () => Context | undefined;
   installed: (appId: string) => boolean;
+  /** The sidebar's rows as they are now, or null when they could not be read. Sessions are looked up in them. */
+  rows?: () => Promise<readonly SbEntry[] | null>;
 }
 
 const CHECKED_NOUN: Partial<Record<CrossKind, string>> = { tab: "tab", recent: "file", chat: "conversation" };
@@ -343,6 +360,12 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
   if (h.workspace !== undefined && h.workspace !== ws) return { ok: false, message: "That result is from another workspace. Search again here." };
   const target = hitTarget(h, deps.installed);
   if (!target) return { ok: false, message: "Mini can't open that result." };
+  if (h.kind === "live") {
+    if (!deps.installed(h.appId)) return { ok: false, message: `The app with the session "${h.title}" is turned off.` };
+    const rows = await deps.rows?.().catch(() => null);
+    if (!rows) return { ok: false, message: "Mini couldn't check that this session is still there, so it didn't open it." };
+    if (!liveStillThere(h, rows)) return { ok: false, message: `The session "${h.title}" is no longer in the list of sessions.`, gone: true };
+  }
   const more = moreNoun(h.kind);
   const noun = CHECKED_NOUN[h.kind] ?? more;
   if (noun) {

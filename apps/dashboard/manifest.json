@@ -2,16 +2,26 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.20.0",
+  "version": "1.24.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
+  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Dashboard", "slots": ["full-page", "pane", "window"], "default": "full-page" }
   ],
+  "launcher": { "search": { "action": "dashboard.launcher.links.v1", "title": "Quick links" } },
   "actions": [
+    {
+      "id": "dashboard.launcher.links.v1",
+      "title": "Find a quick link in the launcher",
+      "description": "The web addresses in the person's own Quick links widgets, by their titles, for Mini's launcher and for the person only.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "dashboard.widget.add.v1",
       "title": "Add a widget to the Dashboard",
@@ -107,7 +117,7 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
-    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, and do what you press on them, like marking a task done or moving it to another day" },
+    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, and do what you press on them, like marking a task done or moving it to another day" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
     { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins or Schedule from Wrap up the day" }
   ],

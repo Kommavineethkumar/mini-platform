@@ -144,6 +144,9 @@ export default defineConfig({
     // `ownReferer`'s tests live in this file. Vitest's default exclude names every tool's config file, this one
     // included; keep the defaults and let only `vite.config.*` through.
     includeSource: ["vite.config.ts"],
+    // Many files load the shell's modules in `beforeAll`, after they have set up the window those modules read. The first
+    // load of a big one (AppFrame, the store) takes a few seconds, and more than vitest's 10 on a busy machine.
+    hookTimeout: 60_000,
     exclude: configDefaults.exclude.map((pattern) =>
       pattern.includes("vite,") ? pattern.replace("vite,", "") : pattern,
     ),

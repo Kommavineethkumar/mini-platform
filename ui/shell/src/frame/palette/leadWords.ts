@@ -37,8 +37,8 @@ const VERBS: readonly (readonly [RegExp, Lead["verb"]])[] = [
 const KIND_WORDS: readonly (readonly [string, readonly PaletteKind[]])[] = [
   ["note", ["note", "notebook"]], ["task card ticket", ["task", "capital"]], ["file", ["file", "recent", "document"]],
   ["doc document", ["document", "file", "recent", "note", "notebook"]], ["pdf", ["document", "file"]], ["event meeting appointment", ["event"]],
-  ["bookmark", ["bookmark"]], ["tab", ["tab"]], ["site website", ["tab", "bookmark", "history"]], ["chat conversation", ["chat"]], ["recipe", ["recipe"]],
-  ["routine", ["routine"]], ["bot", ["bot"]], ["app", ["app", "sysapp"]], ["setting", ["setting"]], ["page", ["notebook", "view", "setting", "tab"]],
+  ["bookmark", ["bookmark"]], ["tab", ["tab"]], ["site website", ["tab", "bookmark", "teampage", "history"]], ["chat conversation", ["chat"]], ["recipe", ["recipe"]],
+  ["routine", ["routine"]], ["session", ["live", "session"]], ["bot", ["bot"]], ["app", ["app", "sysapp"]], ["setting", ["setting"]], ["page", ["notebook", "view", "setting", "tab", "teampage"]],
 ];
 const KINDS = new Map(KIND_WORDS.flatMap(([words, kinds]) => words.split(" ").flatMap((w) => [[w, kinds], [`${w}s`, kinds]] as const)));
 
