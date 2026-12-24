@@ -1012,13 +1012,21 @@ the note, last time's note and the record are one conditional write, and last ti
 "Bring up in a meeting…" is in the More menu of an open task on Board, and beside each blocker of the person's own latest check-in. It
 lists the person's next five meetings, those with other people first, and one press puts the task's title or the blocker's first line on
 that meeting's "To bring up" list in the person's own notes on this device, with Undo. The menu says "Only you see it" before the press,
-also on a team's board. One hook does it for both apps (`ui/kit/src/bringUp.tsx`, `bringUpModel.ts`). It asks which actions are here
+also on a team's board.
+
+A team event also has a list that everyone on it sees, What to talk about, in Schedule. Where one of the coming meetings has such a list
+and the person may add to it, the menu asks "Where it goes": "Only my notes", which every menu opens on, or "Everyone in the meeting". That
+one leaves the meetings that have a shared list, each with who will see it ("Asha, Ben and Priya will see it") before the press. The
+choice is never remembered, so the shared list can't become what a quick press does. The list keeps words and no links, so there is no
+way back to the task from it. One hook does it for both apps (`ui/kit/src/bringUp.tsx`, `bringUpModel.ts`). It asks which actions are here
 first, so without Schedule or Notes, or with ones from before this, there is no control and no request. On for everyone, no Labs switch.
 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
-| `useBringUp`, `schedule.meetings.next.v1` (`apps/schedule/src/nextMeetings.ts`) | the menu opened, or Try again in it; never before, never on a timer. Board also asks it for "Link something…" on a task ("Linked work on a Board task") | `{}`; the answer is `{ meetings: [{ key, series?, title, start, end, others? }] }`, at most five in the next four weeks, a series once. Titles of Only me events are in it, so it is answered to `dev.mini.teamboard`, `dev.mini.checkin` (as the host names them) and the person, and refused to every other app and to an agent. `schedule.events.list.v1` still tells other apps only that the person is busy | Board or Check-ins, in memory while the menu is open; nothing is stored | who is there (only that someone is), notes, links, events of a team the person is not on, what they said they can't come to, time set aside for tasks or focus | `apps/schedule/test/next-meetings.test.ts`, `ui/kit/src/bringUp.test.tsx` |
+| `useBringUp`, `schedule.meetings.next.v1` (`apps/schedule/src/nextMeetings.ts`) | the menu opened, or Try again in it; never before, never on a timer. Board also asks it for "Link something…" on a task ("Linked work on a Board task") | `{}`; the answer is `{ meetings: [{ key, series?, title, start, end, others?, sees? }] }`, `sees` the first names of who else sees the shared list of a team event the person may add to, in words, at most three of them, at most five in the next four weeks, a series once. Titles of Only me events are in it, so it is answered to `dev.mini.teamboard`, `dev.mini.checkin` (as the host names them) and the person, and refused to every other app and to an agent. `schedule.events.list.v1` still tells other apps only that the person is busy | Board or Check-ins, in memory while the menu is open; nothing is stored | who is there but those first names, who is on an event without such a list, notes, links, events of a team the person is not on, what they said they can't come to, time set aside for tasks or focus | `apps/schedule/test/next-meetings.test.ts`, `ui/kit/src/bringUp.test.tsx` |
 | the same, `notes.meeting.add.v1` (`apps/notes/src/meeting/serve.ts` `addToMeeting`) | one press on a meeting | `{ key, series?, title, start, end, text, from: { app, label, params? }, expectedWorkspace }` - `text` the task's title, `params` `{ task }`; from Check-ins the blocker's first line and no `params`. The answer is `{ id, added, waiting, noteId? }` | Notes (this device; nothing is shared or sent) | the task's notes, people, labels, due date, comments and board; the lines under a blocker, the rest of the check-in | `apps/teamboard/test/bringUp.ui.test.tsx`, `apps/checkin/test/blocker-lines.ui.test.tsx`, `apps/notes/test/meeting-bring.test.ts` |
+| the same, `schedule.meeting.point.add.v1` (`apps/schedule/src/sharePoint.ts` `addPoint`) | one press on a meeting after "Everyone in the meeting" was chosen in that menu; "Bring up" in "Open with …" after the same choice there (written by Schedule itself, no action) | `{ key, series?, start, text, expectedWorkspace }`, the words cut to 200 characters. The answer is `{ added, id?, version?, waits?, message? }`. Refused when that time of the event was moved, deleted or is over, for a role that only looks and on a full list (40), and to every app but `dev.mini.teamboard` and `dev.mini.checkin` (as the host names them), to an agent and to a run. The same words are there once | the event's What to talk about: everyone who can open the team's schedule, with the person's name | which task or check-in it is from, the app and any link; the points that are there are not answered | `apps/schedule/test/share-point.test.ts`, `open-with.ui.test.tsx`, `ui/kit/src/bringUp.test.tsx` |
+| the same, `schedule.meeting.point.undo.v1` (`takePoint`) | Undo on the message after it, or beside the row | `{ id, version?, expectedWorkspace }`; only the person's own line, only while it is as it was added and nobody ticked it off | the same list | nothing of the list is answered | the same tests |
 | the same, `notes.meeting.undo.v1` (`undoAdd`) | Undo on the message after it | `{ id, expectedWorkspace }`; the line goes only while it reads as it was added, and only for the app that added it or the person | Notes | nothing of the note is answered | the same tests |
 
 **What Notes keeps.** `meeting.bring` in that workspace on this device (`apps/notes/src/meeting/bring.ts`): each line as it is written in
@@ -1035,7 +1043,8 @@ next keystroke does not save the older words over it. Words typed and not saved 
 
 An open event with other people on it says, last of what stands under its fields, what is still open between the person and them: one folded line, "Open
 with Asha and Ben: 3", only when there is something. Six rows, then "Show more". A press on a row opens the note at its line or the task;
-"Bring up" beside it puts it on this event's "To bring up" list in the person's own notes, with Undo beside it. On for everyone, no Labs
+"Bring up" beside it puts it on this event's "To bring up" list in the person's own notes, with Undo beside it, or, once "Everyone in the
+meeting" is chosen under the rows of a team event, on its shared list (above); it opens on the notes each time. On for everyone, no Labs
 switch. Nothing is stored in Schedule: the rows are in the dialog's memory. Time set aside for a task and events without other people ask
 nothing. An app that is not here is not asked, and one that fails has no rows.
 
@@ -1063,6 +1072,20 @@ line that was there already.
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/stepStands.ts` `useStands`, `teamboard.tasks.list.v1` | something that lists steps is on screen (an open event, Next steps, Catch up, Getting ready, the meeting beside), and at least one step here is a task; then every two minutes while the window is in sight | `{ limit: 500 }`. Kept from the answer, in memory: each task's id, column, whether that is the last one, and due day | Board, a read | titles, notes, people, labels and comments are dropped; nothing about the meeting is sent | `apps/schedule/test/step-stands.test.ts`, `came-of-it.ui.test.tsx`, `two-people.integration.test.tsx` |
+
+
+## Schedule and Board: what falls in days away
+
+Labs, Schedule's `labsAway`, off by default. Whole days of the person's own can be marked "I'm away then"; Schedule then lists what falls
+inside: meetings, time they planned, and Board tasks of theirs due then. The mark is an event id under `schedule.away.v1/<schedule>` in
+storage on this device, never in the event, so teammates, older versions and assistants see the event as before. Nothing is sent or
+changed without a press, and every press has an Undo that leaves alone what changed since.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/useBoardTasks.ts` | the list, or the line about it above the week, is in sight (then as the other Labs read it: back in view, and every five minutes); never when Board is not here | `teamboard.tasks.list.v1` `{ limit: 500 }`, in a team also `{ assignee: "me", limit: 500 }` | Board | that the person is away, which days, and why it asks | `apps/schedule/test/days-away.ui.test.tsx` |
+| `apps/schedule/src/useDaysAway.ts` `setDue`, and its Undo | "Before I go" or "Due when I'm back" on a task, where the board says this person may change it; the list says before it that everyone on the Board sees the new date | `teamboard.task.get.v1` `{ id }`, and only while the date is still the one shown `teamboard.task.update.v1` `{ id, due }` | Board | as above | the same |
+| `apps/schedule/src/RepliesView.tsx` `decline`, `putBack` | "I can't come" on a meeting, or on all of them; the list says before it who sees the answer | the answer Schedule always writes, for exactly the dates inside: `{ answer: "no", start, of, name }` | the answers beside the shared schedule | the event the person is away for, and that there is one | the same |
 
 ## Schedule and Canvas: a board for a meeting
 
@@ -1138,7 +1161,19 @@ Schedule as above, so it is right when the person comes back to it. What crosses
 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
-| `apps/schedule/src/useLanded.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while a meeting lies over time set aside for a Board task; never without one, and not a second time while "Fit my tasks" reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`, as "Fit my tasks" asks; only `due`, and whether the task is done, are used | Board | which task it is, the meeting, the times. "Leave it", and whether a meeting was there first, stay on this device (`schedule.landed.v1`: event ids and times, no titles) | `apps/schedule/test/landed-on.test.ts`, `landed-on.ui.test.tsx` |
+| `apps/schedule/src/useLanded.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while a meeting lies over time set aside for a Board task; never without one, and not a second time while "Fit my tasks" or the line below reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`, as "Fit my tasks" asks; only `due`, and whether the task is done, are used | Board | which task it is, the meeting, the times. "Leave it", and whether a meeting was there first, stay on this device (`schedule.landed.v1`: event ids and times, no titles) | `apps/schedule/test/landed-on.test.ts`, `landed-on.ui.test.tsx` |
+
+**Time that is free again.** A task can be done, given to somebody else or deleted while its time is still to come. Board says it once,
+in the message about the finish, and frees the time on a press (`apps/teamboard/src/timeLeft.ts`, `DoneTime.tsx`). Schedule says it in
+the same one line above Week and Day, after a meeting that landed and tasks with no time, and in the time's own dialog
+(`apps/schedule/src/spent.ts`, `useSpent.ts`, `SpentLine.tsx`). Time that has begun, or that repeats, is never offered. What crosses:
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/DoneTime.tsx` `after`, `schedule.about.list.v1` | right after this person marks tasks done; once, never on a timer, and only to a Schedule that has the two actions below | `{ app, tasks }`, 50 at most; the answer is as above, with `repeats: true` on one time of an event that repeats | Board, in memory while the message shows | titles; that the task is done is not told | `apps/teamboard/test/timeLeft.test.ts`, `doneTime.ui.test.tsx` |
+| the same file `free`, `schedule.about.free.v1` (`apps/schedule/src/freeForApp.ts`) | "Free it" | `{ tasks, events }`, the ids from that answer; the answer is `{ freed, key?, message? }`. Refused to every app but Board and to an agent; an event goes only when it is the person's own, for one of those tasks, all of it to come and one time | Schedule | what the event said: Schedule keeps it on this device for five minutes (`schedule.freed.v1`), Board gets only the key | `apps/schedule/test/spent.test.ts`, `doneTime.ui.test.tsx` |
+| the same file `putBack`, `schedule.about.restore.v1` | Undo | `{ key }`; exactly those events come back, once | Schedule | as above | the same tests |
+| `apps/schedule/src/useSpent.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while time for a Board task is still to come in the days shown, or the dialog of such time is open; not a second time while "Fit my tasks" reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`; only whether the task is done, who has it, and whether it is there at all are used | Board | which task it is and its time. "Leave it" stays on this device (`schedule.spent.v1`: event ids and times, no titles) | `apps/schedule/test/spent.test.ts`, `spent.ui.test.tsx` |
 
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
@@ -1481,8 +1516,21 @@ is only ever the person's press: the Dashboard has no action that starts it, so 
 | the same file, `teamboard.today.pick.v1` | the same button, for a task that was picked or had a time today and has no date that is over | `{ day, add? }`, task ids only | Board's "Plan today" for that day, kept on this device | everything else of the task. Answered to the person and to the Dashboard when no task runs it (`mayPick` in `apps/teamboard/src/todayPicks.ts`), refused to every other app and to an agent | `apps/teamboard/test/today-worker.test.ts`, `todaypicks.test.ts` |
 | the same file `runUndo` | "Undo" | `{ id, due }` with the date it had, `{ id, column }`, and `{ day, remove }` | Board | only where Board's own stamp says nobody changed the task since, and only picks this card added. What was moved is kept on this device for a week (`wrapup.carried.v1`, one record for each board): ids, titles, dates | as above |
 | `apps/dashboard/src/wrapUpState.ts` `plan`, `schedule.about.today.v1` (`apps/schedule/src/about.ts` `plannedToday`) | each read of the card | asked with `{}`; the answer is `{ tasks: [{ task, start, end }], incomplete? }`: Board tasks with a time set aside today that is over, at most 50 | the Dashboard | titles, notes, event ids, times of other days and of other apps' tasks; a task with a time still on or to come is left out. Answered to the Dashboard (as the host names it) and to the person, refused to every other app and to an agent. The Dashboard shows only those Board says are open | `apps/schedule/test/about.test.ts`, `open-time.test.ts` |
-| `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again", in the choices of a task and once it was moved | view params `{ planFor: { app, task, title, minutes, start }, at }`, the same hour on the day the task goes to | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
+| `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again", in the choices of a task and once it was moved | view params `{ planFor: { app, task, title, project?, minutes, start }, at }`, the same hour on the day the task goes to; `project` as Board's list answers it (`board.projectId`), in a team only | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
 | the same file `writeCheckin`, read by `apps/checkin/src/fromDay.ts` `dayAsked` | "Write a check-in" | view params exactly `{ fromDay: "YYYY-MM-DD", at }` | Check-ins, which gathers the day itself and opens its list with what was finished today picked; a draft that is there stays, and nothing is posted | every word of the day. Any date but today's, or an `at` more than two minutes away, is ignored; the same ask twice gathers once. A time set aside for a Board task is not offered as a meeting, and a bot's tasks are left out | `apps/checkin/test/from-day.test.ts`, `from-day.ui.test.tsx` |
+
+## The week ahead
+
+The Dashboard's "The week ahead" card (Labs, `labsWeekahead`) only reads, and its presses only open something. It asks when it opens, when
+the Dashboard comes back to the front and when another week begins; there is no timer. An app that is missing, refuses or is slow leaves out
+its own part. The one thing kept is the Monday of the week the person hid it for (`weekahead.v1`, in that workspace).
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/dashboard/src/weekAheadState.ts` `read` (`schedule.day.v1`, `schedule.hours.read.v1`, `teamboard.tasks.list.v1`, `teamboard.today.list.v1`) | the card | days `{ from, to, limit: 100 }` from today to the Sunday of the week shown; `{ limit: 500 }`, with `assignee: "me"` on a team's board | the Dashboard's own card, in memory only, hidden while presenting | as in the rows above for each action; a tile, a pinned action and the widget builder are refused the day and the hours | `apps/dashboard/test/weekahead.test.ts`, `weekahead.ui.test.tsx` |
+| `apps/schedule/src/blocksList.ts` `mayReadBlocks`, `mayReadFit` (`schedule.blocks.list.v1`) | the same card | asked with `{ from, to }`; the answer is that action's own list (`id`, `title`, `start`, `end`, `day`, `taskId`), and while Fit my tasks is on `fit: { lengths: [{ task, minutes }] }`, the lengths the person gave tasks there | `dev.mini.dashboard`; `fit` to it and the person alone | blocks for to-dos in Notes, every other Only me event, and `fit` for Focus, the Board and Check-ins. Refused to every other app and every agent, as before. Like the day, it is read by the card alone (`readBlocks` in `apps/dashboard/src/host.ts`): no tile, pinned action or widget may name it | `apps/schedule/test/blocks-list.test.ts`, `apps/dashboard/test/host-day.test.ts` |
+| `apps/dashboard/src/core/weekahead.ts` `openDay` | a day's row | view params `{ day, at }` | Schedule, which shows that day | everything else of the day | `weekahead.test.ts` |
+| the same file `openFit`, read by `apps/schedule/src/fitTasks.ts` `readFitAsk` | "Find time for 4 tasks", only while Fit my tasks is on | view params `{ fit: JSON.stringify({ tasks: [{ id, title, minutes? }] }), at }`, at most 20 due tasks with no time set aside, no day named | Schedule, which opens Fit my tasks on the week and proposes times. Nothing is saved until the person adds them | notes, people, labels and dates; an ask older than two minutes is ignored | `weekahead.test.ts`, `weekahead.ui.test.tsx`, `apps/schedule/test/fit-tasks.ui.test.tsx` |
 
 ## Habits, Flashcards and Focus: a habit that ticks itself
 

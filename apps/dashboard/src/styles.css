@@ -777,6 +777,40 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .wu-carried-t { min-width: 0; margin-inline: var(--sp-1); }
 @media (max-width: 560px) { .wu-card { padding: var(--sp-35) var(--sp-3) var(--sp-4); } .wu-tomorrow { grid-template-columns: minmax(0, 1fr); } .wu-tomorrow > .wu-end { margin-top: 0; } }
 @media (forced-colors: active) { .wu-card, .wu-morning { border: 1px solid CanvasText; } .wu-card::before { display: none; } .wu-check { border: 1px solid CanvasText; } }
+/* The week ahead (Labs, ui/WeekAheadCard.tsx): one sentence, then a row for each working day. The bar only repeats the words beside
+   it, so a narrow window leaves it out and the rows read as a list. */
+.wk-card { box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-fade var(--dur-enter) var(--ease) both; }
+.wk-says { margin: 0; font-size: var(--fs-lead); line-height: var(--lh); overflow-wrap: anywhere; }
+.wk-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wk-day { display: grid; grid-template-columns: minmax(0, 28rem) minmax(0, 1fr); align-items: start; gap: 0 var(--sp-5); padding-block: var(--sp-1); }
+.wk-day + .wk-day { border-top: 1px solid var(--hair-0); }
+.wk-open { box-sizing: border-box; min-width: 0; min-height: var(--hit); display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: baseline; gap: 0 var(--sp-3); margin-inline-start: calc(-1 * var(--sp-15)); padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); text-align: start; }
+.wk-name { font-weight: var(--fw-medium); }
+.wk-date { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); white-space: nowrap; }
+.wk-fill { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.wk-words { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.wk-bar { display: flex; block-size: 4px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
+.wk-bar > i { display: block; block-size: 100%; background: var(--accent); }
+.wk-bar > i[data-part="planned"] { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.wk-due { min-width: 0; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; font-size: var(--fs-body); line-height: var(--lh); }
+.wk-tasks { min-width: 0; display: flex; flex-wrap: wrap; gap: 0 var(--sp-1); }
+.wk-n { padding-block: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-task { min-width: 0; max-width: 100%; min-height: var(--hit); display: inline-flex; align-items: center; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.wk-task-t { min-width: 0; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-more { color: var(--muted); }
+button.wk-open:hover, .wk-task:hover { background: var(--c-row-hov-c, var(--hover)); }
+button.wk-open:active, .wk-task:active { background: var(--press); }
+.wk-tight { grid-column: 2; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) var(--sp-1); font-size: var(--fs-sm); color: var(--warn-ink); }
+.wk-tight > svg { flex: none; }
+.wk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+@media (max-width: 760px) {
+  .wk-card { padding: var(--sp-35) var(--sp-3); }
+  .wk-day { grid-template-columns: minmax(0, 1fr); }
+  .wk-open { grid-template-columns: 8.5rem minmax(0, 1fr); }
+  .wk-due { grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: var(--sp-15); }
+  .wk-bar { display: none; }
+}
+@media (forced-colors: active) { .wk-card { border: 1px solid CanvasText; } .wk-bar { border: 1px solid CanvasText; } .wk-bar > i { background: Highlight; forced-color-adjust: none; } }
 
 /* Look closer (Labs, ui/LookDialog.tsx): a tile, large. Text that a tile cuts short wraps here, and the dialog does the scrolling. */
 .lc { flex: 1; min-width: 0; box-sizing: border-box; padding: var(--sp-3) var(--sp-4) var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink); --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }

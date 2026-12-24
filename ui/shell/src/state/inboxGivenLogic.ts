@@ -1,8 +1,8 @@
 // What the reader gave teammates or asked them to look at, and still waits for, as pure functions (no signals, no fetch): reading the Portal's answer
 // (`GET /orgs/{o}/tasks/given`), what a row says, when somebody can be asked again, and the order. `inboxGiven.ts` does the reading.
-import { handoverState, lastWord, looksGoodNote, readyNote, sentBackNote, type HandoverComment } from "@mini/briefs/handover";
+import { handoverState, lastWord, looksGoodNote, progressNote, readyNote, sentBackNote, type HandoverComment } from "@mini/briefs/handover";
 import type { ContextsTree, OrgNotification } from "@mini/types";
-import { commentIn } from "./inboxAnswerLogic";
+import { commentIn, plainWords } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 import { bare, dayOf, isDay, itemKey, placeText, whenText, type InboxItem } from "./inboxLogic";
 
@@ -51,18 +51,29 @@ export interface GivenView { key: string; title: string; who: string; status: st
 
 const ago = (at: number, now: number): string => whenText(at, now).replace(/^Yesterday$/, "yesterday");
 
+/** What they said of how it goes, in one press or a line: "said it is on track 2 h ago". Undefined for any other words. */
+function toldHow(body: string, when: string, me: string): { says: string; stuck: boolean } | undefined {
+  const p = progressNote({ id: "", author: { id: "", name: "" }, body, createdAt: 0 });
+  if (!p) return undefined;
+  if (p.kind !== "stuck") return { says: p.kind === "track" ? `said it is on track ${when}` : `gave it a new date ${when}`, stuck: false };
+  const why = Array.from(plainWords(p.words.replace(/^Stuck(?:: )?/, ""), me));
+  return { says: `said they are stuck ${when}${why.length ? `: ${why.length > 120 ? `${why.slice(0, 119).join("").trimEnd()}…` : why.join("")}` : ""}`, stuck: true };
+}
+
 /** What a row says: whose turn it is, since when, and its date. */
 export function givenView(tree: ContextsTree | null, t: GivenTask, me: string, now: number): GivenView {
   const { note } = t.item, who = t.who.name, at = note.createdAt;
   const last = lastWord(t.look ? t.said.filter((c) => c.author.id !== me || readyNote(c) === undefined) : t.said, t.who.id, me); // the ask is not a word about it
   const has = handoverState(t.said, t.who.id), taken = has.answer === "taken" ? (has.answeredAt ?? 0) : 0;
-  const status = last && last.at > taken ? `${last.mine ? `You wrote to ${who}` : last.says === "finished" ? `${who} finished this` : last.says === "ready" ? `${who} asked for a look` : `${who} wrote`} ${ago(last.at, now)}`
+  const how = last && !last.mine && last.at >= taken ? // saying how it goes also says that they have it
+     toldHow(last.body, ago(last.at, now), me) : undefined;
+  const status = how ? `${who} ${how.says}` : last && last.at > taken ? `${last.mine ? `You wrote to ${who}` : last.says === "finished" ? `${who} finished this` : last.says === "ready" ? `${who} asked for a look` : `${who} wrote`} ${ago(last.at, now)}`
     : taken ? `${who} said they have this ${ago(taken, now)}`
       : t.look ? `You asked ${who} for a look ${ago(at, now)}`
         : at ? `Given to ${who} ${ago(at, now)}, no answer yet` : `With ${who}`;
   const late = !!t.due && t.due < dayOf(now), where = placeText(tree, t.item);
   const line = t.due ? `${status}\u00a0· ${dueWords(t.due, now).replace("Due", "due")}` : status; // the dot ends a line, it does not start one
-  return { key: t.item.key, title: note.title ?? "A task", who, status: line, late, canAsk: !last?.says && now - Math.max(last?.mine ? last.at : 0, t.look && !last ? at : 0) >= ASK_AGAIN_MS, where, label: `${note.title}. ${line.replace("\u00a0· ", ", ")}. ${where}.` };
+  return { key: t.item.key, title: note.title ?? "A task", who, status: line, late, canAsk: !last?.says && !how?.stuck && now - Math.max(last && (last.mine || how) ? last.at : 0, t.look && !last ? at : 0) >= ASK_AGAIN_MS, where, label: `${note.title}. ${line.replace("\u00a0· ", ", ")}. ${where}.` };
 }
 
 /** Past their date first, the longest past on top; then the ones that have waited longest. */

@@ -41,7 +41,7 @@ import { dayStamp, fileTitle } from "@mini/bring/text";
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; projectId?: string; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
   };
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
@@ -59,8 +59,9 @@ export type Actions = {
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
-    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; project?: string };
-    output: { task: SlimTask };
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; project?: string;
+      /** Not in the manifest, for a widget's buttons (widgets.ts): what the task was when the card was drawn, and its place in the column. */ base?: { column?: string; due?: string | null }; index?: number };
+    output: { task: SlimTask; /** Only when nothing changed: there is nothing to take back. */ undo?: null };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean } };
@@ -488,7 +489,8 @@ export default defineWorker<Actions>({
     // The Portal lets only a person finish a task (`via_cannot_finish`): an app or agent that asks is told, so it offers no "done".
     const finishOnBoard = data.can.write && !!data.board.workspace && !!viaOf(ctx.actor);
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
-      ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }), ...(finishOnBoard ? { finishOnBoard } : {}) }, tasks };
+      // Which board a task is on, for an app that keeps a way back to it: "" is the workspace's own. A personal board has no other.
+      ...(isPersonal(ctx) ? {} : { projectId: bare(data.board.project?.id) }), ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }), ...(finishOnBoard ? { finishOnBoard } : {}) }, tasks };
   },
 
   /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */
@@ -603,10 +605,12 @@ export default defineWorker<Actions>({
     const was = before && { ...before };
     const via = viaOf(ctx.actor);
     const viaApp = viaAppOf(ctx.actor);
-    const task = await api.updateTask(id, { ...patch, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
+    const { base, index } = input, seen = base && typeof base === "object" ? { ...("column" in base ? { column: base.column } : {}), ...("due" in base ? { due: base.due } : {}) } : undefined;
+    const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
     if (was) await tell(ctx, eventsOf(was, task, data.board));
-    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
+    const same = was && seen && (column === undefined || was.column === task.column) && (patch.due === undefined || (was.due ?? null) === (task.due ?? null));
+    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people), ...(same ? { undo: null } : {}) };
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {
