@@ -15,7 +15,7 @@ import { tidyActions, type TidyActions } from "./tidyActions";
 import { inside, keeper, originStore } from "./story/origins";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
-import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
@@ -25,7 +25,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
-  "files.folder.create.v1": { input: { path: string }; output: { path: string } };
+  "files.folder.create.v1": { input: { path: string; ifTaken?: "number" }; output: { path: string; undo?: FilesUndo } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.trash.v1": { input: { path: string; expectedRevision?: string; expectedState?: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
@@ -628,12 +628,18 @@ export default defineWorker<FilesActions>({
       const parent = await stat(ctx, folder);
       if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
     }
+    if (input.ifTaken !== undefined && input.ifTaken !== null && input.ifTaken !== "number") throw coded("invalid_input", '"ifTaken" must be number.');
     const taken = () => coded("invalid_input", `"${name}" already exists in this folder.`);
-    if ((await stat(ctx, path)).exists) throw taken();
-    // One made by someone else since the look above is answered with created: false, and is not this one.
-    const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(path), recursive: false });
-    if (made?.created !== true) throw taken();
-    return { path };
+    for (let attempt = 0; ; attempt++) {
+      const at = input.ifTaken === "number" ? joinPath(folder, nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name), "dir")) : path;
+      if ((await stat(ctx, at)).exists) throw taken();
+      // One made by someone else since the look above is answered with created: false, and is not this one.
+      const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(at), recursive: false });
+      if (made?.created !== true) { if (input.ifTaken === "number" && attempt < 4) continue; throw taken(); }
+      // Its undo moves it to Trash only while it is as empty as it was made.
+      const state = await stateOf(ctx, at).catch(() => undefined);
+      return { path: at, ...(state ? { undo: undoFolder(at, state) } : {}) };
+    }
   },
 
   async "files.rename.v1"(input, ctx) {

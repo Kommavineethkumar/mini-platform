@@ -25,5 +25,5 @@ it("says a call that never reached Mini, and a provider with no key, without an 
   expect(explainSend(lost).message).toBe("Could not hand that to the Agent: Mini did not answer. Try again in a moment.");
   expect(explainSend({ code: "invalid_input", message: "provider `prov_01a2` has no models configured; pass `model`" }).message).toBe("The Agent has no AI model to answer with yet. Add one in Settings › Models, or keep your words as something else.");
   expect(said(new Error("The rate is out of range."))).toBe("The rate is out of range.");
-  expect(explainTranscribe({ code: "invalid_input", message: "provider `stub` has no API key; add one in Settings → Models" }).message).toBe("The speech provider has no API key yet. Add one in Settings › Models.");
+  expect(explainTranscribe({ code: "invalid_input", message: "provider `stub` has no API key; add one in Settings → Models" }).message).toBe("The speech service has no API key yet. Add one in Settings › Models.");
 });

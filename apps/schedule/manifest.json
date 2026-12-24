@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.54.0",
+  "version": "0.57.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -21,7 +21,10 @@
       "title": "Schedule",
       "slots": [
         "full-page",
-        "pane",
+        "pane"
+      ],
+      "default": "full-page"
+    },
     {
       "id": "meeting",
       "title": "Meeting",
@@ -31,9 +34,6 @@
       ],
       "default": "sidebar-panel",
       "unlisted": true
-    }
-  ],
-      "default": "full-page"
     }
   ],
   "capabilities": [
@@ -55,7 +55,7 @@
     },
     {
       "id": "schedule",
-      "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start or has just ended"
+      "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start or has just ended, and once in the morning what your apps have on that day, when you ask for that note"
     }
   ],
   "actions": [
@@ -256,19 +256,23 @@
         "properties": {
           "from": {
             "type": "string",
-            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+            "title": "From this day",
+            "description": "The first day, like 2026-12-24 (YYYY-MM-DD, local). Today when left out."
           },
           "to": {
             "type": "string",
-            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days from from."
+            "title": "Until this day",
+            "description": "The last day, like 2026-12-31 (YYYY-MM-DD, local). It counts too. Left out, six days after the first; at most 31 days after it."
           },
           "limit": {
             "type": "number",
-            "description": "Optional. Most events to return. Default 40, at most 100."
+            "title": "At most this many",
+            "description": "The most events to list. 40 when left out, 100 at most."
           },
           "person": {
             "type": "string",
-            "description": "Optional. A person's user id: only the events they host or are asked to, and your own Only me events."
+            "title": "Only with this person",
+            "description": "A person’s user id: only events they host or are asked to, and your own Only me events."
           },
           "unattended": {
             "type": "boolean",
@@ -543,31 +547,37 @@
         "properties": {
           "title": {
             "type": "string",
-            "description": "What the event is called, up to 120 characters."
+            "title": "What it is called",
+            "description": "The name of the event, up to 120 characters."
           },
           "date": {
             "type": "string",
-            "description": "The day, YYYY-MM-DD, local time."
+            "title": "Day",
+            "description": "The day, like 2026-12-24 (YYYY-MM-DD, local time)."
           },
           "time": {
             "type": "string",
-            "description": "The start time, HH:mm, 24-hour, local time."
+            "title": "Starts at",
+            "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time)."
           },
           "minutes": {
             "type": "number",
-            "description": "Optional. How long it lasts. Default 30, at least 5."
+            "title": "How many minutes",
+            "description": "How long it lasts, at least 5 minutes. 30 when left out."
           },
           "notes": {
             "type": "string",
-            "description": "Optional. Up to 2000 characters."
+            "title": "Notes",
+            "description": "Anything to keep with the event, up to 2000 characters."
           },
           "link": {
             "type": "string",
-            "description": "Optional. An https link to join somewhere outside Mini."
+            "title": "Link to join",
+            "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
           },
           "about": {
             "type": "object",
-            "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there and the task's title. Refused from anyone else.",
+            "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there, the task's title and, for Board, the id of the project it is in (empty for the workspace's own board). Refused from anyone else.",
             "properties": {
               "app": {
                 "type": "string"
@@ -576,6 +586,9 @@
                 "type": "string"
               },
               "title": {
+                "type": "string"
+              },
+              "project": {
                 "type": "string"
               }
             },
@@ -901,7 +914,7 @@
     {
       "id": "schedule.about.list.v1",
       "title": "When an app's tasks are planned",
-      "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",
+      "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Board may also name to-dos in Notes it holds. Answered only to that app and to the person.",
       "input": {
         "type": "object",
         "properties": {
@@ -915,6 +928,29 @@
               "type": "string"
             },
             "description": "The tasks' ids in that app, at most 100."
+          },
+          "todos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "noteId": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "noteId",
+                "text"
+              ]
+            },
+            "description": "Only for Board: to-dos in Notes it holds, each with the id to answer it by, its note and its words, at most 100."
           }
         },
         "required": [
@@ -1069,6 +1105,28 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.dates.morning.v1",
+      "title": "Morning note",
+      "description": "Runs once a day at the time the person chose under Dates from your apps, and shows one note with what the picked apps have on that day. Only that note itself runs it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.event.when.v1",
       "title": "When one event is",
       "description": "When one event pinned to the Dashboard is now, by its id: its start and end, also after it was moved, and its title unless only the person can see it. A repeating event answers with its time on the day given while that is still to come, else its next one. found is false when it is no longer on the Schedule. Answered only to the Dashboard and to the person.",
@@ -1160,6 +1218,62 @@
         },
         "required": [
           "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.with.person.v1",
+      "title": "Private events with someone",
+      "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full names and email addresses of one person, at most 6."
+          },
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
+          }
+        },
+        "required": [
+          "who",
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "off": {
+            "type": "boolean",
+            "description": "true when the person keeps these titles in Schedule"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events"
         ]
       },
       "sideEffect": "none",
@@ -1583,7 +1697,7 @@
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",
-      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1617,7 +1731,7 @@
       "key": "labsAfterwards",
       "type": "boolean",
       "title": "Labs: After a meeting",
-      "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+      "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1672,7 +1786,7 @@
     {
       "key": "titlesInApps",
       "type": "boolean",
-      "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+      "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
       "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
       "default": true
     },

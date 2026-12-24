@@ -206,8 +206,9 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
           {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
-          {!focusMode && <MenuSep />}
-          {!focusMode && <MenuItem icon="window" sub={others ? `Other windows and runtimes · ${others} open` : "Other windows and runtimes"} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
+          {/* With no other window there is nothing to switch to: the key and the command still open it. */}
+          {!focusMode && (others > 0 || relayInMenu) && <MenuSep />}
+          {!focusMode && others > 0 && <MenuItem icon="window" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
           {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>{REMOTE_LABEL}</MenuItem>}
         </Popover>
       )}
@@ -523,8 +524,9 @@ export function TopBand() {
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
-      {/* Rests quiet until hovered or focused, unless editing; the Layout picker has the same row (Mod+Shift+E). */}
-      <span data-rest={isEditing.value ? undefined : "hover"}><EditLayoutButton /></span>
+      {/* While editing, or when the layout buttons beside it are hidden or away; otherwise their menu has Edit layout (Mod+Shift+E),
+          so the band says it once. */}
+      {(isEditing.value || focusMode || hideLayouts || winW.value <= 720) && <EditLayoutButton />}
       <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} now={status.now} />
       <IconButton icon="agent" size={BAND_ICON} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>

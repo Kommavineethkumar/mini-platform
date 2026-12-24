@@ -10,6 +10,7 @@ import { steps, type Jobs } from "../pick/useJobs";
 import { undoTidy } from "../tidy/run";
 import { noteJob } from "../story/note";
 import { disk as folders } from "../tidy/useTidy";
+ folders, undoMade } from "../pick/made";
 import { writeNew } from "./disk";
 import { besideAll, canBeReady, MOST_PICTURES } from "./plan";
 import { ReadySheet } from "./ReadySheet";
@@ -72,7 +73,7 @@ export function useSendReady(needs: ReadyNeeds): SendReady {
       jobs.start({
         owner: READY_KEY, kind: "copy", total: items.length,
         run: (watch) => runReady(items, besideAll(items.map(({ path }) => path)), steps, disk, watch).then(noteJob("ready")),
-        back: (job, watch) => undoTidy(job, steps, disk, watch),
+        back: (job, watch) => undoMade(job, steps, disk, watch),
         show: ({ ready, made }) => { if (ready?.show) needs.show(ready.show, made?.length ? "dir" : "file"); },
       });
       return undefined;

@@ -251,6 +251,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   librollback: "Go back to an app's earlier version while the new one is on trial.",
   wentto: "Mini remembers which app you sent a note, task or event to.",
+  sendplace: "Send a text, a link or an event to an app in another project.",
   typedfields: "App settings check number ranges and structured text before you save.",
   molt: "An open app updates in place, with no blank screen.",
   // Privacy and what apps can reach
@@ -388,7 +389,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
-  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
   filesgit: "The list says which files changed since your last commit, and shows what.",

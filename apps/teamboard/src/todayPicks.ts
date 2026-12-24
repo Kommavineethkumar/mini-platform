@@ -10,7 +10,7 @@ import type { NotesSaid, PickedTodo } from "./noteTodos";
 import { addDays, dayLabel, isDay, weekStart } from "./plan";
 import type { KvStore } from "./personal";
 import { readPlanned } from "./taskTime";
-import type { PlannedSlot, Slot } from "./taskTime";
+import type { PlannedSlot } from "./taskTime";
 import { waitingColumns } from "./waiting";
 
 /** How long a task may be planned for, in minutes. */
@@ -269,20 +269,26 @@ export function busyOn(answer: unknown, day: string): Span[] | null {
     return from === null || to === null || to <= from || to - from >= DAY ? [] : [{ from, to }];
   });
 }
-/** The planned times that fall on `day`, as minutes of it. */
-export const spansOn = (slots: readonly Slot[], day: string): Span[] => slots.flatMap((s) => {
+/** The planned times that fall on `day`, as minutes of it. One block set aside for several of them is one time. */
+export const spansOn = (slots: readonly PlannedSlot[], day: string): Span[] => slots.flatMap((s, i) => {
+  if (slots.findIndex((x) => x.eventId === s.eventId && x.start === s.start) !== i) return [];
   const from = s.day === day ? minuteOf(s.stamp, day) : null, long = Math.round((s.end - s.start) / 60_000);
   return from === null || from + long > DAY ? [] : [{ from, to: from + long }];
 });
-/** When each of these tasks is planned next (`schedule.about.list.v1`). */
-export const plannedNext = (answer: unknown, ids: readonly string[], now: number): Map<string, PlannedSlot> =>
-  new Map(ids.flatMap((id) => { const [first] = readPlanned(answer, id, now); return first ? [[id, first] as const] : []; }));
+/** When each of these picks is planned (`schedule.about.list.v1`), soonest first; one with no time is left out. */
+export const plannedTimes = (answer: unknown, ids: readonly string[], now: number): Map<string, PlannedSlot[]> =>
+  new Map(ids.flatMap((id) => { const all = readPlanned(answer, id, now); return all.length ? [[id, all] as const] : []; }));
+/** What Schedule is asked for these picks: tasks by their id, to-dos from notes by their note and words, which is how a block names them. */
+export function plannedAsk(app: string, picks: readonly Planned[]) {
+  const todos = picks.flatMap((p) => (p.todo ? [{ id: p.id, noteId: p.todo.noteId, text: p.todo.title }] : []));
+  return { app, tasks: picks.flatMap((p) => (p.todo ? [] : [p.id])), ...(todos.length ? { todos } : {}) };
+}
 
 /** A gap shorter than the shortest task is no time to plan with. */
 const GAP = LENGTHS[0];
 /** The stretches worked on a day by someone who has not set their own hours in Schedule. */
 export const COMMON_WORK: readonly Span[] = [{ from: DAY_STARTS, to: DAY_ENDS }];
-/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for tasks in the plan, whose time is theirs to use. `work`: the stretches worked, with lunch between two of them. */
+/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for what is in the plan, whose time is theirs to use. `work`: the stretches worked, with lunch between two of them. */
 export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = [], work: readonly Span[] = COMMON_WORK): number {
   const taken = [...busy];
   for (const m of mine) { const i = taken.findIndex((b) => b.from === m.from && b.to === m.to); if (i >= 0) taken.splice(i, 1); }

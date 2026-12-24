@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.45.0",
+    "version": "1.46.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -158,7 +158,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.29.0",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -208,7 +208,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -337,7 +337,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.48.0",
+    "version": "1.49.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -376,11 +376,12 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.events.list.v1",
+          "schedule.with.person.v1",
           "notes.search.v1",
           "notes.get.v1",
           "teamboard.tasks.list.v1",
@@ -397,7 +398,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -501,7 +502,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.23.0",
+    "version": "1.24.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -522,7 +523,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -532,7 +533,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.54.0",
+    "version": "0.57.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -542,7 +543,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -586,7 +587,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.33.0",
+    "version": "1.34.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
