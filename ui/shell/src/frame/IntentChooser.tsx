@@ -246,7 +246,8 @@ function ChooserDialog({ ask }: { ask: Ask }) {
     // An input method is choosing text with this press.
     if (e.isComposing || e.keyCode === 229) return;
     const k = pickIndex(e);
-    if (k !== null) { e.preventDefault(); const picked = shown[k]; if (picked) finish(picked); return; }
+    // Not the shell's own key for one, two or three panes as well.
+    if (k !== null) { e.preventDefault(); e.stopPropagation(); const picked = shown[k]; if (picked) finish(picked); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); move(at + 1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); move(at - 1); return; }
     if (e.target !== find.current) return;
