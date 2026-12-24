@@ -7,7 +7,12 @@ import { askedHere, tableInput } from "../core/tableAsks";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { allowSkill, forgetSkill } from "../core/skillChoices";
 import { skillPorts } from "./skills";
+<<<<<<< HEAD
 import { asCallOutcome, answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
+=======
+import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
+import { inThread } from "../core/script-thread";
+>>>>>>> origin/main
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -53,6 +58,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     : fetch(`${host}${path}`, { ...init, headers: { Authorization: `Bearer ${o.token}`, ...(init.headers as Record<string, string> | undefined) } });
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
+    runScript: inThread,
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),

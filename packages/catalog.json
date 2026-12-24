@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.85.0",
+    "version": "1.86.0",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.85.0",
+      "version": "1.86.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8567,14 +8567,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.19.0",
-    "sha256": "3b849f86386f34a3f2065011d23e8b548b13826677c4b338734f318f155c3958",
-    "size": 355983,
+    "version": "0.21.0",
+    "sha256": "37fdd4ff86ff8b6da8613dfd080b33c1312245d422d8fb9a5d59d36bd4b5f351",
+    "size": 357712,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11412,6 +11412,76 @@
           "handler": "worker"
         },
         {
+          "id": "belongings.linked.items.v1",
+          "title": "Name belongings for a link",
+          "description": "For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "belongings.remind.v1",
           "title": "Morning reminder",
           "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Nobody else can call it.",
@@ -11842,6 +11912,10 @@
         },
         {
           "id": "dates.items",
+          "version": "1.0.0"
+        },
+        {
+          "id": "linked.items",
           "version": "1.0.0"
         }
       ],
@@ -19051,14 +19125,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.80.0",
-    "sha256": "045f8f6fef5d035286b19ff9e3718b2db18a30051e12091040b50de05dea2827",
-    "size": 1690955,
+    "version": "1.81.0",
+    "sha256": "da9ab402ab83c1b7d9b7947920164625808330029f2991dfff24fc3bbe067e79",
+    "size": 1690900,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.80.0",
+      "version": "1.81.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30445,14 +30519,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.23.1",
-    "sha256": "e5cdbbb515b3ec419b5b80823eec4bfab1cc6d7c9d7a3395095f482db04d0402",
-    "size": 331316,
+    "version": "0.24.0",
+    "sha256": "0a87b1bafc67649d73040eddecba0720e66b5fa41d3a3ca86c66833b462b8642",
+    "size": 332254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.23.1",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32483,6 +32557,76 @@
           "handler": "worker"
         },
         {
+          "id": "chores.linked.items.v1",
+          "title": "Name chores for a link",
+          "description": "For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "chores.remind.v1",
           "title": "Send the morning reminder",
           "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
@@ -33247,6 +33391,10 @@
       ],
       "provides": [
         {
+          "id": "linked.items",
+          "version": "1.0.0"
+        },
+        {
           "id": "dates.items",
           "version": "1.0.0"
         }
@@ -33276,14 +33424,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.27.1",
-    "sha256": "d5e5164d8ac73e4f14dd666b8e60b2d4be8208ba9df96e3a7638b386cded2589",
-    "size": 398340,
+    "version": "0.29.0",
+    "sha256": "7385f900e3c56918566b9701b5fb3196fd2f1ac65daf305c1fee05f34a6d6543",
+    "size": 399342,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.27.1",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33369,6 +33517,10 @@
           "id": "page.links",
           "version": "1.0.0",
           "features": []
+        },
+        {
+          "id": "linked.items",
+          "version": "1.0.0"
         }
       ],
       "intents": [
@@ -36820,6 +36972,76 @@
             },
             "required": [
               "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.linked.items.v1",
+          "title": "Name dishes for a link",
+          "description": "For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
             ]
           },
           "sideEffect": "none",
@@ -60808,14 +61030,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.25.0",
+    "version": "0.27.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.25.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -95155,14 +95377,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.13.0",
-    "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
-    "size": 587260,
+    "version": "0.14.0",
+    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
+    "size": 596185,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -98519,19 +98741,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.32.0",
-    "sha256": "026d440dd8bc4bd622facf2494c0f0170171743a914df4bdd002333f08d1bb98",
-    "size": 629214,
+    "version": "1.35.0",
+    "sha256": "99af08c03c56a86c3928d568312379d84b8e96864564c20c50789d348b8725be",
+    "size": 899251,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.32.0",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Plan a time for it, and the runbook says who will do it and when, with an event in Schedule if you want one. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -99808,11 +100030,11 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history"
+          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history, and in Labs a short name for what each terminal is doing"
         },
         {
           "id": "shell.views",
-          "reason": "Send a selection or an error to the Agent. Labs, off unless you turn it on: open Notes with the text of a session or a command you chose, which Notes saves only when you press Save there, and open Tables with a table a command printed"
+          "reason": "Send a selection or an error to the Agent, and open Schedule's form for a new event with the name of a runbook and the time you planned, which is made only when you press Create event there. Labs, off unless you turn it on: open Notes with the text of a session or a command you chose, which Notes saves only when you press Save there, and open Tables with a table a command printed"
         },
         {
           "id": "host.fs",
@@ -99837,9 +100059,10 @@
             "schedule.time.open.v1",
             "schedule.event.create.v1",
             "schedule.event.undo.v1",
-            "schedule.about.list.v1"
+            "schedule.about.list.v1",
+            "schedule.origin.events.v1"
           ],
-          "reason": "Labs, off unless you turn it on: save a table from a command's output as a new file in your workspace folder, with Files, when you press Open in Tables. Work through a note's commands: Terminal lists your notes that have commands and reads the one you open, only while you use this, and adds how the steps went to that note only when you press Save, and takes it out again when you press Undo. Plan a command: find an open time on your Schedule, add it there as an event only you see when you press Add, see when it is planned, and take that event back"
+          "reason": "Say on a runbook you planned whether your Schedule still has it at that time, asking only about events you made from that runbook. Labs, off unless you turn it on: save a table from a command's output as a new file in your workspace folder, with Files, when you press Open in Tables. Work through a note's commands: Terminal lists your notes that have commands and reads the one you open, only while you use this, and adds how the steps went to that note only when you press Save, and takes it out again when you press Undo. Plan a command: find an open time on your Schedule, add it there as an event only you see when you press Add, see when it is planned, and take that event back"
         },
         {
           "id": "shell.sidebar",
@@ -100072,6 +100295,13 @@
           "type": "boolean",
           "title": "Labs: Say what you want done",
           "description": "Say in your own words what you want done, and get a command at the prompt, with a sentence on what it does. Your own commands and snippets that fit show first, as you type. When a command fails, What went wrong? explains the common failures on this computer. For the rest, the model you chose in Settings › Models can be asked, only when you press: it gets your words, your operating system, shell and folder name, or the failed command and the end of what it printed, with values that look like secrets taken out. That is a help, not a guarantee. Nothing runs until you press Enter. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAtWork",
+          "type": "boolean",
+          "title": "Labs: Sessions by what they are doing",
+          "description": "Each terminal is called by what runs in it, such as Vite, localhost:5173 or Tests: 2 failed, on its tab, in the Sessions list, in Mini's sidebar and in the launcher. The list is grouped by project, with the branch that is checked out there, and panes side by side get a small header. Cmd+Shift+R (Ctrl+Shift+R on Windows and Linux) shows all sessions at once as small pictures: find words in what every session printed, run a command again, rename, or choose several and close them. It reads the commands and their output on this computer, sends nothing anywhere, and keeps only the short names. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -100796,14 +101026,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.24.0",
-    "sha256": "83053269b717ba96b22f7aa1d501744b0e1aab2e777ce34ae8703686612b16a4",
-    "size": 348916,
+    "version": "0.25.0",
+    "sha256": "1ddd07e6af943db8688157349381b860c016ea766f68298b6baa24d2aa57b024",
+    "size": 427153,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -105016,6 +105246,76 @@
           "handler": "worker"
         },
         {
+          "id": "trips.linked.items.v1",
+          "title": "Name trips for a link",
+          "description": "For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "trips.remind.v1",
           "title": "Send the morning reminder",
           "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
@@ -105840,6 +106140,10 @@
         }
       ],
       "provides": [
+        {
+          "id": "linked.items",
+          "version": "1.0.0"
+        },
         {
           "id": "dates.items",
           "version": "1.0.0"
