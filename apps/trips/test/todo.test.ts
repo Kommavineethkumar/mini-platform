@@ -1,5 +1,7 @@
 // What has to be done before a trip: who does it, what of it is a person's own, and what becomes of it when the trip is copied, shared or not any more.
+import { checkLauncherScreen, checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
+import type { LauncherItem } from "@mini/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { duplicate, emptyContents, putBack, readContents, takeOut, type Contents, type Todo, type Trip } from "../src/core";
@@ -7,7 +9,7 @@ import { didWords } from "../src/did";
 import { tripMarkdown } from "../src/files";
 import { planText } from "../src/plan";
 import { changesFrom, fromRoom, goingRow, leftWith, rowsFor, shownOf, toOwn, toShare, tripProblem, votesRow, type Whole } from "../src/team";
-import { byDue, isMine, leftToDo, todoOut, toDoText, withDoer, withDone, withTodo } from "../src/todo";
+import { byDue, dayRead, dueNear, dueText, isMine, leftToDo, parseTodoLine, toDoLine, todoOut, toDoText, withDoer, withDone, withTodo } from "../src/todo";
 import worker, { type Actions, type Undo } from "../src/worker";
 import { misfit, type Schema } from "./schema";
 
@@ -66,6 +68,66 @@ describe("who does it", () => {
     expect(() => withTodo(keys, { text: " " })).toThrow("Say what has to be done");
     expect(() => withTodo(keys, { text: "x".repeat(201) })).toThrow("at most 200");
     expect(() => withTodo(keys, { day: "soon" })).toThrow("must be a date");
+  });
+});
+
+describe("when it is due", () => {
+  const TODAY = "2027-05-05", on = (day: string, more: object = {}): Todo => ({ id: `t${day}`, text: "Get a visa", day, ...more });
+  it("is spoken of the day before, on the day and once after, to who has to do it", () => {
+    const days = (all: Todo[], team?: Parameters<typeof dueNear>[1]) => dueNear(all, team, TODAY).map((d) => d.day);
+    expect(days(["2027-05-03", "2027-05-04", "2027-05-05", "2027-05-06", "2027-05-07"].map((d) => on(d)))).toEqual(["2027-05-04", "2027-05-05", "2027-05-06"]);
+    expect(days([on(TODAY, { done: true }), { id: "x", text: "No day" }])).toEqual([]);
+    const team = at(BEN, ASHA, BEN), looks = at(CARA, ASHA, BEN);
+    expect(dueNear([on(TODAY), on(TODAY, { who: ASHA }), on(TODAY, { who: BEN }), on(TODAY, { all: true }), on(TODAY, { all: true, did: [BEN] })], team, TODAY))
+      .toEqual([{ day: TODAY, nobody: true }, { day: TODAY }, { day: TODAY }]);
+    // Who does not go has only what they took on.
+    expect(dueNear([on(TODAY), on(TODAY, { all: true })], looks, TODAY)).toEqual([]);
+    expect(dueNear([on(TODAY, { who: CARA })], looks, TODAY)).toHaveLength(1);
+    expect(leftToDo([on(TODAY)], looks)).toEqual([]);
+    expect(leftToDo([on(TODAY, { done: true })], team)).toEqual([]);
+  });
+  it("is counted and never named, since others can see the reminder", () => {
+    const say = (...all: [string, true?][]) => dueText(all.map(([day, nobody]) => ({ day, ...(nobody ? { nobody } : {}) })), TODAY);
+    expect(say()).toBe("");
+    expect(say(["2027-05-04"])).toBe("1 thing to do before you go was due yesterday");
+    expect(say(["2027-05-05"], ["2027-05-05"])).toBe("2 things to do before you go are due today");
+    expect(say(["2027-05-06"], ["2027-05-05"])).toBe("1 thing to do before you go is due today. 1 more is due tomorrow");
+    expect(say(["2027-05-06"], ["2027-05-05"], ["2027-05-04"])).toBe("1 thing to do before you go was due yesterday. 2 more are due by tomorrow");
+    expect(say(["2027-05-06", true])).toBe("1 thing to do before you go is due tomorrow and nobody does it yet");
+    expect(say(["2027-05-06", true], ["2027-05-06", true])).toBe("2 things to do before you go are due tomorrow and nobody does them yet");
+    expect(say(["2027-05-06", true], ["2027-05-06"])).toBe("2 things to do before you go are due tomorrow");
+  });
+  it("is the first thing said once it is due, and a number until then", () => {
+    expect(toDoLine([], TODAY)).toBeNull();
+    expect(toDoLine([on("2027-05-06"), money], TODAY)).toEqual({ title: "To do before you go", about: ["2 things"], urgent: false });
+    expect(toDoLine([on("2027-05-05")], TODAY)).toEqual({ title: "Get a visa", about: ["Due today"], urgent: true });
+    expect(toDoLine([on("2027-05-01"), money, keys], TODAY)).toEqual({ title: "Get a visa", about: ["Was due 1 May", "2 more things to do"], urgent: true });
+  });
+});
+
+describe("a day typed with it", () => {
+  // A Wednesday.
+  const TODAY = "2027-05-05", read = (typed: string, last?: string) => parseTodoLine(typed, TODAY, last);
+  it("is taken out of the words", () => {
+    for (const [typed, day] of [
+      ["Get a visa by 9 May", "2027-05-09"], ["Get a visa by 9 May 2028", "2028-05-09"], ["Get a visa, by the 9th of May.", "2027-05-09"], ["Get a visa by May 9", "2027-05-09"], ["Get a visa by may 9th, 2027", "2027-05-09"],
+      ["Get a visa by 2 Sept", "2027-09-02"], ["Get a visa by 2 september", "2027-09-02"], ["Get a visa by 2 Jan", "2028-01-02"], ["Get a visa by 2027-05-09", "2027-05-09"], ["Get a visa by Sun 9 May", "2027-05-09"],
+      ["Get a visa BY Friday", "2027-05-07"], ["Get a visa before Friday", "2027-05-06"], ["Get a visa by tue", "2027-05-11"], ["Get a visa before 1 June", "2027-05-31"], ["Get a visa by today", TODAY], ["Get a visa by tomorrow", "2027-05-06"], ["Get a visa before tomorrow", TODAY],
+    ] as const) expect(read(typed), typed).toEqual({ text: "Get a visa", day });
+    expect(read("Go by bus before Friday")).toEqual({ text: "Go by bus", day: "2027-05-06" });
+  });
+  it("stays in them when it is not clearly a day that is still to come", () => {
+    for (const typed of [
+      "Get a visa", "by 9 May", "Get a visa 9 May", "Get a visa by May", "Get a visa by 9", "Get a visa by 9/5/2027", "Get a visa by 31 June", "Get a visa by 9 May 10:00", "Get a visa by Wednesday", "Get a visa by next Friday", "Dry it by sun",
+      "Get a visa by Mon 9 May", "Get a visa by 4 May 2027", "Get a visa before today", "Go by train", "Stand-by 9 May", "Tell Mia before we go", "Finish by May 40",
+    ]) expect(read(typed), typed).toEqual({ text: typed });
+    // The next one there is would be after the trip.
+    expect(read("Get a visa by 3 May", "2027-05-17")).toEqual({ text: "Get a visa by 3 May" });
+    expect(read("Get a visa by 3 May")).toEqual({ text: "Get a visa", day: "2028-05-03" });
+    expect(read(`${"x".repeat(200)} by 9 May`).day).toBeUndefined();
+  });
+  it("is shown before it is added", () => {
+    expect([dayRead("2027-05-09", TODAY), dayRead("2028-05-09", TODAY), dayRead(undefined, TODAY)]).toEqual(["By Sun 9 May", "By Tue 9 May 2028", ""]);
   });
 });
 
@@ -209,6 +271,37 @@ describe("the worker", () => {
     expect((await dates()).map((d) => d.title)).toEqual(["Renew my passport"]);
     await undo(r.undo);
     expect(await dates()).toHaveLength(2);
+  });
+  it("leaves what an agent gives as its words as they are", async () => {
+    await run("trips.add.v1", { name: "Tuscany", from: "2027-05-14", to: "2027-05-21" });
+    const { item } = await run("trips.todo.add.v1", { text: "Get a visa by 9 May" });
+    expect(item).toEqual({ id: item.id, text: "Get a visa by 9 May", done: false });
+  });
+  it("stands on the widget and the launcher: a number, and first of all what is due by now", async () => {
+    await run("trips.add.v1", { name: "Tuscany", from: "2027-05-14", to: "2027-05-21" });
+    const rows = async () => { const w = await run("trips.widget.next.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w.items?.map((i) => [i.title, i.subtitle]); };
+    const facts = async () => { const s = await run("trips.launcher.open.v1", {}); expect(checkLauncherScreen(s)).toBeNull(); return (s as { sections: { items: LauncherItem[] }[] }).sections[0]?.items[0]?.detail?.facts?.map((f) => [f.label, f.value]); };
+    expect([await rows(), await facts()]).toEqual([[["Nothing planned yet", "Open the trip to add to it"]], [["When", "14 to 21 May"]]]);
+    await run("trips.todo.add.v1", { text: "Get a visa", day: "2027-05-06" });
+    expect(await rows()).toEqual([["To do before you go", "1 thing"]]);
+    await run("trips.todo.add.v1", { text: "Change money" });
+    await run("trips.plan.add.v1", { text: "20:00 dinner", day: "2027-05-14" });
+    await run("trips.plan.add.v1", { text: "Uffizi", day: "2027-05-15" });
+    await run("trips.packing.add.v1", { item: "Hat" });
+    const next = ["Dinner", "Fri 14 May, 20:00"], pack = ["Packing", "0 of 1 packed"], count = ["To do before you go", "2 things"], uffizi = ["Uffizi", "Sat 15 May"];
+    expect(await rows()).toEqual([next, pack, count, uffizi]);
+    expect(await facts()).toEqual([["When", "14 to 21 May"], ["Next", "Dinner · Fri 14 May, 20:00"], pack, count]);
+    host.clock.set(new Date(2027, 4, 6, 0, 1));
+    expect(await rows()).toEqual([["Get a visa", "Due today · 1 more thing to do"], next, pack, uffizi]);
+    // In the last days, over the packing list.
+    host.clock.set(new Date(2027, 4, 12, 9));
+    expect(await rows()).toEqual([["Get a visa", "Was due 6 May · 1 more thing to do"], next, ["Hat", undefined]]);
+    expect((await facts())?.[0]).toEqual(["To do before you go", "Get a visa · Was due 6 May · 1 more thing to do"]);
+    await run("trips.todo.update.v1", { item: "visa", done: true });
+    expect(await rows()).toEqual([next, ["To do before you go", "1 thing"], ["Hat", undefined]]);
+    host.clock.set(new Date(2027, 4, 14, 9));
+    expect((await rows())?.map(([title]) => title)).toEqual(["Dinner", "Packing", "Uffizi"]);
+    expect((await facts())?.map(([label]) => label)).toEqual(["When", "Next", "Packing"]);
   });
   it("counts nothing to do before a trip that is on", async () => {
     await run("trips.add.v1", { name: "Tuscany", from: "2027-05-04", to: "2027-05-21" });

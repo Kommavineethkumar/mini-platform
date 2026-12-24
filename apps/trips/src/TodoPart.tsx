@@ -6,7 +6,7 @@ import { dateText } from "./days";
 import { AddSection, dots, enterSaves, useSaving, useTicks } from "./parts";
 import { names, type Someone } from "./people";
 import { attempt, finish, moveRows, trips, under, type Desk } from "./shared";
-import type { TodoOut } from "./todo";
+import { dayRead, parseTodoLine, type TodoOut } from "./todo";
 import type { TripOut } from "./worker";
 
 const MENU = 210, EVERYONE = "everyone", TITLE = "To do before you go";
@@ -46,7 +46,8 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
     return { ...t, everyone: now, done: now.did.length > 0 && !now.left.length };
   };
 
-  const add = async (text: string) => { await trips.call("trips.todo.add.v1", { trip: trip.id, text }); await desk.reload(); };
+  const read = (typed: string) => parseTodoLine(typed, today, trip.to);
+  const add = async (typed: string) => { await trips.call("trips.todo.add.v1", { trip: trip.id, ...read(typed) }); await desk.reload(); };
   const give = (t: TodoOut, say: string, change: { who?: string; done?: boolean; instead?: boolean }) => attempt(desk, async () => {
     try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
   });
@@ -82,7 +83,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   return <>
     {/* Once the trip is on there is no before: it waits, folded away. */}
     {trip.status === "now" || trip.status === "past" ? items.length > 0 && <Disclosure title={done < all.length ? `${TITLE} (${all.length - done} not done)` : TITLE}>{list(all)}</Disclosure>
-      : <AddSection key={opened} title={TITLE} open={opened > 0} add="Add something to do" placeholder="Get a visa" onAdd={fixed ? undefined : add}
+      : <AddSection key={opened} title={TITLE} open={opened > 0} add="Add something to do" placeholder="Get a visa" reads={(typed) => dayRead(read(typed).day, today)} onAdd={fixed ? undefined : add}
         aside={all.length > 0 && <span class="tr-aside num">{`${done} of ${all.length} done`}</span>}>
         {list(front)}
         {back.length > 0 && <Disclosure title={`Done before (${back.length})`}>{list(back)}</Disclosure>}

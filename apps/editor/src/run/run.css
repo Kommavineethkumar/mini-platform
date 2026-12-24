@@ -64,3 +64,23 @@
 .ed .cm-lineNumbers .cm-run-line.cm-run-warning { color: var(--warn-ink); box-shadow: inset 3px 0 0 var(--warn); /* style-ok: as above */ }
 .ed .ed-run-says p + p { margin-top: var(--sp-15); }
 @media (forced-colors: active) { .ed .cm-run-said { text-decoration-color: Highlight; } .ed .cm-lineNumbers .cm-run-line { forced-color-adjust: none; color: CanvasText; } }
+
+/* The run marks (marksField.ts), in the column of the line numbers. Its room is there as long as the lab is on, so nothing moves when
+   the marks come and go. */
+.ed.runs .cm-editor .cm-lineNumbers .cm-gutterElement { position: relative; padding-left: calc(22px * var(--text-scale)); /* style-ok: as wide as the mark, which grows with the text */ }
+.ed .cm-run-mark { position: absolute; inset: 0 auto 0 3px; display: grid; place-items: center; width: calc(16px * var(--text-scale)); max-height: 2em; border-radius: var(--r-xs); color: var(--muted); cursor: pointer; opacity: 0; }
+.ed .cm-gutters:hover .cm-run-mark, .ed .cm-run-mark:is([data-here], [data-how="running"], [data-how="passed"], [data-how="failed"]) { opacity: 1; }
+.ed .cm-run-mark:hover { background: var(--fill2); color: var(--ink); }
+.ed .cm-run-mark[data-how="passed"] { color: var(--ok-ink); }
+.ed .cm-run-mark[data-how="failed"] { color: var(--danger-ink); }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .ed .cm-run-mark { transition: opacity var(--dur-fast) var(--ease); } }
+.ed .ed-run-card { max-width: min(520px, calc(100vw - 32px)); pointer-events: none; font-size: var(--fs-sm); }
+.ed .ed-run-card .how { font-weight: var(--fw-semibold); }
+.ed .ed-run-card .how[data-how="passed"] { color: var(--ok-ink); }
+.ed .ed-run-card .how[data-how="failed"] { color: var(--danger-ink); }
+.ed .ed-run-card .kbd { margin-left: var(--sp-2); }
+.ed .ed-run-card .cmd { display: block; margin-top: var(--sp-05); font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed .ed-run-card .in { color: var(--muted); font-size: var(--fs-meta); }
+/* The one at the cursor, or the one that was pressed, is read whole. */
+.ed .qo.run-pick .run-res.whole { height: auto; }
+.ed .run-res.whole .c { white-space: pre-wrap; overflow-wrap: anywhere; }
