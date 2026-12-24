@@ -7,7 +7,7 @@ import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type P
 import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, type Person, tally } from "./group";
+import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
@@ -31,6 +31,8 @@ export type Actions = FileActions & {
   "sharedcosts.export.v1": { input: InGroup; output: { name: string; csv: string; rows: number } };
   "sharedcosts.cost.add.v1": { input: InGroup & CostFields; output: Saved };
   "sharedcosts.cost.update.v1": { input: { id: string } & CostFields; output: Saved };
+  "sharedcosts.cost.question.v1": { input: { id: string; text?: string; open?: boolean }; output: Saved };
+  "sharedcosts.cost.answer.v1": { input: { id: string; right?: boolean }; output: Saved };
   "sharedcosts.payment.add.v1": { input: InGroup & PaymentFields; output: Saved };
   "sharedcosts.payment.update.v1": { input: { id: string } & PaymentFields; output: Saved };
   "sharedcosts.payment.confirm.v1": { input: { id: string; came?: boolean }; output: Saved };
@@ -117,6 +119,15 @@ function heard(p: Payment, { group }: Draft, was?: Payment): Payment {
   return got ? { ...p, got } : p;
 }
 
+/** A cost of a shared group that a question is about, and the person's id among the teammates. */
+function asked(d: Draft, id: string): { e: Cost; me: string } {
+  const e = d.entry(id), me = d.group.people.find((p) => p.me)?.user;
+  if (isPayment(e)) throw refuse("That is a payment. A question is about a cost.");
+  if (!d.group.team) throw refuse("Only you keep this group, so there is nobody to ask.", "conflict");
+  if (!me) throw refuse("Say first who you are in this group.", "conflict");
+  return { e, me };
+}
+
 const deleting = (e: Entry, what: string): Undo => ({ action: "sharedcosts.entry.delete.v1", input: { id: e.id }, title: `Take back ${what}` });
 
 /** Reads the group whole, for the actions that only look. */
@@ -195,6 +206,36 @@ export default defineWorker<Actions>({
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
     }));
+  },
+
+  async "sharedcosts.cost.question.v1"(input, ctx) {
+    const id = input?.id, asking = input?.open !== false, text = typeof input?.text === "string" ? oneLine(input.text) : "";
+    if (text.length > QUESTION_MAX) throw refuse(`A question can be up to ${QUESTION_MAX} characters.`);
+    return change(ctx, groupOfEntry(id), (d) => {
+      const { e, me } = asked(d, id), { question: was, ...cost } = e;
+      if (asking) {
+        if (was && !was.kept && was.by !== me) throw refuse("A teammate asks about this cost already.", "conflict");
+        if (cost.by?.id === me) throw refuse("You wrote this down yourself, so change it instead.", "conflict");
+      } else if (was?.by !== me) throw refuse("Only whoever asked can take a question back.", "conflict");
+      const next: Cost = asking ? { ...cost, question: { by: me, ...(text ? { text } : {}) } } : cost;
+      d.take(e);
+      d.put(next);
+      return asking ? saved(d, next, "Asked about", { action: "sharedcosts.cost.question.v1", input: { id, open: false }, title: "Take the question back" })
+        : saved(d, next, "Took back the question about", { action: "sharedcosts.cost.question.v1", input: { id, ...(was?.text ? { text: was.text } : {}) }, title: "Ask again" });
+    });
+  },
+
+  async "sharedcosts.cost.answer.v1"(input, ctx) {
+    const id = input?.id, right = input?.right !== false;
+    return change(ctx, groupOfEntry(id), (d) => {
+      const { e, me } = asked(d, id);
+      if (!e.question) throw refuse("Nobody asks about this cost any more.", "conflict");
+      if (!forMe(e, d.group.people.find((p) => p.me))) throw refuse("Only whoever wrote the cost down or paid it can say that it is right.", "conflict");
+      const { kept: _kept, ...question } = e.question, next: Cost = { ...e, question: right ? { ...question, kept: me } : question };
+      d.take(e);
+      d.put(next);
+      return saved(d, next, right ? "Kept as it is:" : "Open again:", { action: "sharedcosts.cost.answer.v1", input: { id, right: !right }, title: right ? "Open the question again" : "Say again that it is right" });
+    });
   },
 
   async "sharedcosts.payment.add.v1"(input, ctx) {

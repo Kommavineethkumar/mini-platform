@@ -1,3 +1,4 @@
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
@@ -7,6 +8,7 @@ import {
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
+import { choreDates } from "./forSchedule";
 import { remind } from "./remind";
 import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "./teamCopy";
@@ -34,6 +36,7 @@ export type Actions = FileActions & {
   "chores.delete.v1": { input: Which & { ids?: string[] }; output: { deleted: { id: string; name: string }[]; undo: Undo } };
   "chores.restore.v1": { input: Which & { ids?: string[] }; output: { restored: { id: string; name: string }[]; undo: Undo } };
   "chores.deleted.v1": { input: Record<string, never>; output: { chores: { id: string; name: string; when: string }[] } };
+  "chores.dates.list.v1": { input: DatesInput; output: DatesList };
   "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -242,6 +245,12 @@ export default defineWorker<Actions>({
   },
 
   ...fileActions({ readAll, newId, key: KEY }),
+  async "chores.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), day = today();
+    return { icon: "check", dates: datesInRange(choreDates((await readAll(ctx)).map((c) => rowOf(c, day)), day), range) };
+  },
+
   async "chores.remind.v1"(_input, ctx) {
     return remind(ctx, async (day) => {
       // What the shared chores say must not keep the person from hearing about their own.

@@ -19,6 +19,8 @@ import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { goalNow, type Group, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
 import { AwayDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
+import { type Followed, followedText } from "./follow";
+import { useFollow } from "./useFollow";
 import { useTogether } from "./useTogether";
 import { explain, useHabits } from "./useHabits";
 
@@ -108,6 +110,10 @@ export function App() {
     setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
   }
 
+  const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
+  const onFollowed = (ticked: Followed[]) => toast(followedText(ticked, dateText(today), (date) => longDate(parseDate(date) ?? today, today)), () => Promise.all(ticked.map((t) => run("habits.tick.v1", { id: t.id, date: t.date, amount: t.was }))));
+  useFollow(all.some((h) => h.ticksWith && h.status !== "stopped"), look, onFollowed);
+
   const onTick: OnTick = (h, input, amount) => {
     const now = pressed(h, amount), others = lists?.habits.map((x) => (x.id === h.id ? now : x)) ?? [];
     setSaid(`${h.name}: ${now.today.state === "done" ? "done" : h.amount > 1 ? `${now.today.amount} of ${h.amount}` : "not done"}. ${tally(others).text}.`);
@@ -157,8 +163,10 @@ export function App() {
     leave: async (h) => {
       const link = together?.of.get(h.id)?.link;
       if (!together || !link) return;
+      const { behind, mayKeep, place } = together;
       await together.leave(link);
-      toast(`${h.name} is only yours again.`, () => together.relink(link));
+      // What others have of it goes with a write, which waits for the workspace, and for someone who may only look never comes.
+      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
     },
   };
   /** After the dialog said what others will see. A shared habit is added first, unless the person has one of that name. */
@@ -241,6 +249,8 @@ export function App() {
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      // What was done earlier today counts too.
+      if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }

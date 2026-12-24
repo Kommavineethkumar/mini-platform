@@ -13,6 +13,7 @@ export function didWords(before: Whole, after: Whole, changes: readonly Change[]
   if (first) {
     const at = (w: Whole) => w.entries.find((e) => `e.${e.id}` === first.id), was = at(before), now = at(after), e = now ?? was;
     if (!e) return null;
+    if (was && now && !isPayment(was) && !isPayment(now) && JSON.stringify(was.question) !== JSON.stringify(now.question) && JSON.stringify({ ...was, question: 0 }) === JSON.stringify({ ...now, question: 0 })) return !now.question ? "took a question back" : now.question.kept ? "answered a question about a cost" : "asked about a cost";
     if (!isPayment(e)) return !was ? some(n, "added a cost", "added # costs") : now ? "changed a cost" : some(n, "deleted a cost", "deleted # costs");
     if (!was) return some(n, "wrote down a payment", "wrote down # payments");
     if (!now) return some(n, "deleted a payment", "deleted # payments");

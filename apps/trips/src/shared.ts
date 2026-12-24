@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { addBring, giveBring, tickBring, updateBring, type BringFields } from "./bring";
 import { problem } from "./core";
+import { suggestDates } from "./dates";
 import { localDay } from "./days";
 import type { Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
@@ -52,6 +53,16 @@ export const bring = {
 };
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = (trip: string, item: string, yes: boolean): Promise<void> => roomOf(trip).want(trip, item, yes);
+/** The dates that people suggest for a shared trip. */
+export const dates = {
+  /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */
+  suggest: async (trip: string, from: string, to: string) => {
+    const r = await suggestDates(roomOf(trip).ctx(), trip, from, to);
+    await roomOf(trip).can(trip, r.id, true, true).catch(() => {});
+    return r;
+  },
+  can: (trip: string, id: string, yes: boolean): Promise<void> => roomOf(trip).can(trip, id, yes),
+};
 /** What the person may do with trips in the team this view is in. */
 export interface Sharing {
   /** "Mini HQ", or "the project Launch". */

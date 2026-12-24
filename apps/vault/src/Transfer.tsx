@@ -14,6 +14,20 @@ import { exportCsv, exportFileName, fileProblem, formatLabel, itemWords, readLog
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SHOWN_ROWS = 30;
 
+/** Where each browser keeps its export, in its own words for the menus. */
+const WHERE: [string, string][] = [
+  ["Chrome", "open Google Password Manager, then Settings, then Download file next to Export passwords."],
+  ["Edge", "open Settings, then Passwords, then the three dots and Export passwords."],
+  ["Firefox", "open Passwords from the menu, then the three dots and Export passwords."],
+  ["Safari or the Passwords app on a Mac", "in the File menu, choose Export, and passwords."],
+];
+function HowToExport() {
+  return <details class="transfer-rows">
+    <summary>How do I get this file?</summary>
+    <ul>{WHERE.map(([browser, steps]) => <li key={browser}><b>{browser}</b>: {steps}</li>)}</ul>
+  </details>;
+}
+
 /** Which rows were left out, by line of the file and name. Folded: most people only need the counts above it. */
 function SkippedRows({ skipped, word }: { skipped: Skipped[]; word: ImportPlan["word"] }) {
   const named = skipped.filter(s => s.reason !== "unreadable");
@@ -56,8 +70,14 @@ const SAVE_EVERY = 50;
 
 const kindsWord = (words: string[]): string => words.join(" and ").replace(/^./, (c) => c.toUpperCase());
 
-export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }: {
+export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create, onAdded, onClose, undo }: {
   items: Item[];
+  /** A file chosen before the card opened (the person brought it into Mini): read at once, as if chosen here. */
+  file?: File | null;
+  /** The name of such a file while the vault cannot be read yet. */
+  waitsFor?: string;
+  /** True while logins are being saved, so nothing else opens over them. */
+  busyRef?: { current: boolean };
   /** Changes each time the app is hidden: a file waiting for review is dropped then. */
   hideSignal: number;
   create: (item: NewItem) => Promise<Made>;
@@ -93,9 +113,10 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }
     if (focusFell()) (card.current?.querySelector<HTMLElement>(stage.step === "choose" ? ".bring-drop button" : ".form-actions .btn") ?? card.current)?.focus({ preventScroll: true });
   }, [stage.step]);
 
-  async function chosen([brought]: BroughtFile[]) {
-    if (!brought) return;
-    const { file } = brought;
+  useEffect(() => { if (file && current.current.step !== "running" && current.current.step !== "undoing") void look(file); }, [file]);
+  const chosen = async ([brought]: BroughtFile[]) => { if (brought) await look(brought.file); };
+
+  async function look(file: File) {
     const id = ++reading.current;
     const problem = fileProblem(file.name, file.size);
     if (problem) { setStage({ step: "choose", error: problem }); return; }
@@ -159,6 +180,8 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }
   }
 
   const busy = stage.step === "running" || stage.step === "undoing";
+  if (busyRef) busyRef.current = busy;
+  useEffect(() => () => { if (busyRef) busyRef.current = false; }, []);
   const plan = stage.step === "review" ? stage.plan : null;
   const adds = plan ? plan.logins.length + plan.notes.length : 0;
   return <section ref={card} tabIndex={-1} class="create-card transfer-card" aria-labelledby="import-title" onKeyDown={e => { if (e.key === "Escape" && !busy) onClose(); }}>
@@ -174,11 +197,13 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose, undo }
       : stage.step === "undoing" ? `Taking back ${count(stage.of, "item", "items")}…`
       : stage.step === "undone" ? stage.words : ""}</p>
 
-    {stage.step === "choose" && <>
+    {stage.step === "choose" && waitsFor && <p class="transfer-text" role="status">Vault reads {waitsFor} as soon as it can open your vault.</p>}
+    {stage.step === "choose" && !waitsFor && <>
       <p class="transfer-text">Choose the file your browser or password manager exported. Vault shows what it found before anything is saved.</p>
       <BringFiles label="Password file" accept=".csv,.txt,.tsv,.json,text/csv,text/plain,application/json" onFiles={files => void chosen(files)}
         hint="CSV from Chrome, Edge, Firefox, Safari, Apple Passwords, 1Password, Bitwarden, LastPass, Dashlane, KeePass, Proton Pass or NordPass, or JSON from Bitwarden." />
       {stage.error && <p class="error" role="alert">{stage.error}</p>}
+      <HowToExport />
       {last && <p class="transfer-note">{`Last import: ${importWords(last)}. `}<LinkButton size="inline" onClick={() => void askBack()}>Take them back</LinkButton></p>}
     </>}
 
