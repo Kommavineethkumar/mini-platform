@@ -1115,7 +1115,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "wrapup",
     name: "Wrap up the day",
-    sentence: "From 4 PM until midnight, a card shows what your apps recorded as finished today, what is still open and what is first tomorrow, with one line you can write for the next day.",
+    sentence: "From 4 PM until midnight, a card shows what your apps recorded as finished today, what is still open and what is first on Schedule tomorrow, with one line you can write for the next day.",
     where: "The top of the Dashboard, from 4 PM",
     switch: { kind: "app", app: DASHBOARD_APP, key: "labsWrapup" },
   },
