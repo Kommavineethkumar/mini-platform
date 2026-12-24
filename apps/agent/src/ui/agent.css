@@ -740,8 +740,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-scope { display: inline-flex; align-items: center; gap: 5px; }
 .bs-scope code { font-size: var(--fs-micro); color: var(--faint); }
 .bs-note { font-size: calc(11.5px * var(--text-scale)); line-height: 1.45; }
-.bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: 7px var(--sp-25); }
-.bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: 7px var(--sp-25); }
+.bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
+.bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
 @media (max-width: 560px) { .bs-scopes { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */
