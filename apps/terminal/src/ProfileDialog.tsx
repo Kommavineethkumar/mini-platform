@@ -86,7 +86,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
       {multi
         ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
           onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />
-        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
+        : <input class={k === "name" ? "inp words" : "inp"} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
           onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />}
     </label>
   );
@@ -112,7 +112,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           )}
           {edit.host === null ? (
             <>
-              {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
+              {field("shell", "Program", "Empty for your login shell, or e.g. fish, node")}
               {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
             </>
           ) : (
