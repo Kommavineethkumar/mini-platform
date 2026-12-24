@@ -60,7 +60,7 @@ const PICTURE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const SHAPE_VALUE = /^[\w\s.,%()#+-]{1,4000}$/;
 const COLOUR = /^(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([\w\s.,%/+-]{1,80}\)$|^#[0-9a-f]{3,8}$/i;
 // Kept in words, dropped from data: control characters and the marks that turn text around.
-const ODD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g; // eslint-disable-line no-control-regex
+const ODD = /[^\P{Cc}\t\n]|[\u202a-\u202e\u2066-\u2069]/gu;
 
 /** A copy as it may be drawn, or null when it is not one. Too much of it is cut off, not refused; anything odd is left out. */
 export function readPageCopy(raw: unknown): PageCopy | null {
