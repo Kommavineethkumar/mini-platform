@@ -11,7 +11,7 @@ import { FILE_MAX, type FileChoices } from "./csv";
 import { dayInWords, dayOf } from "./days";
 import { entriesWord, knownWords } from "./importPlan";
 import { type Desk, messageOf, signedOf, spending } from "./shared";
-import { columnDecimals } from "./viewMoney";
+import { columnDecimals } from "@mini/sdk/view-money";
 import type { PreviewOut } from "./worker";
 
 type Chosen = { name: string; text: string }[];
