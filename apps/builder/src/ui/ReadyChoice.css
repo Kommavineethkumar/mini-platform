@@ -1,0 +1,12 @@
+/* Start: what a ready-made starter asks (ReadyChoice.tsx). One card under the starters, as wide as the box above them. */
+.bd-ready { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; max-width: 640px; margin: var(--sp-2) auto 0; padding: var(--sp-4); box-sizing: border-box; border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); }
+.bd-ready-head { display: flex; align-items: center; gap: var(--sp-2); }
+.bd-ready-head > h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.bd-ready-head > .muted { flex: 1; min-width: 0; }
+.bd-ready-has { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.bd-ready-has > li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.bd-ready-has svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
+.bd-ready-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* The starter it is about. */
+.bd-start-card[aria-expanded="true"] .bd-start-pic { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+@media (forced-colors: active) { .bd-ready { border: 1px solid CanvasText; } }

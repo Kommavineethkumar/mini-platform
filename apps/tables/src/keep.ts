@@ -2,11 +2,13 @@
 // opened here with the place each was left at, and changes that are not saved yet. Never a file's contents beyond what the person
 // typed. One key for each file, so two windows never write over each other's list. Pure but for the storage it is given.
 import type { RowSort } from "@mini/tables";
-import type { Typed } from "./edits";
+import type { Shape, Typed } from "./edits";
+import { type Made, readMade } from "./made";
 
 export const FILE_PREFIX = "tables:file:";
 export const DRAFT_PREFIX = { now: "tables:draft:", aside: "tables:aside:" } as const;
 /** `aside`: changes typed into another version of the file, waiting for the person to put them back or leave them out. */
+export const MADE_PREFIX = "tables:new:";
 export type DraftKind = keyof typeof DRAFT_PREFIX;
 export const MAX_RECENT = 30;
 /** The host keeps at most 1 MB under one key (crates/mini-caps/src/kv.rs). */
@@ -42,7 +44,14 @@ export interface Draft {
   /** Rows each sheet had, so a row added at its end is still one when the file has grown. */
   rows: Record<string, number>;
   cells: Typed[];
+  /** The rows and columns of a sheet, where they are not those of the file. */
+  shapes?: Record<string, Shape>;
+  /** How many columns those sheets had. */
+  wide?: Record<string, number>;
+  /** How many changes these are to the person. Left out: one for each cell. */
+  n?: number;
 }
+export const changesOf = (d: Draft): number => d.n ?? d.cells.length;
 
 /** A path can be longer than a key may be, so the key is its hash and the value names the path. */
 export function pathKey(path: string): string {
@@ -67,15 +76,37 @@ export function readRecent(raw: unknown): Recent | null {
   for (const [k, v] of Object.entries(rec(r.places) ?? {}).slice(0, 100)) { const p = readPlace(v); if (p) places[k] = p; }
   return { path: r.path, at: r.at, places, ...(whole(r.unsaved) && r.unsaved ? { unsaved: r.unsaved } : {}), ...(whole(r.sheet, 10_000) ? { sheet: r.sheet } : {}) };
 }
+function readShape(raw: unknown): Shape | null {
+  const s = rec(raw), out: { rows?: [number, number][]; columns?: { col: number; name: string }[] } = {};
+  if (!s) return null;
+  if (s.rows !== undefined) {
+    if (!Array.isArray(s.rows)) return null;
+    out.rows = [];
+    for (const r of s.rows) { if (!Array.isArray(r) || !whole(r[0], 20_000_000) || !whole(r[1], 2_000_000)) return null; out.rows.push([r[0], r[1]]); }
+  }
+  if (s.columns !== undefined) {
+    if (!Array.isArray(s.columns) || !s.columns.length) return null;
+    out.columns = [];
+    for (const c of s.columns) { if (!Array.isArray(c) || !whole(c[0], 20_000) || typeof c[1] !== "string") return null; out.columns.push({ col: c[0], name: c[1] }); }
+  }
+  return out;
+}
 /** Anything malformed is dropped rather than half put back: these are the person's own words going into their file. */
 export function readDraft(raw: unknown, path: string): Draft | null {
   const d = rec(raw), rows: Record<string, number> = {};
   if (!d || d.path !== path || !whole(d.at) || !whole(d.size) || !whole(d.mtime) || typeof d.print !== "string" || !Array.isArray(d.cells)) return null;
   for (const [k, v] of Object.entries(rec(d.rows) ?? {})) if (whole(v)) rows[k] = v;
   const cells = d.cells.map((c): Typed | null => (Array.isArray(c) && whole(c[0], 10_000) && whole(c[1], 20_000_000) && whole(c[2], 20_000) && typeof c[3] === "string" ? { sheet: c[0], row: c[1], col: c[2], text: c[3] } : null));
-  return cells.length && cells.every((c): c is Typed => !!c) ? { path, at: d.at, size: d.size, mtime: d.mtime, print: d.print, rows, cells } : null;
+  const shapes: Record<string, Shape> = {};
+  for (const [k, v] of Object.entries(rec(d.shapes) ?? {})) { const one = readShape(v); if (!one || rows[k] === undefined) return null; shapes[k] = one; }
+  const any = Object.keys(shapes).length > 0, wide: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rec(d.wide) ?? {})) if (whole(v)) wide[k] = v;
+  return (cells.length || any) && cells.every((c): c is Typed => !!c) ? { path, at: d.at, size: d.size, mtime: d.mtime, print: d.print, rows, cells, ...(any ? { shapes, wide } : {}), ...(whole(d.n) && d.n ? { n: d.n } : {}) } : null;
 }
-const packed = (d: Draft) => ({ ...d, cells: d.cells.map((c) => [c.sheet, c.row, c.col, c.text]) });
+const packed = (d: Draft) => ({
+  ...d, cells: d.cells.map((c) => [c.sheet, c.row, c.col, c.text]),
+  ...(d.shapes ? { shapes: Object.fromEntries(Object.entries(d.shapes).map(([k, s]) => [k, { ...s, ...(s.columns ? { columns: s.columns.map((c) => [c.col, c.name]) } : {}) }])) } : {}),
+});
 
 export class Keep {
   constructor(private readonly store: Store, private readonly workspace?: string) {}
@@ -110,7 +141,17 @@ export class Keep {
     await this.store.set(DRAFT_PREFIX[kind] + pathKey(d.path), packed(d), this.workspace);
     return true;
   }
+  /** Tables that are not a file yet, newest first. */
+  async made(): Promise<Made[]> {
+    await Promise.all(this.onItsWay);
+    return (await this.store.getPrefix(MADE_PREFIX, 100, this.workspace)).map((r) => readMade(r.value)).filter((m): m is Made => !!m).sort((a, b) => b.at - a.at);
+  }
+  /** False when it is more than this device keeps. */
+  async keepMade(m: Made): Promise<boolean> { if (!fitsMade(m)) return false; await this.send(this.store.set(MADE_PREFIX + m.key, m, this.workspace)); return true; }
+  dropMade(key: string): Promise<void> { return this.send(this.store.delete(MADE_PREFIX + key, this.workspace)); }
+
   dropDraft(path: string, kind: DraftKind = "now"): Promise<void> { return this.store.delete(DRAFT_PREFIX[kind] + pathKey(path), this.workspace); }
 }
 
 export const fitsDraft = (d: Draft): boolean => new TextEncoder().encode(JSON.stringify(packed(d))).length <= MAX_DRAFT_BYTES;
+export const fitsMade = (m: Made): boolean => new TextEncoder().encode(JSON.stringify(m)).length <= MAX_DRAFT_BYTES;

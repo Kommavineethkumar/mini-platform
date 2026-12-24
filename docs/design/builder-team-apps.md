@@ -133,6 +133,22 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
    waits for it.
 5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
 
+### Before two people make the same app
+
+While someone describes an app on Start, one line under the box says when the team already has one like it:
+
+- "Asha already shows Meeting room keys, which may be what you need.", with **Try Meeting room keys**. The words in the box stay.
+- "Asha asked the team for an app: “…”", with **Make it for Asha**. That makes the app from the person's own words, and Asha reads that
+  they are making it once they press **Make it**.
+- "Chen is making an app that Asha asked for: “…”", with **I want this too**.
+
+It comes once the typing rests for half a second, names one thing at a time, and never holds anyone up. The cross puts that one away
+while Start is open. The same line is there where someone asks the team for an app.
+
+What is alike goes by plain words, on the person's own computer: the app's name, what it is about and the ask it was made for, without
+the words that every description has. One word in common is enough only when it is about all that both say, because a line that is wrong
+half the time is not read. It does not find two descriptions that say the same in different words.
+
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
 
@@ -142,6 +158,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | --- | --- |
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
+| Saying that the team has one like it | `src/core/teamSame.ts`, `src/ui/TeamSame.tsx` |
 | The marks on the parts that were commented on | `src/core/teamSpots.ts` |
 | Handing an app over, and who carries on | `src/core/teamHand.ts` |
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |

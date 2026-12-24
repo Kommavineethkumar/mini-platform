@@ -11,7 +11,11 @@ Choosing a picture makes the menu bar window step aside. On a Mac the system's o
 Escape gives up. The window comes back where it was, on the view and the words they left, with the picture above the words, large enough
 to check. They say what to do with it and send, or take it out with the x.
 
-Where the computer cannot take pictures (Windows, Linux on Wayland), the + is the plain "Add what you copied" button.
+On Windows Mini copies every screen once and lays the copy over them, darker (`screen_picture/win.rs`). The person draws a part, or points at a window, and it shows as it was, with a line around it. The part or the window is then cut from the copy: what another window covered stays covered. Escape, a right click or another app coming to the front gives up. Nothing is written to a file and the clipboard is left alone.
+
+This is off until the person turns on "Screen pictures on Windows" in Settings › Labs (core switch `labs.winpicture`), because it has only run on its own, under Wine. The main window tells the desktop how the switch stands (`menubar.picture.lab`, taken from the main window alone), and the desktop tells the box what it may offer. While it is off, or not known yet, the box offers nothing and an ask is refused, as before. Before it leaves Labs, try on a Windows computer: the three choices and Escape, two screens at different scales, and that Mini's own window is not in the picture.
+
+Where the computer cannot take pictures (Linux on Wayland, Windows with the switch off), the + is the plain "Add what you copied" button.
 
 ## Permission
 
