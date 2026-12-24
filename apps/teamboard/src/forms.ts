@@ -103,6 +103,11 @@ export function requestsByTask(entries: Iterable<{ id: string; value: unknown; b
   for (const e of entries) if (requestProblem(e.id, e.value) === null && bare(e.by) === (e.value as StoredRequest).person) out.set((e.value as StoredRequest).task, e.value as StoredRequest);
   return out;
 }
+/** The form this task was asked for with, by name. Only the word of whoever added the task counts: a teammate cannot say it for them. */
+export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => {
+  const r = requests.get(task.id);
+  return r && task.createdBy && bare(task.createdBy.id) === r.person ? r.form.name : undefined;
+};
 
 // ---------------------------------------------------------------- making a form
 
