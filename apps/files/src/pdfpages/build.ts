@@ -78,17 +78,17 @@ interface LayerPart { groups: PDFObject[]; on: PDFObject[]; off: PDFObject[]; or
 /** Copies from one PDF into the new one. An object that several pages use is copied once. */
 function copier(l: Lib, out: PDFDocument, from: OpenPdf, places: readonly { at: number; ref: PDFRef }[], step: (done: number, of: number) => Promise<void>) {
   const { doc, leaves } = from, N = (key: string) => l.PDFName.of(key), source = doc.context;
-  const map = new Map<PDFRef, PDFRef>(), waiting: [PDFRef, PDFObject][] = [], pageOf = new Map<PDFRef, number>();
-  for (const [at, leaf] of leaves.entries()) if (leaf.ref) pageOf.set(leaf.ref, at);
+  const map = new Map<PDFRef, PDFRef>(), waiting: [PDFRef, PDFObject][] = [];
+  const own = new Set(leaves.map((leaf) => leaf.ref)), chosen = new Set(places.flatMap(({ at }) => leaves[at] ?? []));
   // A link to a page goes to the first place that page has in the new PDF.
-  const placeOf = new Map<number, PDFRef>();
-  for (const { at, ref } of places) if (!placeOf.has(at)) placeOf.set(at, ref);
+  const placeOf = new Map<PDFRef, PDFRef>();
+  for (const { at, ref } of places) { const was = leaves[at]?.ref; if (was && !placeOf.has(was)) placeOf.set(was, ref); }
 
   const annotsOf = (leaf: Leaf) => arrayOf(l, doc, leaf.dict.get(N("Annots")))?.asArray() ?? [];
   const isWidget = (dict: PDFDict | undefined) => nameOf(l, doc, dict?.get(N("Subtype"))) === "Widget";
   // The parts of the form that are on the chosen pages, and everything above them.
   const root = dictOf(l, doc, doc.catalog.get(N("AcroForm"))), fields = arrayOf(l, doc, root?.get(N("Fields")))?.asArray() ?? [], held = new Set<PDFDict>();
-  if (fields.length) for (const at of placeOf.keys()) for (const annot of leaves[at] ? annotsOf(leaves[at]) : []) {
+  if (fields.length) for (const leaf of chosen) for (const annot of annotsOf(leaf)) {
     let dict = dictOf(l, doc, annot);
     if (!isWidget(dict)) continue;
     for (let up = 0; dict && up < 32 && !held.has(dict); up++) { held.add(dict); dict = dictOf(l, doc, dict.get(N("Parent"))); }
@@ -97,8 +97,7 @@ function copier(l: Lib, out: PDFDocument, from: OpenPdf, places: readonly { at: 
 
   const copy = (value: PDFObject): PDFObject => {
     if (value instanceof l.PDFRef) {
-      const page = pageOf.get(value);
-      if (page !== undefined) return placeOf.get(page) ?? l.PDFNull;
+      if (own.has(value)) return placeOf.get(value) ?? l.PDFNull;
       const known = map.get(value);
       if (known) return known;
       const found = source.lookup(value);
@@ -162,7 +161,7 @@ function copier(l: Lib, out: PDFDocument, from: OpenPdf, places: readonly { at: 
     if (key !== undefined) to = byName().get(key);
     const array = arrayOf(l, doc, to) ?? arrayOf(l, doc, dictOf(l, doc, to)?.get(N("D"))), [page] = array?.asArray() ?? [];
     if (!array || !page) return null;
-    const at = page instanceof l.PDFRef ? pageOf.get(page) : page instanceof l.PDFNumber ? page.asNumber() : undefined, place = at === undefined ? undefined : placeOf.get(at);
+    const target = page instanceof l.PDFRef ? page : page instanceof l.PDFNumber ? leaves[page.asNumber()]?.ref : undefined, place = target && placeOf.get(target);
     if (!place) return null;
     const made = l.PDFArray.withContext(out.context);
     made.push(place);
@@ -199,15 +198,15 @@ function copier(l: Lib, out: PDFDocument, from: OpenPdf, places: readonly { at: 
     return made;
   };
 
-  const usedOnce = new Set<number>();
+  const usedOnce = new Set<PDFDict>();
   return {
     settle,
     /** Copies one page to `ref`. Answers how many links on it were left out. */
     async page(at: number, ref: PDFRef, turn: Turn, done: number, of: number): Promise<number> {
       const leaf = leaves[at], shape = from.shapes[at];
       if (!leaf || !shape) throw new PageProblem("A page is missing.");
-      const again = usedOnce.has(at), page = l.PDFDict.withContext(out.context);
-      usedOnce.add(at);
+      const again = usedOnce.has(leaf.dict), page = l.PDFDict.withContext(out.context);
+      usedOnce.add(leaf.dict);
       let lost = 0;
       for (const [key, value] of leaf.dict.entries()) if (!LEFT.has(key.decodeText()) && key !== N("Annots") && key !== N("Resources")) page.set(key, copy(value));
       for (const key of ["MediaBox", "CropBox"]) { const value = leaf.get(key); if (value && !page.has(N(key))) page.set(N(key), copy(value)); }

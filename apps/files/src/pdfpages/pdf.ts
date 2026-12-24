@@ -67,16 +67,15 @@ function shapeOf(l: Lib, doc: PDFDocument, leaf: Leaf): PageShape {
 const INHERITED = ["Resources", "MediaBox", "CropBox", "Rotate"];
 /** Every page in order. Walked here and not by pdf-lib, which leaves out a page that does not say it is one. */
 function leavesOf(l: Lib, doc: PDFDocument): { leaves: Leaf[]; gone: number } {
-  const leaves: Leaf[] = [], seen = new Set<PDFDict>(), kidsKey = l.PDFName.of("Kids");
-  let gone = 0;
+  // A page may stand in the list twice; a part of the list that holds itself would never end.
+  const leaves: Leaf[] = [], open = new Set<PDFDict>(), kidsKey = l.PDFName.of("Kids");
+  let gone = 0, steps = 0;
   const walk = (value: PDFObject | undefined, above: ReadonlyMap<string, PDFObject>, deep: number) => {
     const dict = dictOf(l, doc, value);
-    if (!dict || deep > 64) { gone++; return; }
-    if (seen.has(dict)) return;
-    seen.add(dict);
+    if (!dict || deep > 64 || open.has(dict) || ++steps > 100_000) { gone++; return; }
     const kids = arrayOf(l, doc, dict.get(kidsKey)), own = new Map(above);
     for (const key of INHERITED) { const got = dict.get(l.PDFName.of(key)); if (got) own.set(key, got); }
-    if (kids && nameOf(l, doc, dict.get(l.PDFName.of("Type"))) !== "Page") { for (const kid of kids.asArray()) walk(kid, own, deep + 1); return; }
+    if (kids && nameOf(l, doc, dict.get(l.PDFName.of("Type"))) !== "Page") { open.add(dict); for (const kid of kids.asArray()) walk(kid, own, deep + 1); open.delete(dict); return; }
     leaves.push({ ref: value instanceof l.PDFRef ? value : undefined, dict, get: (key) => dict.get(l.PDFName.of(key)) ?? own.get(key) });
   };
   walk(doc.catalog.get(l.PDFName.of("Pages")), new Map(), 0);

@@ -193,6 +193,15 @@ describe("opening", () => {
     expect([from.leaves.length, from.facts.missing]).toEqual([3, 2]);
     expect((await made(parts(from, 0, 1, 2))).pages).toBe(3);
   });
+  it("shows a page that stands in the file twice twice, and does not go round in a list that holds itself", async () => {
+    const doc = await sample(2), tree = doc.catalog.Pages();
+    await doc.flush();
+    tree.Kids().push(doc.getPage(0).ref); tree.Kids().push(doc.catalog.get(N("Pages")) as PDFRef);
+    const from = await opened(doc), out = await made(parts(from, 2, 1));
+    expect([from.leaves.length, from.facts.missing]).toEqual([3, 1]);
+    expect(saysOf(out.doc)).toEqual(["Page 1", "Page 2"]);
+    expect(out.links).toBe(0);
+  });
   it("finds a page that does not say it is one", async () => {
     const doc = await sample(2);
     await doc.flush();
