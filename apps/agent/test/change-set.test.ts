@@ -158,7 +158,7 @@ describe("Agent change set on a disposable repo", () => {
     const rec = await decideChangeSet(h.p, cs, "approved");
     expect(rec.status).toBe("applied");
     // someone else edits one applied file and an unrelated one
-    writeFileSync(join(repo, "src/greet.ts"), PATCHED + "// reviewed by Sam\n");
+    writeFileSync(join(repo, "src/greet.ts"), `${PATCHED}// reviewed by Sam\n`);
     writeFileSync(join(repo, "notes.txt"), "unrelated, edited\n");
     const writesBefore = h.writes.length;
 
@@ -167,7 +167,7 @@ describe("Agent change set on a disposable repo", () => {
     expect(back.files.find((f) => f.path === "src/greet.ts")).toMatchObject({ outcome: "conflict" });
     // nothing was put back: not the conflicting file, not the clean one, and no unrelated file was touched
     expect(h.writes.length).toBe(writesBefore);
-    expect(read("src/greet.ts")).toBe(PATCHED + "// reviewed by Sam\n");
+    expect(read("src/greet.ts")).toBe(`${PATCHED}// reviewed by Sam\n`);
     expect(read("README.md")).toBe("# Greeter\n\nSays hello.\n");
     expect(read("notes.txt")).toBe("unrelated, edited\n");
     // the blocked record still owns its writes, so it can be retried once the person resolves the file
@@ -212,7 +212,7 @@ describe("Agent change set on a disposable repo", () => {
     const cs = await propose(h);
     const rec = await decideChangeSet(h.p, cs, "approved");
     expect(outcomes(rec)).toEqual({ "src/greet.ts": "reverted", "README.md": "failed", "docs/USAGE.md": "untouched" });
-    expect(rec.files.find((f) => f.path === "README.md")?.reason).toMatch(/Denied: not now/);
+    expect(rec.files.find((f) => f.path === "README.md")?.reason).toMatch(/Not allowed: not now/);
     expect(status()).toBe("");
   });
 

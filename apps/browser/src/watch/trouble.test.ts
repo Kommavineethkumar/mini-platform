@@ -129,7 +129,7 @@ const good = (inner = "") => ({ body: `<html><head><title>Page</title></head><bo
 const DEAD = { code: "upstream_error", message: "could not reach" };
 function mini(sites: Record<string, Site>, policy?: Ctx["policy"]) {
   const kv = new Map<string, unknown>(), toasts: any[] = [], asked: string[] = [];
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
       case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};
@@ -198,7 +198,7 @@ describe("a bad day", () => {
   });
   it("a page that breaks at night is told of when quiet hours end, though its own next look is at night again", async () => {
     clock = new Date(2026, 11, 24, 23, 0, 0).getTime();
-    const m = mini(hosts(1, good)), woken: any[] = [], cap = m.ctx.cap;
+    const m = mini(hosts(1, good)), woken: unknown[] = [], cap = m.ctx.cap;
     m.ctx.cap = async (c, op, args) => { if (c === "schedule" && op === "set" && args?.id === "watch.updates") woken.push(args.cron); return cap(c, op, args); };
     await m.watchAll();
     m.sites["s0.example"] = { status: 404, body: "" };
@@ -253,7 +253,7 @@ describe("a bad day", () => {
     expect(m.asked.length).toBeLessThanOrEqual(4);
     expect(m.toasts).toHaveLength(1);
   });
-  it("a page the organization blocks is never asked for, and is back when it allows it", async () => {
+  it("a page the organisation blocks is never asked for, and is back when it allows it", async () => {
     const m = mini({ "a.example": good() });
     await m.watchAll();
     m.asked.length = 0;
@@ -261,7 +261,7 @@ describe("a bad day", () => {
     await m.run(6);
     expect(m.code()).toEqual(["blocked"]);
     expect(m.asked).toEqual([]);
-    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organization does not allow this page."]);
+    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organisation does not allow this page."]);
     m.ctx.policy = {};
     await m.run(2);
     expect(m.code()).toEqual([undefined]);

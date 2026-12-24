@@ -1,6 +1,8 @@
 // One `change_together` call, from the list to its end (core/together.ts has the rules): plan the order, ask once, make the changes one
 // by one through the loop's own `execTool` (so every rule, wall and question a single call meets still holds), and put back what was
 // made when one can't be.
+import { afterCut } from "./after-restart";
+import { invokeKey } from "./invoke-key";
 import { byThePerson, type UndoPlatform } from "./going-back";
 import {
   changeCallId, keptChange, notAllMade, parseTogether, planTogether, putGroupBack, saysNotDone, takesFrom, withValues,
@@ -48,10 +50,41 @@ export interface GroupRun {
 }
 
 /** The change in words. One that only has a text ("Create a note") is named by its first line. */
-function named(action: ActionInfo, input: Record<string, unknown>): string {
-  const title = stepTitle(action, action.id, input), first = typeof input.text === "string" ? input.text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim() ?? "" : "";
-  return title === action.title && first && !first.startsWith("{{") ? stepTitle(action, action.id, { title: first }) : title;
+function named(action: ActionInfo, input: Record<string, unknown>, answers: ReadonlyMap<number, unknown> = new Map()): string {
+  const title = stepTitle(action, action.id, input);
+  if (title !== action.title) return title;
+  const first = typeof input.text === "string" ? input.text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim() ?? "" : "";
+  const held = ["deck", "list", "board", "category", "label", "id"].map((k) => input[k]).find((v): v is string => typeof v === "string" && !!v.trim() && !v.startsWith("{{")) ?? "";
+  const name = first && !first.startsWith("{{") ? first : calledIn(answers, held) || (held === input.id || ID.test(held) ? "" : held);
+  return name ? stepTitle(action, action.id, { title: name }) : title;
 }
+/** Take what a change had made, and is there no more, off the run's record of what it wrote. */
+export function leaveOff(run: Pick<Run, "files">, back: MadeChange): void {
+  const made: { path?: string; id?: string }[] = back.files.filter((f) => !f.existed);
+  // One that an app keeps, such as an event, has no copy: its answer names it.
+  const item = fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
+  if (item && !item.existed) made.push(item);
+  if (made.length) run.files = run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
+}
+/** What an answer calls the thing one of its values names: "Portugal" for the id of that deck. */
+function calledIn(answers: ReadonlyMap<number, unknown>, id: string): string {
+  const find = (v: unknown, deep: number): string => {
+    if (!v || typeof v !== "object" || deep > 4) return "";
+    const o = v as Record<string, unknown>;
+    if (o.id === id) for (const k of ["name", "title"]) if (typeof o[k] === "string" && (o[k] as string).trim()) return o[k] as string;
+    for (const x of Object.values(o)) { const name = find(x, deep + 1); if (name) return name; }
+    return "";
+  };
+  for (const v of answers.values()) { const name = find(v, 0); if (name) return name; }
+  return "";
+}
+/** Letters and digits nobody can read: `d_my20k2cg4uptb`, or a uuid. */
+const ID = /^(?:[a-z]+[_:-])?(?=[^ ]*\d)[a-z0-9-]{8,}$/i;
+/** Why one was not made, as its row tells the person themselves. */
+const toPerson = (why: string) => why.replace(/^The person denied it(?=[.:])/, "You said no").replace(/^The request expired before anyone answered\.$/, "Nobody answered in time.");
+/** What a host's answer to `cancelRequest` must say to prove a pending request's action never ran and never will. */
+export const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
+const UNANSWERED = "It still waited for a yes when Mini was closed.";
 const MAX_WAIT_ROUNDS = 1000;
 const codeOf = (e: unknown) => (e as { code?: unknown } | undefined)?.code;
 const words = (e: unknown) => (e instanceof Error ? e.message : typeof (e as { message?: unknown } | undefined)?.message === "string" ? (e as { message: string }).message : String(e));
@@ -79,11 +112,7 @@ async function takeBack(g: GroupRun, step: Step, load: (i: number) => Promise<Ma
       const child = g.run.steps.find((s) => s.id === together.changes[i]?.stepId);
       if (child) child.takenBack = true;
       const back = loaded.get(i), files = back?.files ?? [];
-      const made: { path?: string; id?: string }[] = files.filter((f) => !f.existed);
-      // One that an app keeps, such as an event, has no copy: its answer names it.
-      const item = back && fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
-      if (item && !item.existed) made.push(item);
-      if (made.length) g.run.files = g.run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
+      if (back) leaveOff(g.run, back);
       await g.recorder.forget(files);
       await g.save();
     },
@@ -174,7 +203,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
   let stopped: { at: number; why: string } | undefined;
   for (const [i, c] of changes.entries()) {
     const shown = together.changes[i];
-    const fail = (state: "failed" | "unknown", why: string) => { shown.state = state; shown.reason = why; stopped = { at: i, why }; };
+    const fail = (state: "failed" | "unknown", why: string) => { shown.state = state; shown.reason = toPerson(why); stopped = { at: i, why }; };
     if (g.signal?.aborted) { fail("failed", "The run was stopped."); break; }
     const filled = g.dryRun ? { input: c.input } : withValues(c.input, answers);
     if ("missing" in filled) { fail("failed", `The answer it needs has no "${filled.missing}".`); break; }
@@ -184,9 +213,9 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
     const callId = changeCallId(step.id, i + 1);
     const result = await g.make({ id: callId, name: c.tool, input: filled.input });
     const child = g.run.steps.find((s) => s.toolUseId === callId);
-    if (child) { shown.stepId = child.id; shown.title = named(c.action, filled.input); }
+    if (child) { shown.stepId = child.id; shown.title = named(c.action, filled.input, answers); }
     const text = textOf(result), output = g.answer(callId), not = saysNotDone(c.action.id, filled.input, output);
-    if (!child || child.status !== "ok" || child.blocked || child.customs || child.unsettled || not) {
+    if (child?.status !== "ok" || child.blocked || child.customs || child.unsettled || not) {
       // Sent, and then no word back: it may have been done all the same.
       const unsure = !!child?.unsettled || (child?.status === "stopped" && !child.error) || UNSURE.test(text);
       fail(unsure ? "unknown" : "failed", not ?? child?.error ?? (text || "It was not done."));
@@ -250,6 +279,32 @@ async function answered(g: GroupRun, step: Step, request: string, expiresAt: num
   return w;
 }
 
+/** What became of the change Mini was closed in: the host knows, by the call's own key, and a question nobody answered is taken back. */
+async function settleCut(g: GroupRun, c: TogetherChange, child: Step, callId: string): Promise<void> {
+  const withdrawn = !!child.request && REQUEST_WITHDRAWN.has((await g.p.cancelRequest?.(child.request).catch(() => undefined))?.status);
+  const key = invokeKey(g.run.id, 0, callId);
+  const ask = async () => afterCut(key ? await g.p.callOutcome?.(g.run.id, key).catch(() => undefined) : undefined, { dispatchedAt: child.startedAt, action: c.action }, g.now());
+  let went = withdrawn ? { is: "not_started" as const } : await ask();
+  for (let tries = 0; went.is === "running" && tries < 15 && !g.signal?.aborted; tries++) { await new Promise((r) => setTimeout(r, 2_000)); went = await ask(); }
+  if (went.is === "not_started") {
+    c.state = "not-made";
+    c.reason = child.error = child.request ? UNANSWERED : "Mini was closed before it.";
+    child.status = "error";
+  } else if (went.is === "failed") {
+    c.state = "failed";
+    c.reason = child.error = "It failed before Mini was closed.";
+    child.status = "error";
+  } else if (went.is === "done") {
+    // Its answer is lost, and with it the app's way back, unless Mini kept a copy of what it changed.
+    c.state = "made";
+    c.stepId = child.id;
+    c.copies = g.recorder.list.filter((f) => f.action === c.action && f.at >= child.startedAt).flatMap(snapshotRefs);
+    child.status = "ok";
+    child.summary = "Done before Mini closed";
+    delete child.error;
+  } else c.state = "unknown";
+}
+
 /** The app was closed while a group was being made: put back what was, instead of leaving half of it or making it twice. */
 async function cutShort(g: GroupRun, step: Step): Promise<string> {
   const together = step.together as Together;
@@ -260,7 +315,8 @@ async function cutShort(g: GroupRun, step: Step): Promise<string> {
       c.state = "made";
       c.stepId = child.id;
       c.copies = g.recorder.list.filter((f) => f.action === c.action && f.at >= child.startedAt).flatMap(snapshotRefs);
-    } else if (c.state === "making") c.state = child ? "unknown" : "not-made";
+    } else if (c.state === "making" && child) await settleCut(g, c, child, changeCallId(step.id, i + 1));
+    else if (c.state === "making") c.state = "not-made";
     else if (c.state === "waiting") c.state = "not-made";
   }
   if (together.changes.some((c) => c.state === "made" || c.state === "unknown")) await takeBack(g, step, (i) => keptChange(g.p.store, together.changes[i], g.run.steps, g.recorder.list));

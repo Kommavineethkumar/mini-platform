@@ -57,7 +57,7 @@ function Ask({ c, d }: { c: Controller; d: DiagnoseState }) {
     return <div key="asking" style={row}><Spinner size={14} /><span role="status">Asking {m?.label}…</span><Button size="sm" onClick={() => c.diagnoseAct((a) => a.stop())}>Stop</Button></div>;
   }
   const problem = d.problem ? noModelWords[d.problem] : undefined;
-  if (!m) return <div>{problem ?? noModelWords.none_known} {d.problem === "none_known" ? "Add one in Settings, under Models." : ""}</div>;
+  if (!m) return <div>{problem ?? noModelWords.none_known} {d.problem === "none_known" ? "Add one in Settings › Agent › Models." : ""}</div>;
   const room = roomLine(d);
   if (!d.on) {
     return (

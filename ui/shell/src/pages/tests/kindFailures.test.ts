@@ -54,7 +54,7 @@ describe("reading a failure", () => {
 });
 
 describe("the sentences", () => {
-  it("a full disk: what happened, no promise about what was kept, and Settings › Diagnostics to see what uses space", () => {
+  it("a full disk: what happened, no promise about what was kept, and Settings › Advanced › Diagnostics to see what uses space", () => {
     const f = kindFailure(host("internal", "No space left on device (os error 28)", undefined, 500));
     expect(f.happened).toBe("This computer’s disk is full, so Mini could not write what it needed to.");
     expect(f.safe).toBeUndefined();
@@ -73,7 +73,7 @@ describe("the sentences", () => {
     const f = kindFailure(host("denied_by_rule", "Never let the agent send mail."));
     expect(f.happened).toBe("Never let the agent send mail.");
     expect(f.safe).toBe("Nothing was done.");
-    expect(f.fix).toEqual({ id: "settings", label: "Open Agent and access", section: "agent" });
+    expect(f.fix).toEqual({ id: "settings", label: "Open agent access", section: "agent" });
   });
 
   it("a model or key failure opens Models and never names or asks for the key", () => {

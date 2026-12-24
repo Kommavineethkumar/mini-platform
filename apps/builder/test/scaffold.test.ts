@@ -29,7 +29,7 @@ describe("planFromPrompt (offline)", () => {
     const bp = (s: string) => planFromPrompt(s).blueprint;
     expect(bp("A support bot with a persona and handoff rules")).toBe("botpack");
     expect(bp("Monitor uptime of status.example.org and alert me")).toBe("watch");
-    expect(bp("Copy a snippet from the command palette")).toBe("quick");
+    expect(bp("Copy a snippet from the command bar")).toBe("quick");
     expect(bp("Rank backlog tickets")).toBe("triage");
     expect(bp("Pomodoro timer")).toBe("focus");
     expect(bp("something else entirely")).toBe("live");
@@ -127,7 +127,7 @@ describe("applyPlan", () => {
 
 describe("parseAgentPlan", () => {
   const base = planFromPrompt(PROMPT);
-  const answer = (o: unknown) => "Here you go:\n```json\n" + JSON.stringify(o) + "\n```";
+  const answer = (o: unknown) => `Here you go:\n\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
 
   it("takes a well-formed answer, wrapped in prose or not", () => {
     const p = parseAgentPlan(answer({ blueprint: "live", name: "Ship list", description: "track release steps", ns: "ship", surfaces: ["main", "widget", "skill"], widgetTitles: { open: "To ship" }, why: "a checklist" }), base)!;
@@ -191,7 +191,7 @@ describe("diffDrafts", () => {
   it("is empty for the same draft, and counts lines for a small edit", () => {
     const d = draftOf("live");
     expect(diffDrafts(d, d)).toEqual({ changes: [], files: [], replaces: false });
-    const e = diffDrafts(d, setFile(d, "worker", d.files.worker + "// one more\n// and another\n"));
+    const e = diffDrafts(d, setFile(d, "worker", `${d.files.worker}// one more\n// and another\n`));
     expect(e.files).toEqual([{ key: "worker", added: 2, removed: 0 }]);
     expect(diffDrafts(draftOf("live"), applyPlan({ ...planFromPrompt(PROMPT), surfaces: ["main"] }, me)).changes.find((c) => c.field === "Surfaces")).toMatchObject({ before: "main, widget", after: "main" });
   });

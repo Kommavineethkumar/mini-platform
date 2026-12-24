@@ -47,7 +47,7 @@ it("ticks a to-do with a press on its box, and saves it as typing is", async () 
   expect(box().value).toBe("Shop\n- [x] milk\ntea");
   expect(said()).toBe("Ticked.");
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Shop\n- [x] milk\ntea" }, "local:ws_1");
+  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Shop\n- [x] milk\ntea" }, "local:ws_1", expect.any(Number));
   // The second press of a double press, one with a key held, and one on the words only place the caret.
   await click(8, { detail: 2 }); await click(8, { metaKey: true }); await click(13);
   expect(box().value).toBe("Shop\n- [x] milk\ntea");

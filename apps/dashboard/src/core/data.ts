@@ -190,7 +190,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
     }
     case "markdown": {
       const md = str(raw.markdown, LIMITS.md);
-      if (!md || !md.trim()) return { ...emptyData("Nothing to show."), ...(d.title ? { title: d.title } : {}) };
+      if (!md?.trim()) return { ...emptyData("Nothing to show."), ...(d.title ? { title: d.title } : {}) };
       d.markdown = md;
       break;
     }

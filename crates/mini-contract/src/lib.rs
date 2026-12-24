@@ -1050,7 +1050,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "channels.send" => "send messages to your chats",
         "host.desktop" => "use other programs",
         "skills.write" => "save skills",
-        "shell.launcher" => "change the launcher",
+        "shell.launcher" => "change the command bar",
         "shell.settings" => "change everyday settings",
         "web.pdf" => "save PDFs from the web",
         "net.listen" => "answer other programs on this computer",
@@ -1570,7 +1570,8 @@ impl Actor {
 pub struct InstalledApp {
     pub id: String,
     pub version: String,
-    pub manifest: Manifest,
+    /// Shared, not copied: a manifest is large (every action's schema), and most requests go through a copy of the whole app list.
+    pub manifest: Arc<Manifest>,
     pub scope: Scope,
     pub enabled: bool,
     /// Installed because an org/workspace template requires it.

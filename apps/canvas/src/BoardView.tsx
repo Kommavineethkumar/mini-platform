@@ -56,6 +56,7 @@ import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type Mo
 import { OpenLock, ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
+import { keepBoardKeys } from "./keymap";
 import { MENU_SHORTCUT } from "./navigation";
 import { FirstRunCard, StarterDialog, toolHint } from "./FirstRun";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
@@ -1043,7 +1044,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
-      <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar">
+      <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar" onMouseDown={(e) => keepBoardKeys(e, canvasRef.current)}>
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
           <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
@@ -1239,7 +1240,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               recents={nav.recents} run={nav.runCommand} clear={() => setSelection([])} focusBoard={() => canvasRef.current?.focus({ preventScroll: true })} />
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
-              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
+              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)}
               near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}
           {floating && !editing && selActions}
@@ -1266,7 +1267,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             closeLayers(e);
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
-            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
+            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape on this board is listed here, front first." /></div>}
             {hiddenIds.length > 0 && (
               <div class="layers-hidden"><span>{hiddenIds.length} hidden</span>
                 {!readOnly && p.flagLayer && <Button size="sm" kind="ghost" onClick={() => {

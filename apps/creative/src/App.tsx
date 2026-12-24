@@ -695,8 +695,11 @@ export function App() {
     if (!opening) {
       const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME, title = nextTitle(from.title, from.kind);
       if (!(await copySettings(mini.collab, from.session, session, by))) note = NEXT_NO_RULES;
-      await room.update(session, { title, kind: from.kind, by, at: Date.now() });
-      opening = { session, title, kind: from.kind };
+      const { seq, pending } = await room.update(session, { title, kind: from.kind, by, at: Date.now() });
+      // Two who start it in the same moment: whoever was first on the list has it, and the other goes there too.
+      const first = pending ? null : nextSession(room.entries().filter((e) => e.seq < seq), from);
+      if (first) { note = undefined; await room.remove(session).catch(() => { /* an empty one more on the list */ }); }
+      opening = first ?? { session, title, kind: from.kind };
     }
     const to = opening;
     // Only from the session it was pressed in: someone who has gone elsewhere meanwhile stays there, and finds it in the list.

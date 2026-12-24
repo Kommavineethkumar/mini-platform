@@ -64,7 +64,7 @@ export const forgetBlocked = (tabId: string) => {
 export function assertAllowed(url: string, who: { agent?: boolean } = { agent: true }): void {
   const b = blockFor(url, who);
   if (!b) return;
-  const next = b.why === "https_only" ? ` Use ${b.upgrade} if the site has one.` : " Do not try another way to open it; tell the person the organization's policy stopped it.";
+  const next = b.why === "https_only" ? ` Use ${b.upgrade} if the site has one.` : " Do not try another way to open it; tell the person the organisation's policy stopped it.";
   throw new MiniApiError("denied_by_rule", `${b.title}. ${b.text}${next}`, 403, { policy: b.why === "agent_domain" ? "agent.domains" : b.why === "https_only" ? "browser.httpsOnly" : "browser.blockedDomains", host: b.host });
 }
 
@@ -79,7 +79,7 @@ export function assertAllowed(url: string, who: { agent?: boolean } = { agent: t
  * `ask` is the same as `allow` for now, except that the notice names the site.
  */
 export function downloadVerdict(p: BrowserPolicy = orgPolicy.value, host = ""): { rule: DownloadRule; note?: string; heldNote?: string } {
-  if (p.downloads === "block") return { rule: "block", note: "Your organization doesn't allow downloads in the Browser. If the file was saved, delete it.", heldNote: "Your organization doesn't allow downloads in the Browser." };
-  if (p.downloads === "ask") return { rule: "ask", note: host ? `${host} sent you a file. Your organization asks you to check where it comes from.` : "Your organization asks you to check where a download comes from." };
+  if (p.downloads === "block") return { rule: "block", note: "Your organisation doesn't allow downloads in the Browser. If the file was saved, delete it.", heldNote: "Your organisation doesn't allow downloads in the Browser." };
+  if (p.downloads === "ask") return { rule: "ask", note: host ? `${host} sent you a file. Your organisation asks you to check where it comes from.` : "Your organisation asks you to check where a download comes from." };
   return { rule: "allow" };
 }

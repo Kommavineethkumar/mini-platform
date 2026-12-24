@@ -18,11 +18,11 @@ import { headerAction } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       must(listeners.get(ev), "the listener set").add(cb);
       return () => must(listeners.get(ev), "the listener set").delete(cb);
@@ -56,8 +56,8 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  cleanups.splice(0).forEach((f) => f());
-  controllers.splice(0).forEach((c) => c.dispose());
+  cleanups.splice(0).forEach((f) => { f(); });
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.restoreAllMocks();
 });
 
@@ -555,7 +555,7 @@ describe("5 · Command palette and shortcuts", () => {
     expect(root.querySelector(".ag-palette")).toBeNull();
     await key(document, "k", { metaKey: true });
     expect(c.state.paletteOpen).toBe(true);
-    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]')!;
+    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command bar"]')!;
     const box = dlg.querySelector<HTMLInputElement>("input")!;
     expect(document.activeElement).toBe(box);
     const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);

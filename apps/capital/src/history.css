@@ -19,3 +19,7 @@ section.ch-hist-group { margin: 0; padding: var(--sp-2) 0; border-radius: 0; bor
 .ch-hist-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ch-hist-group article > p { margin-bottom: 0; }
 .ch-hist-group article > p + p { margin-top: var(--sp-05); }
+.ch-hist-group article { position: relative; }
+.ch-hist-change { position: absolute; top: var(--sp-1); right: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--c-btn-r, var(--r-sm)); font-size: var(--fs-sm); }
+/* The form in the place of a row is not a card of its own. */
+.ch-hist-group section { margin: 0; padding: var(--sp-3) 0; border: 0; border-radius: 0; background: none; box-shadow: none; }

@@ -16,12 +16,12 @@ const link = (id: string, daysAgo: number): LaterItem => ({ id, url: `https://${
 const plan = (more: Partial<LaterReady> = {}): LaterReady => ({ ...withChoice(null, { when: { at: "08:00" }, day: "2026-12-24", count: 3, tell: true, model: false }), ...more });
 
 type Site = { status?: number; body?: string; url?: string } | Error;
-function host(items: LaterItem[], o: { ready?: LaterReady | null; settings?: Record<string, unknown>; model?: (q: any) => unknown } = {}) {
+function host(items: LaterItem[], o: { ready?: LaterReady | null; settings?: Record<string, unknown>; model?: (q: unknown) => unknown } = {}) {
   const kv = new Map<string, unknown>([[KV.readLater, { v: 1, items }]]), sites: Record<string, Site> = {}, calls: { op: string; args: any }[] = [], state = { offline: false, busy: false, dnd: { on: false, until: null as number | null }, schedules: [] as any[], page: undefined as undefined | (() => unknown) };
   if (o.ready !== null) kv.set(KV.laterReady, o.ready ?? plan());
   for (const x of items) if (x.copyAt) kv.set(laterCopyKey(x.id), copy(x.id));
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     const name = `${capability}/${op}`;
     calls.push({ op: name, args: structuredClone(args) });
     switch (name) {

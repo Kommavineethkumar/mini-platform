@@ -119,7 +119,7 @@ describe("a failed save in Notes with Pre-mended", () => {
     await act(async () => { must(button("Try again")).click(); });
     await tick();
     expect(apiMocks.update).toHaveBeenCalledTimes(2);
-    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: "Plan\nfirst line\nmore" }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: "Plan\nfirst line\nmore" }, "local:ws_1", expect.any(Number));
     expect(card()).toBeNull();
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
   });
@@ -143,7 +143,7 @@ describe("a failed save in Notes with Pre-mended", () => {
     await act(async () => { check.click(); });
     await tick();
     expect(host.querySelector(".foot")?.textContent).toContain("Stored text matches your draft");
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text }, "local:ws_1", expect.any(Number));
   });
 
   it("checks an older save once without sending the newer draft", async () => {
@@ -165,13 +165,13 @@ describe("a failed save in Notes with Pre-mended", () => {
       await act(async () => { release([{ ...PLAN, text:old }]); await receipt; });
       await tick();
     }
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:old }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:old }, "local:ws_1", expect.any(Number));
     expect(editor().value).toBe(newer);
     expect(host.querySelector(".foot")?.textContent).toContain("Unsaved changes");
     expect(host.querySelector(".foot")?.textContent).not.toContain("Saved");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key:"s", ctrlKey:true })); });
     await tick();
-    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text:newer }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text:newer }, "local:ws_1", expect.any(Number));
     expect(apiMocks.update).toHaveBeenCalledTimes(2);
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
   });
@@ -197,7 +197,7 @@ describe("a failed save in Notes with Pre-mended", () => {
       await tick();
       expect(host.querySelector(".foot")?.textContent).not.toContain("Stored text matches");
       expect(editor().value).toBe(draft);
-      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:draft }, "local:ws_1");
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:draft }, "local:ws_1", expect.any(Number));
     } finally {
       release([{ ...PLAN, text:draft }]);
       shell.context.workspace = "local:ws_1";
@@ -304,7 +304,7 @@ describe("a failed save in Notes with Pre-mended", () => {
     apiMocks.update.mockRejectedValueOnce(fail("capability_not_granted", "storage.kv not granted"));
     await type("Plan\nx");
     const c = shownCard();
-    expect(c.textContent).toContain("allow storage for Notes in Settings › Apps");
+    expect(c.textContent).toContain("allow storage for Notes in Library › Installed");
     expect(c.querySelectorAll("button").length).toBeLessThanOrEqual(1); // only Details
     expect(button("Try again")).toBeUndefined();
   });

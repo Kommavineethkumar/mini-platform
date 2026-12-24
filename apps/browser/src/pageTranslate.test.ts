@@ -141,7 +141,7 @@ describe("when it can't", () => {
   it("says each reason in a sentence, with one next step", async () => {
     show("<p id=a>Marées</p>");
     const fail = async (e: unknown) => { answer = () => Promise.reject(e); await startTranslate(T); await run(1500); return now()?.problem; };
-    expect(await fail(new MiniApiError("not_found", "No model"))).toEqual({ text: "Translating needs an AI model. Add one in Settings › Models.", step: { do: "models", label: "Open Models" } });
+    expect(await fail(new MiniApiError("not_found", "No model"))).toEqual({ text: "Translating needs an AI model. Add one in Settings › Agent › Models.", step: { do: "models", label: "Open Models" } });
     expect(await fail(new MiniApiError("network_error", "x"))).toMatchObject({ text: expect.stringContaining("offline"), step: { do: "retry" } });
     expect(await fail(new MiniApiError("denied_by_rule", "Your organisation doesn't allow this model."))).toEqual({ text: "Your organisation doesn't allow this model." });
     expect(await fail(new Error("boom"))).toEqual({ text: "Your model couldn't translate this.", step: { do: "retry", label: "Try again" } });

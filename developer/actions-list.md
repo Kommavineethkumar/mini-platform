@@ -41,7 +41,7 @@ try {
 | Notes | [`notes.todos.open.v1`](app-actions/notes.md#list-open-to-dos) | Lists the unticked checkboxes in all notes, each with its note; the notes changed last come first. |
 | Board | [`teamboard.tasks.list.v1`](app-actions/teamboard.md#list-team-board-tasks) | Lists the tasks of the board that is open, or of a project you name. |
 | Board | [`teamboard.task.create.v1`](app-actions/teamboard.md#create-a-team-board-task) | Adds a task to the board of the current workspace (or project). |
-| Schedule | [`schedule.events.list.v1`](app-actions/schedule.md#read-my-schedule) | Reads the events on the person's Schedule for a few days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. |
+| Schedule | [`schedule.events.list.v1`](app-actions/schedule.md#read-my-schedule) | Reads the person's calendar (Schedule) for this week or other days: title, start and end (local time), who is invited and what they answered, who leads it when people take turns, notes, join link and whether it repeats. |
 | Schedule | [`schedule.event.create.v1`](app-actions/schedule.md#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). |
 | Files | [`files.list.v1`](app-actions/files.md#list-workspace-files) | Lists one folder and marks blocked credential paths. |
 | Files | [`files.read.v1`](app-actions/files.md#preview-a-workspace-file) | Reads one file of the workspace: its text, or the rows of a csv file. |
@@ -78,15 +78,15 @@ try {
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
 | [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 44 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |
-| [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 81 |
+| [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your command bar and show you a list to pick from there. | 81 |
 | [Portal](app-actions/portal.md) | Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit. | 3 |
-| [QR codes](app-actions/qrcodes.md) | Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. | 5 |
+| [QR codes](app-actions/qrcodes.md) | Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. | 6 |
 | [Reader](app-actions/reader.md) | Read PDFs in light, dark or sepia, or as plain text that fits a small screen. | 20 |
 | [Recipes](app-actions/recipes.md) | Reusable tasks for Notes, Browser, Terminal, Editor and the Board. | 26 |
 | [Remote](app-actions/remote.md) | Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere. | 2 |
 | [Schedule](app-actions/schedule.md) | The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events and whose turn it is to lead them, live sessions in Mini, and what comes next. | 23 |
 | [Shared costs](app-actions/sharedcosts.md) | Write down who paid what in a group, and see who owes whom with the fewest payments. | 31 |
-| [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 15 |
+| [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 20 |
 | [System Monitor](app-actions/sysmon.md) | How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. | 5 |
 | [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 15 |
 | [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 12 |
@@ -96,7 +96,7 @@ try {
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |
 | [Voice](app-actions/voice.md) | Talk to Mini, and have it read to you. | 5 |
 | [Watch and read](app-actions/watchread.md) | One list for the films, series, books, podcasts and games people tell you about. | 12 |
-| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 27 |
+| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 31 |
 
 ## Apps made in Builder
 

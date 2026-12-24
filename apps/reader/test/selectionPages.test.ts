@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The words selected in the open PDF and the pages they run over (selectionPages.ts), and how the Reader cites them.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pagesWords, rangeText, selectedPages, selectionOn } from "../src/selectionPages";
+import { pagesWords, rangeText, selectedPages, selectionOn, selectWholeWords, wholeWords } from "../src/selectionPages";
 import { citation } from "../src/reading/queries";
 import { passageSource } from "../src/notesHandoff";
 import { modelOf, must } from "./labs-kit";
@@ -69,5 +69,37 @@ describe("what it is cited as", () => {
     expect(passageSource({ title: "Cells", path: "a/cells.pdf" }, 3, "two\nwords")).toEqual({ kind: "document", path: "a/cells.pdf", page: 3, title: "Cells", quote: "two words" });
     expect(passageSource({ title: "Cells", path: "a/cells.pdf" }, 3)).toEqual({ kind: "document", path: "a/cells.pdf", page: 3, title: "Cells" });
     expect(passageSource({ title: "Scan", path: "" }, 3, "words")).toBeNull();
+  });
+});
+
+describe("whole words", () => {
+  const cutOf = (text: string, from: number, to: number) => {
+    const el = page(1).querySelector("span") as HTMLElement;
+    el.textContent = text;
+    const r = document.createRange();
+    r.setStart(must(el.firstChild), from); r.setEnd(must(el.firstChild), to);
+    return String(wholeWords(r));
+  };
+  it("take in the letters a drag missed at either end, and nothing past them", () => {
+    expect(cutOf("For soil leaves (naïve) water.", 1, 13)).toBe("For soil leaves");
+    expect(cutOf("For soil leaves (naïve) water.", 4, 20)).toBe("soil leaves (naïve");
+    expect(cutOf("For soil leaves (naïve) water.", 3, 30)).toBe(" soil leaves (naïve) water.");
+  });
+  it("leave a part of one word, and scripts written without spaces, as they were chosen", () => {
+    expect(cutOf("understanding", 5, 13)).toBe("standing");
+    expect(cutOf("土壌は水と空気 を保つ", 2, 9)).toBe("は水と空気 を");
+  });
+  it("show in the person's own selection, across pages too", () => {
+    select(textIn(page(2)), 2, textIn(page(3)), 3);
+    selectWholeWords(stage);
+    expect(selectedPages(stage)).toMatchObject({ from: 2, to: 3 });
+    const r = must(window.getSelection()).getRangeAt(0);
+    expect([r.startOffset, r.endOffset]).toEqual([0, 5]);
+  });
+  it("keep the way the selection was drawn, so Shift and an arrow go on from the end the person moved", () => {
+    const text = textIn(page(2)), selection = must(window.getSelection());
+    selection.setBaseAndExtent(text, 8, text, 2);
+    selectWholeWords(stage);
+    expect([selection.anchorOffset, selection.focusOffset]).toEqual([8, 0]);
   });
 });

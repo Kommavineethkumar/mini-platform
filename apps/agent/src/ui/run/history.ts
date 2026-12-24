@@ -126,7 +126,7 @@ export function historyOf(run: Run, w: HistoryWords, now: number, checks: readon
   for (const s of run.steps) {
     const cost = costs.get(s.id) ?? 0;
     if (s.kind === "model") {
-      if (s.action === "compact" && s.status === "ok" && s.summary !== "Nothing to summarize") { push({ key: s.id, kind: "tidied", words: "Shortened the earlier conversation to make room", steps: [] }, took(s, now), cost); continue; }
+      if (s.action === "compact" && s.status === "ok" && !/^Nothing to summari[sz]e$/.test(s.summary ?? "")) { push({ key: s.id, kind: "tidied", words: "Shortened the earlier conversation to make room", steps: [] }, took(s, now), cost); continue; }
       ms += took(s, now);
       usd += cost;
       continue;

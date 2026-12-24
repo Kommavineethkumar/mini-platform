@@ -238,7 +238,7 @@ it("can go back to the previous member page while the next page is slow or unava
   await findText("alpha-broken-page@example.test");
 });
 
-it("dismisses a member removal when the organization changes, and requires a fresh review", async () => {
+it("dismisses a member removal when the organisation changes, and requires a fresh review", async () => {
   await findText("Open members");
   await click("Open members");
   await findText("alpha-first@example.test");
@@ -425,7 +425,7 @@ it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-n
     }, { timeout: 10000 });
     const password = randomUUID();
     const owner = await api<{ token: string }>("POST", "/auth/register", { email: "fixture-owner@example.test", name: "Fixture Operator", password, setupCode: code });
-    const { org } = await api<{ org: { id: string } }>("POST", "/orgs", { name: "Fixture Organization", slug: "fixture-members-roles" }, owner.token);
+    const { org } = await api<{ org: { id: string } }>("POST", "/orgs", { name: "Fixture Organisation", slug: "fixture-members-roles" }, owner.token);
     const membersPath = `/orgs/${org.id}/members`;
     const add = async (email: string) => {
       const invite = await api<{ token: string }>("POST", `/orgs/${org.id}/invites`, { email, role: "member" }, owner.token);

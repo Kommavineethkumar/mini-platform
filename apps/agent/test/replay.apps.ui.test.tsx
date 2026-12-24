@@ -1455,7 +1455,7 @@ describe("Replay · turn-apps", () => {
           expect(s.notes.get("n_plan")).toBe("live");
           await show(s.c);
           await settleUntil(() => !!undoButton());
-          expect(toastText()).toContain("“Make “Plan”” stays: Denied in Requests.");
+          expect(toastText()).toContain("“Make “Plan”” stays: Not allowed in Requests.");
         }
       } finally { vi.unstubAllGlobals(); }
     });
@@ -1510,7 +1510,7 @@ describe("Replay · replay", () => {
     const data = new Map<string, unknown>();
     const writes: [string, unknown][] = [];
     const failWrite = new Set<string>();
-    const listeners = new Map<string, Set<(v: any) => void>>();
+    const listeners = new Map<string, Set<(v: unknown) => void>>();
     const invoke = async (action: string, input: any) => {
       if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
       if (action === "editor.write.v1" && failWrite.has(input.path)) return { status: "error", error: { code: "io", message: "disk is read-only" } };
@@ -1519,7 +1519,7 @@ describe("Replay · replay", () => {
     };
     const mini = {
       context: { workspace: "test" }, settings,
-      on(ev: string, cb: (v: any) => void) {
+      on(ev: string, cb: (v: unknown) => void) {
         if (!listeners.has(ev)) listeners.set(ev, new Set());
         listeners.get(ev)!.add(cb);
         return () => listeners.get(ev)!.delete(cb);

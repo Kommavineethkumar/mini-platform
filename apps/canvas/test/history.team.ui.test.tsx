@@ -1074,7 +1074,7 @@ it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts e
     const selected = change === "selection" ? other : frame;
     await vi.waitFor(() => expect(ashaSelection()).toEqual([selected]));
     const original = comments.get(closed);
-    if (!original || original.value.kind !== "thread") throw new Error("Missing reviewed thread");
+    if (original?.value.kind !== "thread") throw new Error("Missing reviewed thread");
     const resolved = { ...original.value, ...resolution(ME, Date.now()) };
     await act(async () => { await comments.update(closed, resolved, { ifSeq: original.seq }); });
     const confirmed = comments.get(closed);

@@ -139,7 +139,7 @@ const reopen = async (url) => {
     const r = await fetch(url);
     if (!r.ok) return { status: "unavailable", reason: String(r.status) };
     return { status: "ok", text: await r.text() };
-  } catch (e) { return { status: "unavailable", reason: "unreachable" }; }
+  } catch { return { status: "unavailable", reason: "unreachable" }; }
 };
 
 const { packetShare, projectChoices, sendPacket, pageFingerprint, checkOriginal, buildReview, entryStatus, reviewsByEntry, packetOf, snapshotMetaOf } = await loadShare();

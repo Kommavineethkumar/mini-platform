@@ -54,24 +54,24 @@ export function policyBlockCard(b: Blocked, ctx: { agent?: boolean } = {}): Poli
     const upgrade = b.upgrade && /^https:\/\//i.test(b.upgrade) ? b.upgrade : undefined;
     return {
       why: b.why, title: b.title, details,
-      happened: `Your organization only allows sites that open over https, and this address starts with http. This is your organization’s policy for ${area}.`,
+      happened: `Your organisation only allows sites that open over https, and this address starts with http. This is your organisation’s policy for ${area}.`,
       safe: b.before ? "Mini did not open the http address, so nothing was sent over a connection that isn’t secure." : "Mini closed the page, so nothing more goes over a connection that isn’t secure from this tab.",
-      todo: upgrade ? `${told}Open the https address if ${host} has one.` : `${told}If you need this site, ask your organization.`,
+      todo: upgrade ? `${told}Open the https address if ${host} has one.` : `${told}If you need this site, ask your organisation.`,
       ...(upgrade ? { action: { fix: "https" as const, label: "Open the https address", url: upgrade } } : {}),
     };
   }
   if (b.why === "agent_domain") {
     return {
       why: b.why, title: b.title, details,
-      happened: `Your organization limits the sites the agent may work on, and ${host} is not on its list. This is your organization’s policy for ${area}.`,
+      happened: `Your organisation limits the sites the agent may work on, and ${host} is not on its list. This is your organisation’s policy for ${area}.`,
       safe: b.before ? `The agent’s tab never opened ${host}, so the agent did nothing there.` : `Mini closed the page, so the agent can do nothing more on ${host} in this tab.`,
-      todo: `${told}If the agent needs ${host}, ask your organization.`,
+      todo: `${told}If the agent needs ${host}, ask your organisation.`,
     };
   }
   return {
     why: b.why, title: b.title, details,
-    happened: `Your organization blocks ${host} in the Browser. This is your organization’s policy for ${area}.`,
+    happened: `Your organisation blocks ${host} in the Browser. This is your organisation’s policy for ${area}.`,
     safe: b.before ? `Mini stopped before opening it, so nothing was sent to ${host}.` : `Mini closed the page, so nothing more goes to ${host} from this tab.`,
-    todo: `${told}If you need ${host}, ask your organization.`,
+    todo: `${told}If you need ${host}, ask your organisation.`,
   };
 }

@@ -32,7 +32,7 @@ export interface Invoice {
   due: string;
   note: string;
   payments: Payment[];
-  /** The day the person said it went out. From then on `from` is what was on it. */
+  /** The day the person said it went out. From then on `from` is what was on it, once it has a name: one that went out without takes the name when there is one. */
   sent?: string;
   from?: Details;
   /** It was printed or copied, so its number may be known outside. */

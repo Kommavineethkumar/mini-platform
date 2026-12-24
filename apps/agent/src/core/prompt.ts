@@ -12,9 +12,9 @@ import { sanitizeToolName } from "./tools";
 import { CAPABILITY_GUIDE, PLATFORM_GUIDE_ACTION, guideToolMatches } from "@mini/types";
 
 const MODE_TEXT: Record<Mode, string> = {
-  ask: "Ask mode: actions that change anything may need the person's approval; Mini asks them for you.",
-  full: "Full mode: you may change data inside Mini without asking; external and destructive actions still need approval.",
-  read: "Read mode. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
+  ask: "Ask first: changes may need the person's approval; Mini asks them for you.",
+  full: "Make changes in Mini: you may change data inside Mini without asking; external and destructive actions still need approval.",
+  read: "Look only. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
 };
 
 export interface PromptExtras {
@@ -105,9 +105,9 @@ const askGuide = (ids: readonly string[]): string[] => (ids.includes(PLATFORM_GU
 function launcherRules(ids: readonly string[]): string[] {
   const rules: string[] = [];
   if (ids.includes("platform.launcher.update.v1")) {
-    rules.push(`- The launcher is the box Mod+K opens. To add a command, pin, hide or give an alias, call ${sanitizeToolName("platform.launcher.get.v1")} for the row ids, then ${sanitizeToolName("platform.launcher.update.v1")} with only the changes asked for. A command can ask you something, run one action, open an app, open an address, or do 2 to 8 of these as steps; use {input} for what the person will type. Say that Mini asks them the first time they use it. "Open the launcher at" something is ${sanitizeToolName("platform.launcher.open.v1")}: it shows the row and runs nothing.`);
+    rules.push(`- The command bar is the box Mod+K opens. To add a command, pin, hide or give an alias, call ${sanitizeToolName("platform.launcher.get.v1")} for the row ids, then ${sanitizeToolName("platform.launcher.update.v1")} with only the changes asked for. A command can ask you something, run one action, open an app, open an address, or do 2 to 8 of these as steps; use {input} for what the person will type. Say that Mini asks them the first time they use it. "Open the command bar at" something is ${sanitizeToolName("platform.launcher.open.v1")}: it shows the row and runs nothing.`);
   }
-  if (ids.includes("platform.launcher.show.v1")) rules.push(`- When the person asks for options to act on ("give me three ways to…"), ${sanitizeToolName("platform.launcher.show.v1")} shows them as a list in the launcher, each with what a press does. Nothing runs until they press a row, and you are not told which. Say in a line that the list is there; do not show one they did not ask for.`);
+  if (ids.includes("platform.launcher.show.v1")) rules.push(`- When the person asks for options to act on ("give me three ways to…"), ${sanitizeToolName("platform.launcher.show.v1")} shows them as a list in the command bar, each with what a press does. Nothing runs until they press a row, and you are not told which. Say in a line that the list is there; do not show one they did not ask for.`);
   return rules;
 }
 
@@ -487,8 +487,8 @@ export function summarize(output: unknown): string {
     if (typeof o[k] === "string" && (o[k] as string).trim()) return oneLine(o[k] as string);
   }
   for (const [k, v] of Object.entries(o)) {
-    // A web page's open dialogs ride along with every Browser result: none of them is not news.
-    if (!Array.isArray(v) || (k === "prompts" && !v.length)) continue;
+    // A web page's open dialogs ride along with every Browser result, as what an app had to leave out does: none of them is not news.
+    if (!Array.isArray(v) || (!v.length && /^(prompts|skipped|failed|missing|errors|warnings|conflicts)$/.test(k))) continue;
     const words = fieldWords(k);
     return v.length ? `${v.length} ${v.length === 1 ? words.replace(/s$/, "") : words}` : `No ${words}`;
   }

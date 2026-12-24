@@ -35,9 +35,9 @@ Those need no AI service. Other sentences, such as `tickets go on sale`, need yo
 
 ## Watched pages
 
-`Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Keep a log…`, `Tell me right away`, `Check now` and `Remove`. `Pause` is a button on the row. `Keep a log…` writes each change into a table or a note.
+`Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Changes over time`, `Keep a log…`, `Tell me right away`, `Check now`, `Pause` and `Remove`. Once a page has changed, `Changes over time` stands on its row. `Keep a log…` writes each change into a table or a note.
 
-**How a page changed over time.** `Changes over time`, in the same menu, lists every change with what the page said before and after. `Compare two versions` shows what is different between two days. Mini keeps this on your computer for a year, until you press `Delete history` or stop watching.
+**How a page changed over time.** `Changes over time`, on the page's row, lists every change with what the page said before and after. `Compare two versions` shows what is different between two days. Mini keeps this on your computer for a year, until you press `Delete history` or stop watching.
 
 When Mini can't read a page, its row says why and what to do. That is never told as a change.
 
@@ -98,7 +98,7 @@ In a tab group's menu choose `Open at a set time…`, or `Open pages at a set ti
 
 Once four pages or more wait in `Read later`, press `Have a few ready each morning…` there. Pick the time and how many pages, then press `Set time`. Mini then chooses them from Read later and keeps their words on this computer, so they open at once, also without the internet.
 
-`Ready to read` says how long each page takes and why it is there. `Swap` shows another one and `Not today` takes one off. Nothing leaves Read later until you read or remove it.
+`Ready to read` says how long each page takes and why it is there. `Swap` shows another one. `Not today`, in the row's `…` menu, takes one off. Nothing leaves Read later until you read or remove it.
 
 Mini reads the pages without your sign-in. When it can't read one, another takes its place.
 
@@ -116,13 +116,13 @@ Mini reads the page as a visitor, also with it closed. A price, a date or openin
 
 ## Put a page's dates, bookings and bills where they belong
 
-These rows are in the group `Save from this page`. Each opens the app's own form, filled in, and nothing is kept before you press its button.
+Choose `Save from this page`, `Add from this page…`. With one thing on the page, the form of its app opens at once, filled in. With several, pick from a short list. Nothing is kept before you press the button in that form.
 
-- **`Add dates from this page…`:** for a school calendar or a match list. Tick the ones you want in Schedule.
-- **`Add a booking to Trips…`:** for a flight, train or hotel confirmation. Trips suggests the trip on those days or a new one, and says when it has the booking already. With `Watch this page on` ticked, it also tells you when a time, gate or status changes.
-- **`Add from this page…`:** for a subscription or a bill, and for events, people and recipes. Turn it on in Settings, `Labs`, `Add from a page`. With several plans on the page, you pick yours.
+- **Dates**, on a school calendar or a match list. Tick the ones you want in Schedule.
+- **A booking**, on a flight, train or hotel confirmation. Trips suggests the trip on those days or a new one, and says when it has the booking already. With `Watch this page on` ticked, it also tells you when a time, gate or status changes.
+- **A subscription or a bill, and events, people and recipes.** Turn these on in Settings, `Labs`, `Add from a page`. With several plans on the page, you pick yours.
 
-A row shows only when you have the app it is for.
+Mini looks only for what you have the app for, and in a private tab it hands nothing on. This row was `Add dates from this page…` and `Add a booking to Trips…` before, and the search bar still finds it by those names.
 
 ## Keep a page's table up to date
 
@@ -149,7 +149,7 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 
 - **Bills:** give a bill that repeats a `Price page`, under `More details`. Bills has the public page looked at once a day and tells you when the price changes. Your bill keeps its amount until you press `Use new price`.
 - **Trips:** the menu of a booking with a date has `Watch its page…`, for a flight's status or a venue's page. What changed shows under the booking. For something that leaves at a set time, you can tick `Tell me at any hour in the last 4 hours before it leaves`, which can sound at night.
-- **Recipes:** set a recipe to run `When something happens`, `A page you watch changes`. It can also use what is new on the page, the price or the day, when you choose `Use what is new on the page` for one of its answers.
+- **Recipes:** in `Watched pages`, a page's own menu has `When it changes, do…`. Pick `Write it in a note`, `Add a to-do`, `Make a task on Board` or `Put its day in Schedule`, or a recipe of your own. Each shows an example of what it would write. Nothing runs until you save it, and it runs while Mini is open.
 
 ## What it can't do
 

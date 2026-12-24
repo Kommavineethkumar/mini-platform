@@ -726,7 +726,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       <div ref={footRef} class="mem-foot">
         <span class="muted">
-          {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
+          {m.personWide ? "Preferences you set in personal workspaces follow you. Organisations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="note" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         {canImport && <Button size="sm" kind="ghost" icon="upload" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}

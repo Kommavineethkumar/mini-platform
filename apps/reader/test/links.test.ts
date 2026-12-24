@@ -9,7 +9,7 @@ const BASE = "https://example.com/"; // 20 characters, unchanged by normalising
 
 describe("safeUrl", () => {
   it.each(["javascript:alert(1)", "JavaScript:alert(1)", "  javascript:alert(1)", "java\tscript:alert(1)", "\u0001javascript:alert(1)",
-    "data:text/html,x", "file:///etc/passwd", "vbscript:x", "blob:https://a/b", "", "not a url", 42, null, "https://" + "a".repeat(3000)])
+    "data:text/html,x", "file:///etc/passwd", "vbscript:x", "blob:https://a/b", "", "not a url", 42, null, `https://${"a".repeat(3000)}`])
     ("rejects %s", (u) => expect(safeUrl(u)).toBeNull());
 
   it("accepts and normalises http(s)", () => expect(safeUrl("  HTTPS://Example.com/a b ")).toEqual({ kind: "url", url: "https://example.com/a%20b" }));
@@ -38,7 +38,7 @@ describe("safeUrl", () => {
     const exact = BASE + "a".repeat(MAX_URL - BASE.length);
     expect(exact).toHaveLength(MAX_URL);
     expect(safeUrl(exact)).toEqual({ kind: "url", url: exact });
-    expect(safeUrl(exact + "a")).toBeNull();
+    expect(safeUrl(`${exact}a`)).toBeNull();
   });
 
   it.each(["//example.com/a", "/a", "a/b", "example.com", "?q=1", "#top"])

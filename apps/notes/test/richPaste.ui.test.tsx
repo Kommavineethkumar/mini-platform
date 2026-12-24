@@ -54,7 +54,7 @@ it("keeps the links and lists of what was copied, says so, and saves it as typin
   expect(steps).toEqual(["Trip\nTake the map\nSocks", "Trip\nTake the [map](https://example.com/m)\n\n- Socks"]);
   expect([...host.querySelectorAll(".sr-only")].some((n) => n.textContent === "Pasted with its formatting. Undo to keep the plain text.")).toBe(true);
   await act(async () => { box().blur(); }); await tick();
-  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Trip\nTake the [map](https://example.com/m)\n\n- Socks" }, "local:ws_1");
+  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Trip\nTake the [map](https://example.com/m)\n\n- Socks" }, "local:ws_1", expect.any(Number));
 });
 
 it("leaves plain text, and a paste without formatting, to the browser", async () => {

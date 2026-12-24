@@ -2,7 +2,7 @@
 
 This page says what you can do in Mini after the changes that reached `main` on 24 December 2026 (UTC). It is grouped by app. It describes the code on `main`; no release was made that day, so a Mini you installed earlier does not have these yet.
 
-**Labs.** Some features are in Labs. They are off until you turn them on in **Settings › Labs**, and you can turn them off again at any time. Each list below ends with the ones in Labs, with the name of the switch.
+**Labs.** Some features are in Labs. They are off until you turn them on in **Settings › Advanced › Labs**, and you can turn them off again at any time. Each list below ends with the ones in Labs, with the name of the switch.
 
 **Team features** need a team workspace or project.
 
@@ -56,7 +56,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
 - **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, it closes by itself, and what came out can go on the Board as a task.
 - **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
-- **Team rules:** Set what Mini does by itself when a task is finished, due soon, late or given to somebody, when all tasks of a milestone or a label are finished, or when a note or page is handed over, looks good or has a decision. It can add a task or a label, tell a teammate, set a day, start a note or a look back, or find a time. See what each rule did, take it back, or switch it off. A rule can be for one label or one app only. Use the rules of one workspace or project in another.
+- **Team rules:** Set what Mini does by itself when a task is finished, due soon, late or given to somebody, when nothing happens to a task or nobody takes it for some days, when all tasks of a milestone or a label are finished, when a note or page is handed over, looks good or has a decision, or on a day that comes, such as every Monday. It can add a task or a label, tell a teammate, set a day, start a note or a look back, ask everybody a question, or find a time. See what each rule did, take it back, or switch it off. A rule can be for one label or one app only. Use the rules of one workspace or project in another.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
 - **See your company's logo:** The workspace button and menu show your company's logo or colour.
@@ -96,9 +96,9 @@ In Labs, off until you turn them on:
 - **An Actions menu for every result:** Press Cmd+K or Ctrl+K on a selected row to see everything you can do with it.
 - **Several things at once:** Type or paste "Buy milk, call Sam tomorrow 3pm, spent 12 on lunch" and each part goes to the right app, with a way to move or undo it.
 - **Ask about your team's work:** Type a question such as "what did we decide about pricing" or "who knows about the launch plan" to find it.
-- **Find what the team said:** Search your team's decisions, comments, shared items and tasks from the launcher, and narrow it to one person or one app.
+- **Find what the team said:** Search your team's decisions, comments, shared items and tasks from the command bar, and narrow it to one person or one app.
 - **Ask what you missed:** Type "what did I miss" or "what's new from Priya" to see what teammates last did.
-- **Make it your own:** Give any row your own word or a keyboard shortcut, hide the ones you do not want, and change it all back in Settings, General, Your launcher.
+- **Make it your own:** Give any row your own word or a keyboard shortcut, hide the ones you do not want, and change it all back in Settings › General, under Your command bar.
 - **What you name comes first:** Type the name of an open tab, note, file or chat and it shows near the top.
 - **Find the team's things by name:** Type part of a name to find a shared item, or a live session in Creative, whichever app it is in.
 - **Find more, faster:** Search now finds your own things in apps such as Habits, Bills and Trips, and fits more results on screen.
@@ -106,7 +106,7 @@ In Labs, off until you turn them on:
 - **Team pages:** Find web pages your teammates shared, with who shared them and why, from the same search.
 - **Watch or snooze a link:** Paste a link to be told when the page changes, or to have it come back later, once or on repeat, without opening the Browser first.
 - **Linked items:** Link a trip, its packing chore, its note and its bill, and open one from the other in the view's options. Belongings, dishes and events can be linked too.
-- **Arrange the launcher by asking:** Ask the Agent to pin an app, hide a row, give something a short name or add a command of your own.
+- **Arrange the command bar by asking:** Ask the Agent to pin an app, hide a row, give something a short name or add a command of your own.
 
 ### Sidebar, panes and layout
 
@@ -384,7 +384,7 @@ Creative runs brainstorms, retros and votes on a shared board.
 - **Talk about a session:** Discuss a team session with your teammates during it or after, and hand it over to someone.
 - **Start faster:** Type what the session is about and Creative picks the kind for you, and the list shows what each past session came to.
 - **Find a session by what it decided:** Search for words from a decision or an action and Mini finds the Creative session it came from.
-- **Start a session by typing:** Type "new brainstorm Pricing ideas" in Mini's launcher and Creative opens with the title and kind filled in.
+- **Start a session by typing:** Type "new brainstorm Pricing ideas" in Mini's command bar and Creative opens with the title and kind filled in.
 - **See when a session is on:** A session in the sidebar says when it starts and how long is left, and one press opens it even when Creative is closed.
 
 In Labs, off until you turn them on:
@@ -432,7 +432,7 @@ In Labs, off until you turn them on:
 In Labs, off until you turn them on:
 
 - **Keep sites away while you focus:** Pick sites to wait until your block ends, with a way to open one anyway for 5 minutes. Switch: **Sites that wait while you focus**.
-- **Start from your tasks:** Pick one of your open tasks from the Team board as what you will focus on. Switch: **Start from your tasks**.
+- **Start from your tasks:** Pick one of your open tasks from Board as what you will focus on. Switch: **Start from your tasks**.
 - **Park a thought:** Put a stray thought aside while you focus, and make it a task or a note when the block ends. Switch: **Park a thought**.
 - **Set a weekly focus goal:** Say how many hours you want to focus this week, and see how much is done and what is left. Switch: **A focus goal for the week**.
 
@@ -750,6 +750,6 @@ New app. Add it from the Library.
 - **Apps with their own server:** Build an app with a server in Python or Node and a real database, kept to its own files with no internet.
 - **Start a full app without a server:** Use the new React starter for an app with many files and its database in the page, which also works on Windows.
 - **Build in a folder of your own:** Make an app outside Mini's own code, with the same building blocks and tests.
-- **Commands in the launcher:** Give your app commands that ask for a few words, open a view or answer right in the launcher.
+- **Commands in the command bar:** Give your app commands that ask for a few words, open a view or answer right in the command bar.
 - **Read other apps in the background:** Let your app's background jobs read from another app while yours is closed, once the person has allowed it.
 - **Team commands for coding agents:** Use ready commands in Claude Code, Codex or Cursor, such as "What did I miss?" and "Get me ready for a meeting".

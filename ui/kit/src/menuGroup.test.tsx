@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // A named group of menu rows (menuGroup.tsx): it opens in place, one at a time, from the pointer and the keyboard, and the menu
 // remembers the last one.
+import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { MenuItem, Popover } from "./components";
+import { MenuItem, MenuSep, Popover } from "./components";
 import { MenuGroup, useMenuGroups } from "./menuGroup";
 
 let root: HTMLElement, menu = 0;
@@ -78,4 +79,15 @@ it("takes a held Enter as one press, and draws a group of one as its row", () =>
   expect(key(row("Save"), "Enter").defaultPrevented).toBe(false);
   draw(true);
   expect(names()).toEqual(["First", "Note", "Picture", "Share"]);
+});
+
+it("draws no line beside which the menu has no row", () => {
+  const style = document.head.appendChild(document.createElement("style"));
+  style.textContent = readFileSync("src/tokens.css", "utf8");
+  try {
+    act(() => render(<Popover x={0} y={0} label="Tools" onClose={() => {}}>
+      <MenuSep /><MenuItem>First</MenuItem><MenuSep />{false}<MenuSep /><MenuItem>Second</MenuItem><MenuSep />
+    </Popover>, root));
+    expect([...document.querySelectorAll('[role="separator"]')].map((l) => getComputedStyle(l).display !== "none")).toEqual([false, true, false, false]);
+  } finally { style.remove(); }
 });

@@ -22,7 +22,7 @@ export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
   { name: "act", description: "Work: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
   { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },
-  { name: "compact", description: "Summarize earlier messages to free up context", argumentHint: "[focus]", category: "context" },
+  { name: "compact", description: "Summarise earlier messages to free up context", argumentHint: "[focus]", category: "context" },
   { name: "fork", description: "Copy this chat into a new one", argumentHint: "[title]", category: "session" },
   { name: "branch", description: "Start a branch of this chat from here", argumentHint: "[label]", category: "session" },
   { name: "clear", description: "Start a fresh chat", category: "session" },
@@ -94,8 +94,8 @@ export const BUILTIN_TEMPLATES: readonly PromptTemplate[] = [
   builtin(
     "summarize-thread",
     "summarize-thread",
-    "Summarize this conversation: decisions, facts and open items",
-    "Summarize this conversation${1:+ with a focus on $1}. List the decisions made, the important facts (names, ids, links, numbers) and what is still open.",
+    "Summarise this conversation: decisions, facts and open items",
+    "Summarise this conversation${1:+ with a focus on $1}. List the decisions made, the important facts (names, ids, links, numbers) and what is still open.",
     "[focus]",
   ),
   builtin(

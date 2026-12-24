@@ -34,6 +34,8 @@ export interface MessagesHost {
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   /** Resolves once kv and host events can be used; a queue left by an earlier run is sent from then on. Default: now. */
   ready?(): Promise<unknown>;
+  /** How many sends the queue still holds for a portal that cannot be reached; 0 when none. Said once at the start and then on every change. */
+  waits?(count: number): void;
   newId?(): string;
   now?(): number;
 }
@@ -156,6 +158,8 @@ function validQueued(x: unknown): x is QueuedSend {
   return x.k === "mail" && str(x.subject) && Array.isArray(x.to) && x.to.every((a) => parseAddress(a) !== null);
 }
 const readQueue = (v: unknown): QueuedSend[] => (Array.isArray(v) ? v.filter(validQueued) : []);
+/** Tries at one write of the queue while other windows write it too. */
+const SAVE_TRIES = 12;
 const targetKey = (t: Target) => `${t.account ?? ""}\n${t.org ?? ""}`;
 
 const sameTarget = (a: Target, b: Target) => a.account === b.account && a.org === b.org;
@@ -223,11 +227,20 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   /** clientIds the stored queue holds: the only sends that may be called waiting. */
   const kept = new Set<string>();
   const handles = new Set<Handle>();
+  /** The count last given to `host.waits`: Mini names what a closed app still holds, so a queue that went out must say so too. */
+  let told = -1;
+  const tell = () => {
+    const n = (queue ?? []).reduce((sum, i) => sum + (offline.has(targetKey(i.target)) ? 1 : 0), 0);
+    if (n !== told) { told = n; host.waits?.(n); }
+  };
 
   const load = (): Promise<QueuedSend[]> => {
     if (queue) return Promise.resolve(queue);
     return (loading ??= host.kv.get<unknown>(MESSAGES_QUEUE_KEY).then(
-      (v) => { if (!queue) { queue = readQueue(v); for (const i of queue) kept.add(i.clientId); } return queue; },
+      (v) => {
+        if (!queue) { queue = readQueue(v); for (const i of queue) kept.add(i.clientId); if (!queue.length) tell(); }
+        return queue;
+      },
       () => (queue ??= []),
     ));
   };
@@ -239,11 +252,18 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   let saving: Promise<void> = Promise.resolve();
   const save = (): Promise<void> => (saving = saving.then(async () => {
     try {
-      const mine = queue ?? [];
-      const ids = new Set(mine.map((i) => i.clientId));
-      const others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId));
-      await host.kv.set(MESSAGES_QUEUE_KEY, [...mine, ...others]);
-      for (const id of ids) kept.add(id);
+      for (let tries = 1; ; tries++) {
+        const raw = await host.kv.get<unknown>(MESSAGES_QUEUE_KEY);
+        const mine = queue ?? [];
+        const ids = new Set(mine.map((i) => i.clientId));
+        const next = [...mine, ...readQueue(raw).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId))];
+        // Written only over what was just read: another window may have queued a message since, and a plain write would drop it.
+        const swapped = await host.kv.compareExchange?.(MESSAGES_QUEUE_KEY, raw ?? undefined, next);
+        if (swapped === false) { if (tries < SAVE_TRIES) continue; throw new Error("another window kept changing it"); }
+        if (swapped === undefined) await host.kv.set(MESSAGES_QUEUE_KEY, next); // a host without the atomic write
+        for (const id of ids) kept.add(id);
+        return;
+      }
     } catch (e) { console.error("[mini] could not save the message queue", e); }
   }));
   const take = async (q: QueuedSend[], item: QueuedSend) => {
@@ -455,9 +475,10 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           confirmed(item, m);
         }
         offline.clear();
-        blocked.forEach((k) => offline.add(k));
+        for (const k of blocked) offline.add(k);
         if (offline.size) schedule();
         else { retries = 0; if (timer) { clearTimeout(timer); timer = null; } }
+        tell();
       } finally { flushing = null; }
     })());
   }
@@ -472,7 +493,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     await save();
     const answer = new Promise<ChatMessage>((resolve, reject) => waiters.set(item.clientId, { resolve, reject }));
     // Already known to be offline: do not knock on every send, the retry timer and reconnect events will.
-    if (offline.has(targetKey(item.target)) && timer) await hold(q, item);
+    if (offline.has(targetKey(item.target)) && timer) { await hold(q, item); tell(); }
     else void flush();
     return answer;
   }

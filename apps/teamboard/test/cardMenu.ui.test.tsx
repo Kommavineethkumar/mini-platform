@@ -114,6 +114,45 @@ describe("the menu of a task", () => {
   });
 });
 
+describe("a task that nobody has", () => {
+  let tasks: Task[] = [];
+  const team = async () => {
+    h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Partial<Task>) => {
+      const one = tasks.find((t) => path.endsWith(`tasks/${t.id}`));
+      if (one && method === "PATCH") { Object.assign(one, { assignee: body?.assignee ?? null, updatedAt: one.updatedAt + 1 }); return { task: { ...one } }; }
+      return path.endsWith("/board") ? { board: { id: "b1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [], columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] },
+        tasks: tasks.map((t) => ({ ...t })), people: [{ id: "ana", name: "Ana" }], can: { write: true, columns: true } } : path.includes("/milestones") ? { milestones: [] } : { user: { id: "ana", name: "Ana" } };
+    });
+    await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" } as Ctx} />, root));
+    await vi.waitFor(() => expect(card("a")).toBeTruthy()); await settle();
+  };
+  beforeEach(() => { tasks = [task("a", "todo", 0, { boardId: "b1" }), task("b", "todo", 1, { boardId: "b1", assignee: "user:ben" as Task["assignee"], assigneeLabel: "Ben" }), task("z", "done", 0, { boardId: "b1" })]; });
+
+  it("is taken from its menu, and Undo gives it back", async () => {
+    await team();
+    await right(card("a"));
+    await press(row("Assign to me"));
+    expect(tasks[0]?.assignee).toBe("user:ana");
+    expect(root.querySelector(".tb-undo-msg")?.textContent).toBe("Assigned to you · Task a");
+    await right(card("a"));
+    expect(row("Assign to me")).toBeUndefined(); // it is theirs
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await press(undo());
+    expect(tasks[0]?.assignee).toBeNull();
+    expect(root.querySelector(".tb-sr")?.textContent).toContain("Task a is unassigned again");
+  });
+
+  it("is the only kind that offers it: not a teammate's, not a finished one, not on your own board", async () => {
+    await team();
+    for (const id of ["b", "z"]) { await right(card(id)); expect(rows().length).toBeGreaterThan(0); expect(row("Assign to me")).toBeUndefined(); }
+    await act(() => render(null, root));
+    await mount();
+    await right(card("b"));
+    expect(row("Due today")).toBeTruthy();
+    expect(row("Assign to me")).toBeUndefined();
+  });
+});
+
 describe("the date in a new task's words", () => {
   const type = async (el: HTMLInputElement, text: string) => { await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
   const enter = async (el: HTMLElement) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle(); };

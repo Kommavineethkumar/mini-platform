@@ -588,7 +588,7 @@ async fn ask_for_capability(
             // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
             let (who, through) = match actor {
                 Actor::App { app_id } if app_id != &app.id => {
-                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| crate::app_words::name_from_id(app_id), |a| a.manifest.name);
+                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| crate::app_words::name_from_id(app_id), |a| a.manifest.name.clone());
                     (caller, format!(", through {}", app.manifest.name))
                 }
                 _ => (who.clone(), String::new()),
@@ -658,6 +658,18 @@ fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
 }
 
 /// `from_view`: called by an open view, not by a worker. Only then can its word that the person is there count (ask_every.rs).
+/// The request `request` names, when the calling app put it up. Any other is as one that is not there.
+fn own_request(state: &S, call: &CapCall) -> MiniResult<mini_contract::ApprovalRequest> {
+    let id = call.args.get("request").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("request is required"))?;
+    let r = dispatch::get_request(state, id)?;
+    let mine = call.app_id.as_deref();
+    let owned = match &r.actor {
+        Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()) == mine,
+        _ => false,
+    } || r.app_id.as_deref() == mine && r.actor == call.actor;
+    if owned { Ok(r) } else { Err(MiniError::not_found("No such request.")) }
+}
+
 async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view: bool) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
@@ -693,25 +705,22 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
             let actions = if call.args.get("connect").and_then(|v| v.as_bool()) == Some(true) {
                 crate::env::list_actions_with_connect(state, &call.context)?
             } else {
-                crate::env::list_actions(state, &call.context)?
+                crate::env::list_actions(state, &call.context, crate::env::Wanted::default())?
             };
             Ok(CapOutput::Json(json!({ "actions": crate::app_limits::marked(state, &actions)? })))
         }
         "wait" => {
             // Same as GET /api/v1/requests/{id}/wait, for workers (no HTTP).
-            let id = call.args.get("request").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("request is required"))?;
-            let r = dispatch::get_request(state, id)?;
-            let mine = call.app_id.as_deref();
-            let owned = match &r.actor {
-                Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()) == mine,
-                _ => false,
-            } || r.app_id.as_deref() == mine && r.actor == call.actor;
-            if !owned {
-                return Err(MiniError::not_found("No such request."));
-            }
+            let id = own_request(state, &call)?.id;
             let timeout = call.args.get("timeoutMs").and_then(|v| v.as_u64()).unwrap_or(30_000);
-            let r = dispatch::wait_request(state, id, timeout).await?;
+            let r = dispatch::wait_request(state, &id, timeout).await?;
             Ok(CapOutput::Json(serde_json::to_value(r).map_err(|e| MiniError::internal(e.to_string()))?))
+        }
+        // The caller no longer needs an answer: the request leaves the person's list, unless it was answered first.
+        "withdraw" => {
+            let id = own_request(state, &call)?.id;
+            dispatch::withdraw_request(state, &id);
+            Ok(CapOutput::Json(json!({ "status": dispatch::get_request(state, &id)?.status })))
         }
         // Skills (CONTRACT § 3.9): names and descriptions, then one skill's text by id. No path is ever taken.
         "skillsForResume" => {
@@ -1299,7 +1308,7 @@ mod tests {
         let app = InstalledApp {
             id: "dev.test.audit".into(),
             version: "1.0.0".into(),
-            manifest: dispatch::blank_manifest(),
+            manifest: dispatch::blank_manifest().into(),
             scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1376,7 +1385,7 @@ mod tests {
         let app = InstalledApp {
             id: "dev.test.skills".into(),
             version: "1.0.0".into(),
-            manifest: dispatch::blank_manifest(),
+            manifest: dispatch::blank_manifest().into(),
             scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1434,7 +1443,7 @@ mod tests {
         let app = |id: &str| InstalledApp {
             id: id.into(),
             version: "1.0.0".into(),
-            manifest: dispatch::blank_manifest(),
+            manifest: dispatch::blank_manifest().into(),
             scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1490,7 +1499,7 @@ mod tests {
         }
         assert_eq!(process_context(&h.state, &here(), "missing", &json!({"context":{"workspace":3}})).unwrap_err().code, ErrorCode::InvalidInput);
         let app = mini_contract::InstalledApp {
-            id: "dev.test.process".into(), version: "1.0.0".into(), manifest: crate::dispatch::blank_manifest(),
+            id: "dev.test.process".into(), version: "1.0.0".into(), manifest: crate::dispatch::blank_manifest().into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
         };
@@ -1591,7 +1600,7 @@ mod tests {
     fn bundled_vault() -> mini_contract::InstalledApp {
         let pkg = crate::apps::parse_package(crate::apps::local_package_bytes(FIRST_PARTY_VAULT_ID).unwrap()).unwrap();
         mini_contract::InstalledApp {
-            id: pkg.manifest.id.clone(), version: pkg.manifest.version.clone(), manifest: pkg.manifest,
+            id: pkg.manifest.id.clone(), version: pkg.manifest.version.clone(), manifest: pkg.manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true, required: false, source: "local".into(), sha256: pkg.sha256, installed_at: 0, dir: Default::default(),
         }
@@ -1621,7 +1630,7 @@ mod tests {
         assert!(!vault_manages_own_items(&as_app(&forged), &forged, "list"));
         // Any other app, even a first-party one with a real bundled package.
         let notes = crate::apps::parse_package(crate::apps::local_package_bytes("dev.mini.notes").unwrap()).unwrap();
-        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest, sha256: notes.sha256, ..bundled_vault() };
+        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest.into(), sha256: notes.sha256, ..bundled_vault() };
         assert!(!vault_manages_own_items(&as_app(&notes), &notes, "list"));
         // The Vault id on another package's bytes.
         let renamed = mini_contract::InstalledApp { manifest: notes.manifest.clone(), sha256: notes.sha256.clone(), ..bundled_vault() };
@@ -1651,7 +1660,7 @@ mod tests {
         let (_d, h) = host();
         let dev = mini_contract::InstalledApp { source: "dev".into(), ..bundled_vault() };
         let notes = crate::apps::parse_package(crate::apps::local_package_bytes("dev.mini.notes").unwrap()).unwrap();
-        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest, sha256: notes.sha256, ..bundled_vault() };
+        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest.into(), sha256: notes.sha256, ..bundled_vault() };
         for (n, app) in [&dev, &notes].into_iter().enumerate() {
             // Asking waits for the person, so the call is still pending when the timeout fires.
             let done = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(app), app, "list", &json!({}), &here())).await;
@@ -1681,7 +1690,7 @@ mod tests {
         let mut manifest = crate::dispatch::blank_manifest();
         manifest.name = name.into();
         mini_contract::InstalledApp {
-            id: id.into(), version: "1.0.0".into(), manifest,
+            id: id.into(), version: "1.0.0".into(), manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true, required: false, source: "file".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
         }
@@ -1828,7 +1837,7 @@ mod tests {
         let scope = mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None };
         st.store
             .app_upsert(&InstalledApp {
-                id: manifest.id.clone(), manifest, version: "1.0.0".into(), scope: scope.clone(),
+                id: manifest.id.clone(), manifest: manifest.into(), version: "1.0.0".into(), scope: scope.clone(),
                 enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
             })
             .unwrap();
@@ -1949,7 +1958,7 @@ mod tests {
         let app = InstalledApp {
             id: "dev.test.keys".into(),
             version: "1.0.0".into(),
-            manifest: dispatch::blank_manifest(),
+            manifest: dispatch::blank_manifest().into(),
             scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

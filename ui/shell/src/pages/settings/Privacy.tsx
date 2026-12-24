@@ -37,7 +37,7 @@ const CLASSES: { id: RetentionClass; title: string; sub: string }[] = [
   { id: "audit", title: "Activity and request details", sub: "What Mini and its apps did, and what they asked for." },
   { id: "history", title: "Browsing history", sub: "The pages you and the agent visited." },
 ];
-const SOURCE: Record<string, string> = { org_max: "Your organization limits this.", org_hold: "Your organization keeps this for at least this long." };
+const SOURCE: Record<string, string> = { org_max: "Your organisation limits this.", org_hold: "Your organisation keeps this for at least this long." };
 
 export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);
@@ -71,10 +71,11 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
   const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} />];
   const usual = [
     <LockSection key="lock" s={s} reload={reload} />,
+    <BackupSection key="backup" />,
     <RetentionSection key="retention" />,
     <SettingGroup key="clear" id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>,
   ];
-  // What people come for is first: the lock, what is kept, deleting. A protection that needs something done goes before it. Keyed,
+  // What people come for is first: the lock, a backup, what is kept, deleting. A protection that needs something done goes before it. Keyed,
   // so a card that moves (the recovery key was just saved) keeps what it is showing.
   return (
     <>
@@ -97,7 +98,6 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
         <ReleaseSection />
         <ClipboardSection />
         <SealedSection />
-        <BackupSection />
         <ExportSection />
       </MoreOptions>
     </>

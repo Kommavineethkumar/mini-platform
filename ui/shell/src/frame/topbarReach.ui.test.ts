@@ -79,6 +79,23 @@ describe("the top bar at rest", () => {
     expect(must(b.querySelector(".tb-center"), "centre").hasAttribute("data-rest-scope")).toBe(true);
   });
 
+  it("has no ⋯ that would hold nothing but its own settings: a right-click and the view's menu still open them", async () => {
+    apps.value = [app(APP, "Notes", { actions: ACTIONS, topbar: { actions: TOPBAR.slice(0, 2) } })] as never;
+    mount();
+    const b = band();
+    const acts = must(b.querySelector<HTMLElement>(".tb-acts"), "actions");
+    expect(acts.querySelector('[data-tbact="more"]')).toBeNull();
+    const rows = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent);
+    const pressRow = (name: string) => act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent === name), name).click());
+    act(() => { must(acts.querySelector<HTMLElement>("button"), "first").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    expect(rows()).toContain("Customise actions…");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => must(b.querySelector<HTMLElement>('.tb-view button[aria-label="View options"]'), "View options").click());
+    if (rows().includes("More…")) await pressRow("More…");
+    await pressRow("Customise actions…");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Customise actions");
+  });
+
   it("puts View options beside the title as ▾, so the right side keeps one ⋯", () => {
     mount();
     const b = band();
