@@ -1,7 +1,7 @@
 // Giving an app made in Builder to other people, for real (docs/design/builder-share.md): one `mini portal`, a workspace admin (Asha)
-// and two members (Ravi, Priya) in one workspace, and someone with no account (Lee), each with their own `mini serve` and Mini's real
+// and two members (Ravi, Priya) in one workspace, the organization's owner (Olga), and someone with no account (Lee), each with their own `mini serve` and Mini's real
 // window in Chromium. Asha builds an app and shares it with one person, who adds it from the inbox; then a newer version, its records,
-// stopping, a member who has to ask, and the app as a file for someone outside.
+// stopping, an owner who turns "Members share their own apps" off and on in Settings, a member who then has to ask, and the app as a file for someone outside.
 //   CHROME=/path/to/chromium node tools/e2e/builder-share.e2e.mjs [--binary target/debug/mini] [--out DIR]
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page).
 import { spawn } from "node:child_process";
@@ -120,7 +120,7 @@ async function person(name, portalUrl, invite, at) {
       await f.locator("textarea").first().press("Enter");
       await until(`version ${version}`, async () => (await f.locator("header").first().innerText()).includes(`Version ${version}`), 30000);
     },
-    share: async () => { await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await box().innerText())); },
+    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await box().innerText())); },
     picture: async (file) => { await sleep(300); await view.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);
@@ -134,7 +134,8 @@ try {
   const pcall = (method, path, token, body) => json(method, `${portalUrl}/portal/v1${path}`, token, body);
   const code = /Setup code:\s*([A-Z0-9-]{20,})/.exec(portal.text)?.[1];
   const pw = () => randomBytes(12).toString("base64url");
-  const operator = (await pcall("POST", "/auth/register", null, { email: "op@e2e.test", name: "Operator", password: pw(), setupCode: code })).token;
+  const operatorPassword = pw();
+  const operator = (await pcall("POST", "/auth/register", null, { email: "op@e2e.test", name: "Operator", password: operatorPassword, setupCode: code })).token;
   const org = (await pcall("POST", "/orgs", operator, { name: "Acme", slug: "acme" })).org.id;
   const ws = (await pcall("POST", `/orgs/${org}/workspaces`, operator, { name: "Sales" })).workspace.id;
   const invited = async (name) => { const email = `${name.toLowerCase()}@e2e.test`; return { email, name, password: pw(), inviteToken: (await pcall("POST", `/orgs/${org}/invites`, operator, { email, role: "member", workspaceIds: [ws] })).token }; };
@@ -144,7 +145,7 @@ try {
   const [asha, ravi, priya, lee] = await Promise.all([
     person("Asha", portalUrl, invites[0], { org, ws, joined: admin }), person("Ravi", portalUrl, invites[1], { org, ws }), person("Priya", portalUrl, invites[2], { org, ws }), person("Lee"),
   ]);
-  let id, file;
+  let id, file, olga;
 
   await check("Asha builds an app, and Share says who would get it and what goes with it before anything is sent", async () => {
     await asha.build("Lunch orders for the team", [plan("Team lunch"), answer("Team lunch", "Team lunch")], 1);
@@ -231,9 +232,46 @@ try {
     must(await ravi.has(id), "Ravi lost the copy");
   });
 
-  await check("where the organization wants it, a member asks; the admin says no with a reason, then yes, and only then does Priya hear of it", async () => {
-    await pcall("PUT", `/orgs/${org}/policies/publishing`, operator, { memberShare: false });
+  const SWITCH = "Members share their own apps";
+  // A window that has just opened may not hear the first call, so it is asked again.
+  const settings = async (who) => {
+    const s = who.view.getByRole("switch", { name: SWITCH, exact: true });
+    await until(`Settings in ${who.name}'s window`, async () => { await who.call("POST", "/views/open", { appId: "core", viewId: "settings", params: { section: "accounts" } }); await sleep(700); return s.isVisible(); });
+    await s.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    return s;
+  };
+  const inForce = async () => (await pcall("GET", `/orgs/${org}/policy`, operator)).policies.publishing?.json;
+  const isOn = async (s) => (await s.getAttribute("aria-checked")) === "true";
+
+  await check("the organization's owner turns the switch off in Settings; a member and the workspace's admin see it change and cannot press it; the policy says the same", async () => {
+    // Other publishing rules are in force, and someone is working on a draft of them.
+    await pcall("PUT", `/orgs/${org}/policies/publishing`, operator, { publishRequires: "member", approverCanApproveOrg: true });
     await pcall("POST", `/orgs/${org}/policies/publishing/publish`, operator, {});
+    await pcall("PUT", `/orgs/${org}/policies/publishing`, operator, { publishRequires: "developer", approverCanApproveOrg: true });
+    olga = await person("Olga", portalUrl, { email: "op@e2e.test", password: operatorPassword }, { org, ws });
+    const mine = await settings(olga), his = await settings(ravi), hers = await settings(asha);
+    must(await isOn(mine) && await isOn(his) && await isOn(hers), "the switch is not on to begin with");
+    must(await mine.isEnabled() && await his.isDisabled() && await hers.isDisabled(), "the wrong person can press the switch");
+    must(/Set by your organisation/.test(await ravi.view.locator('[data-setting="org-sharing"]').innerText()), "Ravi is not told who sets it");
+    await olga.picture("11-admin-switch-on");
+    await mine.click();
+    await until("the switch to be off for Olga", async () => !(await isOn(mine)));
+    await until("Ravi's window to follow by itself", async () => !(await isOn(his)));
+    await until("the notice to go", async () => (await olga.view.getByText("An admin now approves each app").count()) === 0, 15000);
+    await olga.picture("12-admin-switch-off");
+    await olga.view.emulateMedia({ colorScheme: "dark" });
+    await olga.view.setViewportSize({ width: 560, height: 820 });
+    await mine.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    must(await mine.isVisible(), "the switch is cut off in a narrow window");
+    await olga.picture("14-narrow-dark");
+    await olga.view.setViewportSize({ width: 1280, height: 820 });
+    await olga.view.emulateMedia({ colorScheme: "light" });
+    await ravi.picture("13-member-sees-switch");
+    const now = await inForce();
+    must(now.memberShare === false && now.publishRequires === "member" && now.approverCanApproveOrg === true, `in force: ${JSON.stringify(now)}`);
+  });
+
+  await check("where the organization wants it, a member asks; the admin says no with a reason, then yes, and only then does Priya hear of it", async () => {
     await ravi.build("Who sits where", [plan("Desk bookings"), answer("Desk bookings", "Desk bookings")], 1);
     await ravi.share();
     await ravi.says("An admin of Sales says yes before anyone gets it.");
@@ -268,8 +306,11 @@ try {
   });
 
   await check("where nobody is asked first, the member sends the next version themselves", async () => {
-    await pcall("PUT", `/orgs/${org}/policies/publishing`, operator, { memberShare: true });
-    await pcall("POST", `/orgs/${org}/policies/publishing/publish`, operator, {});
+    const s = await settings(olga);
+    must(!(await isOn(s)), "the switch does not show what is in force");
+    await s.click();
+    await until("the switch to be on", () => isOn(s));
+    must((await inForce()).memberShare === true, "the policy does not follow the switch");
     const asked = await asha.unread();
     await ravi.build("Add the window seats", [answer("Desk bookings", "Desk bookings by window")], 3);
     await ravi.share();
