@@ -128,6 +128,18 @@ describe("the setting", () => {
   });
 });
 
+it("tells Focus alone, and only while Move the rest of the day is on, which events are time set aside", async () => {
+  const kv = { ...own,
+    "collab/v1/p/schedule/e/b1": saved({ title: "Budget sheet", kind: "build", start: at(5, 14), end: at(5, 15), about: { app: "dev.mini.teamboard", task: "t1", title: "Budget sheet" } }),
+    "collab/v1/p/schedule/e/w1": saved({ title: "Weekly", kind: "build", start: at(5, 16), end: at(5, 17), repeat: "weekly", about: { app: "dev.mini.teamboard", task: "t2", title: "Weekly" } }) };
+  const marked = async (o: Opts) => (await run({ kv, settings: { labsRestOfDay: true }, ...o })).out;
+  const titles = (out: unknown) => (out as DayList).events.filter((e) => e.movable).map((e) => e.title);
+  expect(titles(await marked({ actor: FOCUS }))).toEqual(["Budget sheet"]);
+  expect(titles(await marked({ actor: FOCUS, settings: {} }))).toEqual([]);
+  expect(titles(await marked({ actor: { kind: "app", appId: "dev.mini.capital" } }))).toEqual([]);
+  expect(titles(await marked({ actor: FOCUS, settings: { labsRestOfDay: true, titlesInApps: false } }))).toEqual([]);
+});
+
 it("while Mini is locked, or when the read fails, gives no event and one plain sentence", async () => {
   const locked = await run({ fail: Object.assign(new Error("sealed: Dentist"), { detail: { reason: "sealed_locked" } }) });
   expect(locked.out).toMatchObject({ events: [], problem: "Mini is locked. Unlock it, then ask again." });

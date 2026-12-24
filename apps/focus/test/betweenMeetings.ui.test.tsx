@@ -134,6 +134,22 @@ describe("while a block runs", () => {
     expect(button("End at")).toBeTruthy();
   });
 
+  it("offers Schedule's rest of the day only for a block Schedule says it can move, and only opens it", async () => {
+    const day = (more = {}) => host.state.actions.set(DAY, () => ({ events: [{ title: "Budget sheet", start: "2026-06-03T11:00", end: "2026-06-03T12:00", mine: true, private: true, ...more }], now: "", truncated: false }));
+    day();
+    await mount();
+    await press("50m"); await press("Start 50m");
+    expect(line()).toBe(`Budget sheet starts at ${t(at(11))}, before this block ends.`);
+    expect(button("Move the rest of today")).toBeUndefined();
+    act(() => render(null, root));
+    day({ movable: true });
+    await mount();
+    const { endsAt } = session();
+    await press("Move the rest of today…");
+    expect(host.state.opened).toEqual([{ app: "dev.mini.schedule", view: "main", params: { restOfDay: true, at: Date.now() } }]);
+    expect(session().endsAt).toBe(endsAt);
+  });
+
   it("does one thing for two presses, and says nothing while paused", async () => {
     schedule(event("Design review", "11:00"));
     await host.mini.call("focus.session.start.v1", { minutes: 50 });

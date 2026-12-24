@@ -790,6 +790,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .grid-side:has(> .fit-panel) .day-count { display: none; }
 /* The line's own close is at its end, past the words it is about. */
 .schedule-app .rest-line .mini-ib { margin-inline-start: auto; }
+/* One that is on now would have a second edge inside the dashed one. */
+.schedule-app .ev.proposed.live .ev-body { box-shadow: none; }
 /* Where a block was, under the dashed one: a trace of its shape, with nothing to read or press. */
 .schedule-app .ev-was { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
 .schedule-app .rest-step { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -809,7 +811,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .rest-track .before { top: 7px; height: 14px; border-radius: 4px; background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 5px); box-shadow: inset 0 0 0 1px var(--muted); opacity: .6; }
 .schedule-app .rest-track .after { bottom: 7px; height: 18px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 45%, var(--ground)); }
 .schedule-app .rest-track .after.goes { background: var(--accent); }
-.schedule-app .rest-track .at { inset-block: 0; width: 1px; min-width: 1px; background: var(--danger-ink); }
+.schedule-app .rest-track .at { inset-block: 0; width: 1px; min-width: 1px; background: var(--danger); }
 .schedule-app .rest-ends { display: flex; justify-content: space-between; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 /* What a task's block offers, under the line that names the task. */

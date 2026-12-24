@@ -84,6 +84,9 @@ export function NextEventLine(props: { events: DayEvent[]; minutes: number; soon
   </div>;
 }
 
+/** "Move the rest of the day" (Schedule's Labs) opens there, with nothing moved: when it is and what would move is Schedule's to say. */
+const openRestOfDay = () => { mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: { restOfDay: true, at: Date.now() } }); };
+
 /** While a block runs: the event it would run into, with the way to end before it, or that it now ends sooner. */
 export function RunningEventLine(props: { events: DayEvent[]; deadline: number | undefined; cut: boolean; disabled: boolean; onEndAt: (at: number) => void; onUndo: () => void }) {
   const now = useMinute(props.events.length > 0 && props.deadline !== undefined);
@@ -94,6 +97,9 @@ export function RunningEventLine(props: { events: DayEvent[]; deadline: number |
   const { endAt } = hit;
   return <div class="event-line">
     <p id="next-event">{runningWords(hit.event, timeInLine)}</p>
-    {endAt !== null && <button type="button" class="sec-btn" disabled={props.disabled} aria-describedby="next-event" title={`End this block 5 minutes before, ${inWords(endAt - now)}`} onClick={() => props.onEndAt(endAt)}>End at {timeOfDay(endAt)}</button>}
+    {(endAt !== null || hit.event.movable) && <div class="event-acts">
+      {endAt !== null && <button type="button" class="sec-btn" disabled={props.disabled} aria-describedby="next-event" title={`End this block 5 minutes before, ${inWords(endAt - now)}`} onClick={() => props.onEndAt(endAt)}>End at {timeOfDay(endAt)}</button>}
+      {hit.event.movable && <button type="button" class="sec-btn" aria-describedby="next-event" title="Opens Schedule and shows where the rest of today would go. Nothing moves yet" onClick={openRestOfDay}>Move the rest of today…</button>}
+    </div>}
   </div>;
 }

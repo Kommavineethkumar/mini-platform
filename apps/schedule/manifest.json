@@ -908,7 +908,11 @@
                 "kind": {"type": "string"},
                 "mine": {"type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know"},
                 "private": {"type": "boolean", "description": "true for an Only me event, which must not be shown to anyone else"},
-                "busy": {"type": "boolean", "description": "true for an Only me event whose title is kept back"}
+                "busy": {"type": "boolean", "description": "true for an Only me event whose title is kept back"},
+                "movable": {
+                  "type": "boolean",
+                  "description": "true for time the person set aside that Move the rest of the day (Labs) can move; told to Focus alone, while that is on"
+                }
               }
             }
           },

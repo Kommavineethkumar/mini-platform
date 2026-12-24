@@ -17,7 +17,8 @@ const UNTIL_MIN = 10, UNTIL_MAX = 180;
 const TITLE_MAX = 60;
 
 /** `title` is "" for one whose words Schedule keeps to itself. `team`: on a shared schedule, and not known to be the person's. */
-export interface DayEvent { title: string; start: number; team: boolean }
+/** `movable`: a block of the person's own that Schedule offers to move along with the rest of the day (its Labs). */
+export interface DayEvent { title: string; start: number; team: boolean; movable?: true }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -55,7 +56,7 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
     const own = e?.mine ?? e?.yours;
     if (!e || start === null || own === false) return [];
     const busy = e.busy === true;
-    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true }];
+    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true, ...(e.movable === true ? { movable: true as const } : {}) }];
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
 }
 

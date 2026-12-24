@@ -7,7 +7,9 @@
 // given, and with the setting off an Only me event is a busy block here as well.
 import { listEvents, type AgentEvent } from "./agentEvents";
 import type { Asker } from "./about";
+import { labsOf } from "./labs";
 import type { Stored } from "./model";
+import { mineKind } from "./restOfDay";
 
 export const DAY_ACTION = "schedule.day.v1";
 
@@ -37,6 +39,8 @@ export interface DayEntry {
   private?: true;
   /** An Only me event with its title kept back. */
   busy?: true;
+  /** Time set aside that "Move the rest of the day" (Labs) can move. Only for Focus, and only while that is on. */
+  movable?: true;
 }
 
 export interface DayList {
@@ -49,20 +53,30 @@ export interface DayList {
   problem?: string;
 }
 
-const entry = (e: AgentEvent): DayEntry => ({
+const entry = (e: AgentEvent, movable?: ReadonlySet<string>): DayEntry => ({
   title: e.title, start: e.start, end: e.end, day: e.day,
   ...(e.kind ? { kind: e.kind } : {}),
   ...(e.yours === undefined ? {} : { mine: e.yours }),
   ...(e.private ? { private: true as const } : {}),
   ...(e.busy ? { busy: true as const } : {}),
+  ...(e.id !== undefined && e.private && movable?.has(e.id) ? { movable: true as const } : {}),
 });
 
+/** The one app that offers to move the rest of the day, on a block that runs into the next one. */
+const MOVES_APP = "dev.mini.focus";
+/** The ids of the events it may offer that for; none while the Labs switch is off, or for any other app. */
+export function movableFor(stored: Stored[], actor: Asker | undefined, settings: unknown): ReadonlySet<string> | undefined {
+  if (actor?.kind !== "app" || actor.appId !== MOVES_APP || !labsOf(settings).restOfDay) return undefined;
+  // Whose the event is does not matter here: time set aside is always the person's own.
+  return new Set(stored.filter((s) => s.private && (mineKind({ ...s, readOnly: false }, false, s.value.host) ?? "own") !== "own").map((s) => s.id));
+}
+
 /** The same days and limits as the list action, whose rules this rests on; each event is cut down to what is named above. */
-export function dayFor(stored: Stored[], input: unknown, now: number, opts: { titles: boolean; incomplete: boolean; me?: readonly string[] }): DayList {
+export function dayFor(stored: Stored[], input: unknown, now: number, opts: { titles: boolean; incomplete: boolean; me?: readonly string[]; movable?: ReadonlySet<string> | undefined }): DayList {
   const asked = typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   const list = listEvents(stored, { from: asked.from, to: asked.to, limit: asked.limit }, now, { includePrivate: opts.titles, incomplete: opts.incomplete, ...(opts.me ? { me: opts.me } : {}) });
   return {
-    events: list.events.map(entry),
+    events: list.events.map((e) => entry(e, opts.movable)),
     ...(list.from ? { from: list.from } : {}), ...(list.to ? { to: list.to } : {}),
     now: list.now, truncated: list.truncated,
     ...(list.incomplete ? { incomplete: true as const } : {}),

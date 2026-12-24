@@ -169,7 +169,7 @@ function place({ blocks, fixed, now, later, on: named }: LayAsk, fill: boolean):
     const to = stays ? { start: b.start, end: b.end } : firstFree(fiveFrom(from), lengthOf(b), fixed, latest(b, day));
     if (fill && !stays && !first) {
       const start = fiveFrom(from), stop = fixed.find((f) => f.end > start && f.start < start + lengthOf(b));
-      const i = stop ? queue.findIndex((q) => q.kind !== "own" && start + lengthOf(q) <= stop.start) : -1;
+      const i = stop ? queue.findIndex((q) => q.kind !== "own" && start + lengthOf(q) <= Math.min(stop.start, latest(q, day))) : -1;
       const [short] = i < 0 ? [] : queue.splice(i, 1);
       if (short) {
         out.push({ block: short, to: { start, end: start + lengthOf(short) }, before: b.title });

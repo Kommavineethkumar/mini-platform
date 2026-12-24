@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -40,7 +40,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Return to Capital, and open a page that waited for you in the Browser"
+      "reason": "Return to Capital, and open a page that waited for you in the Browser, and open Schedule at the rest of your day when you press for it"
     },
     {
       "id": "actions.invoke",

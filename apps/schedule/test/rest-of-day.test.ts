@@ -103,6 +103,10 @@ describe("the rest of the day, later", () => {
     expect(lay({ now, later: 15, blocks, fixed: stay })).toEqual(["a 10:20-11:15", "c 11:15-12:00", "b 12:45-13:45", "d 14:00-15:30", "e 16:45-18:00"]);
     expect(layOut({ now, later: 15, blocks, fixed: stay }).find((p) => p.block.id === "c")?.before).toBe("b");
     expect(lay({ now, later: 15, blocks: blocks.slice(0, 4), fixed: stay })).toEqual(["a 10:20-11:15", "b 12:45-13:45", "c 13:55-14:40", "d 16:30-18:00"]);
+    // Not even then past the end of the working day.
+    const late = [block("a", at(15), at(16)), block("b", at(16), at(17, 45)), block("c", at(17), at(18))];
+    expect(lay({ now: at(15, 30), later: 60, blocks: late, fixed: [fixed("Van", at(18, 30), at(19))] })).toEqual(["a 15:00-17:00", "c 17:00-18:00", "b none"]);
+    expect(lay({ now: at(15, 30), later: 60, blocks: [...late.slice(0, 2), block("c", at(16, 45), at(18))], fixed: [fixed("Van", at(18, 30), at(19))] })).toEqual(["a 15:00-17:00", "b none", "c none"]);
     // Something of the person's own that they ticked is not brought forward.
     expect(lay({ now, later: 15, blocks: blocks.map((b) => (b.id === "c" ? { ...b, kind: "own" as const } : b)), fixed: stay })).toContain("e none");
   });
