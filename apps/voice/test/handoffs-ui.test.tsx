@@ -190,7 +190,7 @@ describe("a handoff someone shared", () => {
   it("shows a viewer everything and offers them nothing to press that would fail", async () => {
     const kim = await teammate(); await kim.share("k1", CONTENT);
     await show(scopeOf("Lee", "viewer"));
-    const home = must(root.querySelector(".ho-home")), card = must(root.querySelector(".vcard"));
+    const home = must(root.querySelector(".ho-home")), card = must(root.querySelector(".vcard:not(.ho-list)"));
     expect(home.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await press("Friday notes");
     expect(said()).toContain("You can read these handoffs.");

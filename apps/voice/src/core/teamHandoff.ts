@@ -177,7 +177,7 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
       ...(content.transcript ? { transcript: content.transcript } : {}),
       waiting: !!e.pending, open: questions.filter((q) => q.open).length,
     };
-  }).sort((a, b) => b.at - a.at || a.key.localeCompare(b.key));
+  }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at || a.key.localeCompare(b.key)); // what waits is the newest, whatever the two clocks say
 }
 
 /** Everything in the room that hangs under a handoff: its answers, marks and who took its tasks. */

@@ -36,13 +36,13 @@ export function HandoffList({ v, isNew, said, focusKey, onOpen }: { v: HandoffsV
     <section ref={root} class="ho-home" aria-labelledby="ho-home-title">
       <div class="hist-head"><h2 class="cap" id="ho-home-title" tabIndex={-1}>{name ? `Handoffs in ${name}` : "Handoffs"}</h2></div>
       <p class="hist-status faint" role="status">{said}</p>
-      {v.phase === "opening" && <Waiting class="ho-list ho-wait" aria-label="Loading handoffs" role="status"><Skeleton width="62%" height={12} /><Skeleton width="38%" /><Skeleton width="54%" height={12} /><Skeleton width="30%" /></Waiting>}
+      {v.phase === "opening" && <Waiting class="vcard ho-list ho-wait" aria-label="Loading handoffs" role="status"><Skeleton width="62%" height={12} /><Skeleton width="38%" /><Skeleton width="54%" height={12} /><Skeleton width="30%" /></Waiting>}
       {v.phase === "failed" && <Banner tone="warn" action={<Button size="sm" onClick={v.retry}>Try again</Button>}>Your team's handoffs could not be opened. You can still make a draft.</Banner>}
       {v.phase === "open" && v.status === "access-removed" && <p class="sub">You no longer have access to the handoffs in {name}.</p>}
       <StatusLine v={v} />
       {v.phase === "open" && v.status !== "access-removed" && rows.length === 0 && <p class="sub">No handoffs yet. When someone shares one with {name}, it shows here.</p>}
       {rows.length > 0 && (
-        <ul ref={listEl} class="ho-list">
+        <ul ref={listEl} class="vcard ho-list">
           {rows.map((h) => (
             <li key={h.key} data-flip-key={h.key}>
               <ListRow size="lg" wrap lead={<Avatar name={h.by} size={28} />} onClick={() => onOpen(h.key)}

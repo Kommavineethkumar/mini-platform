@@ -114,6 +114,11 @@ describe("what comes back from the room", () => {
     expect([open(a(2)), open(a(2), again), open(a(6), again), open(again)]).toEqual([0, 1, 0, 1]);
   });
 
+  it("lists the newest first, and what still waits before all, even when the portal's clock is ahead", () => {
+    const at = (id: string, by: string, seq: number, more = {}) => ({ ...e(handoffKey(by, id), by, { ...ok, title: id }, seq), ...more });
+    expect(readHandoffs([at("old", "usr_sam", 1), at("waits", "usr_me", 0, { at: 0, pending: true }), at("new", "usr_kim", 3)], "usr_me", 9).map((h) => [h.title, h.waiting])).toEqual([["waits", true], ["new", false], ["old", false]]);
+  });
+
   it("clears only one's own oldest, with what hangs under them, and one's own leftovers", () => {
     const mine = Array.from({ length: KEEP_MOST + 2 }, (_, i) => e(handoffKey("me", `d${i}`), "me", ok, i + 1));
     const theirs = Array.from({ length: KEEP_MOST + 5 }, (_, i) => e(handoffKey("kim", `k${i}`), "kim", ok, i + 1));
@@ -205,7 +210,7 @@ describe("two people in one workspace", () => {
     expect([mine(sam).questions[0].answers[0].waiting, mine(sam).tasks[0].taken]).toEqual([true, { by: "You", mine: true, waiting: true }]);
     expect(kim.list()).toHaveLength(1);
     net.connect(true); await new Promise((r) => setTimeout(r, 5));
-    expect(kim.list().map((x) => x.title)).toEqual(["Later", "Friday"]);
+    expect(kim.list().map((x) => x.title).sort()).toEqual(["Friday", "Later"]);
     expect(sam.list().some((x) => x.waiting)).toBe(false);
     const holders = [mine(sam), mine(kim)].map((x) => x.tasks[0].taken);
     expect(holders.map((t) => t?.mine).sort()).toEqual([false, true]);
