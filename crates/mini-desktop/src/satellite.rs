@@ -894,7 +894,9 @@ mod imp {
         let view = {
             use tao::platform::unix::WindowExtUnix;
             let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
-            builder.build_gtk(vbox)?
+            let view = builder.build_gtk(vbox)?;
+            crate::gtk_compositing::guard(&view);
+            view
         };
         #[cfg(windows)]
         let view = builder.build(&**window)?;
