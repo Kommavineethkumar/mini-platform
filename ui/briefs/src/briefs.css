@@ -36,11 +36,24 @@
 .brief-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .brief-place { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-lg); font-size: var(--fs-body); }
 /* The way back from what was just done: at the foot of the list, and above the writing box for a message. */
+/* Taller than its place, it starts at the top and scrolls; else it stands in the middle. */
+:not(.brief-firsts):has(> .brief-firsts, > .brief-first) { justify-content: flex-start; overflow: auto; }
+.brief-firsts, :not(.brief-firsts) > .brief-first { flex: none; margin-block: auto; }
 .brief-firsts { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--sp-6); }
 .brief-with { gap: var(--sp-25); }
 .brief-with h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .brief-with .brief-first-sub { margin-inline-start: auto; flex: none; }
 .brief-with .brief-first-sub[data-standing="needs"], .brief-with .brief-first-sub[data-standing="failed"] { color: var(--ink); font-weight: var(--fw-medium); }
+li.brief-could { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-25); }
+.brief-first li.brief-could > button { flex: 1; min-width: 0; width: auto; padding-inline-end: var(--sp-2); }
+.brief-first li > button.brief-could-words { flex: 1; min-width: 0; width: auto; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2) var(--sp-25) var(--sp-4); }
+.brief-could-ask { font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
+.brief-could .brief-could-words > .brief-first-sub { margin: 0; max-width: 100%; }
+.brief-standing { flex: none; align-self: center; display: flex; align-items: center; gap: var(--sp-2); }
+.brief-standing:is([data-standing="needs"], [data-standing="failed"]) { color: var(--ink); font-weight: var(--fw-medium); }
+.brief-could-foot { margin: calc(-1 * var(--sp-3)) 0 0; font-size: var(--fs-sm); }
+.brief-could-acts { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
+.brief-giving { flex: none; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .brief-undo, .brief-held > div { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink2); animation: brief-in var(--dur-enter) var(--ease); }
 .brief-undo { margin: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-lift); }
 /* It floats over the end of the messages: nothing moves when it comes or goes. */
