@@ -1,0 +1,17 @@
+/* What came in after a pull (CameInPane.tsx), in the look of a review (../gitchanges/review.css). */
+.ed .ci-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed .ci-num .add { color: var(--ok-ink); }
+.ed .ci-num .del { color: var(--danger-ink); }
+.ed .ci-list { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 960px; margin: 0 auto; padding: var(--sp-3); }
+.ed .ci-list ul { margin: 0; padding: 0; list-style: none; }
+.ed .ci-dir { margin-inline-start: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular, normal); }
+.ed .ci-commits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-sm); }
+.ed .ci-commits .w { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ed .ci-commits .d, .ed .ci-none { color: var(--muted); font-size: var(--fs-sm); }
+.ed .ci-none { margin: 0; padding: var(--sp-2); }
+.ed .ci-find { height: calc(28px * var(--text-scale) + 2px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--ground); box-shadow: var(--field-ring); color: var(--ink); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .ed .ci-find { border: 1px solid CanvasText; } }
+/* The head of the list is one line at any width: two words and a button. */
+.ed .rv.ci .ci-top { flex-wrap: nowrap; padding-inline-start: var(--sp-3); }
+.ed .rv.ci .ci-top h2 { flex: 0 1 auto; }
+.ed .rv.ci .ci-top .rv-acts { flex: none; }

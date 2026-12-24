@@ -11,6 +11,7 @@ vi.mock("@mini/sdk", async (real) => ({
   mini: { get context() { return { workspace: sdk.workspace }; }, call: sdk.call, on: () => () => {}, handle: (n: string, fn: () => Promise<unknown>) => { sdk.handlers.set(n, fn); return () => {}; }, ui: { ...sdk.ui, selectionFrom: (fn: typeof sdk.from) => { sdk.from = fn; return () => { sdk.from = null; }; } } },
 }));
 import { SELECTION_ADD } from "@mini/sdk";
+import { CompareRow } from "../src/notebook/readingTable";
 import { paragraphsOf, readingFor, useReadingNote, type Chosen, type ReadingDoc, type ReadingNoteRows } from "../src/notebook/useReadingNote";
 
 let rows: ReadingNoteRows = {}, chosen: Chosen | null = null, menu = false;
@@ -71,4 +72,36 @@ it("opens the note beside the PDF, and offers nothing for one picked from the co
   expect(sdk.from?.({ editable: false })).toBeNull();
   expect(sdk.call).not.toHaveBeenCalled();
   expect(readingFor({ ...DOC, path: "" })).toBeNull();
+});
+it("offers a reading table with a row for the PDF, beside the note or in its place, and opens it with the words", async () => {
+  const table = { id: "t1", title: "Papers compared" };
+  sdk.call.mockImplementation(async (_a: string, i: { key?: string }) => ({ keys: [], tables: ["document:papers/tides.pdf"], ...(i.key ? { table } : {}) }));
+  menu = true; chosen = { text: "6.4\nmetres", from: 2 };
+  await mount(DOC);
+  expect(rows.add).toBeUndefined();
+  expect(rows.table?.words).toBe("Add to “Papers compared”…");
+  expect(sdk.from?.({ editable: false })).toEqual({ addTo: { name: "Papers compared" } });
+  const opened = { app: "dev.mini.notes", view: "beside", slot: "pane", params: { noteId: "t1", mode: "preview", table: { at: expect.any(Number), add: { reading: { path: "papers/tides.pdf", page: 2, title: "Tides", web: DOC.web }, words: "6.4 metres" } } } };
+  expect(await sdk.handlers.get(SELECTION_ADD)?.()).toEqual({ ok: true });
+  expect(sdk.ui.openView).toHaveBeenCalledExactlyOnceWith(opened);
+  rows.table?.run();
+  expect(sdk.ui.openView).toHaveBeenLastCalledWith(opened);
+  // With no words nothing opens.
+  chosen = null; rows.table?.run();
+  expect(sdk.ui.openView).toHaveBeenCalledTimes(2);
+});
+it("starts a table from the start screen only where Notes makes them and there are two PDFs", async () => {
+  const docs = [{ path: "a.pdf", title: "A" }, { path: "b.pdf" }];
+  const draw = async (d: typeof docs) => { await act(async () => { render(<CompareRow docs={d} />, host); }); await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
+  sdk.call.mockResolvedValue({ keys: [] });
+  await draw(docs);
+  expect(host.textContent).toBe("");
+  act(() => render(null, host));
+  sdk.call.mockClear(); sdk.call.mockResolvedValue({ keys: [], tables: [] });
+  await draw(docs.slice(0, 1));
+  expect(sdk.call).not.toHaveBeenCalled();
+  await draw(docs);
+  expect(sdk.call).toHaveBeenCalledWith("notes.beside.find.v1", {});
+  host.querySelector("button")?.click();
+  expect(sdk.ui.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ view: "beside", params: { table: { at: expect.any(Number), start: { pick: true, sources: [{ kind: "document", path: "a.pdf", title: "A" }, { kind: "document", path: "b.pdf" }] } } } }));
 });
