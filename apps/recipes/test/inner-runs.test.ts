@@ -5,9 +5,11 @@ import { type RunOutput, type RunRecord, KEY, validateRecipe } from "../src/core
 import { innerRunsOf, innerToDrop } from "../src/innerRuns";
 import { canUndo, didLine, didOf, undoBack, undoPlan, undoStays } from "../src/runDid";
 import { mayDo } from "../src/mayDo";
+import { leavesBehind } from "../src/needs";
 import { practise } from "../src/practice";
 import { previewLine } from "../src/previewWords";
 import { WAIT_MS } from "../src/question";
+import { withInner } from "../src/runsAnother";
 import { recipeEntries } from "../src/sidebar";
 import { NOT_WAITING } from "../src/waitingRuns";
 import worker from "../src/worker";
@@ -302,6 +304,7 @@ describe("before it runs", () => {
     const o = rec("outer", [runs("del", { input: { id: "del", inputs: { where: "Old" } } }), runs("reads"), runs("gone")]);
     const may = mayDo(o, LISTED as never, { recipe: (id) => all.find((r) => r.id === id) });
     expect(may).toMatchObject({ changes: ["Moves to Trash in Files: “Old”"], asks: ["Waits for your answer: Sure?"], risk: "can delete", unknown: ["Run gone: the recipe it runs is not here"] });
+    expect(leavesBehind(withInner(rec("o", [mark("a"), runs("w")]), () => rec("w", [{ action: "notes.create.v1", input: { text: "x" } }, mark("b", { ask: true })]), LISTED as never), LISTED as never)).toBe("What “Bookmark a folder” changes and a new note in Notes.");
     expect(may?.leftOut).toEqual(["Run del: the part for Mini’s agent in “DEL”", "Mark x: it asks you first", "Tidy up: this recipe only reads"]);
   });
 });

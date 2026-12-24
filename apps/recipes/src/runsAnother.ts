@@ -2,7 +2,7 @@
 // that stops for the person (runList.ts `listOffer`): fifty questions, each behind a run that says Done, would wait where nobody
 // looks. So it refuses one that runs such a recipe too, and so does a step that runs one for each thing in a list. And no recipe
 // runs itself, however many others are between. Pure: how a recipe is found is handed in.
-import { type Recipe, stepName } from "./core";
+import { type Recipe, type SideEffect, mayRun, stepName } from "./core";
 import { DEEP, RUNS_RECIPE as RUNS } from "./innerRuns";
 import { isQuestion } from "./question";
 
@@ -52,3 +52,14 @@ export const NEVER_ENDS = "It would never end. Choose another recipe for that st
 
 export const runsOthers = (recipe: Recipe): boolean => recipe.steps.some((s) => s.action === RUNS);
 export const notInList = (why: string): string => `It can’t run for a list: ${why}. Run it for one thing at a time.`;
+
+/** A recipe with the steps of the recipes it runs in the place of the steps that run them, as far as those would run. For saying what comes of it, never for running it. */
+export function withInner(recipe: Recipe, find: (id: string) => Recipe | undefined, listed: readonly { id: string; sideEffect?: SideEffect }[], above: readonly string[] = []): Recipe {
+  if (!runsOthers(recipe)) return recipe;
+  const side = new Map(listed.map((a) => [a.id, a.sideEffect]));
+  return { ...recipe, steps: recipe.steps.flatMap((s) => {
+    const inner = s.action === RUNS && above.length < DEEP - 1 ? find(idIn(s.input)) : undefined;
+    if (!inner || inner.id === recipe.id || above.includes(inner.id)) return [s];
+    return withInner(inner, find, listed, [...above, recipe.id]).steps.filter((x) => !x.ask && (isQuestion(x) || mayRun(inner.mode, side.get(x.action) ?? "none")));
+  }) };
+}

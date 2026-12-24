@@ -26,7 +26,7 @@ const DONE: Record<StepResult["status"], { word: string; icon: string; fate: str
 };
 
 /** The steps so far. The latest that found something is open, except the one whose list is the choices below. */
-function SoFar({ run, from }: { run: RunRecord; from?: number }) {
+function SoFar({ run, from, fold }: { run: RunRecord; from?: number; /** Nothing open: another recipe asks, and what this one found says little about it. */ fold?: boolean }) {
   const says = (s: StepResult) => s.status === "ok" && !isQuestion(s) && s.output !== undefined && s.output !== null;
   const latest = run.steps.reduce((at, s, i) => (says(s) && i !== from ? i : at), -1);
   if (!run.steps.length) return null;
@@ -39,7 +39,7 @@ function SoFar({ run, from }: { run: RunRecord; from?: number }) {
             <li key={i} class="pr-step" data-fate={d.fate}>
               <div class="pr-head"><Icon name={d.icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : isQuestion(s) && s.status === "ok" ? "Answered" : d.word}</span></div>
               {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
-              {says(s) && <details class="rc-more" open={i === latest}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} plain />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
+              {says(s) && <details class="rc-more" open={!fold && i === latest}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} plain />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
             </li>
           );
         })}
@@ -126,7 +126,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
   return (
     <div class="rq">
       {caption && <div class="rc-sub">{caption}</div>}
-      <SoFar run={run} from={asked.from} />
+      <SoFar run={run} from={asked.from} fold={!!asked.inside} />
       {asked.inside && <div class="rc-sub">“{asked.inside.title}”, which this runs, asks you:</div>}
       <div ref={box} class="rq-ask">
       <fieldset class="rq-set" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>

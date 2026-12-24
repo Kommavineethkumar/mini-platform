@@ -5,9 +5,11 @@ import { mini } from "@mini/sdk";
 import { type Recipe, appInfo } from "../core";
 import type { PrivateApp } from "../privateReads";
 import { leavesBehind, openAppsOf } from "../needs";
+import { withInner } from "../runsAnother";
 import type { ActionInfo } from "./api";
 import { SwitchRow } from "./AskToRead";
 import { connectModel } from "./setup";
+import { useOtherRecipes } from "./useInnerRuns";
 
 const withThe = (app: string) => (app === "dev.mini.browser" ? "the Browser" : appInfo(app).name);
 
@@ -38,6 +40,7 @@ export function BeforeRun({ recipe, noModel, off, actions, installed }: { recipe
 
 /** "What it leaves behind", once the host's list says enough to tell. */
 export function Leaves({ recipe, actions }: { recipe: Recipe; actions: readonly ActionInfo[] }) {
-  const words = leavesBehind(recipe, actions);
+  const others = useOtherRecipes(recipe);
+  const words = others ? leavesBehind(withInner(recipe, (id) => others.get(id), actions), actions) : "";
   return words ? <div class="rc-leaves"><div class="lbl">What it leaves behind</div><div>{words}</div></div> : null;
 }

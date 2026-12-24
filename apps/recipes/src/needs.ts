@@ -24,6 +24,7 @@ const LEAVES: Record<string, string> = {
   "files.copy.v1": "a copy in Files",
   "files.write.many.v1": "new files in Files",
   "files.tidy.apply.v1": "files moved to other folders",
+  "recipes.run.v1": "what the recipe it runs changes",
   "browser.open.v1": "new tabs in the Browser",
   "browser.page.compare.v1": "the page's words, kept in the Browser to compare next time",
   "focus.session.start.v1": "a focus timer that runs",
