@@ -72,7 +72,10 @@ describe("dishes", () => {
     expect(readLink("https://example.com/dal?x=1")).toBe("https://example.com/dal?x=1");
     expect(readLink(" http://example.com ")).toBe("http://example.com/");
     expect(readLink("example.com/dal")).toBe("https://example.com/dal");
-    for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://a.b", "https://user:pw@example.com", "https://localhost", "my aunt", "https://a b.com", "", "mailto:a@b.co", "//example.com"]) expect(readLink(bad), bad).toBeNull();
+    expect(readLink("HTTPS://Example.com:8080?x=1#Steps")).toBe("https://example.com:8080/?x=1#Steps");
+    expect(readLink("https://ça-va.example/crêpe/%C3%A9(1)")).toBe("https://ça-va.example/crêpe/%C3%A9(1)");
+    for (const good of ["https://example.com/dal?x=1", "http://a.b:80/#x", "https://ça-va.example/crêpe"]) { const once = readLink(good) ?? ""; expect(readLink(once)).toBe(once); }
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://a.b", "https://user:pw@example.com", "https://localhost", "my aunt", "https://a b.com", "", "mailto:a@b.co", "//example.com", "https://.com", "https://a..b", "https://example.com/\"><b>", "https://example.com\\x"]) expect(readLink(bad), bad).toBeNull();
     expect(readDish({ ...dish(), source: "javascript:alert(1)" })?.source).toBeUndefined();
   });
   it("tidies fields and says what is wrong with them", () => {

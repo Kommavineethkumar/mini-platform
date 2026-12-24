@@ -1,0 +1,357 @@
+// Apps shown to the team while they are still being made (docs/design/builder-team-apps.md): in the workspace or project that Builder
+// is open in, a person shows a version of an app, teammates try it and say what they think, and the maker answers in the app. Nothing
+// goes there until its maker presses Show.
+//
+// Two kinds of room. `team-apps` holds a small card for each app shown, the comments on it and what its maker has done about them. The
+// app's page can be larger than one entry of a room, so each app has a room of its own with the page in pieces; the card says how many
+// there are and what they add up to, so a half-written page is never shown.
+//
+// Everything read here was written by someone else: each entry is checked, one that is not under its writer's own name is left out,
+// and a page only ever runs in Builder's sealed preview.
+import type { CollabRoom, CollabRoomOptions, MiniCollab } from "@mini/sdk";
+import type { CollabEntry } from "@mini/types";
+import { type AppMark, reviveMark } from "./appIcon";
+import type { AppHeader } from "./app/format";
+import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
+import { sanitize } from "./app/sanitize";
+import { readIcon } from "./draw/iconArt";
+import { readBase, type TeamBase } from "./teamBase";
+
+export const APPS_ROOM = "team-apps";
+/** The most that a comment and a question to the team may say, in characters. */
+export const MAX_COMMENT = 600;
+export const MAX_QUESTION = 160;
+/** At most four bytes for each character this side of the entry limit, once written as JSON inside JSON. */
+const PIECE_CHARS = 20_000;
+const MAX_PIECES = 24;
+const ENTRY_MOST = 64 * 1024;
+/** How long a page may take to arrive before the person is told that it did not. */
+const PAGE_WAIT_MS = 12_000;
+
+/** An app a person shows to the team. */
+export interface TeamApp {
+  key: string;
+  name: string;
+  about: string;
+  /** Who shows it, as they were called then; "You" for the person's own. */
+  by: string;
+  mine: boolean;
+  /** When this version was shown. */
+  at: number;
+  /** The version shown: its number in the maker's Builder, and the sha of its page. */
+  number: number;
+  version: string;
+  /** What the maker asked the team; for a suggested version, what they say they changed. */
+  question: string;
+  /** This is a version that someone suggests for another app shown here, made from a copy of it. */
+  of?: TeamBase;
+  /** The maker of that app has used exactly this version: when, and as which version of theirs. */
+  used?: { at: number; number: number; version: string };
+  mark?: AppMark;
+  /** Kept on this device until there is a connection. */
+  waiting?: true;
+}
+/** The part of the app that a comment is about: its words ("Button: Add habit") and its place in the page. */
+export interface TeamPart { label: string; path: string }
+export interface TeamComment {
+  id: string;
+  app: string;
+  text: string;
+  by: string;
+  mine: boolean;
+  at: number;
+  /** The version that the comment was written on. */
+  number: number;
+  version: string;
+  part?: TeamPart;
+  /** The comment that this one answers. */
+  to?: string;
+  /** The maker has dealt with it. */
+  done: boolean;
+  waiting?: true;
+}
+/** Whether a teammate thinks that a version is good as it is. Each person has one answer for each app: a new one takes its place. */
+export interface TeamAnswer { by: string; mine: boolean; at: number; good: boolean; number: number; version: string }
+/** What the team gets: the page and the header it was made with, never the chat, the versions or anything kept in the app. */
+export interface TeamPage { header: AppHeader; html: string }
+/** An app on its way to the team. */
+export interface Showing { projectId: string; name: string; about: string; number: number; mark?: AppMark; question?: string; of?: TeamBase; page: TeamPage }
+
+export interface TeamApps {
+  /** The workspace or project, by its name. */
+  name: string;
+  canWrite(): boolean;
+  /** The list has been read from the team at least once, or from what this device kept of it. */
+  ready(): boolean;
+  /** Every app shown, newest first. */
+  list(): TeamApp[];
+  /** The name an app made here is shown under. */
+  keyOf(projectId: string): string;
+  show(app: Showing): Promise<void>;
+  /** Stop showing: the page, the card and the comments on it go. */
+  takeBack(key: string): Promise<void>;
+  page(app: Pick<TeamApp, "key">): Promise<TeamPage>;
+  /** What was said about one app, oldest first. */
+  comments(key: string): TeamComment[];
+  say(app: Pick<TeamApp, "key" | "number" | "version">, text: string, part?: TeamPart): Promise<void>;
+  /** Answer a comment on an app. An answer to an answer stands under the same comment. */
+  reply(app: Pick<TeamApp, "key" | "number" | "version">, to: TeamComment, text: string): Promise<void>;
+  unsay(id: string): Promise<void>;
+  /** The maker has dealt with a comment, or has not after all. */
+  setDone(id: string, done: boolean): Promise<void>;
+  /** What each teammate thinks of an app, oldest first. */
+  answers(key: string): TeamAnswer[];
+  /** Say that this version looks good or needs changes; null takes the answer back. */
+  answer(app: Pick<TeamApp, "key" | "number" | "version">, good: boolean | null): Promise<void>;
+  /** The versions that teammates suggest for an app, newest first. */
+  suggested(key: string): TeamApp[];
+  /** The maker has put a suggested version into their app, as version `number`. */
+  setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number): Promise<void>;
+  onChange(f: () => void): () => void;
+  close(): void;
+}
+
+interface CardValue { v: 1; name: string; about: string; by: string; number: number; version: string; sum: string; pieces: number; question?: string; mark?: AppMark; of?: TeamBase }
+interface CommentValue { v: 1; app: string; text: string; by: string; number: number; version: string; part?: TeamPart; to?: string }
+interface DoneValue { v: 1; app: string }
+interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
+interface UsedValue { v: 1; app: string; number: number; version: string }
+type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue;
+interface Piece { v: 1; t: string }
+
+const SHA = /^[0-9a-f]{64}$/;
+const COMMENT_ID = /^say~[a-z0-9]{1,40}~[^~]{1,80}$/;
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+/** Someone's words on one line, with nothing in them that a screen cannot show. */
+const line = (v: unknown, most: number): string => (typeof v === "string" ? cut(v.replace(/[\p{Cc}\u2028\u2029\s]+/gu, " ").trim(), most) : "");
+/** Someone's words, with their own line breaks. */
+const words = (v: unknown, most: number): string =>
+  typeof v === "string" ? cut(v.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n]+/gu, " ").replace(/\n{3,}/g, "\n\n").trim(), most) : "";
+/** At most `most` characters, never half of one. */
+const cut = (text: string, most: number): string => (text.length <= most ? text : text.slice(0, /[\uD800-\uDBFF]/.test(text.charAt(most - 1)) ? most - 1 : most).trimEnd());
+
+/** Whose entry an id says it is: every id ends with the account that wrote it. */
+const ownerOf = (id: string): string => id.slice(id.lastIndexOf("~") + 1);
+const slug = (projectId: string): string => projectId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "app";
+const pageRoom = (key: string): string => `team-app-${slug(key.split("~")[1] ?? "")}`;
+
+const readNumber = (raw: unknown): number => (typeof raw === "number" && Number.isInteger(raw) && raw > 0 && raw < 100_000 ? raw : 1);
+
+function readCard(raw: unknown): CardValue | undefined {
+  if (!isRecord(raw) || raw.v !== 1) return undefined;
+  const { number, version, sum, pieces } = raw;
+  if (typeof version !== "string" || !SHA.test(version) || typeof sum !== "string" || !SHA.test(sum)) return undefined;
+  if (typeof pieces !== "number" || !Number.isInteger(pieces) || pieces < 1 || pieces > MAX_PIECES) return undefined;
+  const mark = readMark(raw.mark), question = line(raw.question, MAX_QUESTION), of = readBase(raw.of);
+  return {
+    v: 1, name: line(raw.name, 80) || "Untitled app", about: line(raw.about, 200), by: line(raw.by, 60), version, sum, pieces,
+    number: readNumber(number),
+    ...(question ? { question } : {}), ...(mark ? { mark } : {}), ...(of ? { of } : {}),
+  };
+}
+/** An app's icon as a teammate sent it: a symbol on a colour, or a drawing made of the plain shapes that Builder allows. */
+function readMark(raw: unknown): AppMark | undefined {
+  const mark = reviveMark(raw), drawn = mark && isRecord(raw) && raw.drawn !== undefined ? readIcon(raw.drawn) : undefined;
+  return mark && { ...mark, ...(drawn?.ok ? { drawn: drawn.art } : {}) };
+}
+function readPart(raw: unknown): TeamPart | undefined {
+  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path || raw.path.length > 600) return undefined;
+  const label = line(raw.label, 80);
+  return label ? { label, path: raw.path } : undefined;
+}
+function readComment(raw: unknown): CommentValue | undefined {
+  if (!isRecord(raw) || raw.v !== 1 || typeof raw.app !== "string" || typeof raw.version !== "string" || !SHA.test(raw.version)) return undefined;
+  const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part), to = typeof raw.to === "string" && COMMENT_ID.test(raw.to) ? raw.to : undefined;
+  return text ? { v: 1, app: raw.app, text, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version, ...(part ? { part } : {}), ...(to ? { to } : {}) } : undefined;
+}
+const readDone = (raw: unknown): DoneValue | undefined => (isRecord(raw) && raw.v === 1 && typeof raw.app === "string" ? { v: 1, app: raw.app } : undefined);
+const readAnswer = (raw: unknown): AnswerValue | undefined =>
+  isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.good === "boolean" && typeof raw.version === "string" && SHA.test(raw.version)
+    ? { v: 1, app: raw.app, good: raw.good, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version } : undefined;
+const readUsed = (raw: unknown): UsedValue | undefined =>
+  isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version } : undefined;
+const readAny = (id: string, raw: unknown): Value | undefined =>
+  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : undefined;
+
+/** The page as it travels, in pieces small enough for one entry each. No piece ends in the middle of a character: a half one cannot be stored. */
+export function pagePieces(page: TeamPage): string[] {
+  const text = JSON.stringify({ v: 1, header: page.header, html: page.html });
+  const out: string[] = [];
+  for (let i = 0; i < text.length;) {
+    let end = Math.min(text.length, i + PIECE_CHARS);
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end -= 1;
+    out.push(text.slice(i, end));
+    i = end;
+  }
+  return out;
+}
+/** A page from its pieces, cleaned the way Builder cleans every page before it is shown; undefined when it is not one. */
+export function readPage(text: string): TeamPage | undefined {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return undefined; }
+  if (!isRecord(raw) || raw.v !== 1 || typeof raw.html !== "string" || !raw.html.trim()) return undefined;
+  if (new TextEncoder().encode(raw.html).length > MAX_SOURCE_BYTES) return undefined;
+  const header = reviveHeader(raw.header);
+  return header ? { header, html: sanitize(raw.html).html } : undefined;
+}
+
+type Collab = Pick<MiniCollab, "scope" | "room">;
+
+/** The apps shown to the team that this Builder is open in, or null in a person's own copy. */
+export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
+  const scope = collab.scope(), me = scope.self?.id;
+  if (scope.kind === "personal" || !me) return null;
+  const called = line(scope.self?.name, 60) || "A teammate";
+  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (id, v) => (readAny(id, v) ? null : "not something a team's app has") };
+  const room = await collab.room<Value, never>(APPS_ROOM, options);
+  const openPage = (key: string) => collab.room<Piece, never>(pageRoom(key), {
+    scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (isRecord(v) && v.v === 1 && typeof v.t === "string" ? null : "not a piece of a page"),
+  });
+  /** An entry's own value, when it is under the name of the person who wrote it. */
+  const own = <T extends Value>(e: CollabEntry<Value> | undefined, read: (raw: unknown) => T | undefined): T | undefined => (e && ownerOf(e.id) === e.by ? read(e.value) : undefined);
+  const cards = () => room.entries().filter((e) => e.id.startsWith("app~"));
+  const card = (key: string) => (key.startsWith("app~") ? own(room.get(key), readCard) : undefined);
+  const doneId = (id: string, app: string) => `done~${id}~${ownerOf(app)}`;
+  const answerId = (app: string) => `answer~${app}~${me}`;
+  const run = async (work: () => Promise<unknown>) => { try { await work(); } catch (e) { throw said(e); } };
+  const keyOf = (projectId: string) => `app~${slug(projectId)}~${me}`;
+
+  const write = async (app: Pick<TeamApp, "key" | "number" | "version">, text: string, about: Pick<CommentValue, "part" | "to">) => {
+    const value: CommentValue = { v: 1, app: app.key, text: words(text, MAX_COMMENT), by: called, number: app.number, version: app.version, ...about };
+    if (!value.text) return;
+    const id = [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, "0")).join("");
+    await run(() => room.update(`say~${id}~${me}`, value));
+  };
+  const usedId = (key: string, of: TeamBase) => `used~${key}~${ownerOf(of.app)}`;
+  const list = () => cards().flatMap((e): TeamApp[] => {
+    const c = own(e, readCard);
+    if (!c) return [];
+    // Someone suggests a version for another person's app, never for their own.
+    const of = c.of && ownerOf(c.of.app) !== e.by ? c.of : undefined;
+    const entry = of && room.get(usedId(e.id, of)), took = own(entry, readUsed);
+    const used = entry && took?.app === e.id && took.version === c.version ? { at: entry.at, number: took.number, version: took.version } : undefined;
+    return [{
+      key: e.id, name: c.name, about: c.about, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+      question: c.question ?? "", ...(of ? { of } : {}), ...(used ? { used } : {}), ...(c.mark ? { mark: c.mark } : {}), ...(e.pending ? { waiting: true as const } : {}),
+    }];
+  }).sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
+
+  return {
+    name: scope.label.project || scope.label.workspace,
+    canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
+    ready: () => room.status !== "loading",
+    keyOf,
+    list,
+    async show(app) {
+      if (room.status !== "live") throw new Error("You're offline. Show the app once you're connected.");
+      const key = keyOf(app.projectId), pieces = pagePieces(app.page);
+      if (pieces.length > MAX_PIECES) throw new Error("This app is too big to show to your team.");
+      const sum = await snapshotSha(pieces.join("")), version = await snapshotSha(app.page.html), question = line(app.question, MAX_QUESTION);
+      const value: CardValue = { v: 1, name: line(app.name, 80) || "Untitled app", about: line(app.about, 200), by: called, number: app.number, version, sum, pieces: pieces.length, ...(question ? { question } : {}), ...(app.of ? { of: app.of } : {}) };
+      // A drawn icon can be large. The app is shown with its letters rather than not at all.
+      const mark = app.mark && JSON.stringify(app.mark).length <= PIECE_CHARS ? app.mark : undefined;
+      await run(async () => {
+        const page = await openPage(key);
+        try {
+          const id = (i: number) => `${sum.slice(0, 16)}~${i}~${me}`;
+          // The new pieces, then the card that names them, then the old pieces go: whoever opens it in between gets one whole version.
+          await loaded(page);
+          if (pieces.some((t, i) => page.get(id(i))?.value.t !== t)) await page.batch(pieces.map((t, i) => ({ op: "set" as const, id: id(i), value: { v: 1 as const, t } })));
+          // Nothing half shown: a page that is still waiting on this device would be named by a card that arrives without it.
+          if (page.entries().some((e) => e.pending)) throw new Error("waiting");
+          await room.update(key, { ...value, ...(mark ? { mark } : {}) });
+          const now = new Set(pieces.map((_, i) => id(i)));
+          const old = page.entries().filter((e) => !now.has(e.id));
+          // Pieces left behind are not shown to anyone, and go the next time.
+          if (old.length) await page.batch(old.map((e) => ({ op: "del" as const, id: e.id }))).catch(() => {});
+        } finally { page.close(); }
+      });
+    },
+    async takeBack(key) {
+      await run(async () => {
+        const page = await openPage(key);
+        try {
+          await loaded(page);
+          const pieces = page.entries();
+          if (pieces.length) await page.batch(pieces.map((e) => ({ op: "del" as const, id: e.id })));
+        } finally { page.close(); }
+        const about = room.entries().filter((e) => e.id !== key && isRecord(e.value) && (e.value as { app?: unknown }).app === key);
+        await room.batch([...about, { id: key }].map((e) => ({ op: "del" as const, id: e.id })));
+      });
+    },
+    async page(app) {
+      const c = card(app.key);
+      if (!c) throw new Error("This app isn't shown any more.");
+      const page = await openPage(app.key).catch((e) => { throw said(e); });
+      try {
+        const whole = async () => {
+          const parts = Array.from({ length: c.pieces }, (_, i) => page.get(`${c.sum.slice(0, 16)}~${i}~${ownerOf(app.key)}`));
+          if (parts.some((p) => !p || p.by !== ownerOf(app.key))) return undefined;
+          const text = parts.map((p) => p?.value.t ?? "").join("");
+          return (await snapshotSha(text)) === c.sum ? readPage(text) : undefined;
+        };
+        let found = await whole();
+        if (!found) { await loaded(page); found = await whole(); }
+        if (found) return found;
+      } finally { page.close(); }
+      throw new Error(room.status === "offline" ? "You're offline, and this app isn't on this device yet." : "This app didn't arrive whole. Try again in a moment.");
+    },
+    comments(key) {
+      const maker = ownerOf(key);
+      return room.entries().flatMap((e): TeamComment[] => {
+        const c = e.id.startsWith("say~") ? own(e, readComment) : undefined;
+        if (!c || c.app !== key) return [];
+        const done = room.get(doneId(e.id, key));
+        return [{
+          id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+          ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to } : {}), done: done?.by === maker, ...(e.pending ? { waiting: true as const } : {}),
+        }];
+      }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    },
+    say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
+    reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
+    async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
+    async setDone(id, done) {
+      const app = own(room.get(id), readComment)?.app;
+      if (!app || ownerOf(app) !== me) return;
+      await run(() => (done ? room.update(doneId(id, app), { v: 1, app }) : room.remove(doneId(id, app))));
+    },
+    answers: (key) => room.entries().flatMap((e): TeamAnswer[] => {
+      const a = e.id.startsWith("answer~") ? own(e, readAnswer) : undefined;
+      // One each: an entry under any other id is not an answer, and a maker does not answer for their own app.
+      if (!a || a.app !== key || e.by === ownerOf(key) || e.id !== `answer~${key}~${e.by}`) return [];
+      return [{ by: e.by === me ? "You" : a.by || "A teammate", mine: e.by === me, at: e.at, good: a.good, number: a.number, version: a.version }];
+    }).sort((a, b) => a.at - b.at || a.by.localeCompare(b.by)),
+    async answer(app, good) {
+      if (good === null) { if (room.get(answerId(app.key))) await run(() => room.remove(answerId(app.key))); return; }
+      await run(() => room.update(answerId(app.key), { v: 1, app: app.key, good, by: called, number: app.number, version: app.version }));
+    },
+    suggested: (key) => list().filter((a) => a.of?.app === key),
+    async setUsed(suggestion, number) {
+      const of = card(suggestion.key)?.of;
+      if (!of || ownerOf(of.app) !== me) return;
+      await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version }));
+    },
+    onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
+    close: () => room.close(),
+  };
+}
+
+/** Once the room has heard from the team, or knows that it cannot. */
+function loaded(room: Pick<CollabRoom<Piece, never>, "status" | "subscribe">): Promise<void> {
+  return new Promise((done) => {
+    const settled = () => room.status !== "loading";
+    if (settled()) { done(); return; }
+    const end = () => { clearTimeout(timer); off(); done(); };
+    const timer = setTimeout(end, PAGE_WAIT_MS);
+    const off = room.subscribe("status", () => { if (settled()) end(); });
+  });
+}
+
+/** Why the team did not get it, for the screen. */
+const said = (e: unknown): Error => {
+  const code = String((e as { code?: unknown } | null)?.code ?? "");
+  if (code === "collab_forbidden") return new Error("You can try this team's apps, but not add to them. Ask someone who manages it.");
+  if (code === "collab_too_large") return new Error("This team is showing as many apps as fit. Stop showing one you're done with, then try again.");
+  return new Error("Your team didn't get this. Check your connection and try again.");
+};

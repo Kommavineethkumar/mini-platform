@@ -2,7 +2,7 @@
 // what happened (state, and the input level as a signal), answers the calls a presenter may make, and keeps one ordinary activity up
 // (`notify/activity`) so that the shell's own island can show "Listening" when the Island app is not there. Nothing here knows who is
 // looking: the Island app, Voice's own view and the built-in island all read the same state.
-import { fitVoiceSession, VOICE_SESSION_FEATURES, VOICE_SESSION_LINK, VOICE_SESSION_VERSION, isVoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
+import { fitVoiceSession, HEARD_MAX, VOICE_SESSION_FEATURES, VOICE_SESSION_LINK, VOICE_SESSION_VERSION, isVoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 import type { LinkProvider, ProvideOptions } from "@mini/sdk/link";
 import type { ActivitySpec } from "@mini/sdk/activities";
 import { parseCall, type Call, type CallWith } from "../core/call";
@@ -21,6 +21,9 @@ export interface SessionSource {
   speaking: boolean;
   /** When the open session closes for silence, during its countdown (VOI-02). Optional: older fakes have none. */
   closesAt?: number | null;
+  /** The person has begun to speak; whoever takes the words has them all. Optional: older fakes have none. */
+  readonly hearing?: boolean;
+  readonly sayItOn?: boolean;
   levelSink: ((v: number) => void) | null;
   subscribe(fn: () => void): () => void;
   start(source: string): Promise<void>;
@@ -70,13 +73,13 @@ export const VOICE_ACTIVITY_ID = "voice.session";
 const HISTORY_MAX = 5;
 
 /** The state to publish. Pure. */
-export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "speaking" | "closesAt">, history: readonly HistoryRow[], settings: Pick<VoiceSettings, "wake">, shortcut: VoiceSessionState["shortcut"]): VoiceSessionState {
+export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "speaking" | "closesAt" | "hearing" | "sayItOn">, history: readonly HistoryRow[], settings: Pick<VoiceSettings, "wake">, shortcut: VoiceSessionState["shortcut"]): VoiceSessionState {
   const { s, face } = src;
   const c = copyFor(s, face, settings.wake);
   return fitVoiceSession({
     v: 1, n: s.n, phase: s.phase, face, muted: s.muted, mode: s.mode, engine: s.engine,
-    interim: s.interim.slice(-400), heard: s.heard.slice(0, 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
-    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking,
+    interim: s.interim.slice(-400), heard: s.heard.slice(0, src.sayItOn ? HEARD_MAX : 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
+    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking, hearing: src.hearing ?? false,
     status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
     engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map(({ chat: _chat, ...h }) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
     closesAt: src.closesAt ?? null, call: s.call ? { title: s.call.title.slice(0, 60), kind: s.call.kind, since: s.call.since } : null,

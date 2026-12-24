@@ -75,6 +75,7 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
       ...(o.defaults && i.default && !secret && !own ? { default: words(i.default, `the value of “${i.label}”`) } : {}),
       ...(i.options ? { options: i.options.map((x) => words(x, `the input “${i.name}”`)) } : {}),
       ...(i.placeholder ? { placeholder: words(i.placeholder, `the input “${i.name}”`) } : {}),
+      ...(i.multiline ? { multiline: true } : {}),
     };
   });
   const steps = recipe.steps.map((s, n) => {
@@ -180,7 +181,7 @@ export function readRecipeFile(text: string): OpenedRecipe {
     icon: typeof f.icon === "string" && /^[a-z0-9-]{1,32}$/.test(f.icon) ? f.icon : "wand",
     mode: f.mode === "full" ? "ask" : f.mode,
     apps: f.apps, actions: f.actions,
-    inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
+    inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), multiline: i.multiline, options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
     // A Bot is the person's own: which one a step starts is never taken from a file.
     steps: list(f.steps).map((s, n) => {
       if (!isRecord(s)) return s;

@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
 import { currencyOf } from "./currencies";
-import { dayOfMonth, isDay, lastDayOf, monthOf, type Unit } from "./days";
+import { dayOfMonth, fullDate, isDay, lastDayOf, monthOf, type Unit } from "./days";
 import { guessKind, type Kind, KINDS } from "./kinds";
 import { readMoney, toDecimal } from "./money";
 import type { BillOut } from "./outlook";
 import type { Starter } from "./starters";
 import { explain } from "./useBills";
+import type { Spending } from "./useSpending";
 
 export type FormValues = BillInput & PriceInput;
 const USUAL = ["1 week", "2 week", "1 month", "3 month", "6 month", "1 year"] as const;
@@ -18,7 +19,7 @@ const WORDS: Record<string, string> = { "1 week": "Every week", "2 week": "Every
 type Often = (typeof USUAL)[number] | "other";
 type Problem = { at?: "name" | "amount" | "next" | "from" | "paidWith"; text: string };
 
-export function BillForm({ bill, starter, onSave, onClose }: { bill?: BillOut; starter?: Starter; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null);
   const wasAmount = bill ? typedAmount(m, bill.amount) : "";
   const wasEvery = bill?.every ?? starter?.every ?? 1, wasUnit: Unit = bill?.unit ?? starter?.unit ?? "month", wasNext = bill?.next ?? "";
@@ -36,6 +37,7 @@ export function BillForm({ bill, starter, onSave, onClose }: { bill?: BillOut; s
   const [trial, setTrial] = useState(bill?.freeTrial ?? false);
   const [days, setDays] = useState<number | null>(bill?.cancelDaysBefore ?? null);
   const [ends, setEnds] = useState(bill?.ends ?? "");
+  const [into, setInto] = useState(!!bill?.intoSpending);
   const [note, setNote] = useState(bill?.note ?? "");
   const [price, setPrice] = useState<"new" | "mistake">("new");
   const [from, setFrom] = useState(wasNext);
@@ -72,12 +74,12 @@ export function BillForm({ bill, starter, onSave, onClose }: { bill?: BillOut; s
   /** Everything for a new bill, only the differences for one that exists. */
   function values(): FormValues {
     const all: FormValues = {
-      name, amount: newAmount ?? amount, changesEachTime: varies, howOften: rhythm, next, lastDayOfMonth: shortEnd ? lastDay : undefined, payMyself: mine, kind, paidWith, freeTrial: trial, cancelDaysBefore: days, ends: ends || null, note,
+      name, amount: newAmount ?? amount, changesEachTime: varies, howOften: rhythm, next, lastDayOfMonth: shortEnd ? lastDay : undefined, payMyself: mine, kind, paidWith, freeTrial: trial, cancelDaysBefore: days, ends: ends || null, note, intoSpending: into && !mine,
     };
     if (!bill) return all;
     const was: FormValues = {
       name: bill.name, amount: wasAmount, changesEachTime: bill.changesEachTime, howOften: `${bill.every} ${bill.unit}`, next: wasNext, lastDayOfMonth: bill.lastDayOfMonth, payMyself: bill.payMyself, kind: bill.kind,
-      paidWith: bill.paidWith ?? "", freeTrial: bill.freeTrial, cancelDaysBefore: bill.cancelDaysBefore ?? null, ends: bill.ends ?? null, note: bill.note ?? "",
+      paidWith: bill.paidWith ?? "", freeTrial: bill.freeTrial, cancelDaysBefore: bill.cancelDaysBefore ?? null, ends: bill.ends ?? null, note: bill.note ?? "", intoSpending: !!bill.intoSpending,
     };
     const changed = Object.fromEntries(Object.entries(all).filter(([k, v]) => v !== undefined && v !== was[k as keyof BillInput])) as FormValues;
     // Another day that ends a short month has to say again which of the two it means.
@@ -93,6 +95,8 @@ export function BillForm({ bill, starter, onSave, onClose }: { bill?: BillOut; s
   }
 
   const symbol = currencyOf(m.cash.code).symbol;
+  const intoWords = !spending.there ? "Spending is not here now, so payments wait." : !spending.ready ? spending.why
+    : `${bill?.intoSpending ? `Since ${fullDate(bill.intoSpending)}` : "From today"}, on the day it is paid.${varies ? " The amount is an estimate until you type what it came to." : ""}`;
   return (
     <Dialog title={bill ? "Edit bill" : "Add bill"} width={440} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
@@ -125,13 +129,14 @@ export function BillForm({ bill, starter, onSave, onClose }: { bill?: BillOut; s
         )}
         {shortEnd && <Checkbox checked={lastDay} onChange={put(setLastDay)} label="Always on the last day of the month" />}
         <Checkbox checked={mine} onChange={put(setMine)} label="I pay this myself" sub="It stays in sight until you press Paid. Otherwise it counts as paid on its day." />
-        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.cancelDaysBefore !== undefined)}>
+        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.cancelDaysBefore !== undefined)}>
           <div class="bi-form">
             <div class="bi-pair">
               <Select label="Kind" value={kind} onChange={put(setKind)} options={KINDS.map((k) => ({ value: k, label: k }))} />
               <Field label="How it is paid" value={paidWith} onInput={put(setPaidWith)} placeholder="Visa card" error={err("paidWith")} hint="Do not write card numbers." />
             </div>
             <SettingRow first title="Free trial" sub="Nothing is paid before the first payment" control={<Toggle on={trial} onChange={put(setTrial)} label="Free trial" />} />
+            {!mine && (spending.there || into) && <SettingRow title="Write each payment into Spending" sub={intoWords} control={(spending.there && spending.ready) || into ? <Toggle on={into} onChange={put(setInto)} label="Write each payment into Spending" /> : undefined} />}
             <div class="bi-pair">
               <NumberField label="Last day to cancel" unit="days before" value={days} onInput={put(setDays)} min={0} max={365} placeholder="Not set" />
               <DateField label="Ends on" value={ends} onInput={put(setEnds)} />

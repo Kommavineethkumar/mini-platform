@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
+import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
@@ -51,6 +52,10 @@ describe("dishes", () => {
     expect((await run("cookbook.dish.get.v1", { id: r.dish.id })).dish.ingredients[0]).toEqual({ text: "200 g paneer, cubed", heading: false, amount: { min: 200 }, unit: "g", item: "paneer", note: "cubed" });
     await back(r);
     expect(await names()).toEqual([]);
+  });
+  it("keeps the page it came from where the worker runs, which has no URL", async () => {
+    vi.stubGlobal("URL", undefined);
+    try { expect((await run("cookbook.dish.add.v1", { name: "Dal", source: "https://example.com/dal" })).dish.source).toBe("https://example.com/dal"); } finally { vi.unstubAllGlobals(); }
   });
   it("keeps one from a whole text, and a field beside it wins", async () => {
     const r = await run("cookbook.dish.add.v1", { text: "Toast\nServes 1\nIngredients\n2 slices bread\nMethod\nToast it.", name: "Plain toast" });
@@ -307,4 +312,36 @@ it("reads junk in storage as nothing", async () => {
   expect(await week()).toEqual([]);
   await add("Dal");
   expect(await names()).toEqual(["Dal"]);
+});
+
+describe("on Notes' shelf", () => {
+  const shelf = async (input = {}) => { const r = await run("cookbook.kept.list.v1", input); expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r); return r; };
+  const about = async (url: string) => { const r = await run("cookbook.kept.about.v1", { subject: { kind: "page", url } }); expect(parseKeptAbout(JSON.parse(JSON.stringify(r)))).toEqual(r); return r.sections.flatMap((s) => s.items.map((i) => i.title)); };
+  it("lists dishes, the newest first, page by page, and finds them by words", async () => {
+    expect(await shelf()).toEqual({ sources: [{ id: "dishes", label: "Dishes", icon: "book", count: 0 }], items: [], total: 0 });
+    const dal = await add("Dal", ["1 cup red lentils", "1 onion"], { minutes: 30, tags: ["soup"] }); await add("Toast"); await add("X".repeat(120), Array.from({ length: 60 }, (_, i) => `${i + 1} g thing number ${i}`));
+    const first = await shelf({ limit: 2 });
+    expect(first.items.map((i) => i.title.slice(0, 5))).toEqual(["XXXXX", "Toast"]);
+    expect(first).toMatchObject({ total: 3, nextCursor: "2" });
+    expect(await shelf({ limit: 2, cursor: "2" })).toMatchObject({ total: 3, items: [{ id: dal, title: "Dal", snippet: "30 minutes · red lentils, onion", badge: "soup", open: { view: "main", params: { dish: dal } } }] });
+    expect((await shelf({ query: "lentil" })).items.map((i) => i.title)).toEqual(["Dal"]);
+    expect(await shelf({ source: "other" })).toMatchObject({ sources: [{ count: 3 }], items: [] });
+    expect(await refusal("cookbook.kept.list.v1", { limit: 0 })).toContain("limit must be");
+    expect(await refusal("cookbook.kept.list.v1", { cursor: "x" })).toContain("cursor must be");
+  });
+  it("knows which dishes came from a page, also those kept before it wrote that down on the shelf", async () => {
+    const id = await add("Dal", [], { source: "https://www.example.com/dal/?utm_source=x" });
+    await add("Toast", [], { source: "https://example.com/toast" });
+    const now = host.kv.get("shelf") as { rows: Record<string, unknown>[] };
+    host.kv.set("shelf", { v: 1, rows: now.rows.map(({ page: _, ...row }) => row) });
+    expect(await about("https://www.example.com/dal#steps")).toEqual(["Dal"]);
+    await run("cookbook.dish.update.v1", { id, source: null });
+    expect(await about("https://www.example.com/dal")).toEqual([]);
+    expect(await about("https://example.com/toast")).toEqual(["Toast"]);
+    for (const subject of [{ kind: "page", url: "javascript:x" }, { kind: "chat", chatId: "c" }, { kind: "document", path: "a.pdf" }, null]) expect(await host.run(worker, "cookbook.kept.about.v1", { subject })).toEqual({ sections: [] });
+  });
+  it("keeps where a dish came from out of the lists that never said it", async () => {
+    await add("Dal", [], { source: "https://example.com/dal" });
+    expect((await run("cookbook.dishes.search.v1", {})).dishes[0]).not.toHaveProperty("page");
+  });
 });

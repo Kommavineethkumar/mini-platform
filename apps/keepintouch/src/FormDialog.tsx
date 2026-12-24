@@ -1,5 +1,5 @@
 // The one shape of every form here: what is typed stays when something is wrong, and the reason is said beside it.
-import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, TextArea } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, TextArea, TimeField } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Gift, Note, Talk } from "./core";
@@ -63,6 +63,23 @@ export function GiftDialog({ name, gift, today, onSave, ...rest }: Entry<{ idea:
     <FormDialog title="Change this gift idea" sub={name} save="Save changes" onSave={() => onSave({ idea, given })} {...rest}>
       <Field label="Gift idea" value={idea} onInput={setIdea} />
       <DateField label="Given on (optional)" value={given} max={today} onInput={setGiven} width={170} />
+    </FormDialog>
+  );
+}
+
+/** How long a planned talk is in Schedule, where it can be changed. */
+const TALK_MINUTES = 30;
+export function PlanDialog({ name, today, onSave, onClose }: Entry<{ date: string; time: string; minutes: number }>) {
+  const [date, setDate] = useState(addDays(today, 1));
+  const [time, setTime] = useState("18:00");
+  const save = async () => {
+    if (!date || !time) throw new Error("Give the day and the time.");
+    await onSave({ date, time, minutes: TALK_MINUTES });
+  };
+  return (
+    <FormDialog title="Plan a time to talk" sub={name} save="Add to Schedule" onSave={save} onClose={onClose}>
+      <div class="kt-two"><DateField label="Day" value={date} min={today} onInput={setDate} /><TimeField label="Time" value={time} onInput={setTime} /></div>
+      <p class="hint">{`Adds “Talk to ${name}” to your Schedule, for ${TALK_MINUTES} minutes. Only you see it.`}</p>
     </FormDialog>
   );
 }

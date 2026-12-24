@@ -237,12 +237,12 @@ describe("the launcher", () => {
 });
 
 describe("the manifest", () => {
-  it("names every action the worker has, says when to use it, and asks for storage only", () => {
+  it("names every action the worker has, says when to use it, and asks for no more than it needs", () => {
     expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       expect(a.description.length, a.id).toBeGreaterThan(20);
       if ("preview" in a) expect(checkActionPreview(a.preview, a.input), a.id).toMatchObject({ ok: true });
     }
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify"]);
   });
 });
