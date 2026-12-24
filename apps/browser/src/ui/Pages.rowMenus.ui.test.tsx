@@ -50,7 +50,7 @@ it("right-click on a History row opens its menu, and Open in new tab keeps the r
   const onOpen = vi.fn(), onOpenBackground = vi.fn();
   await history({ onOpen, onOpenBackground });
   await rightClick(row("Two"));
-  expect(items().map((el) => el.textContent)).toEqual(["Open in new tab", "Copy address", "Add to bookmarks", "Remove from history"]);
+  expect(items().map((el) => el.textContent)).toEqual(["Open in new tab", "Copy address", "Add to bookmarks", "More from this site", "Remove from history"]);
   await pick("Open in new tab");
   expect(onOpenBackground).toHaveBeenCalledExactlyOnceWith("https://two.fixture.invalid/", "project-a");
   expect(onOpen).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ it("reaches the same History menu from the row's More button, which gets the key
   await act(async () => { more.focus(); more.click(); });
   expect(more.getAttribute("aria-expanded")).toBe("true");
   // No way to open another tab here, so the menu does not offer one.
-  expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Add to bookmarks", "Remove from history"]);
+  expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Add to bookmarks", "More from this site", "Remove from history"]);
   await pick("Copy address");
   expect(written).toEqual(["https://one.fixture.invalid/"]);
   expect(mini.ui.toast).toHaveBeenCalledWith("Address copied");
@@ -80,7 +80,7 @@ it("bookmarks a page from History, and does not offer it again", async () => {
   expect(store.get("browser.bookmarks")).toEqual(S.bookmarks.value);
   expect(mini.ui.toast).toHaveBeenCalledWith("Bookmarked “Three”");
   await rightClick(row("Three"));
-  expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Remove from history"]);
+  expect(items().map((el) => el.textContent)).toEqual(["Copy address", "More from this site", "Remove from history"]);
 });
 
 it("says so when a page could not be bookmarked from History", async () => {
@@ -110,7 +110,7 @@ it("right-click on a New Tab tile opens its menu, and leaves the tab alone", asy
   const onOpen = vi.fn(), onOpenBackground = vi.fn(), onOpenBeside = vi.fn();
   await start({ onOpen, onOpenBackground, onOpenBeside });
   await rightClick(tile("One"));
-  expect(items().map((el) => el.textContent)).toEqual(["Open in new tab", "Open beside this tab", "Copy address", "Add to bookmarks"]);
+  expect(items().map((el) => el.textContent)).toEqual(["Open in new tab", "Open beside this tab", "Copy address", "Add to bookmarks", "Keep on New Tab", "Don’t show this site here"]);
   await pick("Open in new tab");
   expect(onOpenBackground).toHaveBeenCalledExactlyOnceWith("https://one.fixture.invalid/");
   await rightClick(tile("Two"));
@@ -126,7 +126,7 @@ it("the menu key opens the focused tile's menu, and the tile gets the keyboard b
     const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
     await act(async () => { tile("Two").focus(); tile("Two").dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(true);
-    expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Add to bookmarks"]);
+    expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Add to bookmarks", "Keep on New Tab", "Don’t show this site here"]);
     await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     await vi.waitFor(() => expect(items()).toEqual([]));
     expect(document.activeElement).toBe(tile("Two"));
@@ -141,7 +141,7 @@ it("bookmarks a page from its New Tab tile, and a bookmark's own tile does not o
   expect(S.bookmarks.value.items.map((mark) => mark.url)).toEqual(["https://one.fixture.invalid/"]);
   expect(S.bookmarks.value.items[0]?.private).toBeUndefined();
   await rightClick(tile("One"));
-  expect(items().map((el) => el.textContent)).toEqual(["Copy address"]);
+  expect(items().map((el) => el.textContent)).toEqual(["Copy address", "Keep on New Tab", "Don’t show this site here"]);
 });
 
 it("a suggested site has the same menu, without a second bookmark control", async () => {

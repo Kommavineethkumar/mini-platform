@@ -18,8 +18,14 @@ export type Modal =
   | { t: "team-links"; add?: boolean }
   /** A notice for everyone: a new one, or one of this person's own to change (`id`, its entry's). */
   | { t: "notice"; id?: string }
+  /** A question for the team: a new one, or one of this person's own to change (`id`, its entry's). */
+  | { t: "question"; id?: string }
   /** A date for the team: a new one, or one to change (`key`). */
   | { t: "date"; key?: string }
+  /** A goal for the team: a new one, or one to change (`key`). */
+  | { t: "goal-edit"; key?: string }
+  /** One of the team's goals, with its last steps. */
+  | { t: "goal"; key: string }
   /** Look closer (Labs, `labsLookcloser`): one tile, large. */
   | { t: "look"; id: string };
 export const modal = signal<Modal | null>(null);

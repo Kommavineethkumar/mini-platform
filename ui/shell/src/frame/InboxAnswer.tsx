@@ -1,0 +1,80 @@
+// Answering in an inbox row (frame/Inbox.tsx): "I have this" and "Reply" under what was said, and the box a reply is written in.
+// The sending, and what was typed, are state/inboxAnswer.ts.
+import { useEffect, useId, useRef } from "preact/hooks";
+import { Button, ErrorNote, Icon } from "@mini/kit";
+import { answerAt, closeAnswer, openAnswer, readTarget, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
+import { answersFor } from "../state/inboxAnswerLogic";
+import type { InboxItem } from "../state/inboxLogic";
+import { isAppNotification } from "@mini/types";
+import { noteWords } from "../state/itemDiscussions";
+
+/** Whether a row can be answered where it is. */
+export function answerable(it: InboxItem): { reply: boolean; take: boolean } {
+  return isAppNotification(it.note) ? { reply: false, take: false } : answersFor(it.note, noteWords.me?.(it.account));
+}
+
+/** What a row shows while it is answered, and after (`NoteWords.answer`). */
+export const answerState = (key: string): "open" | "done" | undefined => { const a = answerAt(key); return a.phase === "done" ? "done" : a.open ? "open" : undefined; };
+
+/** What a row says was said: its own words, and while it is answered what was said around them, so an answer needs no trip to the conversation. */
+export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | undefined; fresh: boolean }) {
+  const a = answerAt(it.key), open = a.phase !== "done" && a.open, lines = open ? a.lines : undefined, el = useRef<HTMLUListElement>(null);
+  // Long ones scroll: the words answered are in view then, and Tab reaches the list.
+  useEffect(() => {
+    const ul = el.current;
+    if (!ul || ul.scrollHeight <= ul.clientHeight) return;
+    ul.tabIndex = 0;
+    ul.querySelector("[data-here]")?.scrollIntoView?.({ block: "nearest" });
+  }, [lines]);
+  if (lines?.length) return (
+    <ul ref={el} class="inbox-talk" aria-label="What was said">
+      {lines.map((l) => <li key={l.id} data-here={l.here ? "" : undefined} aria-current={l.here ? "true" : undefined}><b>{l.who}</b> {l.words}</li>)}
+    </ul>
+  );
+  return said && (fresh || open) ? <div class="inbox-said" data-whole={open ? "1" : undefined}>{said}</div> : null;
+}
+
+/** The answers under a row's words. `follow` is asked before one is sent, and what it returns runs once it went, so the keyboard goes on to the next row; `back` runs when the box is closed. */
+export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; who: string; /** The row is under New. */ fresh: boolean; follow: () => () => void; back: () => void }) {
+  const key = it.key, a = answerAt(key), can = answerable(it);
+  if (a.phase === "done") return <span class="inbox-done"><Icon name="check" size={13} />{a.done}</span>;
+  if (a.open) return <Box k={key} who={who} follow={follow} back={back} />;
+  if (!fresh || (!can.reply && !can.take)) return null;
+  const take = async () => { const then = follow(); if (await takeIt(key)) then(); };
+  return (
+    <>
+      {a.notice && <ErrorNote error={a.notice} quiet />}
+      <div class="inbox-answers">
+        {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`I have this, tell ${who}`} onClick={() => void take()}>I have this</Button>}
+        {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
+      </div>
+    </>
+  );
+}
+
+function Box({ k, who, follow, back }: { k: string; who: string; follow: () => () => void; back: () => void }) {
+  const a = answerAt(k), field = useRef<HTMLTextAreaElement>(null), id = useId();
+  const busy = a.phase !== "idle", closed = a.target?.closed;
+  // Opened by a press, or drawn again because its row moved: either way the person is writing here.
+  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const send = async () => { const then = follow(); if (await sendAnswer(k)) then(); };
+  const close = () => { closeAnswer(k); back(); };
+  const onKeyDown = (e: KeyboardEvent) => {
+    // Enter that ends a composition writes the word, it does not send.
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } // the box; the next one closes the inbox
+    else if (e.key === "Enter" && !e.shiftKey && !e.altKey && e.target === field.current) { e.preventDefault(); if (!closed) void send(); }
+  };
+  return (
+    <form class="inbox-say" data-own-escape="" onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <textarea ref={field} class="inp" rows={2} aria-label={`Reply to ${who}`} aria-describedby={`${id}-r`} placeholder={`Reply to ${who}`} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
+      <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
+      {a.notice && a.notice !== closed && <ErrorNote error={a.notice} quiet />}
+      <div class="inbox-send">
+        {a.notice && !a.target && <Button size="sm" kind="ghost" onClick={() => void readTarget(k)}>Try again</Button>}
+        <Button size="sm" kind="ghost" onClick={close}>Cancel</Button>
+        <Button size="sm" kind="primary" type="submit" busy={busy} disabled={busy || !!closed || !a.text.trim()}>Send</Button>
+      </div>
+    </form>
+  );
+}

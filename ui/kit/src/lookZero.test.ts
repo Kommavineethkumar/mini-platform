@@ -18,6 +18,13 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A segmented control wider than its place scrolls by itself, and its cut edge fades (tokens.css).
+  ".mini-seg{max-width: 100%;}",
+  ".mini-seg[data-more-x]{overflow-x: auto;overscroll-behavior-x: contain;scrollbar-width: none;}",
+  ".mini-seg[data-more-x]::-webkit-scrollbar{display: none;}",
+  '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg[data-more-x]{--fade-s: 0px;--fade-e: 0px;-webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);}}',
+  '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]){--fade-s: 28px;}}',
+  '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]){--fade-e: 28px;}}',
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
@@ -27,6 +34,45 @@ const ADDED_RULES: readonly string[] = [
   ".wg[data-split] .wg-chip{height: auto;min-height: 24px;border-radius: var(--r-lg);}",
   ".wg[data-split] .wg-chip-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: 1.25;padding-block: var(--sp-05);overflow-wrap: anywhere;}",
   ".wv-pdetail .wv-sub{white-space: normal;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;}",
+  // Widgets that act in place: the tick box of a row, the widget's own buttons and its one-line box (widgets.css).
+  ".wv-act{display: inline-flex;align-items: center;gap: var(--sp-1);}",
+  ".wv-tick{position: relative;flex: none;width: 17px;height: 17px;padding: 0;border: 1.5px solid color-mix(in srgb, var(--wv-ink-2) 80%, transparent);border-radius: var(--r-round);display: grid;place-items: center;background: none;color: transparent;transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);}",
+  'button.wv-tick::after{content: "";position: absolute;inset: -5px;}',
+  "button.wv-tick:hover, button.wv-tick:focus-visible{color: var(--ok-ink, var(--ok));border-color: var(--ok);}",
+  "button.wv-tick:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: 2px;}",
+  "button.wv-tick[data-busy], button.wv-tick:active{color: var(--raised);background: var(--ok);border-color: var(--ok);}",
+  ".wv-acts{flex: none;display: flex;flex-direction: column;gap: var(--sp-15);margin-top: var(--sp-15);min-width: 0;}",
+  ".wv-acts-row{display: flex;flex-wrap: wrap;gap: var(--sp-15);}",
+  ".wv-add{display: flex;align-items: center;gap: var(--sp-15);min-width: 0;min-height: 30px;padding: 0 var(--sp-1) 0 var(--sp-2);border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);}",
+  ".wv-add:focus-within{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
+  ".wv-add input{flex: 1;min-width: 0;min-height: 26px;padding: 0;border: 0;outline: 0;background: none;color: var(--wv-ink);font: inherit;font-size: var(--fs-sm);}",
+  ".wv-add input::placeholder{color: var(--wv-ink-2);opacity: 1;}",
+  ".wv-s .wv-ptext .wv-cap{white-space: normal;}",
+  ".wv.wv-empty{flex-wrap: nowrap;align-items: stretch;}",
+  // A large card has its summary across the top and its rows under it at full width; the rows share the room they have (widgets.css).
+  '.wg[data-wsize="m"] .wv-more{padding-top: 1px;}',
+  '.wg[data-wlay="top"]{grid-template-columns: minmax(0, 1fr);grid-template-rows: auto minmax(0, 1fr);}',
+  '.wg[data-wlay="top"] .wg-glass{margin: var(--sp-2) var(--sp-2) 0;padding: var(--sp-2) var(--sp-3) var(--sp-25);}',
+  '.wg[data-wlay="top"] .wg-solid{padding: var(--sp-25) var(--sp-5) var(--sp-3);background: linear-gradient(180deg, color-mix(in srgb, var(--wg-solid-pane) 0%, transparent) 0, var(--wg-solid-pane) 14px);}',
+  '.wg[data-wlay="top"] .wg-tools{top: var(--sp-35);right: var(--sp-35);color: var(--wg-ink-3);}',
+  '.wg[data-wlay="top"] .wv-sum{flex-direction: row;align-items: baseline;gap: var(--sp-2);margin-top: calc(-1 * var(--sp-15));}',
+  '.wg[data-wlay="top"] .wv-sum-progress:has(.wv-ring){align-items: center;}',
+  '.wg[data-wlay="top"] .wv-sum .wv-value{font-size: calc(var(--fs-lead) * 2);}',
+  '.wg[data-wlay="top"] .wv-sum .wv-ring-c{font-size: var(--fs-meta);}',
+  '.wg[data-wlay="top"] .wv-sum-head{flex: none;max-width: 100%;}',
+  '.wg[data-wlay="top"] .wv-label{flex: 0 1 auto;min-width: 0;}',
+  '.wg[data-wlay="top"] .wv-sum-meta{flex: none;margin: 0 0 0 auto;padding: 0;}',
+  ".wv-pring{flex: 1;display: flex;flex-direction: column;align-items: center;justify-content: center;gap: var(--sp-2);min-width: 0;min-height: 0;text-align: center;}",
+  '.wg[data-wlay="top"] .wv-pring .wv-ring-c{font-size: calc(var(--fs-body) * 2);}',
+  '.wv-list[data-rows="roomy"] .wv-title, .wv-s:not(:has(.wv-acts)) .wv-first .wv-title{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;overflow-wrap: anywhere;}',
+  ".wv-list[data-rows] .wv-row{box-sizing: border-box;}",
+  '.wv-list[data-rows="line"] .wv-row{min-height: 28px;padding-block: var(--sp-05);}',
+  '.wv-list[data-rows="line"] .wv-t{flex-direction: row;align-items: baseline;gap: var(--sp-25);}',
+  '.wv-list[data-rows="line"] .wv-title{flex: 0 1 auto;}',
+  '.wv-list[data-rows="line"] :is(.wv-sub, .wv-when){flex: 0 99 auto;min-width: calc(var(--sp-10) * 2);margin-left: auto;text-align: right;}',
+  ".wv-foot-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".wv-foot > :is(svg, .wv-foot-n){flex: none;}",
+  ".wv-foot-n{margin-left: auto;white-space: nowrap;}",
   // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
   ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
   '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',
@@ -137,6 +183,9 @@ const ADDED_RULES: readonly string[] = [
   // Room for both initials under the next person, and for the lock beside its words.
   ".presence-stack > li:has(+ li .peer-chip) .peer-chip{padding-inline-end: 10px;}",
   ".collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge){margin-inline-end: var(--sp-1);}",
+  // The compact team button rests as quietly as the icons beside it.
+  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
+  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover{background: var(--hover);}',
   // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
   '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
   ".flow-state-load .es{text-align: center;}",
@@ -199,6 +248,23 @@ const ADDED_RULES: readonly string[] = [
   ".live-react:active{background: var(--press);}",
   ".mini-num-steps button:active:not(:disabled){background: var(--press);}",
   ".mini-trail-story-toggle:active{background: var(--press);}",
+  // The "More" button of a widget's row (items[].more): no room at rest, shown on hover, focus and touch (widgets.css).
+  ".wv-li[data-etc]{position: relative;}",
+  ".wv-etc{position: absolute;inset-block: 1px;inset-inline-end: calc(-1 * var(--sp-1));width: var(--hit-sm);padding: 0;border: 0;border-radius: var(--r-md);display: grid;place-items: center;background: none;color: var(--wv-ink-2);opacity: 0;transition: background-color var(--dur-fast) var(--ease);}",
+  '.wv-li:is(:hover, :focus-within) > .wv-etc, .wv-etc[aria-expanded="true"]{opacity: 1;}',
+  '.wv-li[data-etc]:is(:hover, :focus-within, :has(> .wv-etc[aria-expanded="true"])){padding-inline-end: calc(var(--hit-sm) - var(--sp-05));}',
+  '.wv-etc:hover, .wv-etc[aria-expanded="true"]{background: var(--hover);color: var(--wv-ink);}',
+  ".wv-etc:active{background-color: var(--press);}",
+  ".wv-etc:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -2px;}",
+  '.wv-etc[aria-busy="true"]{opacity: .5;}',
+  "@media (hover: none){.wv-etc{opacity: 1;}}",
+  "@media (hover: none){.wv-li[data-etc]{padding-inline-end: calc(var(--hit-sm) - var(--sp-05));}}",
+  ':root[data-pointer="coarse"] .wv-etc{opacity: 1;}',
+  ':root[data-pointer="coarse"] .wv-li[data-etc]{padding-inline-end: calc(var(--hit-sm) - var(--sp-05));}',
+  // A toast's title is cut on its own, so a long name never takes the detail line's place (tokens.css).
+  ".mini-toast .tl{overflow: hidden;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;}",
+  ".mini-toast.acts .tl{-webkit-line-clamp: 3;}",
+  ".mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl){display: block;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

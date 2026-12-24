@@ -377,8 +377,68 @@ fn check_open(v: Option<&Value>, at: &str) -> MiniResult<()> {
 fn check_action(v: Option<&Value>, at: &str) -> MiniResult<()> {
     match v {
         None | Some(Value::Null) => Ok(()),
-        Some(Value::Object(o)) if o.get("id").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) && o.get("label").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) => Ok(()),
+        Some(Value::Object(o)) if good_action(o) => Ok(()),
         _ => Err(inv(format!("{at}.action needs id and label"))),
+    }
+}
+
+fn filled(o: &serde_json::Map<String, Value>, k: &str) -> bool {
+    o.get(k).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+}
+
+fn text_or_none(o: &serde_json::Map<String, Value>, k: &str) -> bool {
+    o.get(k).is_none_or(|v| v.is_null() || v.is_string())
+}
+
+fn good_action(o: &serde_json::Map<String, Value>) -> bool {
+    filled(o, "id")
+        && filled(o, "label")
+        && text_or_none(o, "icon")
+        && text_or_none(o, "done")
+        && o.get("undo").is_none_or(|u| u.is_null() || u.as_object().is_some_and(|u| filled(u, "id")))
+}
+
+/// The latest `WidgetData.endsAt` (year 2100), as for an activity's times (CONTRACT § 3.11).
+pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
+
+/// Most buttons a widget may have for itself (`WidgetData.actions`).
+pub const ACTIONS_MAX: usize = 3;
+/// Most entries a row's "More" menu may have (`items[].more`).
+pub const ROW_MORE_MAX: usize = 4;
+
+/// A row's `more`: other things to do with it, each an action like the row's own.
+fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    match v {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Array(a)) if a.len() <= ROW_MORE_MAX => match a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
+            Some(i) => Err(inv(format!("{at}.more[{i}] needs id and label"))),
+            None => Ok(()),
+        },
+        Some(_) => Err(inv(format!("{at}.more must be a list of at most {ROW_MORE_MAX}"))),
+    }
+}
+
+/// `actions` (buttons for the widget as a whole) and `add` (a one-line box whose text goes to an action). Any kind may have them.
+fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
+    match o.get("actions") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) if a.len() <= ACTIONS_MAX => {
+            if let Some(i) = a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
+                return Err(inv(format!("actions[{i}] needs id and label")));
+            }
+        }
+        Some(_) => return Err(inv(format!("actions must be a list of at most {ACTIONS_MAX}"))),
+    }
+    match o.get("add") {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Object(a))
+            if ["id", "label", "field"].iter().all(|k| filled(a, k))
+                && ["placeholder", "done"].iter().all(|k| text_or_none(a, k))
+                && a.get("input").is_none_or(|v| v.is_null() || v.is_object()) =>
+        {
+            Ok(())
+        }
+        Some(_) => Err(inv("add needs id, label and field")),
     }
 }
 
@@ -396,6 +456,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
     if let Some(t) = o.get("updatedAt").filter(|t| !t.is_null()) {
         if !t.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0) {
             return Err(inv("updatedAt must be a time in milliseconds"));
+        }
+    }
+    if let Some(t) = o.get("endsAt").filter(|t| !t.is_null()) {
+        if !t.as_f64().is_some_and(|n| n.fract() == 0.0 && n > 0.0 && n <= ENDS_AT_MAX) {
+            return Err(inv("endsAt must be a time in milliseconds"));
         }
     }
     let items = match o.get("items") {
@@ -425,6 +490,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
+            check_more(io.get("more"), &at)?;
             if let Some(a) = io.get("avatar").filter(|a| !a.is_null()) {
                 check_avatar(a, &at)?;
             }
@@ -482,6 +548,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         }
         _ => {}
     }
+    check_acts(o)?;
     if let Some(f) = o.get("footer").filter(|f| !f.is_null()) {
         if !f.get("text").is_some_and(Value::is_string) {
             return Err(inv("footer needs text"));
@@ -698,10 +765,54 @@ mod tests {
     }
 
     #[test]
+    fn a_row_may_have_a_few_more_actions() {
+        let row = |more: Value| json!({"kind": "list", "items": [{"title": "A", "more": more}]});
+        let go = json!({"id": "a.b.v1", "label": "Move to tomorrow", "icon": "clock", "done": "Moved", "undo": {"id": "a.b.v1"}});
+        for ok in [json!([]), Value::Null, json!([go]), json!([go, go, go, go])] {
+            assert!(validate_data(&row(ok.clone())).is_ok(), "{ok}");
+        }
+        for (more, want) in [
+            (json!([go, go, go, go, go]), "items[0].more must be a list of at most 4"),
+            (json!({}), "items[0].more must be a list of at most 4"),
+            (json!([go, {"id": "a.b.v1"}]), "items[0].more[1] needs id and label"),
+            (json!([{"id": "a.b.v1", "label": "Go", "undo": {}}]), "items[0].more[0] needs id and label"),
+            (json!([null]), "items[0].more[0] needs id and label"),
+        ] {
+            assert_eq!(validate_data(&row(more.clone())).expect_err("refused").message, want, "{more}");
+        }
+    }
+
+    #[test]
     fn row_avatar_seed_counts_characters_not_bytes() {
         assert!(validate_data(&row_with_avatar(json!({"seed": "a".repeat(64)}))).is_ok());
         assert!(validate_data(&row_with_avatar(json!({"seed": "é".repeat(64)}))).is_ok());
         assert!(validate_data(&row_with_avatar(json!({"seed": "é".repeat(65)}))).is_err());
         assert!(validate_data(&row_with_avatar(json!({"seed": "a", "glyph": "é".repeat(16)}))).is_ok());
+    }
+
+    #[test]
+    fn buttons_and_the_box_of_a_widget() {
+        let go = json!({"id": "a.b.v1", "label": "Go", "icon": "check", "done": "Done", "undo": {"id": "a.c.v1"}});
+        let ok = json!({"kind": "metric", "value": 1, "actions": [go], "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": {}}});
+        assert!(validate_data(&ok).is_ok());
+        for bad in [
+            json!({"kind": "metric", "value": 1, "actions": [go, go, go, go]}),
+            json!({"kind": "metric", "value": 1, "actions": [{"id": "a.b.v1", "label": "Go", "undo": {}}]}),
+            json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add"}}),
+            json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
+        ] {
+            assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_widget_may_say_when_it_ends() {
+        let with = |t: Value| json!({"kind": "progress", "progress": {"value": 13, "max": 25, "label": "12 min left"}, "endsAt": t});
+        for ok in [json!(1_766_570_400_000_u64), Value::Null] {
+            assert!(validate_data(&with(ok.clone())).is_ok(), "{ok}");
+        }
+        for bad in [json!("10:00"), json!(0), json!(-1), json!(1.5), json!(9e15)] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "endsAt must be a time in milliseconds");
+        }
     }
 }

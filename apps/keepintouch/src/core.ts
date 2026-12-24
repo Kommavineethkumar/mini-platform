@@ -24,6 +24,8 @@ export const GIFTS_MAX = 100;
 export const TALKS_MAX = 1000;
 /** How far ahead "Coming up" looks. */
 export const COMING_DAYS = 30;
+/** How long a birthday that went by without a talk is still shown. */
+export const PASSED_DAYS = 7;
 export const STARTER_CIRCLES = ["Family", "Friends", "Work"] as const;
 
 export interface OtherDate { title: string; date: string; /** Every year, or that one day. */ yearly: boolean }
@@ -198,6 +200,11 @@ export function addTalk(p: Person, id: string, date: string, note: string): { pe
   const { later: _done, ...rest } = p;
   return { person: { ...rest, talks }, already: false };
 }
+/** Takes back "Talked today": that day's talk goes, unless a line was written with it. Nothing noted is nothing to do. */
+export function withoutTalk(p: Person, date: string): Person {
+  if (p.talks.some((t) => t.date === date && t.note)) throw problem("You wrote what was said that day. Open the person to change it.", "conflict");
+  return p.talks.some((t) => t.date === date) ? { ...p, talks: p.talks.filter((t) => t.date !== date) } : p;
+}
 export function changeTalk(p: Person, id: string, date: string, note: string): Person {
   if (!p.talks.some((t) => t.id === id)) throw gone("talk");
   if (p.talks.some((t) => t.id !== id && t.date === date && (!note || same(t.note ?? "", note)))) throw problem("You have noted a talk on that day already. Pick another day, or write what was said this time.", "conflict");
@@ -308,6 +315,16 @@ export function comingFor(c: Card, today: string, days: number): Coming[] {
 export const comingAll = (cards: readonly Card[], today: string, days: number): Coming[] =>
   cards.flatMap((c) => (c.birthday || c.dates ? comingFor(c, today, days) : [])).sort((a, b) => a.days - b.days || (a.text < b.text ? -1 : 1));
 
+/** A birthday of the last few days, while there was no talk on it or since. */
+export interface Passed { id: string; name: string; /** "Ravi's birthday" */ title: string; date: string; /** "yesterday", "3 days ago" */ when: string; /** "turned 40" */ years?: string }
+export const passedAll = (cards: readonly Card[], today: string): Passed[] =>
+  cards.flatMap((c): Passed[] => {
+    if (!c.birthday) return [];
+    const date = nextYearly(c.birthday, addDays(today, -PASSED_DAYS)), year = yearOf(c.birthday), n = year === undefined ? undefined : Number(date.slice(0, 4)) - year;
+    if (date >= today || (c.last && c.last >= date) || (n !== undefined && n < 1)) return [];
+    return [{ id: c.id, name: c.name, title: `${c.name}'s birthday`, date, when: agoText(date, today), ...(n ? { years: `turned ${n}` } : {}) }];
+  }).sort((a, b) => (a.date === b.date ? byName(a, b) : a.date > b.date ? -1 : 1));
+
 /** A birthday on the person's own page: "14 March 1986, turns 41 in 80 days". */
 export function birthdayText(birthday: string, today: string): string {
   const on = nextYearly(birthday, today), year = yearOf(birthday), n = year === undefined ? 0 : Number(on.slice(0, 4)) - year;
@@ -330,6 +347,17 @@ export function summaryText(coming: readonly Coming[], people: number): string {
   if (now.length) return `${now.length} dates today`;
   if (coming.length) return `${coming.length} ${coming.length === 1 ? "date" : "dates"} in the next ${COMING_DAYS} days`;
   return people ? `No dates in the next ${COMING_DAYS} days` : "Nobody here yet";
+}
+
+/** The morning reminder: dates today and tomorrow, and how many people to say hello to. It can be seen by others, so it holds no name. */
+export function reminderText(coming: readonly Pick<Coming, "kind" | "days">[], hello: number): string | null {
+  const on = (days: number, when: string): string[] => {
+    const n = (kind: Coming["kind"]) => coming.filter((c) => c.days === days && c.kind === kind).length, b = n("birthday"), d = n("date");
+    const what = [b ? (b === 1 ? "a birthday" : `${b} birthdays`) : "", d ? (d === 1 ? "a date to remember" : `${d} dates to remember`) : ""].filter(Boolean).join(" and ");
+    return what ? [`${what} ${when}`] : [];
+  };
+  const said = [...on(0, "today"), ...on(1, "tomorrow"), ...(hello ? [`${hello === 1 ? "1 person" : `${hello} people`} to say hello to`] : [])].join(", ");
+  return said ? said.charAt(0).toUpperCase() + said.slice(1) : null;
 }
 
 /** "last talked 5 weeks ago · every month"; what a row says about talking. */

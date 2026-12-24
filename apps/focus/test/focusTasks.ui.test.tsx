@@ -142,7 +142,8 @@ describe("on", () => {
     expect(host.state.calls.slice(before).every((c) => c.name.startsWith("focus.") || c.name === "actions.list")).toBe(true);
     await act(async () => host.setLab(LAB, true)); await flush();
     expect(button("Open task")).toBeTruthy();
-    expect(rows()).toHaveLength(2);
+    // The finished block's own task has its buttons above, so the list has the other one.
+    expect(rows().map((r) => r.querySelector(".lab-task-t")?.textContent)).toEqual(["Task 1"]);
   });
 
   it("drops a slow answer from the board of the workspace that was left", async () => {

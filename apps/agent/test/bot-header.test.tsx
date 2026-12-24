@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The bot's header in a real DOM: who it is (avatar, name, tagline), what it is doing in words, and its one menu (Start
-// fresh, Edit profile, Open Bot Studio, Duplicate, Export, Delete). Deleting names the bot, from the header and from the
+// fresh, Edit profile, Open bot settings, Duplicate, Export, Delete). Deleting names the bot, from the header and from the
 // chat list. Start fresh itself is in bot-past-chats.test.tsx.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -135,14 +135,14 @@ describe("The bot's header: one menu", () => {
     expect(buttons[1]?.getAttribute("aria-haspopup")).toBe("menu");
     expect(buttons[1]?.getAttribute("aria-expanded")).toBe("false");
     expect(button("Task controls")).toBeUndefined();
-    expect(button("Open Bot Studio")).toBeUndefined();
+    expect(button("Open bot settings")).toBeUndefined();
   });
 
-  it("lists Start fresh, Edit profile, Open Bot Studio, Duplicate, Export and Delete, in that order", async () => {
+  it("lists Start fresh, Edit profile, Open bot settings, Duplicate, Export and Delete, in that order", async () => {
     const { c } = await setup();
     await header(c);
     await openMenu();
-    expect(items().map((b) => b.textContent?.trim())).toEqual(["Start fresh", "Edit profile", "Open Bot Studio", "Duplicate", "Export", "Delete"]);
+    expect(items().map((b) => b.textContent?.trim())).toEqual(["Start fresh", "Edit profile", "Open bot settings", "Duplicate", "Export", "Delete"]);
     expect(root.querySelector('button[aria-label="More for Scout"]')?.getAttribute("aria-expanded")).toBe("true");
   });
 
@@ -155,13 +155,13 @@ describe("The bot's header: one menu", () => {
     expect(items()).toHaveLength(0);
   });
 
-  it("Open Bot Studio opens the Studio on this bot", async () => {
+  it("Open bot settings opens the Studio on this bot", async () => {
     const { c, id } = await setup();
     await header(c);
     await openMenu();
-    await click(item("Open Bot Studio"));
+    await click(item("Open bot settings"));
     expect(c.state).toMatchObject({ studioOpen: true, studioBotId: id, studioTab: "overview" });
-    expect(document.querySelector('.mini-sheet[aria-label="Bot Studio"] .bs-studio')).not.toBeNull();
+    expect(document.querySelector('.mini-sheet[aria-label="Bot settings"] .bs-studio')).not.toBeNull();
   });
 
   it("Duplicate makes a copy under its own name and opens it", async () => {

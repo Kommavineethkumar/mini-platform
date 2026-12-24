@@ -1,6 +1,7 @@
 // Shared files (Labs, `labsShelf`): what one shared file is, what may be shared, and the words for it. Pure: no SDK, no page.
 // Everything that comes out of a shared room passes `checkFile`, `checkPiece` or `checkComment` before anything else sees it.
 import { formatBytes, TRASH_DIR } from "../core";
+import { isKeptDir } from "../keepfolder/keep";
 import { pathSafety, requireLeafName } from "../policy";
 
 /** The list. One small entry per shared file, by its id. */
@@ -11,6 +12,8 @@ export const talkRoom = (id: string) => `shelf-talk-${id}`;
 
 /** On this device only: which file of the person's own is behind each thing they shared (device.ts; a rename in worker.ts follows it). */
 export const MINE_PREFIX = "shelf:mine:";
+/** And where the copy is that they saved of each thing someone else shared. */
+export const KEPT_PREFIX = "shelf:kept:";
 export const MAX_SHARED_BYTES = 2 * 1024 * 1024;
 /** Raw bytes in one piece: 30,000 base64 characters, under the 32 KB one entry may hold. */
 export const PIECE_BYTES = 22_500;
@@ -28,12 +31,14 @@ export interface SharedFile {
   at: number; updatedAt: number;
   version: number; sha256: string; pieces: number; copy: string;
 }
+/** What it takes to put a version's bytes together and to know that they are right. */
+export type Whole = Pick<SharedFile, "size" | "pieces" | "sha256">;
 export interface Comment { v: 1; id: string; text: string; by: Person; at: number }
 /** What a room hands out, as far as this module needs it. `by` is stamped by Mini, not by the writer. */
 export interface Row<T = unknown> { id: string; value: T; by: string; at: number; seq?: number; pending?: true }
 
 export const TOKEN = /^[a-z0-9]{16,40}$/;
-const SHA = /^[0-9a-f]{64}$/;
+export const SHA = /^[0-9a-f]{64}$/;
 // Control characters, and the marks that turn text round, which can make "exe.txt" out of "txt.exe".
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to refuse
 const ODD = /[\u0000-\u001f\u007f\u0080-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069\ufeff]/;
@@ -63,6 +68,7 @@ export function shareProblem(path: string, info?: { kind?: string; size?: number
   const parts = path.split("/").filter(Boolean), name = parts.at(-1) ?? "";
   if (!name) return "Pick a file to share.";
   if (parts[0] === TRASH_DIR) return "This file is in Trash. Put it back first.";
+  if (isKeptDir(parts[0] ?? "")) return "This is a kept copy. Share the file in its own folder.";
   if (parts.some((p) => p.startsWith("."))) return "Hidden files can't be shared. They often hold settings and passwords.";
   if (pathSafety(path).blocked || KEY_NAMES.test(name) || KEY_KINDS.test(name)) return "This file may hold passwords or keys, so it can't be shared.";
   const named = nameProblem(name);
@@ -172,7 +178,7 @@ export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 }
 
 /** Put a copy together: the bytes, or "waiting" while pieces are missing, or "broken" when they are not what the sharer sent. */
-export async function joinPieces(file: SharedFile, piece: (id: string) => unknown): Promise<Uint8Array<ArrayBuffer> | "waiting" | "broken"> {
+export async function joinPieces(file: Whole, piece: (id: string) => unknown): Promise<Uint8Array<ArrayBuffer> | "waiting" | "broken"> {
   const parts: string[] = [];
   for (let i = 0; i < file.pieces; i++) {
     const value = piece(pieceId(i));
@@ -192,21 +198,23 @@ export async function joinPieces(file: SharedFile, piece: (id: string) => unknow
   return at === out.length && await sha256(out) === file.sha256 ? out : "broken";
 }
 
-/** The words in a copy, or nothing when it is not plain text. */
-export function textOf(bytes: Uint8Array<ArrayBuffer>): string | undefined {
-  try { const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); return text.includes("\0") ? undefined : text; }
+/** The words in a copy, or nothing when it is not plain text. `whole` keeps an invisible mark at the start (BOM), for comparing. */
+export function textOf(bytes: Uint8Array<ArrayBuffer>, whole = false): string | undefined {
+  try { const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: whole }).decode(bytes); return text.includes("\0") ? undefined : text; }
   catch { return undefined; }
 }
 
 // ------------------------------------------------------------------ marks and who may do what
 
 export interface Marks { seen: Readonly<Record<string, number>>; saved: Readonly<Record<string, number>> }
-export type Mark = "New" | "Updated since you saved a copy";
+export type Mark = "New" | "Updated" | "Updated since you saved a copy";
+/** The newest version this person had in front of them, 0 for none. Saving a copy is looking too. */
+export const looked = (file: SharedFile, marks: Marks): number => Math.max(marks.seen[file.id] ?? 0, marks.saved[file.id] ?? 0);
 export function markOf(file: SharedFile, marks: Marks, me: string | undefined): Mark | undefined {
   if (file.by.id === me) return undefined;
-  const saved = marks.saved[file.id];
-  if (saved !== undefined) return saved < file.version ? "Updated since you saved a copy" : undefined;
-  return marks.seen[file.id] === undefined ? "New" : undefined;
+  const saved = marks.saved[file.id], last = looked(file, marks);
+  if (saved !== undefined && saved < file.version) return "Updated since you saved a copy";
+  return last === 0 ? "New" : last < file.version ? "Updated" : undefined;
 }
 
 /** Workspace owners and admins may take down what someone else shared. In a project they are its managers. */

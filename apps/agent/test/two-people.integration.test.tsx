@@ -1,0 +1,136 @@
+// @vitest-environment happy-dom
+// Three people with a real Portal and a real Mini each: Asha shares part of a chat from the Agent's own page, Ben and Vic, who may
+// only look, read it and go on in chats of their own, and Asha then updates it and stops. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
+import type { Mini } from "@mini/sdk";
+import { render } from "preact";
+import { expect, it } from "vitest";
+import { team, until } from "../../../tools/e2e/two-people";
+import type { Conversation, Run } from "../src/core/types";
+import { Chat } from "../src/ui/Chat";
+import { Controller } from "../src/ui/controller";
+import { preloadLazyModules } from "../src/ui/lazy";
+import { pickMore } from "./headerMore";
+
+const APP = "dev.mini.agent", AT = Date.now() - 60_000;
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+const run = { id: "r1", conversationId: "c1", title: "t", prompt: "p", status: "done", startedAt: AT, endedAt: AT, mode: "ask", research: false, maxSteps: 10, steps: [], segments: [{ type: "text", text: "**Tuesday** is free." }], tokens: { input: 0, output: 0 }, grantsUsed: [], sources: [], origin: "ui" } as unknown as Run;
+const conv = { id: "c1", title: "Launch plan", createdAt: AT, updatedAt: AT, history: [], todo: [{ id: "1", text: "Book the hall", status: "blocked", blockedReason: "Waits for Finance" }], items: [{ kind: "user", id: "u1", text: "Is Tuesday right?", at: AT }, { kind: "run", id: "i1", runId: "r1", at: AT }, { kind: "user", id: "u2", text: "Keep this to myself", at: AT }] } as unknown as Conversation;
+
+const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
+const press = async (text: string) => (await until(`the button ${text}`, () => (all("button") as HTMLButtonElement[]).find((b) => !b.disabled && (b.textContent?.trim() === text || b.getAttribute("aria-label") === text)))).click();
+/** The Agent's own page on this person's `mini`. Dialogs are drawn beside the page, so one page is open at a time. */
+async function openAgent(mini: Mini, chat?: string) {
+  const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://invalid", app: { id: APP, version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: mini.context, theme: "light" } as never);
+  await c.load();
+  if (chat) await c.open(chat);
+  const root = document.body.appendChild(document.createElement("div"));
+  render(<Chat c={c} />, root);
+  await until("the page", () => root.querySelector("header"));
+  return {
+    c, pick: (row: string) => until(`${row} under More`, async () => { try { await pickMore(row); return true; } catch { return false; } }),
+    turns: () => all(".tc-turn").map((e) => e.textContent),
+    close: async () => { render(null, root); root.remove(); c.dispose(); await until("no dialog left", () => !document.querySelector(".mini-dialog")); },
+  };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and taken back between three people", async () => {
+  await preloadLazyModules();
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP))) as [Mini, Mini, Mini];
+    const list = await mv.collab.room("chats", { presenceMs: 0 });
+
+    let asha = await openAgent(ma);
+    await asha.c.store.saveRun(run);
+    await asha.c.store.saveConversation(conv);
+    await asha.close();
+    asha = await openAgent(ma, "c1");
+    await asha.pick("Share with Studio…");
+    (await until("the third message's tick", () => document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]")[2])).click();
+    expect(list.entries()).toEqual([]);
+    await press("Share chat");
+    await until("the chat with Vic", () => list.entries().length === 1);
+    expect(list.entries()[0]).toMatchObject({ by: t.of("Asha").id, value: { title: "Launch plan", turns: 2, by: { id: t.of("Asha").id, name: "Asha" } } });
+    await asha.close();
+
+    for (const [mini, may] of [[mb, true], [mv, false]] as const) {
+      const page = await openAgent(mini);
+      await page.pick("Shared chats");
+      (await until("the row", () => all(".tc-row")[0])).click();
+      await until("its two messages", () => page.turns().length === 2);
+      expect(page.turns().join(" ")).toMatch(/Asha.*Is Tuesday right\?.*Agent.*Tuesday is free\./);
+      expect(document.body.textContent).not.toContain("Keep this to myself");
+      expect(all(".tc-stood").map((e) => e.textContent).join()).toContain("Blocked: Waits for Finance");
+      expect(all("button").some((b) => /Stop sharing|Update…|Hand over…/.test(b.textContent ?? "")), String(may)).toBe(false);
+      expect(all("button").some((b) => b.textContent === "Suggest a message…")).toBe(may);
+      if (may) {
+        await press("Suggest a message…");
+        const area = await until("the box", () => document.querySelector<HTMLTextAreaElement>(".mini-dialog textarea"));
+        area.value = "Is Wednesday cheaper?";
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+        await press("Suggest");
+        await until("his suggestion", () => all(".tc-tip").some((e) => e.textContent?.includes("Is Wednesday cheaper?")));
+      }
+      // Going on with it is a chat of their own: a chip there, and nothing sent.
+      await press("Continue in my own chat");
+      expect(page.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
+      expect(page.c.state.attachments[0]?.text).toMatch(/Blocked: Book the hall \(Waits for Finance\)[\s\S]*Asha: Is Tuesday right\?/);
+      expect(page.c.state.conv).toBeUndefined();
+      await page.close();
+      // Nothing of it stays on a reader's device.
+      await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
+    }
+
+    // She shares a prompt. Ben finds it by typing "/", and Enter puts it in his box and sends nothing.
+    asha = await openAgent(ma, "c1");
+    await asha.pick("Team prompts");
+    await press("Share a prompt");
+    const words = async (q: string, v: string) => { const e = await until(q, () => document.querySelector<HTMLInputElement>(`.mini-dialog ${q}`)); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    await words("input", "Weekly update");
+    await words("textarea", "Write our weekly update.");
+    await press("Share prompt");
+    await until("it in the list", () => all(".tc-tip").some((e) => e.textContent?.includes("Write our weekly update.")));
+    await asha.close();
+    const his = await openAgent(mb);
+    const box = await until("his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input"));
+    box.value = "/week";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await until("Asha's prompt", () => all("[role=option]").some((e) => e.textContent?.includes("Asha: Write our weekly update.")));
+    document.querySelector("#ag-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until("its words in his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Write our weekly update.");
+    expect(his.c.state.conv).toBeUndefined();
+    await his.close();
+
+    // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
+    asha = await openAgent(ma, "c1");
+    await until("the suggestion", () => all(".tc-tipline").some((e) => e.textContent?.includes("Ben suggests: Is Wednesday cheaper?")));
+    await press("Use");
+    await until("it in her box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Is Wednesday cheaper?");
+    await until("nothing waiting", () => !all(".tc-tipline").length);
+    expect((await asha.c.store.getConversation("c1"))?.items).toEqual(conv.items);
+    await asha.pick("Shared chats");
+    (await until("the row", () => all(".tc-row")[0])).click();
+    // She lets the team see when her agent works. Ben sees that it does, and nothing else about it.
+    const now = await mb.collab.room("chat-now", { presenceMs: 0 });
+    const works = (running: boolean) => { const { sessions } = asha.c.state; (asha.c as unknown as { set(p: object): void }).set({ sessions: { ...sessions, c1: { ...(sessions.c1 ?? { queue: [] }), running } } }); };
+    (await until("the switch", () => (all(".tc-pane [role=switch]") as HTMLButtonElement[]).find((b) => !b.disabled))).click();
+    await until("it is on", () => all(".tc-pane [role=switch]")[0]?.getAttribute("aria-checked") === "true");
+    works(true);
+    await until("working, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "working");
+    expect(now.entries()[0]?.by).toBe(t.of("Asha").id);
+    works(false);
+    await until("finished, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "finished");
+    await press("Update…");
+    (await until("what she kept back, still unticked", () => { const ticks = document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]"); return ticks.length === 3 && !ticks[2]?.checked ? ticks[0] : undefined; })).click();
+    await press("Update shared chat");
+    await until("version 2 with Vic", () => (list.entries()[0]?.value as { version?: number })?.version === 2);
+    await until("one message", () => asha.turns().length === 1);
+    await press("Stop sharing…");
+    await press("Stop sharing");
+    await until("gone for everyone", () => list.entries().length === 0);
+    await until("nothing said of it", () => now.entries().length === 0);
+    now.close();
+    await asha.close();
+    list.close();
+  } finally { await t.end(); }
+}, 90_000);

@@ -17,7 +17,7 @@
 //   from anyone: no words while a writing round is on, no vote counts while votes are hidden.
 // Everything here is pure; Helper.tsx draws it and writes what people choose.
 import { HELPER_ID, NOTE_LIMITS, NOTE_PREFIX, type HelperIn, type HelperNote, type NoteGroup } from "./helperItems";
-import { LANES, oneLine, type Board, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
+import { LANES, oneLine, wroteHere, type Board, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
 
 export * from "./helperItems";
 
@@ -50,7 +50,7 @@ export function sinceOf(board: Board, at: number): Since {
   const seen = new Set<string>();
   const cards = board.lanes.flatMap((l) => l.cards).filter((c) => c.card.at > at).sort((a, b) => a.card.at - b.card.at);
   for (const c of cards) {
-    const by = c.card.by;
+    const by = wroteHere(c.card);
     if (by && !seen.has(by.id)) { seen.add(by.id); names.push(by.name); }
   }
   return { n: cards.length, names };

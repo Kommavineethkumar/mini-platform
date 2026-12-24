@@ -18,7 +18,7 @@ import { COPY_PREFIX } from "./duplicate";
 import type { EditConfirmation } from "./edits";
 import {
   HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, visibleMomentDoc,
-  type HistoryLimits, type Moment, type MomentId, type MomentNote,
+  type HistoryLimits, type Moment, type MomentId, type MomentInfo, type MomentNote, type Timeline,
 } from "./history";
 import { HistoryMode } from "./HistoryMode";
 import type { Doc, DocOp, ShapeId } from "./model";
@@ -36,6 +36,8 @@ const THIN_STEPS = 12;
 /** Recording stops short of the portal's own caps, so a refused write is never how the room finds out it is full. */
 const ROOM_CAPS = { bytes: Math.floor(COLLAB_LIMITS.roomBytes * 0.9), entries: Math.floor(COLLAB_LIMITS.roomEntries * 0.9) };
 const VIEW_ONLY = new Set(["guest", "viewer"]);
+/** An agent draws in bursts, seconds apart, and each of them is worth going back to. */
+export const CHAT_LIMITS: HistoryLimits = { ...HISTORY_LIMITS, quietMs: 3_000, gapMs: 8_000, longestMs: 20_000 };
 let written = 0;
 
 /** The history room's name for a board: the shared board's, or a copy board's own. Null when it has none. */
@@ -66,6 +68,8 @@ export interface BoardHistoryHost {
   zoom: { min: number; max: number };
   toast: (text: string) => void;
   say: (text: string) => void;
+  /** Under the moments, while its history is up. */
+  foot?: (moment: MomentInfo) => ComponentChildren;
   /** For tests: the limits, the watch and the playback beat. */
   limits?: HistoryLimits;
   watchMs?: number;
@@ -84,6 +88,9 @@ export interface BoardHistory {
   available: boolean;
   /** The view, when open. */
   overlay: ComponentChildren;
+  /** The moments this device has read, or null while it has none; `reading`: they are on their way (a viewer's are read only while they look). */
+  timeline: Timeline | null;
+  reading: boolean;
 }
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -162,7 +169,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const [full, setFull] = useState(false);
   const live = useRef(host);
   live.current = host;
-  const limits = host.limits ?? HISTORY_LIMITS;
+  const limits = host.limits ?? (isChatBoard(host.board) ? CHAT_LIMITS : HISTORY_LIMITS);
   const name = historyRoomName(host.board);
   // An editor's history room is open with the board, to record into; a viewer's only while they look.
   const wanted = !!host.room && !!host.collab && name !== null && (open || !host.readOnly);
@@ -403,8 +410,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const overlay = open && (
     <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
+      restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} {...(host.foot ? { foot: host.foot } : {})} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, isOpen: () => activeView.current !== null && activeView.current.board === live.current.room,
-    show, close, available: !!host.room && name !== null, overlay };
+    show, close, available: !!host.room && name !== null, overlay, timeline: loaded ? timeline : null, reading: wanted && !loaded && !problem };
 }

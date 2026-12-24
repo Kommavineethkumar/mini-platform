@@ -1,11 +1,12 @@
 // Widgets placed in the top bar (docs/design/app-kinds.md §§ 7.0, 7.4; AK8): compact chips next to the action strip, added from the Widget
 // Gallery ("Add to top bar"). A chip is an icon and at most 24 characters, drawn from the widget's `glance` after the shared redaction
 // function (`surface: "topbar"`, so never more than a glance, whoever is looking). No app frame opens for it. Nothing is drawn while
-// Mini is locked, like the action strip. One tab stop for the group; arrow keys, Home and End move inside; a press opens the app; the
-// context-menu key (or Shift+F10, or a right click) opens "Open" and "Remove from top bar". A chip that is not fresh says so in words
-// (its name and tooltip), and an error also trades its icon for the warning glyph, so dimming never carries the state alone.
+// Mini is locked, like the action strip. One tab stop for the group; arrow keys, Home and End move inside; a press opens the widget in a
+// card under the chip (TopbarPeek.tsx), with its rows, buttons and "Open <app>"; the context-menu key (or Shift+F10, or a right click)
+// opens "Open" and "Remove from top bar". A chip that is not fresh says so in words (its name and tooltip), and an error also
+// trades its icon for the warning glyph, so dimming never carries the state alone.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, Popover } from "@mini/kit";
+import { countedDown, countsDownTo, Icon, MenuItem, Popover, useTicks } from "@mini/kit";
 import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
@@ -15,6 +16,7 @@ import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
 import "./topbarActions.css";
 import { BAND_ICON } from "./PaneCount";
+import { PEEK_WIDTH, TopbarPeek } from "./TopbarPeek";
 
 const HOLDER = "topbar";
 /** The words for a chip that is not fresh. "taken" carries its own note (takenChipNote), which says why. */
@@ -35,18 +37,26 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
   const [cur, setCur] = useState<string>();
   const [menu, setMenu] = useState<{ x: number; y: number; w: SidebarWidget; title: string } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
-  if (locked || !visible || !list.length) return null;
-
-  const chips = list.flatMap((w) => {
+  const [peek, setPeek] = useState<{ x: number; y: number; id: string } | null>(null);
+  const now = Date.now();
+  const ends: number[] = [];
+  const chips = locked || !visible ? [] : list.flatMap((w) => {
     const app = appById.value.get(w.app);
     const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
     const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
     if (!app || !def || !st || st.status === "off" || !st.data) return [];
-    const chip = topbarChip(audienceFilter(st.data, def.privacy, "topbar"), def.title);
+    const end = countsDownTo(st.data);
+    if (end !== null) ends.push(end);
+    const chip = topbarChip(audienceFilter(countedDown(st.data, now), def.privacy, "topbar"), def.title);
     // Round one hundred and nine: stopped because an area it needs was taken back; the chip keeps what it last showed.
     const taken = widgetTakenBy(w);
     return chip ? [{ w, def, chip, state: taken ? "taken" : st.status, note: taken ? takenChipNote(taken) : "" }] : [];
   });
+  useTicks(ends);
+  const peeked = peek && chips.find(({ w }) => w.id === peek.id)?.w;
+  // A chip that goes (Mini locked, the bar covered, the widget taken off) takes its card and menu with it: neither comes back by itself.
+  const gone = !chips.length || !!(peek && !peeked);
+  useEffect(() => { if (gone) { setPeek(null); setMenu(null); } }, [gone]);
   if (!chips.length) return null;
   const at = Math.max(0, chips.findIndex(({ w }) => w.id === cur));
 
@@ -63,7 +73,6 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
     e.preventDefault();
     all[(to + all.length) % all.length]?.focus();
   };
-  const go = (w: SidebarWidget, detail?: { view: string; params?: unknown }) => openWidgetTarget({ app: w.app, view: detail?.view, params: detail?.params });
 
   return (
     <div ref={bar} class="tb-wgs nodrag" role="toolbar" aria-label="Widgets" data-testid="topbar-widgets" onKeyDown={onKeyDown as never}>
@@ -73,7 +82,8 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
         return (
           <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
             aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(w.id)}
-            onClick={() => go(w, def.detail)}
+            aria-haspopup="dialog" aria-expanded={peek?.id === w.id}
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPeek({ x: Math.max(8, r.right - PEEK_WIDTH), y: r.bottom + 6, id: w.id }); }}
             onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
             onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>
             {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon && <Icon name={chip.icon} size={BAND_ICON} />}
@@ -81,9 +91,10 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
           </button>
         );
       })}
+      {peek && peeked && <TopbarPeek key={peek.id} w={peeked} at={peek} onClose={() => setPeek(null)} />}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
-          <MenuItem icon="link" onClick={() => { const m = menu; setMenu(null); go(m.w); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
+          <MenuItem icon="link" onClick={() => { const m = menu; setMenu(null); openWidgetTarget({ app: m.w.app }); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
           <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
         </Popover>

@@ -5,6 +5,8 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
+import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
 import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
@@ -164,6 +166,10 @@ export interface Card {
   fromApp?: FromApp;
   /** A card about a part (Trail, Labs; aboutPart.ts): the part of the app's screen it is about, the app's own words only. */
   about?: CardAbout;
+  /** Carry on from last time (lastTime.ts): brought in from an earlier session, and the day it was agreed there. */
+  last?: { at: number };
+  /** An action of an earlier session: the session it was brought into; null once that was taken back. */
+  taken?: { session: string } | null;
   /** Pictures, links and files on the board (Labs; media.ts): a small copy of a picture, a link, or what a file is. */
   media?: CardMedia;
   /**
@@ -172,6 +178,10 @@ export interface Card {
    */
   anon?: true; named?: number;
 }
+/** Carry on from last time (lastTime.ts): the one entry that says a session's actions from `session`, held at `at`, were brought in here. */
+export interface LastMark { t: "last"; session: string; at: number; cards: number }
+/** The one place in a session that holds it, so two people pressing at once bring the actions in once. */
+export const LAST_ID = "last";
 /** The part of a Builder app's screen a card is about: its kind and its words, as the kept screen has them. Nothing else. */
 export interface CardAbout { k: ScreenWords[number]["k"]; t: string }
 /** The apps that may write a card of their own into a session. */
@@ -185,9 +195,18 @@ export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
 export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
 export const writerOf = (c: Pick<Card, "by" | "fromApp" | "anon">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : c.anon ? ANON_NAME : "");
+/** Who wrote a card in this very session: nobody, for one an app wrote or one brought in from last time. */
+export const wroteHere = (c: Pick<Card, "by" | "last">): Person | undefined => (c.last ? undefined : c.by);
 /** App origin shared on the card; no person or voter identity belongs in this label. */
 export const appCardSource = (c: Pick<Card, "fromApp">): string | undefined =>
   c.fromApp ? `${c.fromApp.ask ? "Question from" : "From"} ${CARD_APP_NAME[c.fromApp.app]}` : undefined;
+/** The day in "Last time, on 17 December" and "From 17 December", with its year only when that is not this one. */
+export function lastDay(at: number, now = Date.now(), locale?: string): string {
+  const year = new Date(at).getFullYear() !== new Date(now).getFullYear();
+  return dateText(at, { day: "numeric", month: "long", ...(year ? { year: "numeric" as const } : {}) }, locale);
+}
+/** Where a card came from when it was not written in this session: "From Builder", "From 17 December". */
+export const cardOrigin = (c: Pick<Card, "fromApp" | "last">): string | undefined => appCardSource(c) ?? (c.last ? `From ${lastDay(c.last.at)}` : undefined);
 /**
  * Keeping the session in step (Trail, Labs): what a session was last told of a Builder app, kept in the session's own room under
  * `appOutlineId(app)`, text only: the app as Builder last described it (its name and its headings, buttons and fields),
@@ -280,7 +299,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -328,6 +347,7 @@ export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
   if (x.t === "outline") return isAppOutline(x) ? null : "What the app said of itself cannot be read.";
   if (x.t === "sketch") return isSketchEntry(x) ? null : "The sketch from the board cannot be read.";
+  if (x.t === "last") return isLastMark(x) ? null : "What was brought in from last time cannot be read.";
   // Undo together (Labs; history.ts): a removed card kept so anyone can put it back.
   if (x.t === "shelf") return shelfProblem(x);
   // A card an app wrote names the app and no person; every other item names who wrote it.
@@ -348,6 +368,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
   // An answer on a card (answers.ts).
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
+  // The task a card became (cardTasks.ts).
+  if (x.t === "task") return cardTaskProblem(x);
   // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
   if (x.t === "link") {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
@@ -414,10 +436,17 @@ export function itemProblem(x: unknown): string | null {
   if (x.changed !== undefined && x.changed !== null && !isChangedMark(x.changed)) return "The card's Builder mark cannot be read.";
   // A card about a part is a person's card: an app's own card is about the whole app.
   if (x.about !== undefined && (x.fromApp !== undefined || !isCardAbout(x.about))) return "The part of the app this card is about cannot be read.";
+  if (x.last !== undefined && !(isRecord(x.last) && Object.keys(x.last).length === 1 && isTime(x.last.at))) return "The day this card is from cannot be read.";
+  if (x.taken !== undefined && x.taken !== null && !(isRecord(x.taken) && Object.keys(x.taken).length === 1 && isSessionId(x.taken.session))) return "The session this card was brought into cannot be read.";
   // A picture, link or file is a person's: an app's own card never carries one.
   if (x.media !== undefined && (x.fromApp !== undefined || !isCardMedia(x.media))) return "The picture, link or file on this card cannot be read.";
   return null;
 }
+
+const isSessionId = (s: unknown): s is string => typeof s === "string" && SESSION_ID.test(s);
+/** What was brought in from last time, read strictly: its own keys only, and no person. */
+const isLastMark = (x: Record<string, unknown>): boolean =>
+  Object.keys(x).length === 4 && isSessionId(x.session) && isTime(x.at) && Number.isSafeInteger(x.cards) && (x.cards as number) > 0;
 
 /** A part a card is about, read strictly: exactly `{ k, t }`, a known kind and words on one line of at most 60. */
 export function isCardAbout(a: unknown): a is CardAbout {
@@ -494,6 +523,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (outline && id !== appOutlineId((value as AppOutline).app)) return "What an app said of itself has its own place in a session.";
   // A sketch from a board lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "sketch") !== (id === SKETCH_ID)) return id === SKETCH_ID ? "This place holds the sketch from the board." : "The sketch from the board has its own place in a session.";
+  // What was brought in from last time lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "last") !== (id === LAST_ID)) return id === LAST_ID ? "This place holds what was brought in from last time." : "What was brought in from last time has its own place in a session.";
   // A writing round lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "round") !== (id === ROUND_ID)) return id === ROUND_ID ? "This place holds the writing round." : "The writing round has its own place in a session.";
   // A session plan lives under its own id, and that id holds nothing else.
@@ -517,6 +548,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (together !== null) return together;
   // An answer lives at the one place its writer has on that card.
   if ((value as { t?: unknown }).t === "answer" && !answerInPlace(id, value as Answer)) return "An answer has its own place on its card.";
+  // A card's task lives at the one place that card has for it, and that place holds nothing else.
+  if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
+  if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
   // Kudos live under ids of their own ("kd:…"), and those ids hold nothing else.
   if (((value as { t?: unknown }).t === "kudos") !== id.startsWith("kd:")) return id.startsWith("kd:") ? "This place holds kudos." : "Kudos have their own place in a session.";
   // Build-alongs: each kind has its own place, and those places hold nothing else.
@@ -649,7 +683,7 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
 export const SEARCH_FROM = 8;
 
 /** Text folded for matching: lower case, accents and extra spaces gone, so "Cafe" finds "Café". */
-function fold(text: string): string {
+export function fold(text: string): string {
   let f = folded.get(text);
   if (f === undefined) {
     f = text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
@@ -680,7 +714,8 @@ export const sessionCount = (list: SessionList): number => list.now.length + lis
 
 export const voteId = (card: string, person: string): string => `v:${card}:${person}`;
 
-export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[]; /** How many of this person's votes are on the card, when more than one (Labs; coins.ts). */ mineN?: number }
+/** `place`: where people put the card by hand among its lane's cards (places.ts); absent, it goes by when it was written. */
+export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[]; place?: number; /** How many of this person's votes are on the card, when more than one (Labs; coins.ts). */ mineN?: number }
 export interface LaneView { lane: Lane; cards: CardView[] }
 export interface Board { lanes: LaneView[]; cards: number; votes: number }
 
@@ -693,7 +728,7 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "ink" || e.value.t === "sticker") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -802,7 +837,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? (c.mineN ?? 1) : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -921,7 +956,7 @@ export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n =
 export function veil(board: Board): Board {
   const lanes = board.lanes.map((l): LaneView => ({
     lane: l.lane,
-    cards: l.cards.map((c) => (c.mineN === undefined ? { id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] } : { id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [], mineN: c.mineN })),
+    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [], ...(c.place !== undefined ? { place: c.place } : {}), ...(c.mineN !== undefined ? { mineN: c.mineN } : {}) })),
   }));
   return { lanes, cards: board.cards, votes: 0 };
 }
@@ -942,11 +977,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the link to its task, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "ink" || e.value.t === "sticker") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker") && e.value.card === card) ops.push({ op: "del", id: e.id });
   for (const e of entries) if (e.value.t === "link" && (e.value.from === card || e.value.to === card)) ops.push({ op: "del", id: e.id });
   return ops;
 }
@@ -980,9 +1015,9 @@ export interface Recap {
 }
 
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
-const byVotesThenWritten = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byVotesThenPlace = (a: CardView, b: CardView) => b.votes - a.votes || byPlace(a, b);
 const recapCard = (c: CardView, lane: string, answers = NO_ANSWERS): RecapCard => {
-  const origin = appCardSource(c.card), said = answers(c.id);
+  const origin = cardOrigin(c.card), said = answers(c.id);
   return {
     id: c.id, text: oneLine(c.card.text), lane, votes: c.votes,
     ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(origin ? { origin } : {}), ...(said.length ? { answers: [...said] } : {}),
@@ -994,7 +1029,7 @@ export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARD
   const groups: Recap["groups"] = [];
   const lanes = board.lanes.map(({ lane, cards }) => {
     for (const c of cards) if (c.votes > 0) all.push({ ...recapCard(c, lane.title), at: c.card.at });
-    const sorted = [...cards].sort(byVotesThenWritten);
+    const sorted = [...cards].sort(byVotesThenPlace);
     const shown = sorted.slice(0, Math.max(0, perLane));
     groups.push({ id: lane.id, title: lane.title, cards: shown.map((c) => recapCard(c, lane.title, answers)), more: sorted.length - shown.length });
     return { id: lane.id, title: lane.title, cards: cards.length };
@@ -1033,25 +1068,26 @@ export function recapDay(at: number, locale?: string): string {
 export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS): string {
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
-  for (const { lane, cards } of board.lanes) {
-    out.push("", ...laneLines(lane, cards, answers));
-  }
+  // A lane with nothing in it is left out: a heading over nothing says little in a note.
+  for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers));
   return `${out.join("\n")}\n`;
 }
 
+/** A card that says what someone will do: any card in a meeting's Actions, or one labelled Action in a lane that is not done with. */
+export const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || (card.label === "action" && lane.id !== "done");
+
 /** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes, and under it what
- *  people answered. */
+ *  people answered. An action is written as a task with an empty box, which Notes and most editors tick. */
 function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS): string[] {
-  const head = [`## ${lane.title}`, ""];
-  if (cards.length === 0) return [...head, "No cards."];
-  return [...head, ...mostVotesFirst(cards).flatMap((c) => [cardLine(c), ...answers(c.id).map((a) => `  - ${a}`)])];
+  return [`## ${lane.title}`, "", ...mostVotesFirst(cards).flatMap((c) => [cardLine(c, isTask(lane, c.card)), ...answers(c.id).map((a) => `  - ${a}`)])];
 }
 
-export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenWritten);
-/** One card of an outline: its label, its words on one line, and its votes when it has any. */
-export function cardLine(c: CardView): string {
-  const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return `- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenPlace);
+/** One card of an outline: its label, its words on one line, and its votes when it has any. `task`: with an empty box, which
+ *  says what the Action label would. */
+export function cardLine(c: CardView, task = false): string {
+  const label = isLabel(c.card.label) && !(task && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return `- ${task ? "[ ] " : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
 }
 
 /** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not

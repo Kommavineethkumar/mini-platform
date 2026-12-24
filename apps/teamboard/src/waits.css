@@ -6,6 +6,7 @@
 .done-tell-words > .muted { font-weight: var(--fw-regular); }
 .done-tell[tabindex] .done-tell-words { flex: 1; min-width: 0; }
 .done-tell-names { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; max-height: 96px; overflow-y: auto; }
+.done-tell-who { width: 220px; max-width: 100%; }
 .done-tell-about { flex: 0 1 auto; max-width: min(100%, 260px); font-size: var(--fs-sm); }
 .done-tell-line > .inp.done-tell-what { flex: 1 1 200px; min-width: 0; max-width: 420px; }
 .done-tell-acts { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
@@ -14,6 +15,7 @@
 @media (max-width: 640px) { .done-tell { padding-left: var(--sp-3); padding-right: var(--sp-3); } .done-tell-line > .inp.done-tell-what { flex-basis: 100%; max-width: none; } }
 
 .done-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--ok-wash); }
+.done-note.ready { background: var(--info-wash); }
 .done-note > .cap, .waits-on > .cap { margin: 0; font-family: inherit; }
 .done-note-words { max-width: 100%; font-size: var(--fs-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .done-note-words[data-cut] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }

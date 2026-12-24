@@ -121,9 +121,11 @@ it("fires matching event heartbeats with context and a cooldown", async () => {
   const { ctx, invoked } = fakeCtx({ invoke: () => ({ text: "ok" }) });
   const { routine } = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "Review", daily: "09:00", triggerOnEvent: "teamboard.task.assigned" }, ctx);
   const input = { event: "teamboard.task.assigned", payload: { taskId: "task_1" }, conversationId: "conv_1" };
-  expect((await worker["recipes.trigger.event.v1"](input, ctx)).records).toHaveLength(1);
+  const you = { ...ctx, actor: { kind: "user" } } as typeof ctx;
+  expect(await worker["recipes.trigger.event.v1"](input, you)).toEqual({ records: [], started: 1 });
+  await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx); // the host, as asked
   expect(invoked[0]?.input.prompt).toContain('"taskId":"task_1"');
-  expect((await worker["recipes.trigger.event.v1"](input, ctx)).records).toHaveLength(0);
-  expect((await worker["recipes.trigger.event.v1"]({ ...input, conversationId: "other" }, ctx)).records).toHaveLength(0);
+  expect(await worker["recipes.trigger.event.v1"](input, you)).toEqual({ records: [], started: 0 });
+  expect(await worker["recipes.trigger.event.v1"]({ ...input, conversationId: "other" }, you)).toEqual({ records: [], started: 0 });
   expect(routine.triggerOnEvent).toBe(input.event);
 });

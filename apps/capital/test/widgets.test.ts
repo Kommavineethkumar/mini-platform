@@ -1,0 +1,110 @@
+// "Next hour" and "This week" (src/widgets.ts), the tick that closes an hour from a widget and takes it back, and their manifest rows.
+import { readFileSync } from "node:fs";
+import { checkWidgetData } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import type { WidgetData } from "@mini/types";
+import { describe, expect, it } from "vitest";
+import type { Row } from "../src/core";
+import { nextHourWidget, nextStart, weekWidget } from "../src/widgets";
+import worker from "../src/worker";
+
+const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect: string }[]; widgets: { id: string; title: string; preview: WidgetData }[] };
+const NOW = new Date(2026, 11, 24, 14, 20).getTime(), DAY = "2026-12-24";
+const hour = (id: string, startTime: string, over: Partial<Row> = {}): Row => ({ id, date: DAY, startTime, intention: `Do ${id}`, category: "Artifact Creation", workMode: "human", status: "planned", ...over });
+const item = (id: string, minutes: number, over: Partial<Row> = {}): Row => ({ id, title: `Item ${id}`, category: "Learning", energy: "Low", minutes, status: "open", ...over });
+const buttons = (w: WidgetData) => [...(w.actions ?? []), ...(w.items ?? []).flatMap((i) => i.action ?? []), ...(w.add ? [w.add] : [])];
+const sound = (w: WidgetData) => {
+  expect(checkWidgetData(w)).toBeNull();
+  expect(w.private).toBe(true);
+  expect(w.glance?.text?.length ?? 0).toBeLessThanOrEqual(24);
+  for (const b of buttons(w)) expect(manifest.actions.find((a) => a.id === b.id)?.sideEffect).toBe("local");
+};
+
+describe("Next hour", () => {
+  it("leads with the hour running now, then what is next, then the ones still to close", () => {
+    const w = nextHourWidget([hour("later", "16:00"), hour("live", "14:00"), hour("early", "09:00"), hour("closed", "10:00", { status: "completed" }), hour("old", "09:00", { date: "2026-12-23" })], [item("b", 15)], NOW);
+    sound(w);
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now, until 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not closed yet", "check"]]);
+    expect([w.value, w.subtitle, w.glance?.text]).toEqual([40, "min left", "40 min left"]);
+    // Mini counts down by itself: to the end of this hour, or to the start of the next one when none is on.
+    expect(w.endsAt).toBe(NOW + 40 * 60_000);
+    expect(nextHourWidget([hour("later", "16:00")], [], NOW).endsAt).toBe(NOW + 100 * 60_000);
+    expect(nextHourWidget([], [], NOW)).not.toHaveProperty("endsAt");
+    expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.capital", view: "main", params: { closeHourId: "live" } });
+    expect(w.add).toMatchObject({ id: "capital.hour.plan.v1", field: "intention", input: { date: DAY, startTime: "15:00", category: "Artifact Creation", workMode: "human" }, done: "Planned for 15:00" });
+  });
+
+  it("with nothing on the plan, offers what fits from the backlog, or says so and takes a line", () => {
+    const w = nextHourWidget([], [item("long", 90), item("a", 30), item("gone", 10, { status: "completed" })], NOW);
+    sound(w);
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.label])).toEqual([["Item a", "From your backlog · 30 min", "Plan it"]]);
+    expect(w.items?.[0]?.action?.input).toEqual({ date: DAY, startTime: "14:20", intention: "Item a", category: "Learning", workMode: "human" });
+    expect(w.items?.[0]?.action?.done).not.toContain("Item a");
+    const none = nextHourWidget([], [], NOW);
+    sound(none);
+    expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing is planned. Say what the next hour is for." }, glance: { text: "Nothing planned" } });
+    const past = [1, 2, 3].map((n) => hour(`p${n}`, "09:00", { status: "completed", category: "Learning" }));
+    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("learning block");
+  });
+
+  it("plans no hour that would start tomorrow", () => {
+    const late = new Date(2026, 11, 24, 23, 30).getTime();
+    expect(nextStart(new Date(2026, 11, 24, 23, 0).getTime(), late)).toBeNull();
+    expect(nextHourWidget([hour("live", "23:00")], [], late).add).toBeUndefined();
+  });
+});
+
+describe("This week", () => {
+  it("draws the hours closed on each of the last seven days and says how many were worth it", () => {
+    const w = weekWidget([hour("a", "09:00", { status: "completed", score: 5 }), hour("b", "10:00", { status: "completed", date: "2026-12-22", score: 2 }), hour("c", "11:00")], NOW);
+    sound(w);
+    expect(w).toMatchObject({ kind: "chart", value: 2, unit: "hours", glance: { text: "2 hours this week" } });
+    expect(w.series?.[0]).toEqual({ name: "1 scored 4 or 5", points: [["Fri", 0], ["Sat", 0], ["Sun", 0], ["Mon", 0], ["Tue", 1], ["Wed", 0], ["Thu", 1]] });
+    const none = weekWidget([], NOW);
+    sound(none);
+    expect(none.kind).toBe("empty");
+  });
+});
+
+describe("ticking an hour off", () => {
+  const store = new Map<string, unknown>();
+  const ctx = {
+    actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {}, invoke: async () => { throw new Error("no"); },
+    async cap(_c: string, op: string, a: { key: string; value?: unknown; prefix?: string }) {
+      if (op === "get") return { value: structuredClone(store.get(a.key) ?? null) };
+      if (op === "set") { store.set(a.key, structuredClone(a.value)); return {}; }
+      if (op === "list") return { keys: [...store.keys()].filter((k) => k.startsWith(a.prefix ?? "")) };
+      throw new Error(`unexpected ${op}`);
+    },
+  } as unknown as WorkerCtx;
+  const kept = (id: string) => store.get(`capital.hours.${id}`) as Row;
+
+  it("closes it without making up ratings, and the way back leaves it as it was", async () => {
+    store.set("capital.hours.h", hour("h", "09:00", { updatedAt: "2026-12-24T08:00:00.000Z", extra: 1 }));
+    await worker["capital.hour.done.v1"]({ id: "h" }, ctx);
+    expect(kept("h")).toMatchObject({ status: "completed", actualActivity: "Do h", extra: 1 });
+    expect(kept("h")).not.toHaveProperty("score");
+    await worker["capital.hour.reopen.v1"]({ id: "h" }, ctx);
+    const { updatedAt: _at, ...back } = kept("h");
+    expect(back).toEqual(hour("h", "09:00", { extra: 1 }));
+  });
+
+  it("never reopens an hour closed out with ratings, and refuses one that is gone", async () => {
+    store.set("capital.hours.r", hour("r", "09:00", { status: "completed", score: 4, notes: "Kept" }));
+    await expect(worker["capital.hour.reopen.v1"]({ id: "r" }, ctx)).rejects.toThrow(/left as it is/);
+    await worker["capital.hour.done.v1"]({ id: "r" }, ctx);
+    expect(kept("r")).toMatchObject({ score: 4, notes: "Kept" });
+    await expect(worker["capital.hour.done.v1"]({ id: "nope" }, ctx)).rejects.toThrow("Record not found");
+    await expect(worker["capital.hour.reopen.v1"]({ id: "nope" }, ctx)).rejects.toThrow("Record not found");
+  });
+
+  it("the widgets read the store through the worker", async () => {
+    expect(checkWidgetData(await worker["capital.widget.next.v1"]({}, ctx))).toBeNull();
+    expect(checkWidgetData(await worker["capital.widget.weekly.v1"]({}, ctx))).toBeNull();
+  });
+});
+
+it("the manifest's samples are sound", () => {
+  expect(manifest.widgets.map((w) => w.title)).toEqual(["Next hour", "This week"]);
+  for (const w of manifest.widgets) sound(w.preview);
+});

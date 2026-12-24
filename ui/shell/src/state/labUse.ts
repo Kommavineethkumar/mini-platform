@@ -3,7 +3,7 @@
 // measured. Nothing here turns a lab off or hides it: Settings › Labs says "not used in N days" on the row and the switch stays
 // where it was. Day numbers only, no titles or content, and nothing leaves the device.
 import { effect, type Signal } from "@preact/signals";
-import { labA11yPreview, labBar, labCairn, labChromeOnDemand, labCommons, labFocusDim, labGlance, labGravity, labIntentTile, labIslandControls, labKin, labLanes, labMise, labPoint, labPointerTail, labQuiet, labReceipt, labRecdo, labRehearse, labRim, labSayIt, labSeasons, labsKnown, labTape, labTide, labWipe, labZoomOut } from "./labSignals";
+import { labA11yPreview, labBar, labCairn, labChromeOnDemand, labCommons, labFocusDim, labGlance, labGravity, labIntentTile, labIslandControls, labKin, labLanes, labMise, labPoint, labPointerTail, labQuiet, labReceipt, labRecdo, labRehearse, labRim, labSayIt, labSeasons, labsKnown, labTape, labTide, labWidgetGlance, labWipe, labZoomOut } from "./labSignals";
 import type { LabId } from "./labs";
 import { usageInfo } from "./usage";
 
@@ -35,6 +35,7 @@ const REPORTING: { id: LabId; prefix?: string; only?: readonly string[]; on: Sig
   { id: "wipe", only: ["theme.wipe"], on: labWipe },
   { id: "sayit", prefix: "sayit.", on: labSayIt },
   { id: "islandcc", prefix: "islandcc.", on: labIslandControls },
+  { id: "widgetglance", prefix: "widgetglance.", on: labWidgetGlance },
   { id: "mise", prefix: "mise.", on: labMise },
   { id: "tape", only: ["tape.rewind", "tape.open"], on: labTape },
   { id: "chromeond", prefix: "chromeond.", on: labChromeOnDemand },

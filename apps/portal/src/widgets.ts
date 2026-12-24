@@ -3,11 +3,13 @@
 
 export const APP_ID = "dev.mini.portal";
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
-type Open = { app: string; view: string; params?: { section: string } };
+type Open = { app: string; view: string; params?: { section: string; request?: string; tab?: string } };
 
 export interface PortalWidget {
   kind: "list" | "empty";
   title: string; subtitle?: string; updatedAt: number;
+  /** The count a card leads with; `subtitle` says what it counts. */
+  value?: number;
   items?: { id: string; title: string; subtitle?: string; badge?: string; time?: number; tint?: Tint; icon: string; private?: boolean; open: Open }[];
   footer?: { text: string; open: Open };
   empty?: { text: string };
@@ -17,7 +19,27 @@ export interface PortalWidget {
 /** What a portal request row has, as far as the widget cares (`GET /orgs/{o}/agent-requests`). */
 export interface RequestRow { id?: unknown; summary?: unknown; risk?: unknown; status?: unknown; createdAt?: unknown; expiresAt?: unknown; user?: { name?: unknown } | null }
 
-const section = (s: string): Open => ({ app: APP_ID, view: "main", params: { section: s } });
+const section = (s: string, more?: { request?: string; tab?: string }): Open => ({ app: APP_ID, view: "main", params: { section: s, ...more } });
+const REQUEST_ID = /^[A-Za-z0-9_-]{1,100}$/;
+/** The request a row of the widget opens the Portal on (`{ section: "approvals", request }`), or nothing for any other params. */
+export function requestParam(params: unknown): string | undefined {
+  const p = params && typeof params === "object" ? (params as { section?: unknown; request?: unknown }) : {};
+  return p.section === "approvals" && typeof p.request === "string" && REQUEST_ID.test(p.request) ? p.request : undefined;
+}
+/** Where the "Waiting for approval" widget leads: Approvals on one request, or a member's own agent requests. */
+export function spotParams(params: unknown): Record<string, string> | undefined {
+  const id = requestParam(params);
+  if (id) return { id };
+  const p = params && typeof params === "object" ? (params as { section?: unknown; tab?: unknown }) : {};
+  return p.section === "requests" && p.tab === "agent" ? { tab: "agent" } : undefined;
+}
+/** "under a minute", "12 min", "3 h", "2 days": how long something has waited, or has left. */
+function span(ms: number): string {
+  const min = Math.floor(Math.max(0, ms) / 60_000), h = Math.floor(min / 60);
+  return min < 1 ? "under a minute" : min < 60 ? `${min} min` : h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
+}
+/** With this little left, a row says when the request runs out instead of how long it has waited. */
+const SOON_MS = 30 * 60_000;
 const MAX_ROWS = 6;
 const RISK_RANK: Record<string, number> = { high: 2, medium: 1, low: 0 };
 
@@ -32,11 +54,17 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 
 /** No signed-in portal account (a local workspace), or no organisation in the context. */
 export function notConnected(title: string, reason: "account" | "org", now = Date.now()): PortalWidget {
-  return { kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this." } };
+  return {
+    kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this." },
+    ...(reason === "account" ? { footer: { text: "Connect an account", open: { app: "core", view: "settings", params: { section: "accounts" } } } } : {}),
+  };
 }
 
-/** Requests waiting for a decision from this person: their own and the ones routed to them, the most serious first, then the oldest. */
-export function approvalsWidget(rows: RequestRow[], orgName: string | undefined, now = Date.now()): PortalWidget {
+/**
+ * Requests waiting for a decision: a person's own and the ones routed to them, the most serious first, then the longest wait.
+ * A row opens the Portal on that request; nothing is decided here. A member decides none, so theirs open among their own requests.
+ */
+export function approvalsWidget(rows: RequestRow[], orgName: string | undefined, now = Date.now(), role?: unknown): PortalWidget {
   const title = "Waiting for approval";
   const waiting = (Array.isArray(rows) ? rows : [])
     .filter((r) => r && typeof r === "object" && r.status === "pending" && !(num(r.expiresAt) !== undefined && (r.expiresAt as number) <= now))
@@ -44,21 +72,25 @@ export function approvalsWidget(rows: RequestRow[], orgName: string | undefined,
   const org = oneLine(orgName, 60) || undefined;
   if (!waiting.length) return { kind: "empty", title, subtitle: org, updatedAt: now, empty: { text: "Nothing is waiting for your approval." }, glance: { text: "None waiting", icon: "hand", tint: "ok" } };
   const worst = waiting.some((r) => r.risk === "high") ? "danger" : waiting.some((r) => r.risk === "medium") ? "warn" : "accent";
+  const decides = role !== "member" && role !== "guest";
+  const mine = section("requests", { tab: "agent" });
   const items = waiting.slice(0, MAX_ROWS).map((r, i) => {
     const who = oneLine(r.user?.name, 40);
-    const risk = r.risk === "high" || r.risk === "medium" || r.risk === "low" ? `${r.risk} risk` : "";
-    const sub = [who, risk].filter(Boolean).join(" · ");
-    const at = num(r.createdAt);
+    const risk = r.risk === "high" || r.risk === "medium" || r.risk === "low" ? `${r.risk[0]?.toUpperCase()}${r.risk.slice(1)} risk` : "";
+    const at = num(r.createdAt), until = num(r.expiresAt);
+    const wait = until !== undefined && until - now < SOON_MS ? `runs out in ${span(until - now)}` : at ? `waiting ${span(now - at)}` : "";
+    const sub = [risk, wait, who].filter(Boolean).join(" · ");
+    const id = typeof r.id === "string" && REQUEST_ID.test(r.id) ? r.id : undefined;
     const tint: Tint | undefined = r.risk === "high" ? "danger" : r.risk === "medium" ? "warn" : undefined;
     return {
       id: oneLine(r.id, 100) || `r${i}`, title: oneLine(r.summary, 90) || "A request", ...(sub ? { subtitle: sub } : {}),
-      ...(at !== undefined ? { time: at } : {}), ...(tint ? { tint } : {}), icon: "hand", private: true, open: section("approvals"),
+      ...(tint ? { tint } : {}), icon: "hand", private: true, open: !decides ? mine : section("approvals", id ? { request: id } : undefined),
     };
   });
   const more = waiting.length - items.length;
   return {
-    kind: "list", title, subtitle: org, updatedAt: now, items,
-    footer: { text: more > 0 ? `${more} more` : "Open approvals", open: section("approvals") },
+    kind: "list", title, value: waiting.length, subtitle: decides ? "waiting" : "with an admin", updatedAt: now, items,
+    footer: { text: [more > 0 ? `${more} more` : decides ? "Open approvals" : "Open your requests", org].filter(Boolean).join(" · "), open: decides ? section("approvals") : mine },
     glance: { text: `${waiting.length} waiting`, icon: "hand", tint: worst },
   };
 }

@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkWidgetData } from "@mini/sdk";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { todosIn } from "../src/todos/model";
+import { TODO_CHANGED, byUrgency, tickIn, todoWords, todosWidget, withTodo } from "../src/todos/widget";
+import { fakeCtx } from "./fake-ctx";
+
+const TODAY = "2026-12-24";
+const text = "Launch\n- [ ] No day\n- [ ] Ship 2026-12-20\n- [ ] Call Ana 24 Dec\n- [ ] Book it 29 Dec\n- [ ] Old 1 Dec\n- [ ] Pack 25 Dec\n- [x] Done 24 Dec";
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 10)); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("To-dos in notes, the widget", () => {
+  it("puts today's first, then the overdue latest first, then what is ahead, then the rest", () => {
+    const w = todosWidget(todosIn([{ id: "n_a", text }], TODAY), TODAY);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.tint])).toEqual([
+      ["Call Ana", "Due today · Launch", "warn"], ["Ship", "Overdue 4 days · Launch", "danger"], ["Old", "Overdue 3 weeks · Launch", "danger"],
+      ["Pack", "Due tomorrow · Launch", undefined], ["Book it", "Due 29 Dec · Launch", undefined], ["No day", "Launch", undefined],
+    ]);
+    expect(w).toMatchObject({ value: 6, subtitle: "to-dos, 3 due", glance: { text: "3 due, 6 open", tint: "warn" } });
+    expect(w.items?.every((i) => i.private)).toBe(true);
+    expect(w.items?.[0]?.open.params).toEqual({ noteId: "n_a", todo: "3:Call Ana 24 Dec" });
+    expect(byUrgency([], TODAY)).toEqual([]);
+  });
+  it("says so when there is nothing to do, still with the box, and never claims notes it did not read", () => {
+    const none = todosWidget([], TODAY);
+    expect(checkWidgetData(none)).toBeNull();
+    expect([none.kind, none.add.id]).toEqual(["empty", "notes.todo.add.v1"]);
+    expect(todosWidget([], TODAY, { more: true }).empty?.text).toBe("No open to-dos in the notes you edited last.");
+    expect(todosWidget(todosIn([{ id: "n_a", text: "- [ ] One" }], TODAY), TODAY, { more: true }).glance.text).toBe("1+ open to-do");
+  });
+  it("shows a very long line cut short, without a button that would carry it", () => {
+    const [row] = todosWidget(todosIn([{ id: "n_a", text: `- [ ] ${"word ".repeat(400)}` }], TODAY), TODAY).items ?? [];
+    expect(row?.title.length).toBe(160);
+    expect(row?.action).toBeUndefined();
+    expect(row?.open.params).toEqual({ noteId: "n_a" });
+  });
+  it("names only actions Notes declares, and its glances fit", () => {
+    const ids = new Set(manifest.actions.map((a) => a.id));
+    const w = todosWidget(todosIn([{ id: "n_a", text }], TODAY), TODAY);
+    for (const id of [w.add.id, ...(w.items ?? []).flatMap((i) => (i.action ? [i.action.id, i.action.undo.id] : []))]) expect(ids.has(id), id).toBe(true);
+    const many = todosWidget(todosIn([{ id: "n_a", text: "- [ ] Ship 2026-12-20\n".repeat(2000) }], TODAY), TODAY, { more: true });
+    expect(many.glance.text.length).toBeLessThanOrEqual(24);
+  });
+});
+
+describe("how far the widget looks", () => {
+  it("stops at a bounded amount of text, newest notes first, and says there is more", async () => {
+    const { ctx } = fakeCtx();
+    for (let i = 0; i < 6; i++) { vi.setSystemTime(new Date(2026, 11, 24, 10, i)); await worker["notes.create.v1"]({ text: `Note ${i}\n- [ ] To-do ${i}\n${"words ".repeat(8000)}` }, ctx); }
+    const w = await worker["notes.widget.todos.v1"](undefined, ctx);
+    expect(w.items?.map((i) => i.title)).toEqual(["To-do 5", "To-do 4", "To-do 3"]);
+    expect(w.glance.text).toBe("3+ open to-dos");
+  });
+});
+
+describe("what the widget does to a note", () => {
+  it("ticks a to-do, takes it back, and leaves a note alone that no longer has it", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text }, ctx);
+    const w = await worker["notes.widget.todos.v1"](undefined, ctx);
+    const tick = w.items?.[0]?.action;
+    if (!tick) throw new Error("no tick box");
+    const on = await worker["notes.todo.set.v1"](tick.input, ctx);
+    expect(on.note.text).toBe(text.replace("- [ ] Call Ana", "- [x] Call Ana"));
+    expect(on.undo).toMatchObject({ action: "notes.todo.set.v1", input: { id, done: false }, title: "Untick a to-do in “Launch”" });
+    // Pressed twice (a widget that had not refreshed yet): the second one changes nothing.
+    await expect(worker["notes.todo.set.v1"](tick.input, ctx)).rejects.toThrow(TODO_CHANGED);
+    // A line written above it since: the undo still finds its words.
+    await worker["notes.update.v1"]({ id, text: on.note.text.replace("Launch\n", "Launch\nA new line\n") }, ctx);
+    const off = await worker["notes.todo.set.v1"](tick.undo.input, ctx);
+    expect(off.note.text).toContain("A new line\n- [ ] No day\n- [ ] Ship 2026-12-20\n- [ ] Call Ana 24 Dec");
+    await worker["notes.update.v1"]({ id, text: off.note.text.replace("Call Ana", "Write to Ana") }, ctx);
+    await expect(worker["notes.todo.set.v1"](tick.input, ctx)).rejects.toThrow(TODO_CHANGED);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    await expect(worker["notes.todo.set.v1"](tick.input, ctx)).rejects.toThrow(/Trash/);
+    await expect(worker["notes.todo.set.v1"]({ ...tick.input, id: "n_gone" }, ctx)).rejects.toThrow(/no longer here/);
+  });
+  it("is refused for an agent on a note the person marked read-only", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "List\n- [ ] Milk" }, ctx);
+    await worker["notes.update.v1"]({ id, agentAccess: "read" }, ctx);
+    ctx.actor = { kind: "agent", appId: "dev.mini.agent" } as never;
+    await expect(worker["notes.todo.set.v1"]({ id, line: 1, text: "Milk" }, ctx)).rejects.toThrow();
+    ctx.actor = { kind: "user" } as never;
+    expect((await worker["notes.todo.set.v1"]({ id, line: 1, text: "Milk" }, ctx)).note.text).toBe("List\n- [x] Milk");
+  });
+  it("checks what it is given", () => {
+    expect(() => tickIn("- [ ] A", { id: "n_a", line: -1, text: "A" })).toThrow(/line/);
+    expect(() => tickIn("- [ ] A", { id: "n_a", line: 0, text: "" })).toThrow(/text/);
+    expect(() => todoWords("  - [ ] ")).toThrow(/what there is to do/);
+    expect(todoWords(" - [ ]  Milk\nand eggs ")).toBe("Milk and eggs");
+    expect(todoWords("2026 plans")).toBe("2026 plans");
+  });
+  it("adds to one To-dos note, after the last to-do there, and starts a new one when that is in Trash", async () => {
+    const { ctx } = fakeCtx();
+    const a = await worker["notes.todo.add.v1"]({ text: "Milk" }, ctx);
+    expect(a.note.text).toBe("To-dos\n\n- [ ] Milk");
+    const b = await worker["notes.todo.add.v1"]({ text: "Call Ana 24 Dec" }, ctx);
+    expect([b.note.id, b.note.text]).toEqual([a.note.id, "To-dos\n\n- [ ] Milk\n- [ ] Call Ana 24 Dec"]);
+    expect((await worker["notes.widget.todos.v1"](undefined, ctx)).items?.map((i) => i.title)).toEqual(["Call Ana", "Milk"]);
+    await worker["notes.delete.v1"]({ id: a.note.id }, ctx);
+    expect((await worker["notes.widget.todos.v1"](undefined, ctx)).kind).toBe("empty");
+    const c = await worker["notes.todo.add.v1"]({ text: "Bread" }, ctx);
+    expect(c.note.id).not.toBe(a.note.id);
+  });
+  it("keeps the words around the list, line endings and code", () => {
+    expect(withTodo("A\r\n- [x] One\r\n\r\nLater", "Two")).toBe("A\r\n- [x] One\r\n- [ ] Two\r\n\r\nLater");
+    expect(withTodo("A\n```\n- [ ] not one\n```\n", "Two")).toBe("A\n```\n- [ ] not one\n```\n\n- [ ] Two");
+    expect(withTodo("", "Two")).toBe("- [ ] Two");
+  });
+});

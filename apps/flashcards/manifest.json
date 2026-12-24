@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.1.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Learn words, names and facts with cards that come back when it is time.",
+  "description": "Learn words, names and facts with cards that come back when it is time. Share a deck with your workspace, fill it together, and answer it together in a live round.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -32,6 +32,29 @@
     {
       "id": "storage.kv",
       "reason": "Keep your decks, your cards and when each one comes back"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add a live round to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Make a flashcard",
+      "view": "main"
     }
   ],
   "settings": [
@@ -89,6 +112,65 @@
                     "string",
                     "null"
                   ]
+                },
+                "team": {
+                  "type": "object",
+                  "description": "Set for a deck shared with a workspace: a card added, changed or deleted in it changes for everyone there, by the name in where. Reviews and pauses are only the person's own.",
+                  "properties": {
+                    "place": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "where": {
+                      "type": "string"
+                    },
+                    "edits": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "news": {
+                      "type": "object",
+                      "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                      "properties": {
+                        "added": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "changed": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "added",
+                        "changed"
+                      ]
+                    },
+                    "fresh": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Its cards that the person has not begun."
+                    },
+                    "begun": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Its cards that the person began today."
+                    },
+                    "by": {
+                      "type": "integer",
+                      "description": "The day by which the person wants to have begun them all, in days since 1 January 1970."
+                    }
+                  },
+                  "required": [
+                    "place",
+                    "id",
+                    "where",
+                    "edits",
+                    "fresh",
+                    "begun"
+                  ]
                 }
               },
               "required": [
@@ -101,6 +183,13 @@
                 "next"
               ]
             }
+          },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the deck used last."
           },
           "ready": {
             "type": "integer",
@@ -118,6 +207,7 @@
         },
         "required": [
           "decks",
+          "latest",
           "ready",
           "next",
           "changesAt"
@@ -270,7 +360,7 @@
     {
       "id": "flashcards.cards.add.v1",
       "title": "Add flashcards",
-      "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card.",
+      "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -404,7 +494,7 @@
     {
       "id": "flashcards.cards.update.v1",
       "title": "Change a flashcard",
-      "description": "Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. Use this when the person wants to correct, pause or resume a card. When the card comes back stays the same.",
+      "description": "Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. Use this when the person wants to correct, pause or resume a card. When the card comes back stays the same. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -497,6 +587,21 @@
                   "reps",
                   "lapses"
                 ]
+              },
+              "shared": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "as": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "as"
+                ]
               }
             },
             "required": [
@@ -521,7 +626,7 @@
     {
       "id": "flashcards.cards.move.v1",
       "title": "Move flashcards to another deck",
-      "description": "Moves cards to another deck that exists. What the person has learned moves along. Returns the ids the cards have there.",
+      "description": "Moves cards to another deck that exists. What the person has learned moves along. Returns the ids the cards have there. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -589,7 +694,7 @@
     {
       "id": "flashcards.cards.delete.v1",
       "title": "Delete flashcards",
-      "description": "Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead.",
+      "description": "Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -678,6 +783,21 @@
                     "ease",
                     "reps",
                     "lapses"
+                  ]
+                },
+                "shared": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "as": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "as"
                   ]
                 }
               },
@@ -776,6 +896,21 @@
                     "reps",
                     "lapses"
                   ]
+                },
+                "shared": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "as": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "as"
+                  ]
                 }
               },
               "required": [
@@ -859,6 +994,65 @@
                   "string",
                   "null"
                 ]
+              },
+              "team": {
+                "type": "object",
+                "description": "Set for a deck shared with a workspace: a card added, changed or deleted in it changes for everyone there, by the name in where. Reviews and pauses are only the person's own.",
+                "properties": {
+                  "place": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "where": {
+                    "type": "string"
+                  },
+                  "edits": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "news": {
+                    "type": "object",
+                    "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                    "properties": {
+                      "added": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "changed": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "added",
+                      "changed"
+                    ]
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person has not begun."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person began today."
+                  },
+                  "by": {
+                    "type": "integer",
+                    "description": "The day by which the person wants to have begun them all, in days since 1 January 1970."
+                  }
+                },
+                "required": [
+                  "place",
+                  "id",
+                  "where",
+                  "edits",
+                  "fresh",
+                  "begun"
+                ]
               }
             },
             "required": [
@@ -931,6 +1125,29 @@
                     "reps",
                     "lapses"
                   ]
+                },
+                "shared": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "as": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "as"
+                  ]
+                },
+                "news": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "changed"
+                  ],
+                  "description": "Set when somebody else added or changed it since the person last looked."
                 }
               },
               "required": [
@@ -953,7 +1170,7 @@
     {
       "id": "flashcards.deck.rename.v1",
       "title": "Rename a flashcard deck",
-      "description": "Gives a deck another name. Two decks cannot have the same name.",
+      "description": "Gives a deck another name. Two decks cannot have the same name. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -1009,7 +1226,7 @@
     {
       "id": "flashcards.deck.delete.v1",
       "title": "Delete a flashcard deck",
-      "description": "Deletes a deck and all its cards. Use this only when the person asks for it. The deck can be brought back for 30 days.",
+      "description": "Deletes a deck and all its cards. Use this only when the person asks for it. The deck can be brought back for 30 days. A deck shared with a workspace is only deleted for this person.",
       "input": {
         "type": "object",
         "properties": {
@@ -1087,6 +1304,334 @@
           "deck": {
             "type": "string",
             "description": "The id of the deleted deck."
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.link.v1",
+      "title": "Join a shared flashcard deck",
+      "description": "Makes a deck of the person's a copy of one that is shared with a workspace, or starts that copy. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck. Left out, a new one is made."
+          },
+          "name": {
+            "type": "string",
+            "description": "What the shared deck is called."
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project it is shared with."
+          },
+          "where": {
+            "type": "string",
+            "description": "The name of that workspace or project."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id of the shared deck."
+          },
+          "again": {
+            "type": "boolean",
+            "description": "True to join the deck it was a copy of before."
+          }
+        },
+        "required": [
+          "name",
+          "place",
+          "where",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.unlink.v1",
+      "title": "Keep a shared flashcard deck as a copy",
+      "description": "Ends the link of a deck with the one shared with a workspace. The person keeps its cards. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck."
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.sync.v1",
+      "title": "Bring a shared flashcard deck up to date",
+      "description": "Takes over what others changed in a shared deck, and returns what the person changed. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id of the shared deck."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "front": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "string"
+                },
+                "mine": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "front",
+                "back"
+              ]
+            },
+            "maxItems": 200,
+            "description": "Its cards that are new or changed."
+          },
+          "all": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2000
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ids",
+              "name"
+            ],
+            "description": "With the last part: every card it has, and its name."
+          },
+          "write": {
+            "type": "boolean",
+            "description": "Whether the person may change it."
+          }
+        },
+        "required": [
+          "deck",
+          "id",
+          "cards",
+          "write"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "front": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "front",
+                "back"
+              ]
+            }
+          },
+          "del": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "here": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "set",
+          "del",
+          "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.looked.v1",
+      "title": "Mark new cards of a shared flashcard deck as seen",
+      "description": "The person has seen what others added or changed in a shared deck. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 600,
+            "description": "The ids of those cards in the shared deck."
+          }
+        },
+        "required": [
+          "deck",
+          "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.pace.v1",
+      "title": "Learn a shared flashcard deck by a day",
+      "description": "Gives as many new cards a day as it takes to have begun all of them by a day, or the usual number again. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck."
+          },
+          "by": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999,
+            "description": "The day, in days since 1 January 1970. Left out for the usual number."
           }
         },
         "required": [
@@ -1203,6 +1748,21 @@
                         "ease",
                         "reps",
                         "lapses"
+                      ]
+                    },
+                    "shared": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "as": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "as"
                       ]
                     }
                   },
@@ -1327,6 +1887,21 @@
                   "ease",
                   "reps",
                   "lapses"
+                ]
+              },
+              "shared": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "as": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "as"
                 ]
               }
             },
@@ -1519,6 +2094,21 @@
                   "reps",
                   "lapses"
                 ]
+              },
+              "shared": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "as": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "as"
+                ]
               }
             },
             "required": [
@@ -1585,6 +2175,65 @@
                   "string",
                   "null"
                 ]
+              },
+              "team": {
+                "type": "object",
+                "description": "Set for a deck shared with a workspace: a card added, changed or deleted in it changes for everyone there, by the name in where. Reviews and pauses are only the person's own.",
+                "properties": {
+                  "place": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "where": {
+                    "type": "string"
+                  },
+                  "edits": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "news": {
+                    "type": "object",
+                    "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                    "properties": {
+                      "added": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "changed": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "added",
+                      "changed"
+                    ]
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person has not begun."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person began today."
+                  },
+                  "by": {
+                    "type": "integer",
+                    "description": "The day by which the person wants to have begun them all, in days since 1 January 1970."
+                  }
+                },
+                "required": [
+                  "place",
+                  "id",
+                  "where",
+                  "edits",
+                  "fresh",
+                  "begun"
+                ]
               }
             },
             "required": [
@@ -1610,6 +2259,120 @@
       "handler": "worker"
     },
     {
+      "id": "flashcards.kept.list.v1",
+      "title": "List decks for Notes",
+      "description": "For Notes' shelf: the person's decks as rows that open in Flashcards, the one used last first. Never a card. To work with cards, use “Find flashcards” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "private": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "view"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title",
+                "open"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.widget.due.v1",
       "title": "Flashcards widget",
       "description": "The decks with cards to review now, for the Flashcards widget. To read them, use See which flashcards are due.",
@@ -1630,9 +2393,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "flashcards.launcher.find.v1",
+      "title": "Find a flashcard in the launcher",
+      "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "flashcards.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "review",
@@ -1711,7 +2504,7 @@
       "preview": {
         "kind": "list",
         "title": "Flashcards",
-        "subtitle": "decks, 12 cards",
+        "unit": "cards",
         "glance": {
           "text": "12 cards",
           "icon": "layers"
@@ -1735,7 +2528,18 @@
             "badge": "2",
             "icon": "layers"
           }
-        ]
+        ],
+        "value": 12,
+        "footer": {
+          "text": "Review 12 cards",
+          "open": {
+            "app": "dev.mini.flashcards",
+            "view": "main",
+            "params": {
+              "review": true
+            }
+          }
+        }
       }
     }
   ],

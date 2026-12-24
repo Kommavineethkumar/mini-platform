@@ -1,0 +1,173 @@
+# Starting a workspace or project with a set
+
+A new project is four empty apps, and nobody says where to begin. A **set** puts the first items in: tasks with days on Board, two
+notes, the meetings on Schedule and a canvas, linked to each other. The person sees all of it before anything is made, and one press
+takes it out again.
+
+| Set | For | The day it asks for |
+| --- | --- | --- |
+| A launch | From agreeing what is in it to looking back | Launch day |
+| A weekly team | How you work, a weekly meeting and a look back | First weekly meeting |
+| Something to find out | A question, conversations and what you learned | Share it by |
+
+## Where it is
+
+* **Home**, as one card, in a workspace or project where nobody has made anything: no task, no note, an empty team shelf and no set
+  used before. Only for someone who may add things. "Not now" is for good on this computer, and so is a place that turned out to be in
+  use. It is a suggestion like the others there, so it waits when Home already shows one.
+* **"Start with a set…" in the command bar**, at any time, also for a place in use. The canvas layout goes beside what is drawn.
+
+## Rules
+
+* **Everything is shown first.** The dialog lists every item under its app, with its day, and each can be left out. The button says how
+  many it adds. Days follow the one the person picks: none is before today, meetings are on working days at ten, never two at once.
+* **They are ordinary items.** Tasks go through the Portal like any other. Notes, events and shapes are entries of the rooms the apps
+  already keep, so they show at once for everyone, and no app knows they came from a set.
+* **They are linked.** Each task links to the first note (Board's own links), the notes link to each other, and the first note goes on
+  the team shelf, which is where a teammate looks first. After it, that note opens.
+* **All or nothing.** When a part does not go through, what was made before it is taken out and the dialog says why. If even that
+  fails, the command bar keeps the way back.
+* **Taking it out leaves what somebody has worked on.** An item goes only if it is still as it was made: a note, an event or a shape by
+  its number in the room, a task by when it last changed and whether anybody commented. The canvas layout goes or stays as one. What
+  stays is named. "Undo" is on the notice, and "Take out the first items" is in the command bar for a day, on the computer it was
+  made from.
+* **Two people cannot fill a place at the same moment.** The room `starters` (Mini's own, app id `core`) holds one entry, `place`:
+  which set, who and when. It is written first, against what was read, so the second person is told who was first.
+* **An app that is off is left out,** and the dialog says so.
+
+## Where the code is
+
+`ui/shell/src/state/starterSets.ts` holds the sets as data and makes the plan (pure). `starterValues.ts` writes a plan the way each
+app keeps it; `starterValues.test.ts` runs the apps' own checks over every set, so a change to what an app takes shows there.
+`starterMake.ts` makes and takes back, `starters.ts` is the offer, the dialog's state and what was made last. The screens are
+`frame/StarterCard.tsx` and `frame/StarterDialog.tsx`.
+
+A new set is one more entry in `STARTER_SETS`. Keep it small: at most eight tasks, two notes and three meetings, in words that
+read well with any name in `{name}`.
+
+`starters.e2e.test.ts` starts a project as one person and reads it as another, on a Portal of its own.
+
+## A team's own sets
+
+"Save this as a set…" in the command bar, or at the end of the list of sets in a place that is in use, keeps the shape of a workspace
+or project for the next one (`frame/KeepShapeDialog.tsx`). Everyone in the workspace can start from it: it is in the same list, with
+who saved it, and goes through the same preview.
+
+* **What is kept.** A task's title and its day. A note's title, its headings and its checklist lines, unticked. An event's title, kind,
+  length, time and how it repeats. The names of frames on the canvas, as empty columns. Everything else stays: descriptions, comments,
+  who did what, the rest of what was written, who was invited, join links. A set goes to the whole workspace while a project may not be
+  open to all of it, so the dialog lists every line it keeps and each item can be left out.
+* **Days** are counted from the day the project led up to, which starts out as the last day anything was due. A weekly series keeps
+  its weekday.
+* **The name** gives way: wherever the project's name stands as a word of its own, the next one's will. The dialog marks each place.
+* **How much.** Forty tasks, six notes, twelve events and six frames in a set, and twelve sets in a workspace. The dialog says what
+  does not fit. Notes from the team shelf come first, since a set's tasks link to its first note.
+* **Where.** One entry `set-…` for each in the workspace's core room `starters`, beside the entry that says who started the workspace.
+  Whoever may add to the workspace may save one and take one out, with "Undo". It is read as someone else's word: what is not right
+  is left out.
+
+What is kept is decided in `state/shapeOf.ts` (pure), read and written in `state/savedSets.ts`.
+
+## The welcome for someone new
+
+A person who has just been added to a workspace or project gets one card on Home there (`frame/NewHereCard.tsx`). It is not the
+product tour (`state/welcomeTour.ts`), which shows Mini itself.
+
+* **What it says.** The place and what it is for, who started it and with which set. Up to six people: who leads it first, then who is
+  here now, then who looks after it. Up to three things: a task that is already theirs, then what the team keeps on its shelf, then a
+  task nobody has. The first of them is marked "Start here" and has the button. Opening it moves the mark to the next, and after the
+  last the card goes. With nothing to open it offers to go to what a teammate has open.
+* **Who gets it.** Mini keeps, on this computer and for each account, which places the person knows. The first time it looks, somebody
+  who joined the organisation in the last two weeks is new in all of them, and everybody else in none. A place added later is new.
+  Whoever made the place is not welcomed to it, nor is somebody alone in it.
+* **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
+* **What a teammate left** for them (see "Someone joined" below) comes first.
+* **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
+  locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
+
+The rules are in `state/newHere.ts` (pure), what is read and kept in `state/newHereStore.ts`.
+
+## Someone joined
+
+The team's side of the same day. When somebody new is in the place, Home says so to the others, and "Get Ben started…" opens a dialog
+with three things, all optional: a first task, a time to say hello, and a few words (`frame/FirstDayCard.tsx`, `FirstDayDialog.tsx`).
+
+* **Who is told.** Each computer remembers who was in a place, so the first look says nothing and later ones know who came after. In a
+  place of up to 12 everyone is told, in a larger one only whoever leads it, made it or looks after it. Never a viewer, and nobody
+  while they are being welcomed themselves. It goes with "Not now", after three days, or when a teammate has helped. The dialog is
+  also in the command bar, for anybody in the place, at any time.
+* **A first task** is an open one that nobody has, the one due first on top. A viewer is offered none.
+* **A hello** is 30 minutes, at the times Schedule's own "Find a time" would give for the two, with the same words about what they go
+  by. It becomes an ordinary event in Schedule, so it reminds both of them, and is held in Mini where Creative is turned on.
+* **Nothing is chosen beforehand**, and the button says what it will do. All of it is done or none: when a teammate took the task a
+  moment before, the dialog says so and shows the board as it is now. The notice takes everything back, except what somebody has
+  worked on since, which it names.
+* **What the new person sees.** Their welcome shows the words with who wrote them, that task first ("From Asha"), and when the hello
+  is, read from Schedule each time so a moved one is right. It shows also to somebody who has put the welcome away or was never
+  welcomed, once for each hello, for two weeks.
+* **What is kept.** One entry in the place's `starters` room, `hello-<them>~<who left it>`. The Portal records who wrote an entry, and
+  one that names another writer is ignored. Everyone in the place can read it, and the dialog says so. Entries older than 60 days go
+  when the next hello is left. Nobody is told whether the new person has looked.
+
+The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
+
+## First steps
+
+The things everybody new has to do in a place, written once by the team: "Read the brief", "Say hello to Asha", "Ask for access to the
+test machine". The welcome says what matters today; this list is the same for everyone and stays longer.
+
+* **Writing it** (`frame/FirstStepsDialog.tsx`). Up to ten steps, one line each, in the order the team puts them. A step can open an item
+  of the team's: one from the team shelf, or one that is open here now. The dialog is in the command bar ("First steps for everyone
+  new…"), and Home offers it to whoever is told that somebody joined a place without a list. Anybody who may change the place may
+  change the list, and "Undo" puts it back. When a teammate changed it meanwhile, the dialog says so and keeps what was typed.
+* **On whose Home it is** (`frame/FirstStepsCard.tsx`). It comes with the welcome and stays after "Got it", until every step is done, it is
+  put away, or 30 days have gone. Whoever wrote it does not get it. Anybody else can put it on their own Home from the dialog.
+* **Ticks are shared, and the card says so.** What somebody ticked follows them to another computer, and the team sees in the dialog
+  how far each one is, as does whoever opens "Get Ben started…". Putting the list away is told to nobody. A viewer cannot write to the
+  place, so their ticks stay on their computer, and the card says that instead.
+* **What is kept.** In the place's `starters` room, one entry `first-steps` and one `steps-<them>` for each person who ticked something.
+  The Portal records who wrote an entry, and ticks under another person's id are ignored. A step keeps its id when its words change,
+  so its ticks stay. Ticks older than 180 days go when the list is next changed.
+
+The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
+
+## Who to ask
+
+Somebody new knows neither whose job a thing is nor whom they may bother. A short list says it: "Billing, Ben", "Design, Asha". The
+team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
+
+* **Reading it.** Each topic with the person, what they say of themselves ("Out today") or that they are here now, and "Write a message",
+  which opens a new message to them in Portal. The person writes it and sends it; Mini sends nothing. Without Portal here, the list
+  only says who it is. Everyone in the place can read it, viewers too.
+* **Finding it.** By typing the topic in the command bar: "invoices" offers "Ask Ben about Billing". The list itself is under "Who to
+  ask…" there, in "Here now", and on the welcome card, where a face says what to ask that person about.
+* **Writing it.** Up to 30 topics, each with a person and, if it helps, more words it is found by. Anybody who may change the place may
+  change the list, and "Undo" puts it back. A project's list can also name somebody from the rest of its workspace. Nobody is told
+  that they were named, and the dialog says so, so that they are asked first.
+* **When somebody leaves**, their topics stay and say that the person is not in the team any more, until the team names another one. Mini
+  says it only when it could read everybody: a guest of one project may not see its workspace.
+* **What is kept.** One entry `who-to-ask` in the place's `starters` room. It holds names and what the team typed, and nothing about how
+  often somebody is asked.
+
+The rules are in `state/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
+in a team's place, when somebody is welcomed, and by its dialog.
+
+## The story so far
+
+For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next
+(`frame/StoryDialog.tsx`). It opens from the welcome card, when the place is older than a day, and from the command bar for anybody in
+the place, viewers too ("Read the story so far…").
+
+* **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is next: open
+  milestones, and the tasks and events of the coming three weeks, with what is late marked. Then week by week, the newest first:
+  milestones closed, tasks finished, notes written, events, earlier updates, and what was put on the team shelf. It ends with who
+  started the place and with which set. A year is told, four weeks at first.
+* **Where it comes from.** What the apps and the Portal already keep. Nothing is written, nothing is kept, and nobody is told who
+  looked. Each person sees only what they could open anyway. "Only me" events are not in the team's room, so they are not here.
+* **It says no more than is known.** A board keeps no list of when each task was finished, so a finished task stands in the week it was
+  last changed, and its line says "last changed". An event is one that was on the calendar, not one that people came to. A series is
+  one row in a week, with how often it was. What did not answer is named, so nobody takes a part for the whole.
+* **Every row opens its item** where it lives. One whose app is not here is only read, and so are milestones and updates.
+
+What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
+in a project and another read it.

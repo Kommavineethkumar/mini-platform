@@ -1,7 +1,7 @@
 // WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
 // fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
 import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
-import type { ActionRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
+import type { ActionRef, AddRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 import { KINDS, TINTS } from "./types";
 
 export const LIMITS = { items: 100, rows: 200, columns: 12, series: 6, points: 400, str: 2000, md: 20000 };
@@ -22,7 +22,30 @@ function action(v: unknown): ActionRef | undefined {
   if (!isObj(v)) return undefined;
   const id = str(v.id, 200), label = str(v.label, 60);
   if (!id || !label) return undefined;
-  return v.input === undefined ? { id, label } : { id, label, input: v.input };
+  const out: ActionRef = v.input === undefined ? { id, label } : { id, label, input: v.input };
+  const icon = str(v.icon, 40); if (icon) out.icon = icon;
+  const done = str(v.done, 80); if (done) out.done = done;
+  const undoId = isObj(v.undo) ? str(v.undo.id, 200) : undefined;
+  if (undoId) out.undo = (v.undo as Record<string, unknown>).input === undefined ? { id: undoId } : { id: undoId, input: (v.undo as Record<string, unknown>).input };
+  return out;
+}
+/** What an action answered that takes it back (`undo: {action, input}`, docs/CONTRACT.md "Undo from the bar"), or nothing. */
+export function undoAnswer(output: unknown): { id: string; input?: unknown } | undefined {
+  const u = isObj(output) && isObj(output.undo) ? output.undo : undefined;
+  if (!u || typeof u.action !== "string" || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(u.action)) return undefined;
+  if (u.input === undefined) return { id: u.action };
+  return isObj(u.input) && JSON.stringify(u.input).length <= 8 * 1024 ? { id: u.action, input: u.input } : undefined;
+}
+/** The widget's box to type one line into (`WidgetData.add`). */
+function add(v: unknown): AddRef | undefined {
+  if (!isObj(v)) return undefined;
+  const id = str(v.id, 200), label = str(v.label, 60), field = str(v.field, 60);
+  if (!id || !label || !field) return undefined;
+  const out: AddRef = { id, label, field };
+  const placeholder = str(v.placeholder, 80); if (placeholder) out.placeholder = placeholder;
+  const done = str(v.done, 80); if (done) out.done = done;
+  if (isObj(v.input)) out.input = v.input;
+  return out;
 }
 
 /** A row's avatar, read defensively. No usable seed means no avatar (the row stays); a picture is never kept, a row cannot carry the bytes. */
@@ -50,6 +73,7 @@ function item(v: unknown): WidgetItem | null {
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
+  if (Array.isArray(v.more)) { const list = v.more.slice(0, 4).map(action).filter((x): x is ActionRef => !!x); if (list.length) it.more = list; }
   if (typeof v.private === "boolean") it.private = v.private;
   return it;
 }
@@ -64,6 +88,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
   const title = str(raw.title, 200); if (title) d.title = title;
   const subtitle = str(raw.subtitle, 300); if (subtitle) d.subtitle = subtitle;
   const updatedAt = fin(raw.updatedAt); if (updatedAt !== undefined) d.updatedAt = updatedAt;
+  const endsAt = fin(raw.endsAt); if (endsAt !== undefined) d.endsAt = endsAt;
   if (typeof raw.private === "boolean") d.private = raw.private;
   if (isObj(raw.glance)) {
     const g: NonNullable<WidgetData["glance"]> = {};
@@ -73,6 +98,8 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
     if (g.text || g.icon) d.glance = g;
   }
   if (isObj(raw.footer)) { const t = str(raw.footer.text, 200); if (t) d.footer = { text: t, open: open(raw.footer.open) }; }
+  if (Array.isArray(raw.actions)) { const list = raw.actions.slice(0, 3).map(action).filter((x): x is ActionRef => !!x); if (list.length) d.actions = list; }
+  const box = add(raw.add); if (box) d.add = box;
   switch (kind) {
     case "metric": {
       const v = raw.value;
@@ -91,6 +118,8 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
         const a = action(e.action); if (a) out.empty!.action = a;
         if (d.title) out.title = d.title;
         if (d.footer) out.footer = d.footer;
+        if (d.actions) out.actions = d.actions;
+        if (d.add) out.add = d.add;
         return out;
       }
       d.items = items;

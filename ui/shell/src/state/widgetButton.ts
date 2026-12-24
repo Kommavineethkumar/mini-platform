@@ -1,0 +1,59 @@
+// Pressing a button a widget drew (`WidgetData.actions`, `items[].action`, `add`), wherever the shell draws it: the sidebar, the
+// top bar's card and the menu bar. One path, so one set of checks: only an action the widget's own app declared runs, as the person,
+// with the usual approvals. The surfaces differ only in how they say what happened.
+import type { WidgetAction } from "@mini/types";
+import { api } from "../api/client";
+import { undoOf } from "../frame/palette/barUndo";
+import { appById, failToast, toast } from "./store";
+import { recordWidgetUse } from "./usage";
+import { buttonAllowed } from "./widgetsModel";
+
+const UNDECLARED = "That button runs an action its app does not declare, so Mini did not run it.";
+/** The most of a button's `done` that is said (docs/CONTRACT.md § 3.7). */
+const DONE_MAX = 80;
+
+/** `undo`: the action that takes it back, when the button names one or the action answered with one. */
+export type ButtonPress = { status: "done"; undo?: NonNullable<WidgetAction["undo"]> } | { status: "pending" } | { status: "refused"; why: string };
+
+/**
+ * What takes a press back: the button's own `undo`, else what the action answered (`undo: {action, input}`, docs/CONTRACT.md "Undo
+ * from the bar"). An answer is held to the same app: only an action it declares, and never one that sends something out of Mini.
+ */
+function undoFor(appId: string, action: Pick<WidgetAction, "undo">, output: unknown): WidgetAction["undo"] {
+  if (action.undo) return action.undo;
+  const u = undoOf(output);
+  const def = u && appById.peek().get(appId)?.manifest.actions?.find((a) => a.id === u.action);
+  return u && def && def.sideEffect !== "external" ? { id: u.action, input: u.input } : undefined;
+}
+
+/** Run it and say how it ended. Rejects when the host could not be asked or the action failed. */
+export async function pressWidgetButton(appId: string, action: Pick<WidgetAction, "id" | "input" | "undo">): Promise<ButtonPress> {
+  if (!buttonAllowed(appById.peek().get(appId), action.id)) return { status: "refused", why: UNDECLARED };
+  const r = await api.invoke({ action: action.id, input: action.input });
+  if (r.status === "denied") return { status: "refused", why: r.error.message };
+  // A button that ran (or waits for approval) is a use of the widget (Apps that grow counts it on this device; nothing is sent).
+  recordWidgetUse(appId);
+  if (r.status === "pending") return { status: "pending" };
+  const undo = undoFor(appId, action, r.output);
+  return undo ? { status: "done", undo } : { status: "done" };
+}
+
+/** Says what a button did, with what takes it back when the button names that. */
+export type SayDone = (text: string, undo?: () => void) => void;
+export const sayInNotice: SayDone = (text, undo) => { toast(text, { icon: "check", private: true, ...(undo ? { undo: true, action: "Undo", onAction: undo } : {}) }); };
+
+/**
+ * Press a button in the main window. Answers whether it ran. A button that says what it did (`done`) says it once it worked, with
+ * Undo when the button or the action's answer names one, in a notice or wherever `say` puts it; anything that went wrong is a notice.
+ */
+export async function runWidgetButton(appId: string, action: WidgetAction, refresh: () => void, say: SayDone = sayInNotice): Promise<boolean> {
+  try {
+    const r = await pressWidgetButton(appId, action);
+    if (r.status === "refused") { toast(r.why, { icon: "warn" }); return false; }
+    if (r.status === "pending") { toast("Waiting for your approval in Requests."); return true; }
+    refresh();
+    const back = r.undo;
+    if (action.done) say(action.done.slice(0, DONE_MAX), back ? () => { void runWidgetButton(appId, { ...back, label: "Undo" }, refresh); } : undefined);
+    return true;
+  } catch (e) { failToast(e); return false; }
+}

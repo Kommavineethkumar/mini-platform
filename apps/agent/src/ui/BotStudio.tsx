@@ -12,7 +12,7 @@ import { deadLetterEvidence, heldKeyWitness, sameDeadLetterEvidence, type DeadLe
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -25,6 +25,7 @@ import "./bots/bot-studio.css";
 import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
+import { useChangeCheck } from "./bots/useChangeCheck";
 import { Confirm } from "./bots/Confirm";
 import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
@@ -40,6 +41,7 @@ import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { TriggerPrecheck } from "./bots/TriggerPrecheck";
 import { useBot } from "./bots/useBot";
 import { useDraft, useUnsavedMark } from "./bots/useDraft";
+import { SuggestedFixNote, useSuggestedFix } from "./bots/SuggestedFix";
 import { type ListEdit, editList, listChanged, listToWrite, shownList } from "./bots/listDraft";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
 
@@ -286,6 +288,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   const idPrefix = `set-${conv.id}`;
   const onChange = (p: BotPatch) => change((x) => ({ ...x, ...p }));
   const fields = { s, cfg, onChange, idPrefix };
+  const fix = useSuggestedFix(c, s, conv.id, cfg.instructions, (instructions) => onChange({ instructions }));
   const save = async () => {
     if (busy || !dirty || running) return;
     await write(async (changes) => {
@@ -295,6 +298,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
       onSaved();
     });
   };
+  const check = useChangeCheck(c, conv, dirty, JSON.stringify(edits), (bot) => withConfig(bot, merge(behaviourOf(bot), edits)));
   const persona = cfg.persona ?? "custom";
   const snippet = cfg.persona === "custom" ? CUSTOM_PERSONA_SNIPPET : personaPrompt(cfg.persona);
   const hasSnippet = !!snippet && cfg.instructions.includes(snippet);
@@ -311,8 +315,9 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         <div class="bot-preview-info"><b>{conv.title}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
       </div>
       <div class="bs-grid">
-        <section class="bs-card" aria-label="Role and instructions">
+        <section ref={fix.area} class="bs-card" aria-label="Role and instructions">
           <div class="bs-card-title">Role &amp; instructions</div>
+          <SuggestedFixNote placed={fix.placed} waiting={dirty} />
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
@@ -359,7 +364,8 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         </Advanced>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
-      <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} />
+      <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} onCheck={check.open} />
+      {check.sheet}
     </div>
   );
 }
@@ -690,6 +696,11 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
   };
   const triggers = shownList(draft.triggers, nowTriggers);
   const handoffs = shownList(draft.handoffs, nowHandoffs);
+  // A handoff changes what follows a run, never its answer, so only a change to the triggers can be checked.
+  const check = useChangeCheck(c, conv, dirty && listChanged(draft.triggers, nowTriggers), JSON.stringify(draft.triggers), (bot) => {
+    const next = listToWrite(draft.triggers, bot.botTriggers ?? [], BOT_LIMITS.triggers, "triggers");
+    return next ? { ...bot, ...botExtras({ triggers: next }, true, bot.botTriggers) } : bot;
+  });
   // A trigger, schedule or handoff that is deleted hands the keyboard to the next one, or to the button that adds one.
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, ({ gone, at }) => {
@@ -721,7 +732,8 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
           </div>
         </Advanced>
       </div>
-      <SaveBar title={conv.title} label="Save automation" waiting={dirty} busy={busy} running={false} saved={saved ? "Saved." : undefined} error={error} onSave={save} onDiscard={discard} />
+      <SaveBar title={conv.title} label="Save automation" waiting={dirty} busy={busy} running={false} saved={saved ? "Saved." : undefined} error={error} onSave={save} onDiscard={discard} onCheck={check.open} />
+      {check.sheet}
     </div>
   );
 }
@@ -1156,7 +1168,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   const panel = (t: BotStudioTab) => ({ role: "tabpanel" as const, class: "bs-panel", "aria-label": STUDIO_TABS.find((x) => x.value === t)!.label, hidden: tab !== t, "data-tab": t, ref: (el: HTMLDivElement | null) => { panels.current[t] = el; } });
   return (
     <>
-      <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={items} value={tab} onChange={onTab} /></div>
+      <div class="bs-tabs"><Tabs label={`${conv.title}: settings sections`} items={items} value={tab} onChange={onTab} /></div>
       <div {...panel("overview")}><ProfileTab c={c} s={s} conv={conv} onDirty={mark("overview")} /></div>
       <div {...panel("builder")}><BuilderTab c={c} s={s} conv={conv} onSaved={reload} onDirty={mark("builder")} /></div>
       <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} onDirty={mark("triggers")} />}</div>
@@ -1228,7 +1240,7 @@ export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: Ui
   const [botId, setBotId] = useState<string | undefined>(conv.id);
   const [tab, setTab] = useState<BotStudioTab>("builder");
   return (
-    <Sheet title="Bot settings" sub={`Bot Studio · ${conv.title}`} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
+    <Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />
     </Sheet>
   );
@@ -1256,7 +1268,7 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title="Bot Studio" sub={title ?? "A new bot"} label="Bot Studio" width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "A new bot"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
     </Sheet>
   );

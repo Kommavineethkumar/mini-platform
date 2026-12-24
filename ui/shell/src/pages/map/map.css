@@ -1,16 +1,16 @@
 /* Map: every workspace as a small picture of its screen, and the open one's views in a column beside them. */
 .map { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
 .map-board { flex: 1; min-width: 0; overflow: auto; }
-.map-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 320px)); gap: var(--sp-4); align-items: start; }
+.map-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); align-items: start; }
 .map-frame, .map-new { border: 0; color: var(--ink); font: inherit; text-align: start; cursor: default; }
-.map-frame { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pill-shadow); transition: background var(--dur-fast) var(--ease); }
+.map-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; padding: var(--sp-2); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pill-shadow); transition: background var(--dur-fast) var(--ease); }
 .map-card { position: relative; min-width: 0; }
 .map-card > .map-frame { width: 100%; }
 /* The card is one button, so its menu lies over it, in the corner of the picture. */
 .map-more { position: absolute; top: var(--sp-3); right: var(--sp-3); border-radius: var(--r-sm); background: var(--raised); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .map-card:is(:hover, :focus-within) .map-more { opacity: 1; }
 @media (hover: none) { .map-more { opacity: 1; } }
-.map-frame:hover { background: var(--hover); }
+.map-frame:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); } /* on its own face, so the dots behind do not show through */
 .map-frame[aria-current="true"] { box-shadow: 0 0 0 1.5px var(--accent); } /* style-ok: the open one keeps a ring, not a lift */
 .map-picture, .map-picture * { box-sizing: border-box; }
 .map-picture { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--r-md); background: var(--fill); }
@@ -27,7 +27,7 @@
 .map-new { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); align-self: stretch; min-height: 96px; border: 1px dashed var(--hair); border-radius: var(--r-lg); background: transparent; color: var(--muted); font-size: var(--fs-sm); transition: background var(--dur-fast) var(--ease); }
 .map-new:hover { background: var(--hover); color: var(--ink); }
 .map-side { flex: none; width: 260px; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-5) var(--sp-4); border-left: 1px solid var(--hair); font-size: var(--fs-sm); }
-.map-side h2 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.map-side h2 { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
 .map-side h3 { margin: 0 0 var(--sp-15); }
 .map-views { display: grid; margin: 0; padding: 0; list-style: none; }
 .map-views li { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }

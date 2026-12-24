@@ -15,7 +15,14 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const optStr = (o: Record<string, unknown>, k: string) => o[k] === undefined || o[k] === null || typeof o[k] === "string";
 const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const goodOpen = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.app === "string" && !!v.app);
-const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.id === "string" && !!v.id && typeof v.label === "string" && !!v.label);
+const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.id === "string" && !!v.id && typeof v.label === "string" && !!v.label
+  && optStr(v, "icon") && optStr(v, "done") && (v.undo === undefined || v.undo === null || (isObj(v.undo) && typeof v.undo.id === "string" && !!v.undo.id)));
+/** Most buttons a widget may have for itself (`WidgetData.actions`). */
+export const WIDGET_ACTIONS_MAX = 3;
+/** The latest `endsAt` (year 2100), as for an activity's times. */
+const WIDGET_ENDS_AT_MAX = 4_102_444_800_000;
+/** Most entries a row's "More" menu may have (`items[].more`). */
+export const WIDGET_ROW_MORE_MAX = 4;
 
 /** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
 export function checkWidgetData(v: unknown): string | null {
@@ -23,6 +30,7 @@ export function checkWidgetData(v: unknown): string | null {
   if (!WIDGET_KINDS.includes(v.kind as WidgetData["kind"])) return `kind must be one of ${WIDGET_KINDS.join(", ")}`;
   for (const k of ["title", "subtitle", "caption", "unit"]) if (!optStr(v, k)) return `${k} must be a string`;
   if (v.updatedAt !== undefined && v.updatedAt !== null && !(isNum(v.updatedAt) && (v.updatedAt as number) >= 0)) return "updatedAt must be a time in milliseconds";
+  if (v.endsAt !== undefined && v.endsAt !== null && !(Number.isInteger(v.endsAt) && (v.endsAt as number) > 0 && (v.endsAt as number) <= WIDGET_ENDS_AT_MAX)) return "endsAt must be a time in milliseconds";
   const items = v.items;
   if (items !== undefined && items !== null) {
     if (!Array.isArray(items) || items.length > 100) return "items must be a list of at most 100";
@@ -34,6 +42,10 @@ export function checkWidgetData(v: unknown): string | null {
       if (it.time !== undefined && it.time !== null && !isNum(it.time)) return `items[${i}].time must be a time in milliseconds`;
       if (!goodOpen(it.open)) return `items[${i}].open needs app`;
       if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
+      if (it.more !== undefined && it.more !== null) {
+        if (!Array.isArray(it.more) || it.more.length > WIDGET_ROW_MORE_MAX) return `items[${i}].more must be a list of at most ${WIDGET_ROW_MORE_MAX}`;
+        for (const [j, a] of it.more.entries()) if (!isObj(a) || !goodAction(a)) return `items[${i}].more[${j}] needs id and label`;
+      }
     }
   }
   switch (v.kind) {
@@ -58,6 +70,14 @@ export function checkWidgetData(v: unknown): string | null {
       if (!isObj(v.empty) || typeof v.empty.text !== "string") return "an empty widget needs empty.text";
       if (!goodAction(v.empty.action)) return "empty.action needs id and label";
       break;
+  }
+  if (v.actions !== undefined && v.actions !== null) {
+    if (!Array.isArray(v.actions) || v.actions.length > WIDGET_ACTIONS_MAX) return `actions must be a list of at most ${WIDGET_ACTIONS_MAX}`;
+    for (const [i, a] of v.actions.entries()) if (!isObj(a) || !goodAction(a)) return `actions[${i}] needs id and label`;
+  }
+  if (v.add !== undefined && v.add !== null) {
+    const a = v.add;
+    if (!isObj(a) || !["id", "label", "field"].every((k) => typeof a[k] === "string" && !!a[k]) || !optStr(a, "placeholder") || !optStr(a, "done") || !(a.input === undefined || a.input === null || isObj(a.input))) return "add needs id, label and field";
   }
   if (v.footer !== undefined && v.footer !== null) {
     if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";

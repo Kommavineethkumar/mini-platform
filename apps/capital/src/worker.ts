@@ -1,10 +1,11 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
+import { nextHourWidget, weekWidget } from "./widgets";
 import { CHANGED_SINCE, restorable, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -20,6 +21,8 @@ function oneOf(input: Input, field: string, values: readonly string[]): string {
   if (!values.includes(value)) throw new Error(`Invalid ${field}`);
   return value;
 }
+/** The most hours one `hour.list` answers with: more than two years of full working days. */
+const HOURS_MAX = 5000;
 const modes = ["human", "agent", "oversight"];
 const energies = ["Low", "Medium", "High"];
 async function kv<T>(ctx: WorkerCtx, op: "get" | "set" | "delete", args: Input, workspace?: unknown): Promise<T> {
@@ -39,20 +42,33 @@ async function get(ctx: WorkerCtx, c: Collection, id: string, workspace?: unknow
 async function set(ctx: WorkerCtx, c: Collection, row: Row, workspace?: unknown) {
   await kv(ctx, "set", {key: key(c, row.id), value: row}, workspace);
 }
+/** The most rows one `getPrefix` returns, and the most keys one `getMany` takes (crates/mini-caps/src/kv.rs). */
+const PREFIX_ROWS = 2000, MANY_KEYS = 500;
+/** Every record of a collection, however many there are: a full page means more may follow, and those are read by key. */
 async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
-  const prefix = key(c, "");
+  const prefix = key(c, ""), found = new Map<string, Row | null | undefined>();
   try {
-    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: Row }> }>("storage.kv", "getPrefix", { prefix });
+    // Without a `limit` the host answers with the first 500 only.
+    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: Row }> }>("storage.kv", "getPrefix", { prefix, limit: PREFIX_ROWS });
     if (res && Array.isArray(res.entries)) {
-      return res.entries.map(e => e?.value).filter((row): row is Row => row !== null && row !== undefined);
+      for (const e of res.entries) if (e) found.set(e.key, e.value);
+      if (res.entries.length < PREFIX_ROWS) return present(found.values());
     }
   } catch {
     // Fall back to list + get when the host/mock does not support getPrefix.
   }
   const result = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix });
-  const rows = await Promise.all((result?.keys ?? []).map(k => get(ctx, c, k.slice(prefix.length))));
-  return rows.filter((row): row is Row => row !== null);
+  const rest = (result?.keys ?? []).filter(k => !found.has(k));
+  if (found.size) {
+    for (let i = 0; i < rest.length; i += MANY_KEYS) {
+      const values = (await ctx.cap<{ values?: Record<string, Row> }>("storage.kv", "getMany", { keys: rest.slice(i, i + MANY_KEYS) }))?.values ?? {};
+      for (const k of Object.keys(values)) found.set(k, values[k]);
+    }
+    return present(found.values());
+  }
+  return present(await Promise.all(rest.map(k => get(ctx, c, k.slice(prefix.length)))));
 }
+const present = (rows: Iterable<Row | null | undefined>): Row[] => [...rows].filter((row): row is Row => row !== null && row !== undefined);
 function newId(): string { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
 function now() { return new Date().toISOString(); }
 /** A new `updatedAt`, never the one it replaces, so a way back that names the record as a change left it is exact. */
@@ -60,6 +76,11 @@ function stamp(prev?: unknown): string {
   const t = now();
   return t !== prev ? t : new Date(Date.parse(t) + 1).toISOString();
 }
+/** Would `restore` take this record back? One from an old backup may lack what it checks, and then no Undo is offered for it. */
+function canReturn(kind: "hour" | "item", row: Row): boolean {
+  try { restorable(kind, row, {categories, modes, energies}); return true; } catch { return false; }
+}
+const changedBack = (kind: "hour" | "item", before: Row, after: Row, workspace: unknown) => (canReturn(kind, before) ? undoChanged(kind, before, after, workspace) : null);
 /** The workspace a way back is bound to: the one the change was made in. */
 const here = (input: Input, ctx: WorkerCtx) => input.expectedWorkspace ?? ctx.context.workspace;
 async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input) {
@@ -93,7 +114,8 @@ async function remove(ctx: WorkerCtx, collection: Collection, input: Input) {
   }
   if (!asLeft(input, row)) throw new Error(CHANGED_SINCE);
   await kv(ctx, "delete", {key: key(collection, id)}, input.expectedWorkspace);
-  const undo = undoDeleted(collection === "hours" ? "hour" : "item", row, here(input, ctx));
+  const kind = collection === "hours" ? "hour" : "item";
+  const undo = canReturn(kind, row) ? undoDeleted(kind, row, here(input, ctx)) : null;
   return undo ? { deleted: true, undo } : { deleted: true };
 }
 /**
@@ -114,7 +136,7 @@ async function restore(ctx: WorkerCtx, collection: "hours" | "backlog", input: I
   }
   const next = { ...given, updatedAt: stamp(cur?.updatedAt ?? given.updatedAt) };
   await set(ctx, collection, next, input.expectedWorkspace);
-  const undo = cur ? undoChanged(kind, cur, next, here(input, ctx)) : undoMade(kind, next, here(input, ctx));
+  const undo = cur ? changedBack(kind, cur, next, here(input, ctx)) : undoMade(kind, next, here(input, ctx));
   return undo ? { [kind]: next, restored: true, undo } : { [kind]: next, restored: true };
 }
 /** An answer with its way back, when there is one. */
@@ -132,14 +154,33 @@ export default defineWorker<Actions>({
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw new Error(`Invalid ${field}`);
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw new Error("Invalid interruptions");
     const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"});
+    return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
+  },
+  /** Tick an hour off without the close-out form: what was planned is what was done, and no ratings are made up. */
+  async "capital.hour.done.v1"(i, c) {
+    const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace);
+    if (row?.status === "completed") return {hour: row};
+    const {before, next} = await change(c, "hours", i, {actualActivity: row?.intention ?? "", output: "", tickedOff: true, status: "completed"});
     return withUndo({hour: next}, undoChanged("hour", before, next, here(i, c)));
   },
-  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(1000, i.limit)) : 200)}; },
+  /** Takes a tick back. An hour closed out in the form keeps what was written there, so it is not reopened. */
+  async "capital.hour.reopen.v1"(i, c) {
+    guard(i, c);
+    const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace);
+    if (!row) throw new Error("Record not found");
+    if (row.status !== "completed") return {hour: row};
+    if (row.tickedOff !== true) throw new Error("That hour was closed out in Capital, so it was left as it is.");
+    const {actualActivity: _activity, output: _output, tickedOff: _ticked, ...planned} = row;
+    const hour = {...planned, id: row.id, status: "planned", updatedAt: stamp(row.updatedAt)};
+    await set(c, "hours", hour, i.expectedWorkspace);
+    return {hour};
+  },
+  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
   async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw new Error("Invalid minutes"); const item = await insert(c,"backlog",i,{title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"}); return withUndo({item}, undoMade("item", item, here(i,c))); },
   async "capital.backlog.list.v1"(_i,c) { return {backlog: await all(c,"backlog")}; },
-  async "capital.backlog.complete.v1"(i,c) { const {before, next} = await change(c,"backlog",i,{status:"completed"}); return withUndo({item: next}, undoChanged("item", before, next, here(i,c))); },
+  async "capital.backlog.complete.v1"(i,c) { const {before, next} = await change(c,"backlog",i,{status:"completed"}); return withUndo({item: next}, changedBack("item", before, next, here(i,c))); },
   async "capital.backlog.delete.v1"(i,c) { return remove(c,"backlog",i); },
   async "capital.backlog.restore.v1"(i,c) { return restore(c,"backlog",i); },
   async "capital.backlog.update.v1"(i,c) {
@@ -151,14 +192,14 @@ export default defineWorker<Actions>({
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw new Error("Invalid expectedOutput"); patch.expectedOutput = i.expectedOutput; }
     if (i.minutes !== undefined) { if (!Number.isInteger(i.minutes) || Number(i.minutes) < 1) throw new Error("Invalid minutes"); patch.minutes = i.minutes; }
     const {before, next} = await change(c,"backlog",i,patch);
-    return withUndo({item: next}, undoChanged("item", before, next, here(i,c)));
+    return withUndo({item: next}, changedBack("item", before, next, here(i,c)));
   },
   async "capital.task.queue.v1"(i,c) { return {task: await insert(c,"tasks",i,{title: required(i,"title"), instructions: typeof i.instructions === "string" ? i.instructions : "", status:"inbox"})}; },
   async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },
   async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","cancelled","needs_input"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
   async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
-  async "capital.widget.next.v1"(i,c) { const s = await stats(c,i); return {kind:"markdown", title:"Next hour", markdown:s.recommendation, private:true}; },
-  async "capital.widget.weekly.v1"(i,c) { const s = await stats(c,i); return {kind:"metric", title:"Weekly leverage", value:s.count, caption:`${s.modes.agent} agent · ${s.modes.oversight} oversight`, private:true}; },
+  async "capital.widget.next.v1"(_i,c) { const [hours, backlog] = await Promise.all([all(c,"hours"), all(c,"backlog")]); return nextHourWidget(hours, backlog, Date.now()); },
+  async "capital.widget.weekly.v1"(_i,c) { return weekWidget(await all(c,"hours"), Date.now()); },
   async "capital.backup.export.v1"(_i, c) {
     const [meta, hours, backlog, tasks] = await Promise.all([
       c.cap<{ value?: Input }>("storage.kv", "get", { key: "capital.backup.metadata" }),

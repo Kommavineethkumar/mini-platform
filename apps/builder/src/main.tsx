@@ -1,6 +1,6 @@
 import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
-import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
+import { mini, workFeedbackSource, workHereSource, type MiniLink, type MiniShared } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
@@ -152,6 +152,17 @@ async function boot() {
       : null,
     kits: inside ? canvasShelf((action, input) => mini.call(action, input)) : null,
     ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
+    // Apps shown to the team while they are being made (core/teamApps.ts), and the open one as a shared item.
+    ...(inside ? {
+      teamApps: () => import("./core/teamApps").then((m) => m.openTeamApps(mini.collab)),
+      onTeam: (f: () => void) => {
+        const now = () => { try { return mini.collab.scope().key; } catch { return undefined; } };
+        let key = now();
+        return mini.collab.onScope((s) => { if (s.key !== key) { key = s.key; f(); } });
+      },
+      teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
+      ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
+    } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,
@@ -167,6 +178,7 @@ async function boot() {
       onAccess: (f: (c: AccessWord) => void) => mini.on("access", f),
       probeFs: probe,
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
+      away: { now: () => mini.visible === false, tell: (note) => { void mini.activities.trigger(note.name, {}, note.fallback).catch(() => {}); } } satisfies Host["away"],
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
       onLiveCards: (f: (on: boolean) => void) => { liveCardsTold.add(f); f(liveCardsOn); return () => { liveCardsTold.delete(f); }; },
       // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.

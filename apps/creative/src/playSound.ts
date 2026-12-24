@@ -12,6 +12,7 @@
 // an error, where there is no audio.
 import { mini } from "@mini/sdk";
 import type { LiveReactionLike } from "@mini/kit";
+import { onDevice } from "./kept";
 import { configureSound, onSoundState, playFigure, soundState, SOUND_SETTING, type Moment } from "./sound";
 
 
@@ -106,8 +107,9 @@ export function onSoundChange(f: () => void): () => void {
  */
 export function carryOverDeviceChoice(on: boolean): void {
   try {
-    if (globalThis.localStorage?.getItem(SOUND_STORE) !== "on") return;
-    globalThis.localStorage.removeItem(SOUND_STORE);
+    // Kept with this device's other choices (kept.ts), which is this app's own storage inside Mini.
+    if (onDevice.getItem(SOUND_STORE) !== "on") return;
+    onDevice.removeItem(SOUND_STORE);
     if (!on) void mini.updateSettings({ [SOUND_SETTING]: true }).catch(() => undefined);
   } catch { /* nothing to carry */ }
 }
