@@ -4116,7 +4116,7 @@ export const LABS: readonly Lab[] = [
   // core/pageOffers*.ts, ui/PageOffersDialog.tsx). Off, no menu row is offered and no page is read.
   {
     id: "pageoffers",
-    name: "Add from a page: events, people, recipes",
+    name: "Add from a page: events, people, recipes, bills",
     sentence: "Mini lists the events, people, places, recipes and tables it recognises on a page. One button opens the app that keeps such a thing, already filled in, and you save it there. The page is read on this device, only when you open the list. In a private tab you can only copy, and an Agent's tab is never read.",
     where: "Browser menu, a page's right-click menu and the command bar: \"Add from this page…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" },

@@ -293,7 +293,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   pageguide: ["Make a how-to guide", "How-to guide", "How to guide", "Make a guide", "Step by step", "Record steps", "Steps with pictures"],
   pagelinks: ["What links to this page", "Links to this page", "Backlinks"],
   pagelook: ["Change how it looks", "Change the look of my page", "Edit styles on a page"],
-  pageoffers: ["Add from a page: events, people, recipes", "Add from this page", "Take from a page"],
+  pageoffers: ["Add from a page: events, people, recipes, bills", "Add from this page", "Take from a page", "Add a subscription or a bill from a page"],
   pagesacross: ["Pages across workspaces", "Move tabs to another workspace", "Search other workspaces"],
   pagewatch: ["Check a web page by itself", "Watch a web page", "Tell me when a page changes"],
   pagewords: ["Find pages by what they said", "Search inside pages", "Words in pages", "Search page text"],

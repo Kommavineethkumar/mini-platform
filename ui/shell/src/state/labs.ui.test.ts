@@ -510,9 +510,9 @@ describe("labs", () => {
   it("Add from a page lives in the Browser, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "pageoffers");
     if (!lab) throw new Error("no pageoffers lab");
-    expect(lab).toMatchObject({ name: "Add from a page: events, people, recipes", switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" } });
+    expect(lab).toMatchObject({ name: "Add from a page: events, people, recipes, bills", switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" } });
     expect(lab.defaultOn).toBeUndefined();
-    for (const w of ["Add from a page: events, people, recipes", "Add from this page", "Take from a page"]) {
+    for (const w of ["Add from a page: events, people, recipes, bills", "Add from this page", "Take from a page"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("pageoffers"));
     }

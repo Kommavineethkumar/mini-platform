@@ -65,6 +65,7 @@ const titled = (s: string): boolean => { const w = s.split(/\s+/).filter(Boolean
 const nameLike = (s: string): boolean => s.length <= 40 && words(s) <= 4 && (words(s) <= 2 || titled(s)) && /\p{L}{2}/u.test(s) && !/[.!?,;✓✔•]|^[^\p{L}\p{N}]|^(?:for|für|pour|para|per|with|everything|all|up to|\d)\b/iu.test(s) && !BADGE.test(s) && !labelOf(s) && !LINE.test(s) && !WITH_TAX.test(s) && !NO_TAX.test(s);
 const tidy = (s: string): string => s.replace(/[\s:|–—-]+$/u, "").replace(/^[\s:|–—-]+/u, "").replace(/\s+/g, " ").slice(0, PLAN_NAME_MAX).trim();
 
+const PAID_TAIL = new RegExp(String.raw`\s*(?:[,:(–—-]\s*)(?:(?:paid|billed)\s+)?(?:${NAMES})(?:\s+(?:plan|billing))?\)?$`, "iu");
 /** The words before the amount on its line, else the nearest line above that reads like a name and is no other price's. */
 function nameFor(rows: readonly Row[], at: number, before: string, period: string): string {
   const own = tidy(before.replace(BEFORE_FOR, "").replace(BEFORE, "").replace(/\b(?:from|only|just|now|starting at|starts at|price|ab|nur)\b/giu, " ")).replace(/\b(?:plan|subscription)$/iu, "").trim();
@@ -76,21 +77,26 @@ function nameFor(rows: readonly Row[], at: number, before: string, period: strin
     // Above another price is another plan, unless it is the same one paid another way or its old price.
     if (/\d/.test(text) && amounts(text).length && i < at - 5) break;
     if (nameLike(text) && text !== period) return tidy(text);
+    // "Solo, yearly": the name of the plan and how it is paid.
+    const alone = text.replace(PAID_TAIL, "");
+    if (alone !== text && nameLike(alone)) return tidy(alone);
   }
   return "";
 }
 
 const parts = (currency: string): number => { try { return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { return 2; } };
 
+/** An amount as it is kept, or null for none and for a sign that is not known. `u`: a currency's code, or "$" with the site. */
+export function inMinor(n: number, u: string): Pick<PlanPrice, "amount" | "currency" | "guessed"> | null {
+  const code = /^[A-Z]{3}$/.test(u) ? u : u.startsWith("$") ? "USD" : null;
+  return code && n > 0 ? { amount: Math.round(n * 10 ** parts(code)), currency: code, ...(code !== u ? { guessed: true as const } : {}) } : null;
+}
+
 /** The plans on a page, in the page's order. */
 export function plansOn(page: ShopPage): PlanPrice[] {
   const { seen, rows, words: known, data } = shopParts(page, true), out: PlanPrice[] = [], index = new Map(rows.map((r, i) => [r.line, i])), taken = new Set<number>();
   const taxes = new Set(rows.flatMap((r): ("with" | "without")[] => [...(WITH_TAX.test(r.text) ? ["with" as const] : []), ...(NO_TAX.test(r.text) ? ["without" as const] : [])])), pageTax = taxes.size === 1 ? [...taxes][0] : undefined;
   const add = (p: PlanPrice): void => { if (out.length < PLANS_MAX && !out.some((x) => x.plan === p.plan && x.amount === p.amount && x.currency === p.currency && x.every === p.every && x.unit === p.unit && x.intro === p.intro)) out.push(p); };
-  const money = (n: number, u: string): Pick<PlanPrice, "amount" | "currency" | "guessed"> | null => {
-    const code = /^[A-Z]{3}$/.test(u) ? u : u.startsWith("$") ? "USD" : null;
-    return code && n > 0 ? { amount: Math.round(n * 10 ** parts(code)), currency: code, ...(code !== u ? { guessed: true as const } : {}) } : null;
-  };
 
   const yearBasis = rows.some((r) => r.text.length <= 200 && YEAR_BASIS.test(r.text));
   /** Said under a price "a month", before the next plan or price begins: it is paid by the year. */
@@ -118,7 +124,7 @@ export function plansOn(page: ShopPage): PlanPrice[] {
       const over = !before.trim() && LINE.test(above) && !/^\s*(?:\/|per\b|a\b)/i.test(above) && !taken.has(i - 1), at = over ? i - 1 : LINE.test(below) ? i + 1 : -1;
       if (at >= 0) { period = rows[at]?.text ?? ""; hit = AFTER.exec(period)?.groups; taken.add(at); }
     }
-    const unit = hit?.unit ? unitOf(hit.unit) : null, amount = money(m.n, m.u);
+    const unit = hit?.unit ? unitOf(hit.unit) : null, amount = inMinor(m.n, m.u);
     if (!hit || !unit || !amount) return;
     // An instalment names its number of months too; "₹167 x 6 months" is not a plan.
     if (m.kind === "part" && !/^\s*(?:\/|per|a)/i.test(after)) return;
@@ -134,7 +140,7 @@ export function plansOn(page: ShopPage): PlanPrice[] {
 
   // What only the shop's data states, with its period: a page that draws its prices later.
   for (const o of data?.offers ?? []) {
-    const unit = o.per === "month" || o.per === "year" || o.per === "week" || o.per === "day" ? o.per : null, amount = o.n !== undefined && o.u ? money(o.n, currencyOf(o.u, known) ?? o.u) : null;
+    const unit = o.per === "month" || o.per === "year" || o.per === "week" || o.per === "day" ? o.per : null, amount = o.n !== undefined && o.u ? inMinor(o.n, currencyOf(o.u, known) ?? o.u) : null;
     if (unit && amount && !out.some((x) => x.amount === amount.amount && x.unit === unit)) add({ plan: tidy(o.name || (data?.name ?? "")), ...amount, every: 1, unit });
   }
   // "$5 per month, $60 billed yearly, $7 per month billed monthly": of two monthly prices, the one that is a twelfth of the year is arithmetic.
