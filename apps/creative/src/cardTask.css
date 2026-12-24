@@ -44,6 +44,11 @@
 
 /* What came of the cards, in the recap (taskOutcome.ts). */
 .creative-app .recap-came { margin: 0; font-size: var(--fs-sm); }
+/* What this person sent on (RecapSent.tsx): as quiet as the line above it, each with its way there. */
+.creative-app .recap-sent { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .recap-sent li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.creative-app .recap-sent li > svg { flex: none; }
+.creative-app .recap-sent li > span { min-width: 0; overflow-wrap: anywhere; }
 .creative-app .recap-task { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
 .creative-app .recap-task > svg { flex: none; }
 .creative-app .recap-task[data-done] { color: var(--ok-ink); }

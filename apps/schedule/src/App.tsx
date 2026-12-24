@@ -64,7 +64,7 @@ import { addThing, bringTo, broughtTo, sameKey } from "./bring";
 import { gather, hasReady, readyFor, whoSaid } from "./getReady";
 import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
-import { BringList } from "./BringList";
+import { BringList, bringHost } from "./BringList";
 import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
@@ -105,6 +105,8 @@ import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
+import { bindOpener, type Opener } from "./readyPress";
+import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
@@ -858,6 +860,13 @@ export function App() {
     bindNoter((press) => (noter.current ? noter.current(press) : Promise.resolve(null)));
     return () => bindNoter(null);
   }, []);
+  // The button for what was wanted ready, on the same card (readyPress.ts, Labs).
+  const opener = useRef<Opener | null>(null);
+  opener.current = null;
+  useEffect(() => {
+    bindOpener((press) => (opener.current ? opener.current(press) : Promise.resolve(null)));
+    return () => bindOpener(null);
+  }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
@@ -1565,6 +1574,18 @@ export function App() {
     const facts = () => (scheduleContext() === place ? meetingFacts(meeting, source.get(id)?.value ?? s.value, day, me, hour12) : null);
     const answer = await notesOf(notesClient, meeting, facts, mini.context?.workspace);
     return scheduleContext() === place ? answer : { message: "Schedule changed while the notes were opening. Try again." };
+  };
+  opener.current = async ({ id, onlyMe, day }) => {
+    const source = roomFor(onlyMe);
+    if (!source || (onlyMe ? ps : rs).status === "loading") return null;
+    if (!labs.bring) return { said: "“Have things ready for a meeting” is off in Labs.", wrong: true };
+    const s = stored.find((e) => e.private === onlyMe && e.id === id);
+    if (!s) return { said: "This event is not on your schedule any more.", wrong: true };
+    const to = bringTo(id, onlyMe, !oneOff(s.value), day), items = broughtTo(await bring.read(to.event), to);
+    if (roomFor(onlyMe) !== source) return { said: "Schedule changed while they were opening. Try again.", wrong: true };
+    if (items.length === 0) return { said: "Nothing is on that list any more." };
+    const done = await openAll(items, s.value.title, bringHost, () => true);
+    return done.problem ? { said: done.problem, wrong: true } : { said: done.said };
   };
 
   const openItem = (it: OverlayItem) => {

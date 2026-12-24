@@ -101,8 +101,9 @@ function BoardRows({ cards, board, isOn, held, count, onPick }: { cards: readonl
   const options = whoOptions(Array.isArray(people) ? people : [], making.me);
   const told = cards.some((c) => isOn(c) && who.get(c.id) && who.get(c.id) !== making.me);
   return (
-    <fieldset class="offer-cards">
-      <legend class="offer-label">Cards</legend>
+    // biome-ignore lint/a11y/useSemanticElements: no fieldset here either (StartOffer.tsx, Picks): WebKit counts a legend's line twice in the height of one laid out as a column.
+    <div role="group" aria-labelledby="offer-cards-named" class="offer-cards">
+      <span id="offer-cards-named" class="offer-label">Cards</span>
       {/* Seen and not said while they are made: a screen reader hears the end, once. */}
       {running && <p class="muted offer-count">{progressWords(rows)}</p>}
       <p class="muted offer-count" role="status">{running ? "" : ended ?? willBecome(count, cards.length)}</p>
@@ -121,7 +122,7 @@ function BoardRows({ cards, board, isOn, held, count, onPick }: { cards: readonl
       </ul>
       {people === "failed" && <p class="muted offer-count" role="status">The people here could not be read. You can still make the tasks, for nobody yet. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
       {shared && told && <p class="muted offer-count">Whoever you pick will be told it is theirs.</p>}
-    </fieldset>
+    </div>
   );
 }
 
