@@ -8,7 +8,10 @@
 .canvas-app .canvas-history { animation: mini-fade var(--dur-enter) var(--ease); --exit: on; }
 .canvas-app .canvas-history[data-exit] { background: none; }
 .canvas-app .canvas-history[data-exit] > * { background: var(--ground-solid); }
-.canvas-app .canvas-history-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); min-width: 0; }
+/* The bars of History stand on the ground and at the height of the board's own bar, so opening it does not move the page under the hand.
+   The side tint lies on the solid ground: on the way out nothing stands behind them. */
+.canvas-app .canvas-history > :is(.canvas-history-head, .canvas-history-bar) { background: linear-gradient(var(--side), var(--side)), var(--ground-solid); }
+.canvas-app .canvas-history-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); min-width: 0; }
 .canvas-app .canvas-history-head .grow { flex: 1; }
 .canvas-app .canvas-history-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-history-head > strong { flex: none; white-space: nowrap; }

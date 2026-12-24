@@ -363,6 +363,8 @@ export interface EngineInfo {
   staleDays?: number | null;
   warning?: string | null;
   minUpstream?: string | null;
+  /** The last day (`YYYY-MM-DD`) the host starts this version. */
+  startsUntil?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }

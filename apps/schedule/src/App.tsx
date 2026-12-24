@@ -63,6 +63,7 @@ import { WeekTextDialog } from "./WeekTextDialog";
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
+import { mayWriteHere } from "@mini/kit/src/mayWrite";
 import { MeetingStepsDialog, type StepsClient } from "./MeetingStepsDialog";
 import { readMeetingSteps, type MeetingSteps } from "./meetingSteps";
 import { caughtFrom, caughtKey, caughtSaid, caughtUp, readSeen } from "./catchUp";
@@ -2663,6 +2664,7 @@ export function App() {
     return {
       call: (action, input, timeoutMs) => mini.call(action as never, input as never, { ...(context ? { context } : {}), ...(timeoutMs ? { timeoutMs } : {}) }) as Promise<unknown>,
       here: async () => new Set(((await actionsHere<{ actions?: { id?: string }[] }>(mini))?.actions ?? []).flatMap((a) => (a.id ? [a.id] : []))),
+      mayAdd: () => mayWriteHere(mini),
       openView: (o) => mini.ui.openView(o),
       current: () => m.workspace === mini.context?.workspace && (m.project ?? "") === (mini.context?.project ?? ""),
     };

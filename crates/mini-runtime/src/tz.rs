@@ -23,6 +23,20 @@ pub(crate) fn default_zone() -> String {
     TimeZone::system().iana_name().map(str::to_owned).unwrap_or_else(|| "UTC".to_owned())
 }
 
+/// Take up the machine's own time zone again. `Date` in a worker asks the C library (`localtime_r`), which on Linux reads the
+/// zone once per process: without this, a computer that travelled keeps the hours of the place Mini was started in, while the
+/// host's schedules already go by the new ones. It costs one look at a file's date; Windows asks the system each time.
+pub(crate) fn follow_system() {
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn tzset();
+        }
+        // SAFETY: part of POSIX, takes nothing and returns nothing; the C library locks its own zone data.
+        unsafe { tzset() }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

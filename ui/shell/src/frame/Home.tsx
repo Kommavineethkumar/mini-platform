@@ -42,6 +42,7 @@ import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
 import { HomeGoals } from "./HomeGoals";
 import { HomePolls } from "./HomePolls";
+import { HomeLookBacks } from "./HomeLookBacks";
 import { HomeAhead } from "./HomeAhead";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
@@ -382,6 +383,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
             <WithTeam news={news} />
             <HomePolls quiet={!team} />
+            <HomeLookBacks quiet={!team} />
             <HomeGoals quiet={!team} />
             <HomeShelf {...shelf} />
           </>
@@ -401,6 +403,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
                 {live && <RightNow rows={live.rows} onMenu={setMenu} />}
                 <WithTeam news={news} />
                 <HomePolls quiet={!team} />
+                <HomeLookBacks quiet={!team} />
                 <HomeGoals quiet={!team} />
                 <YourProjects news={moved} />
                 <HomeShelf {...shelf} />
