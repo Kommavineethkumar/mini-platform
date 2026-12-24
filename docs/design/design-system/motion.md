@@ -258,7 +258,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | The Agent's chat | the message just sent settles into its place, and so does another chat or page the person opens, and steps they unfold; a new step fades in where it stands; a done checklist item's tick pops in its box | none: once a question is answered, its step and the answer settle in where the card was | queued messages, attachments, the chat list, bots, triggers, skills, memory and playbooks follow their rows (`useListMotion`); streamed text never moves (`apps/agent/src/ui/motion.ts`) |
 | Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |
 | Menu bar window (Labs) | unfolds out of Mini's icon in 560 ms, live from its first frame; a key or press ends it | none | `docs/design/menubar-motion.md` |
-| Menu bar icon (Labs) | moves from one state to the next, and rests | | one turn as work starts, then a ripple every 7 s on a Mac |
+| Menu bar icon (Labs) | moves from one state to the next, and rests | | petals turn behind a working Mini for 12 s, then on by one every 5 s on a Mac |
 | Activity card (island) | grows from the pill | shrinks back to it | |
 | Toasts | rise in, restack with FLIP, leave | fade out | unchanged |
 | Sidebar sheet (narrow window, peek) | slides in from its edge | fades back toward it; scrim fades | the docked sidebar is in flow and does not exit |

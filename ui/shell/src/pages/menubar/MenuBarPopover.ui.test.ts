@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
+import { PARTS } from "./unfoldShape";
 import { picturePending } from "../../state/screenPicture";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
@@ -784,8 +785,7 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
     await show(model(ASK));
     await reopen({ unfold: { x: 180, below: false } });
     expect(phase()).toBe("play");
-    expect(layer()?.style.getPropertyValue("--mu-x")).toBe("180px");
-    expect(layer()?.style.getPropertyValue("--mu-y0")).toBe("-14px");
+    expect([...(layer()?.querySelectorAll("[data-p]") ?? [])].map((p) => p.getAttribute("data-p"))).toEqual(["drop", ...PARTS, "light", "face"]);
     expect(layer()?.getAttribute("aria-hidden")).toBe("true");
     await type("hello");
     expect(box().value).toBe("hello");
@@ -801,11 +801,37 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
     expect(drawn).toHaveBeenCalledTimes(1);
   });
 
-  it("rises out of a taskbar under it", async () => {
-    await reopen({ unfold: { x: 90, below: true } });
-    const at = (k: string) => Number.parseFloat(layer()?.style.getPropertyValue(`--mu-${k}`) ?? "");
-    expect(at("y0")).toBe(innerHeight + 14);
-    expect(at("y1")).toBeLessThan(innerHeight);
+  it("moves every part of its shape on one clock, and starts it once", async () => {
+    const calls: { part: string | null; timing: KeyframeAnimationOptions }[] = [];
+    const proto = HTMLElement.prototype as { animate?: unknown }, was = proto.animate;
+    proto.animate = function (this: HTMLElement, _: Keyframe[], timing: KeyframeAnimationOptions) { calls.push({ part: this.getAttribute("data-p"), timing }); return { cancel() {}, currentTime: 0 }; };
+    try {
+      await reopen({ unfold: { x: 180, below: false } });
+      expect(calls.map((c) => c.part).sort()).toEqual(["drop", "face", "light", ...PARTS].sort());
+      expect(new Set(calls.map((c) => JSON.stringify(c.timing))).size).toBe(1);
+      await session({ kept: true, unfold: { x: 180, below: false } });
+      expect(calls).toHaveLength(PARTS.length + 3);
+    } finally { proto.animate = was; }
+  });
+
+  it("keeps its height while it is seen to open, and takes the new one after", async () => {
+    const sized = vi.spyOn(bridge, "sizeMenubarPopover").mockImplementation(() => {});
+    let tall = 300;
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => tall);
+    // The length of the motion comes from the styles, which are not there in a test.
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-p") ? { animationDuration: "0.56s", animationDelay: "0.05s" } as CSSStyleDeclaration : real(el, pseudo)));
+    try {
+      await reopen({ unfold: { x: 180, below: false } });
+      await act(() => new Promise<void>((r) => setTimeout(r, 120)));
+      expect(drawn).toHaveBeenCalled();
+      sized.mockClear();
+      tall = 420;
+      await show(model(ASK));
+      expect(sized).not.toHaveBeenCalled();
+      await key("a");
+      expect(sized).toHaveBeenCalled();
+    } finally { height.mockRestore(); sized.mockRestore(); styles.mockRestore(); }
   });
 
   it("opens as before when the desktop names no icon, and when it is only told more about an open window", async () => {
