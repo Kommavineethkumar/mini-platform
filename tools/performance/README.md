@@ -22,6 +22,14 @@ OUT=/tmp/browser-protocol.json pnpm --filter @mini/sdk exec node ../../tools/per
 OUT=/tmp/browser-ui.json pnpm --filter @mini/sdk exec node ../../tools/performance/browser-frame-ui.mjs
 ```
 
+What a page loaded in the background costs (kept open, closed again, and checked one at a time the way
+`apps/browser/src/core/backgroundLimits.ts` says), in about three minutes. It needs Node 22.18 or newer. The limits, the
+last numbers and what they do not show: `docs/performance/background-pages.md`.
+
+```sh
+OUT=/tmp/browser-background.json node tools/performance/browser-background.mjs
+```
+
 App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
 
 ```sh
