@@ -108,6 +108,7 @@ import { type EachOutput, runEach } from "./runEach";
 import { fitInput, schemaOf } from "./fitInput";
 import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
+import { plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
@@ -597,6 +598,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, sen
   }
   if (manual) out = { ...out, via: "manual" };
   if (event) out = { ...out, event: event.event };
+  out = { ...out, summary: plainWhy(out.summary) };
   const watch = watchSaid(out);
   if (watch) out = { ...out, summary: watch.summary };
   await remember(ctx, KEY.history + id, out);
@@ -1136,7 +1138,7 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
-  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
+  const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`;
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
     const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};
