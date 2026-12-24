@@ -29,6 +29,7 @@ export function LeftoverLine({ left, onOpen, onOut }: { left: Leftovers; onOpen(
   /** Esc puts the list away and stays in the view, on the line it was opened from. */
   const keys = (e: KeyboardEvent) => { if (e.key !== "Escape" || !open || e.isComposing) return; e.preventDefault(); setOpen(false); box.current?.querySelector<HTMLElement>(".lo-line")?.focus(); };
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Esc from the buttons inside, each a control of its own
     <div class="lo" ref={box} onKeyDown={keys}>
       {/* Beside the button: what is inside one is read only when the keyboard is on it. */}
       <span class="sr-only" role="status">{words}</span>
