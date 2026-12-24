@@ -652,7 +652,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 @media (forced-colors: active) {
   .portal-page .card, .portal-stats > *, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
-  .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .portal-gate, .pt-secret, .portal-pre { border: 1px solid CanvasText; }
+  .portal-choice[aria-checked="true"], .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
   .portal-meter { border: 1px solid CanvasText; }
   .portal-meter > span { forced-color-adjust: none; background: Highlight; }

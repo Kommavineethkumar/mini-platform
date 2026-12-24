@@ -38,7 +38,7 @@ describe("a watched page that is not open", () => {
     const [e] = updateEntries([up("a")]);
     expect(e).toMatchObject({ id: "update:a", kind: "item", private: true, title: "Page a", subtitle: "Price is now $89", group: { title: "Page updates" }, lastActiveAt: 100, state: { unread: true }, actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark as seen" }] });
     expect(JSON.stringify(e)).not.toContain("token=abc");
-    expect(e!.url).toBeUndefined();
+    expect(e?.url).toBeUndefined();
   });
   it("shows neither the page nor the change while Mini is locked or Presenting", () => {
     for (const ctx of [{ locked: true }, { presenting: true }]) {

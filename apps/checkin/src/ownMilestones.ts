@@ -17,7 +17,7 @@ async function change(client: Client, c: Context, next: (list: Milestone[]) => M
       key: k, expectedWorkspace, expected: { present: true, value: list }, replacement: { present: true, value },
     }).catch(() => null);
     if (result?.swapped === true) return value;
-    if (result?.swapped !== false) throw new Error("Could not confirm the change. Reopen Release gates before trying again.");
+    if (result?.swapped !== false) throw new Error("Could not confirm the change. Reopen Milestones before trying again.");
   }
   throw new Error("Your milestones kept changing. Try again.");
 }

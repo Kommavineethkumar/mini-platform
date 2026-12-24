@@ -28,7 +28,7 @@ export function PagePick({ value, onChange }: { value: WatchRef | undefined; onC
         onChange={(id) => { const p = list.find((x) => x.id === id); if (id === ANY) onChange(undefined); else if (p) onChange({ id: p.id, title: p.title }); }} />
       {Array.isArray(pages) && (gone
         ? <div class="rc-sub">Browser no longer watches this page, so nothing starts it. Choose another one.</div>
-        : !list.length && <div class="rc-sub">You don’t watch a page yet. Open one in Browser and ask Mini to watch it.</div>)}
+        : !list.length && <div class="rc-sub">You don’t watch a page yet. Open one in Browser and choose Watch this page in its More menu.</div>)}
       {chosen?.looksFor && <div class="rc-sub">{chosen.looksFor}{chosen.once ? " Browser stops watching after that, so this runs once." : ""}</div>}
     </>
   );
