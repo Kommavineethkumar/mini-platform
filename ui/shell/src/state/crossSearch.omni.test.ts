@@ -216,3 +216,10 @@ it("says a note's words on one line without the signs they are written with", ()
   expect(unmarked("Plan ## What we need - [x] Venue - [ ] Flyers")).toBe("Plan What we need Venue Flyers");
   expect(unmarked("London - Paris, 2 * 3 and # 4 > 1")).toBe("London - Paris, 2 * 3 and # 4 > 1");
 });
+
+it("lists a bot once, though the Agent's search of its chats finds its chat by the same name", async () => {
+  const actions = [act("agent.bots.list.v1", "dev.mini.agent"), act("agent.conversations.search.v1", "dev.mini.agent")];
+  const out: Record<string, unknown> = { "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot" }] }, "agent.conversations.search.v1": { conversations: [{ id: "b1", title: "Roadmap bot", bot: true }, { id: "c1", title: "Roadmap talk" }, { id: "b2", title: "Digest", bot: true, preview: "the roadmap bot said" }] } };
+  const hits = await crossSearch("roadmap", actions, async (r) => ({ status: "ok", output: out[r.action], invocation: "i" }));
+  expect(hits.map((h) => `${h.kind} ${h.ref}`)).toEqual(["chat c1", "chat b2", "bot b1"]);
+});
