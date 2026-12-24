@@ -51,6 +51,8 @@ export const bring = {
 };
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
+/** Says whether the person sits out something on the plan of a shared trip. */
+export const sitOut = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).sitOut(trip, item, yes);
 /** The dates that people suggest for a shared trip. */
 export const dates = {
   /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */

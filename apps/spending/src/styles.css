@@ -8,6 +8,7 @@ body { overflow: hidden; background: var(--ground); }
 :where(.page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
 .page ul, .cats, .left { list-style: none; }
 .grow { flex: 1; }
+:where(.page, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
 .figure { white-space: nowrap; }
 .waiting { display: grid; gap: var(--sp-4); }
 
@@ -57,12 +58,12 @@ body { overflow: hidden; background: var(--ground); }
 .filter-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-4); font-size: var(--fs-sm); }
 .days { display: grid; gap: var(--sp-4); }
 .day { min-width: 0; }
-.day-head { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 0 var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--hair-0); margin-bottom: var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.day-head { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 0 var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--hair-0); margin-bottom: var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* The day's total stands over the amounts, clear of the entries' own buttons. */
 .day-head > .num { margin-inline-end: calc(var(--icon-hit) + var(--sp-2)); font-weight: var(--fw-regular); }
 .days .mini-lr { min-height: max(32px, var(--row)); }
 .row-about { color: var(--muted); font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
-.row-amount { color: var(--ink); }
+.row-amount { color: var(--ink); font-variant-numeric: tabular-nums; }
 .days li[data-new] .mini-lr { background: var(--info-wash); }
 
 /* ---------------------------------------------------------------- search, first run */
@@ -89,12 +90,13 @@ body { overflow: hidden; background: var(--ground); }
 .choice .hint { margin-block: var(--sp-15) 0; }
 .found { display: grid; gap: var(--sp-25); }
 .found p { text-wrap: pretty; }
-.sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-top: 1px solid var(--hair-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sample { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
+.sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sample tr + tr td { border-top: 1px solid var(--hair-0); }
 /* The description takes the room that is left, and is the one that is cut. */
 .sample td:nth-child(2) { width: 100%; max-width: 0; }
 @media (max-width: 420px) { .sample td:nth-child(3) { display: none; } }
-.sample td:last-child { padding-inline-end: 0; text-align: end; }
+.sample td:last-child { padding-inline-end: 0; text-align: end; font-variant-numeric: tabular-nums; }
 .left { display: grid; gap: var(--sp-1); padding: var(--sp-1) 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 .bars-more { justify-self: start; }
