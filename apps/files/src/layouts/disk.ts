@@ -2,6 +2,7 @@
 import { mini } from "@mini/sdk";
 import { toBase64 } from "../add/addFiles";
 import { explain } from "../api";
+import { wrote } from "../newhere/own";
 import { pathSafety, WORKSPACE } from "../policy";
 import type { Listed, Seen } from "./look";
 import type { MakeSteps, StateSteps } from "./make";
@@ -27,8 +28,8 @@ export async function readStarter(file: Pick<Seen, "path" | "name">): Promise<Co
 }
 
 export const makeSteps: MakeSteps = {
-  folder: async (path) => (await mini.cap<{ created?: boolean }>("host.fs", "mkdir", { path: at(path), recursive: false }))?.created === true,
-  create: async (path, bytes) => { await mini.cap("host.fs", "create", { path: at(path), content: toBase64(bytes.slice().buffer), encoding: "base64" }); },
+  folder: async (path) => { const made = (await mini.cap<{ created?: boolean }>("host.fs", "mkdir", { path: at(path), recursive: false }))?.created === true; if (made) wrote(path); return made; },
+  create: async (path, bytes) => { await mini.cap("host.fs", "create", { path: at(path), content: toBase64(bytes.slice().buffer), encoding: "base64" }); wrote(path); },
   kind: async (path) => { const now = await mini.cap<{ exists?: boolean; kind?: string }>("host.fs", "stat", { path: at(path) }); return now.exists === false ? undefined : now.kind; },
   words: explain,
 };
