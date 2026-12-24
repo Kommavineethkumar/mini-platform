@@ -72,8 +72,9 @@ export interface ScheduleEvent {
  * planned. A to-do in Notes has no id of its own that lasts (its line moves), so there `task` is the note and `title` the to-do's
  * words. `also`: more things of the same app that share the time. Read it with `thingsOf` (about.ts), which leaves out what is not
  * one: a mistake in it, or a newer version's idea of it, never makes the event unreadable. Versions from before it keep it as it is.
+ * `day`: for a date that another app offers, the day it was on (`YYYY-MM-DD`), read and checked in dateTime.ts alone.
  */
-export interface EventAbout { app: string; task: string; title: string; also?: { task: string; title: string }[] }
+export interface EventAbout { app: string; task: string; title: string; also?: { task: string; title: string }[]; day?: string }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }

@@ -1,4 +1,5 @@
-// An app's own shared room in the person's other workspaces and projects (`places.count`, `places.read`; CONTRACT § 5): the shapes
+// An app's own shared room in the person's other workspaces and projects (`places.count`, `places.read`) and one thing of
+// its own taken to one of them (`places.take`; CONTRACT § 5): the shapes
 // and limits both sides hold to. `@mini/sdk/places` reads the answer in the app, ui/shell/src/state/elsewhere.ts builds it.
 import type { Context } from "./index";
 
@@ -35,3 +36,38 @@ export interface OtherPlace {
  * app or this room. `failed`: no answer now.
  */
 export type PlacesAnswer = { ok: true; places: OtherPlace[]; more?: number } | { ok: false; reason: "hidden" | "refused" | "failed" };
+
+/** The largest `params` of a `places.take`, as JSON in bytes. */
+export const TAKE_PARAMS_BYTES_MAX = 64 * 1024;
+/** The same for a shape, which may leave the organisation: room for how a thing is set up, not for what people wrote. */
+export const TAKE_SHAPE_BYTES_MAX = 1024;
+/** How much of a `TakeWhat` the shell's dialog shows. */
+export const TAKE_TITLE_MAX = 120;
+export const TAKE_LINES_MAX = 3;
+export const TAKE_LINE_MAX = 140;
+
+/** What the person sees of what goes, in the shell's dialog. */
+export interface TakeWhat {
+  title: string;
+  /** The first words of a few cards; three are shown. */
+  lines?: string[];
+  /** The cards in all. */
+  count?: number;
+}
+
+/**
+ * `view` of this same app, opened with `params` in the place the person chooses. `words`: something people wrote goes along, so from a
+ * team place it goes only to places of the same organisation. `shape`: nothing anybody wrote does.
+ */
+export interface TakeAsk {
+  view: string;
+  params: Record<string, unknown>;
+  carries: "words" | "shape";
+  what: TakeWhat;
+}
+
+/**
+ * `cancelled`: the person closed the dialog. `hidden`: someone else may be looking. `refused`: the shell does not answer this app.
+ * `nowhere`: there is no other place. `failed`: it could not be opened there. Never which places there are, nor which was chosen.
+ */
+export type TakeAnswer = { ok: true } | { ok: false; reason: "cancelled" | "hidden" | "refused" | "nowhere" | "failed" };

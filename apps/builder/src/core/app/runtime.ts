@@ -56,7 +56,7 @@ export interface AppHost {
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
-  share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string }>): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
@@ -457,9 +457,13 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   const start = async (fn: (localStorage: unknown, sessionStorage: unknown, mini: unknown) => unknown, map?: LineMap) => {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
+    // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
+    const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
     await ready;
     // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
     for (const first of before) await first(host).catch(() => undefined);
+    clearTimeout(opening);
+    notice?.opening(false);
     patch();
     const h = host;
     type ReachApi = {

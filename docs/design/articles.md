@@ -122,6 +122,9 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   shows once the whole post is here, and opening it from the list fetches the rest.
 * **Highlights** stands at the top of Saved once there is one, and in the article's menu. **Save to Notes** hands an article's passages to
   Notes' own sheet, where the person presses Save. At most 100 in an article, 1200 characters each.
+* **In Notes' "Your sources"** (`core/kept.ts`, `kept.items`) the saved pages and the highlights stand beside what the Browser and the
+  Reader keep, found by their words too, and a press quotes one with the article's address. Each opens here at its place. Only the person
+  and Notes are answered; followed sites, their posts and the copies made to be ready offline are not listed.
 
 ## Listen
 

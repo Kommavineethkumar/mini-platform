@@ -123,7 +123,7 @@ it("tells what comes up when no one is open", async () => {
 
 it("starts with a plain empty page, and says when the contacts cannot be opened", async () => {
   await mount(App, []);
-  expect(says()).toContain("They stay on this device.");
+  expect(says()).toContain("They stay on this device, and the Agent looks someone up only when you ask.");
   expect(button("Import a contacts file")).toBeTruthy();
   expect(maybe("More")).toBeUndefined();
   await reset();
