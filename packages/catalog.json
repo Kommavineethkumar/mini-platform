@@ -39322,14 +39322,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "sha256": "1a7f116a8fe06da7baf470384b102799f459104b17015c27e62ad053e3052a79",
     "size": 464961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39358,7 +39358,7 @@
         {
           "id": "moldable.eval.v1",
           "title": "Run a script and look at the result",
-          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/line/treemap, defineView({title, when, build}).",
           "input": {
             "type": "object",
             "properties": {
@@ -39959,8 +39959,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.28.0",
-    "sha256": "73dd12a534748a91ba9cf30558869561bd233e18d8b3cbc0f0789d540eba78d2",
-    "size": 716150,
+    "sha256": "590ba641dce142a199fc6d5d041d2a3725532807fc59be68b4c2b907d3c788bd",
+    "size": 617210,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -44757,8 +44757,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "175b30c61235fcc3e0b5798f93e5e4a337aa9556facabfd9b877ce4dc8388df9",
-    "size": 1556658,
+    "sha256": "00801046db492ad4e8cb0b92a98a5ace73f6fd04213a710ea9148a73427acf6a",
+    "size": 764240,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
