@@ -264,7 +264,7 @@ import { LookAgainPage } from "./LookAgainPage";
 import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
 import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
-import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
+import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookAgainOn, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PeekBar, dismissPeek, startPeek } from "./Peek";
@@ -1998,7 +1998,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
 
       {/* Look again (Labs): the diff panel the change chip opens. Nothing with the switch off. */}
-      <LookAgainPanel tab={tab} />
+      <LookAgainPanel tab={tab} watch={canWatch(tab) ? { label: watchLabel(tab.url), open: () => watchTab(tab) } : undefined} />
       {/* Look again (Labs): the linked pages that changed, from the chip beside it. Nothing with the switch off. */}
       {tab && <LookAgainLinksPanel tab={tab} onOpen={(u, how) => {
         if (how === "plain") void navigate(tab.id, u);
@@ -2246,7 +2246,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
             {jobs.value.length > 0 && <MenuItem icon="agent" onClick={() => { setMenu(null); void openInternal("answers"); }}>Answers</MenuItem>}
-            {watched.value.length > 0 && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
+            {(watched.value.length > 0 || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
             {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}

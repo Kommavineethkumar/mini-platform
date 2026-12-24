@@ -19730,8 +19730,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.90.0",
-    "sha256": "bc7e33935f61922e27195eb078bb450e3b13b5b769b8d05d7865caa63a00be32",
-    "size": 1975260,
+    "sha256": "144e1ce9a63e27a23e1e4f582e96ec460c412132a80e6059ac26b46894d74d2c",
+    "size": 1807636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -26176,8 +26176,8 @@
         {
           "key": "labsLookAgain",
           "type": "boolean",
-          "title": "Labs: What changed on a page",
-          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+          "title": "Show what changed since your last visit",
+          "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
           "default": false
         },
         {
@@ -65844,8 +65844,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.72.0",
-    "sha256": "e502424b27c0c7c8ae20e2c25a518ecd9a85df49a3798f3245c8bb6e464596fb",
-    "size": 1221344,
+    "sha256": "c68cf15dd886776e5c8ccae645109f288e35577b7878aa090a2d88bac80fe444",
+    "size": 1095104,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -87922,8 +87922,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.82.0",
-    "sha256": "10bf12817764c1e3cfd58cb0642750f8a60ee506f4ea2650f2d2390e1185847d",
-    "size": 663333,
+    "sha256": "2d15d19852ddb5b7b0a5476dc5e682260bb7d6ab1563d67a14a2b2b3bdaf5045",
+    "size": 639602,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",

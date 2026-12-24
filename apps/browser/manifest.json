@@ -4832,8 +4832,8 @@
     {
       "key": "labsLookAgain",
       "type": "boolean",
-      "title": "Labs: What changed on a page",
-      "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+      "title": "Show what changed since your last visit",
+      "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
       "default": false
     },
     {
