@@ -616,7 +616,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
 /* On a phone the title gives way further, so the back button, the faces and the two buttons stay on its one row. */
-@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 96px; } .creative-app.session > .bar { column-gap: var(--sp-1); }
+@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 72px; padding-inline-end: var(--sp-1); } .creative-app.session > .bar { column-gap: var(--sp-1); }
   /* The mark and Invite's word (Labs) step aside for the title; the button keeps its plus, and its name for a screen reader. */
   .creative-app.session > .bar > .session-mark { display: none; }
   .creative-app .invite-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

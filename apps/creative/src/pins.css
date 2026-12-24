@@ -28,6 +28,8 @@
 /* Resolved: an outlined pin in its author's colour, so the initials keep their full ink and the shape says it without the colour. */
 .creative-app .pin.done { border: 2px dashed var(--peer, var(--accent)); background: var(--pop); color: var(--ink); }
 
+/* One lane fills a narrow window, so a pin on a card's end edge stands a little further in, whole and pressable, not cut by the screen's edge. */
+.creative-app .lanes.one .pin { --tx: -14px; }
 /* A small dot when something in it is new to you; a ring that breathes when it mentions you. */
 .creative-app .pin-dot { position: absolute; top: -2px; inset-inline-end: -2px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a cut-out ring so the dot reads on any colour */ }
 .creative-app .pin.for-me::after { content: ""; position: absolute; inset: -4px; border-radius: inherit; box-shadow: 0 0 0 2px var(--peer, var(--accent)); /* style-ok: the halo of a pin that mentions you */ opacity: 0; animation: creative-pin-halo var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; }
