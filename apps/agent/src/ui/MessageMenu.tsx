@@ -8,6 +8,7 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
+import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Source } from "../core/types";
 import type { Controller } from "./controller";
@@ -236,6 +237,22 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
       toastError(c, e instanceof Error ? e.message : String(e));
     }
   };
+  // An answer marked to find again under Kept in the chat list.
+  const chatId = c.state.conv?.id;
+  const marked = open?.kind === "menu" && what === "answer" && !!chatId && isKept(c.state.keptAnswers ?? [], chatId, itemId);
+  const keepThis = async () => {
+    const was = marked;
+    close();
+    try {
+      if (was && chatId) await c.unkeepAnswer({ chat: chatId, item: itemId });
+      else {
+        await c.keepAnswer(itemId, plainTextOf(text));
+        toast(c, "Kept. Find it under Kept in your list of chats");
+      }
+    } catch (e) {
+      toastError(c, e instanceof Error ? e.message : String(e));
+    }
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const toSlides = async () => {
@@ -274,6 +291,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
                   <span class="l"><Icon name="pin" size={13} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
                   {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
+                </button>
+              )}
+              {text.trim() && what === "answer" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
+                  <span class="l"><Icon name="bookmark" size={13} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
+                  {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
                 </button>
               )}
               {notes && text.trim() && (
