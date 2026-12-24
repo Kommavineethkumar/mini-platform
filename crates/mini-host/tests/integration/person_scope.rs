@@ -153,6 +153,13 @@ async fn it_needs_a_declaration_and_belongs_to_one_app() {
     t.person(&b, "set", json!({ "key": "k", "value": "theirs" })).await;
     let (_, r) = t.person(&a, "get", json!({ "key": "k" })).await;
     assert_eq!(r["value"], "mine");
+    let (st, r) = t.person(&a, "getMany", json!({ "keys": ["k", "gone"] })).await;
+    assert_eq!((st, &r), (200, &json!({ "values": { "k": "mine" } })));
+    let (_, r) = t.person(&b, "getMany", json!({ "keys": ["k"] })).await;
+    assert_eq!(r["values"]["k"], "theirs");
+    assert_eq!(t.person(&plain, "getMany", json!({ "keys": ["k"] })).await.0, 403);
+    let (st, _) = t.person(&t.shell, "getMany", json!({ "keys": ["k"] })).await;
+    assert!(st == 400 || st == 403, "{st}");
 
     // the shell token (the person's own UI) has no app to name, so it cannot read an app's store through the cap route
     let (st, _) = t.person(&t.shell, "get", json!({ "key": "k" })).await;
