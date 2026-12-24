@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AppIcon, Avatar, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, spokenKeys, useExit, useFocusScope, longTip, enterWord, isApplePlatform } from "@mini/kit";
 import { useSettledText } from "../pages/common/said";
 import { LeadTile } from "./LeadTile";
-import type { ActionInfo } from "@mini/types";
+import type { ActionInfo, MiniEvent } from "@mini/types";
 import type { TextInsertKeep } from "@mini/types/textInsert";
 import { needsComputer } from "@mini/types/needsComputer";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
@@ -90,7 +90,7 @@ import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
-import { readSetting, paletteScoped, peerWindows } from "../state/store";
+import { eventTaps, readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
 import { MORE_ICON, MORE_KINDS, opensWords } from "./palette/moreKinds";
 import { RECALL_SCOPE_GROUP_KEY, groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel, withScopedRecall } from "./palette/scope";
@@ -178,6 +178,7 @@ import { InProjectDetail, inProjectActions, inProjectVerb, runInProject, useInPr
 import { foundWords as wordsToFind, useLead } from "./palette/leadUse";
 import { searchFound } from "../state/foundSlips";
 import { lettingGo } from "../state/letGo";
+import { keptLists } from "../state/keptLists";
 import { personOf } from "./palette/people";
 import { PersonDetail } from "./palette/PersonDetail";
 import { usePeople, type PeopleDeps } from "./palette/usePeople";
@@ -758,6 +759,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     void freshSearchRows().then(() => { if (live && allRows.peek() !== had) setRowsRead((n) => n + 1); });
     return () => { live = false; };
   }, [readRows, ws, session.seq]);
+  // What an app answers whatever is typed is not asked for again at each pause (state/keptLists.ts).
+  const lists = useState(() => keptLists())[0];
+  useEffect(() => {
+    const tap = (ev: MiniEvent) => { lists.heard(ev, actions); };
+    eventTaps.add(tap);
+    return () => { eventTaps.delete(tap); };
+  }, [lists, actions]);
+  useEffect(() => { lists.forget(); }, [lists, ws, session.seq, locked]);
   useEffect(() => {
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross((c) => (!c.q && c.workspace === ws && !c.hits.length && !c.failed.length ? c : { q: "", workspace: ws, hits: [], failed: [] })); return; }
@@ -772,7 +781,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setCross({ ...r, q: query, source, place: only?.word });
     };
     const asked = lettingGo(api.invoke);
-    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, asked.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, lists.through(asked.invoke), contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [q, scope, actions, locked, ws, source, stops, only, rowsRead]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
