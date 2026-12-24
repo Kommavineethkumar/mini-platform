@@ -7,8 +7,8 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAction, LauncherAnswer, LauncherFact, LauncherItem, LauncherSection } from "@mini/types/launcher";
 import { decidedRows, parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
-import { inTeam, linkTo, placeOf, readRoom, teamItems, type TeamItem } from "./team";
-import { searchTeam, type FoundItem } from "./teamSearch";
+import { decisionOf, inTeam, linkTo, placeOf, readRoom, teamItems, type TeamItem } from "./team";
+import { searchTeam, type FoundDecision } from "./teamSearch";
 
 const ROWS = 10;
 
@@ -31,7 +31,7 @@ const facts = (all: [string, string | undefined][]): LauncherFact[] => all.flatM
 /** A row; null for one whose words draw nothing. */
 const row = (id: string, title: string, rest: Omit<LauncherItem, "id" | "title">): LauncherItem | null => { const t = line(title, 200); return t ? { id: line(id, 200), title: t, ...rest } : null; };
 
-const decidedRow = (d: { text: string; decidedBy: string; at: string; seq: number; item: FoundItem }): LauncherItem | null =>
+const decidedRow = (d: FoundDecision): LauncherItem | null =>
   row(`d:${d.item.app}:${d.item.key}:${d.seq}`, d.text, {
     icon: "check", subtitle: joined(`Decided by ${d.decidedBy === "You" ? "you" : d.decidedBy}`, agoWords(d.at), d.item.title),
     detail: { text: d.text, facts: facts([["Decided by", d.decidedBy], ["When", agoWords(d.at)], ["About", d.item.title]]) },
@@ -59,7 +59,7 @@ export async function teamScreen(ctx: WorkerCtx, input: { query?: unknown } | un
     const at = await placeOf(ctx), [talkDoc, shelfDoc] = await Promise.all([readRoom(ctx, at, "items"), readRoom(ctx, at, "shelf")]);
     const talks = talkDoc.entries.map(parseEntry).filter((e): e is DiscussionEntry => e !== null), shelf = shelfDoc.entries.map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null);
     const lately = decidedRows(talks).flatMap((e) => e.decided.map((d) => ({ d, e }))).sort((a, b) => b.d.at - a.d.at).slice(0, ROWS)
-      .map(({ d, e }) => decidedRow({ text: d.text, decidedBy: d.by.id === at.me.id ? "You" : d.by.name, at: new Date(d.at).toISOString(), seq: d.seq, item: { app: e.app, key: e.key, title: e.title, ...linkTo(at, e) } }));
+      .map(({ d, e }) => decidedRow({ ...decisionOf(d, at.me.id), item: { app: e.app, key: e.key, title: e.title, ...linkTo(at, e) } }));
     return list([{ title: "Decided lately", items: lately }, { title: `Kept and discussed in ${line(at.name, 60)}`, items: teamItems(shelf, talks, at, "all").slice(0, ROWS * 2).map(itemRow) }],
       { title: "Nothing to look in yet", text: "What your team comments on and keeps on the shelf shows here.", icon: "chat" });
   }

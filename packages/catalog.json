@@ -18395,14 +18395,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.10.0",
-    "sha256": "68fda00501b8a711a540dcb86d4c6b5ab26f8422c078d26e1c78c22e0af0566a",
-    "size": 1095776,
+    "version": "1.11.0",
+    "sha256": "a83ff85b7878ea8a29e2d3c3858a196119e171e5fdefd79d4ff63483d6004d7b",
+    "size": 1134161,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22029,14 +22029,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "ac3960c12de248ff361f14fbd49789649c5d48eb1a207c993c1a2126e5517e76",
     "size": 284607,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43049,14 +43049,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.36.1",
+    "version": "1.37.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.36.1",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53561,14 +53561,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -63634,14 +63634,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.16.0",
+    "version": "1.18.0",
     "sha256": "3b3fcae1c4b2510f2df9a0290d4fd2d49ab312c958b418050aae5a9713d84bf8",
     "size": 611963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.16.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
