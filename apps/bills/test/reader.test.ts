@@ -18,23 +18,23 @@ const read = (lines: readonly string[]) => ({ prices: plansOn({ url: "https://pl
 const raised = (amount: string): string => (Number(amount) * 1.2).toFixed(amount.includes(".") ? 2 : 0);
 
 describe.each(PAGES)("a page with $shape", ({ own, bill, lines }) => {
-  const first = looked({ url: "https://plans.example/pricing" } as PricePage, read(lines), bill, "2026-12-24"), base = pageOut(first, bill).mine ? first : null;
-  const after = (now: string[]) => { let p = first; for (const day of ["2026-12-25", "2026-12-26"]) p = looked(p, read(now), bill, day); return pageOut(p, bill); };
-  it("is followed without a question", () => { expect(base).not.toBeNull(); });
+  const first = looked({ url: "https://plans.example/pricing" } as PricePage, read(lines), bill, "2026-12-24");
+  const lookedAgain = (now: string[]) => { let p = first; for (const day of ["2026-12-25", "2026-12-26"]) p = looked(p, read(now), bill, day); return pageOut(p, bill); };
+  it("is followed without a question", () => { expect(pageOut(first, bill).state).toBe("same"); });
   it("tells of the bill's own new price, and never of another one", () => {
     const amounts = [...new Set(lines.flatMap((l) => [...l.matchAll(AMOUNT)].map((m) => m[0])))].filter((a) => !/^.0$/.test(a));
     for (const a of amounts) {
-      const next = `${a[0]}${raised(a.slice(1))}`, now = lines.map((l) => l.replace(AMOUNT, (m) => (m === a ? next : m))), { change } = after(now);
+      const next = `${a[0]}${raised(a.slice(1))}`, now = lines.map((l) => l.replace(AMOUNT, (m) => (m === a ? next : m))), { change } = lookedAgain(now);
       if (a === own) expect(change?.amount, `${a} to ${next}`).toBeCloseTo(Number(next.slice(1)));
       else expect(change, `${a} to ${next}`).toBeUndefined();
     }
   });
   it("claims nothing when every price moves at once, unless it is right", () => {
-    const now = lines.map((l) => l.replace(AMOUNT, (_m, sign: string, n: string) => (n === "0" ? `${sign}0` : `${sign}${raised(n)}`))), { change } = after(now);
+    const now = lines.map((l) => l.replace(AMOUNT, (_m, sign: string, n: string) => (n === "0" ? `${sign}0` : `${sign}${raised(n)}`))), { change } = lookedAgain(now);
     if (change) expect(change.amount).toBeCloseTo(Number(raised(own.slice(1))));
   });
   it("claims nothing when the person's plan is taken off the page", () => {
     const at = lines.findIndex((l) => l.includes(own)), now = lines.filter((_l, i) => i !== at);
-    expect(after(now).change).toBeUndefined();
+    expect(lookedAgain(now).change).toBeUndefined();
   });
 });
