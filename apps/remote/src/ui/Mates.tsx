@@ -82,7 +82,7 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
         <>
         {item && (
           <div class="mt-ask">
-            <p id="mt-ask">You have {item.title} open on your computer.{item.shows && ` ${mate.name} will see that.`}</p>
+            <p id="mt-ask">You have <strong>{item.title}</strong> open on your computer.{item.shows && ` ${mate.name} will see that.`}</p>
             <Button describedBy="mt-ask" onClick={ask} disabled={off}>Ask {mate.name} to look at it with you</Button>
           </div>
         )}
