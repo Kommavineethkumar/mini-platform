@@ -100,7 +100,7 @@ const cut = (s: string, max: number) => s.slice(0, max).replace(/[\uD800-\uDBFF]
 // Control characters, and the ones that turn the text after them about.
 const UNSAFE = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu;
 /** One line, as it is sent and as it is shown. */
-export const cleanWords = (text: string): string => cut(text.replace(UNSAFE, " ").replace(/\s+/g, " ").trim(), WORDS_MAX).trimEnd();
+export const cleanWords = (text: string, max = WORDS_MAX): string => cut(text.replace(UNSAFE, " ").replace(/\s+/g, " ").trim(), max).trimEnd();
 
 /** For the room: why a value is not someone being in, or null. */
 export function planProblem(id: string, value: unknown): string | null {

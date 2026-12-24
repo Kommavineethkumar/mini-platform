@@ -28,6 +28,8 @@ import { BLOCK_MAX, BLOCK_MIN, extendProblem, MORE_MIN, onceAsked } from "./more
 import { PARKED_MAX, thoughtOf } from "./parkedThoughts";
 import { PlannedCard, usePlanned, type PlannedStart } from "./PlannedCard";
 import { PresetList } from "./PresetList";
+import { titleToShare } from "./promises";
+import { PromisesView, showsPromises } from "./PromisesView";
 import { quietTitle, stepped } from "./quietDial";
 import { DONE_KEY, handoffKey, readDone, readOrigin, readSent, withDone, type Origin, type Sent } from "./sentIn";
 import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
@@ -43,6 +45,7 @@ import { useFocusTogether } from "./useFocusTogether";
 import { useInFocus } from "./useInFocus";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
+import { usePromises } from "./usePromises";
 import { useTeam } from "./useTeamRoom";
 import { useWeekGoal } from "./useWeekGoal";
 import { WeekGoal } from "./WeekGoal";
@@ -518,6 +521,7 @@ export function App() {
   const parked = useParked(parkLab || !!notes, draftWorkspace);
   const listed = parkLab ? parked : { ...parked, thoughts: parked.thoughts.filter(t => t.from), draft: "", unsaved: [] };
   const together = useFocusTogether(teamHere);
+  const promises = usePromises(teamHere, state?.session, inFocus, together);
   const [tasksMoved, setTasksMoved] = useState(0);
   const blockTodos = useBlockTodos(plannedLab, draftWorkspace, state?.session);
   const planned = usePlanned(plannedLab, state && (state.status === "active" || state.status === "paused" ? "running" : plan.planning ? "planning" : "idle"), draftWorkspace, state?.session, taskLink.finished?.taskId, breakUntil !== undefined, blockTodos.finished !== undefined);
@@ -669,7 +673,7 @@ export function App() {
     begin({ title, minutes, ...(task ? { linkedTaskId: task.taskId } : {}), ...(from ? { from } : {}) }, answer => { then?.(answer); updateDraft({ until: undefined }); taskLink.started(answer, task); blockTodos.started(answer, todos); nextStep.started(answer, step); });
   };
   /** What stands in the setup fields; `other` gives the length, and the name when the person wrote none. */
-  const start = (other?: { title: string; minutes: number }) => {
+  const start = (other?: { title: string; minutes: number }, began?: (startedAt: string) => void) => {
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
     const left = current.until && current.until.title === current.title.trim() ? minutesUntil(current.until.at, Date.now()) : null;
     // The planned time ran out since the button was drawn: the usual lengths come back, and nothing starts that it did not say.
@@ -677,7 +681,11 @@ export function App() {
     const block = other ?? (left !== null ? { title: "", minutes: left } : lengthOf(current));
     const task = taskLink.fromPick(current.title.trim());
     startFor({ title: current.title.trim() || block?.title || "", minutes: block?.minutes ?? 25, ...(task ? { task } : {}), ...(current.from ? { from: current.from } : {}) },
-      () => { settleSent(current.sent); updateDraft({ sent: undefined }); });
+      answer => {
+        settleSent(current.sent); updateDraft({ sent: undefined });
+        const at = (answer as { session?: { startedAt?: unknown } } | null)?.session?.startedAt;
+        if (typeof at === "string") began?.(at);
+      });
   };
   // The timer is asked for again each time Focus comes back into view, which is when these are pressed most. A press meanwhile is
   // kept and goes once the answer is here, unless a block runs by then. When there is no answer, the page says that instead.
@@ -695,7 +703,7 @@ export function App() {
     const left = Math.floor(row.until / 60_000) - Math.floor(Date.now() / 60_000);
     if (left < JOIN_MIN) { setAnnouncement("That block ends too soon to join."); inFocus?.look(); return; }
     had.current = card.current; // the timer takes the keyboard once it runs
-    start({ title: `Focus with ${peopleWords({ me: false, names: row.names })}`, minutes: left });
+    start({ title: `Focus with ${peopleWords({ me: false, names: row.names })}`, minutes: left }, promises?.joined(row));
   };
   /** The block of a plan whose time has come. Someone late gets one that ends when everyone's does. */
   const startPlan = (row: PlanRow) => {
@@ -904,7 +912,8 @@ export function App() {
   const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
-  useListMotion(page, [...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || notes?.read.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent:not(.parked)", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${notes?.read.length ?? 0}/${together?.coming.length ?? 0}` });
+  const promisesShown = !!state && showsPromises(promises, active);
+  useListMotion(page, [...(promisesShown ? ["in-block"] : []), ...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || notes?.read.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .in-block, :scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent:not(.parked)", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${notes?.read.length ?? 0}/${together?.coming.length ?? 0}` });
   const blocks = useRef<HTMLUListElement>(null);
   useListMotion(blocks, recent.map(d => d.id));
 
@@ -1020,6 +1029,9 @@ export function App() {
       {/* Last in the card, at rest and after a block: what can be started, the break and the block's task all come before it. */}
       {state && <SitesRow key={`${draftWorkspace} sites`} lab={sites} state="setup" disabled={starting} />}
     </section>}
+    {state && promises && inFocus && <PromisesView key={`promises ${inFocus.at}`} promises={promises} active={active} title={titleToShare(state.session?.title ?? "", [...presets.map(p => p.title), ...(together?.rows.map(r => r.words) ?? [])])}
+      onCarry={words => { intend({ title: words }); toIntention(); setAnnouncement(`${words} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }}
+      onLost={() => (active ? card.current : card.current?.querySelector<HTMLElement>(".cta"))?.focus()} />}
     {inFocus && notes && <NotesForMe key={`notes ${inFocus.at}`} notes={notes} show={notesDue} place={inFocus.place} whenOf={whenShort} onNext={noteNext} onKeep={keepNote} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {(parkLab || notes) && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={listed} {...(parkLab ? {} : { title: "Kept for later" })} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
     {inFocus && <InFocusView key={inFocus.at} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}

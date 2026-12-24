@@ -466,6 +466,20 @@ body {
   :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me, .notes-read) { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
+/* Finishing in this block: who wants to finish what, and how it went (PromisesView.tsx). The names stand in a column of their own. */
+.focus > .in-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.in-block h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.in-block ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.in-block li { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr); gap: 0 var(--sp-3); align-items: baseline; }
+.in-block-who { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.in-block-what, .in-block-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); min-width: 0; }
+.in-block-ask { gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.in-block > .mini-linkbtn, .in-block-open { justify-self: start; }
+.in-block-came { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) :is(.in-block-ask, .in-block-came) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
 .coming { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
 .coming > h2 { margin-bottom: calc(-1 * var(--sp-1)); }

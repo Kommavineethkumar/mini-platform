@@ -6,8 +6,8 @@ import { capabilitiesFor } from "@mini/types";
 type Value = any;
 type Entry = { id: string; value: Value; seq: number; by: string; at: number };
 type Op = { op: "set"; id: string; value: Value; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
-/** Focus's rooms, each apart: who is in focus, the notes, and the plans. */
-type Name = "in-focus" | "focus-notes" | "focus-plans";
+/** Focus's rooms, each apart: who is in focus, the notes, the plans, and what people want to finish. */
+type Name = "in-focus" | "focus-notes" | "focus-plans" | "focus-promises";
 const roomKey = (key: string, name: string) => (name === "in-focus" ? key : `${key}#${name}`);
 
 export function createTeam() {
@@ -84,6 +84,9 @@ export function createTeam() {
     /** `who` is in the plan `tag`. */
     plan: (who: string, tag: string, v: { start: number; minutes?: number; words?: string; name?: string }, o: { id?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id: o.id ?? `${tag}:${who}`, value: { minutes: 45, words: "", name: "", ...v } }, who, undefined, o.at),
+    /** What `by` wants to finish in the block `key`. */
+    promise: (by: string, key: string, words: string, o: { name?: string; how?: string; id?: string } = {}) =>
+      apply(roomKey("w:acc/org/ws", "focus-promises"), { op: "set", id: o.id ?? `${key}:${by}`, value: { name: o.name ?? "", words, ...(o.how ? { how: o.how } : {}) } }, by),
     /** Any entry of the plans' room, as `by` wrote it: a plan that repeats, or what someone says of one. */
     entry: (by: string, id: string, value: unknown, at?: number) => apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id, value }, by, undefined, at),
     drop: (id: string, key = "w:acc/org/ws", name: Name = "in-focus") => apply(roomKey(key, name), { op: "del", id }, id),

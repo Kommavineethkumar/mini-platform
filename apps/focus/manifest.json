@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block or leave someone a note.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",

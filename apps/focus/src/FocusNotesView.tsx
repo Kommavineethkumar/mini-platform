@@ -19,24 +19,24 @@ export interface Draft {
 /** The rows of a list, without the copy of one that is on its way out. */
 const rowsOf = (list: HTMLElement | null) => [...list?.querySelectorAll<HTMLElement>("li") ?? []].filter((l) => !l.closest("[data-exit]"));
 
-/** How many characters before the end it says what is left. */
 const NEAR = 40;
 
-/** Where a note is written. `onSend` gets the words as they stand in the field. */
-function NoteField({ input, label, placeholder, describedBy, text, composing, onChange, onSend }: {
+/** Where a line for others is written: a note, or what one wants to finish (PromisesView.tsx). `onSend` gets the words as they stand in the field. */
+export function NoteField({ input, label, placeholder, describedBy, text, composing, max = NOTE_MAX, near = NEAR, onChange, onSend }: {
   input: RefObject<HTMLInputElement>; label: string; placeholder?: string; describedBy: string; text: string;
   /** Kept outside, for the button beside it and for Escape. */
   composing: { current: boolean };
+  max?: number; /** How many characters before the end it says what is left. */ near?: number;
   onChange: (text: string) => void; onSend: (() => void) | undefined;
 }) {
-  const spare = NOTE_MAX - text.length;
+  const spare = max - text.length;
   return <div class="intention note-field">
-    <input ref={input} aria-label={label} aria-describedby={describedBy} placeholder={placeholder} dir="auto" enterkeyhint="send" autocomplete="off" maxLength={NOTE_MAX} value={text}
+    <input ref={input} aria-label={label} aria-describedby={describedBy} placeholder={placeholder} dir="auto" enterkeyhint="send" autocomplete="off" maxLength={max} value={text}
       onInput={(e) => onChange(e.currentTarget.value)}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={(e) => { composing.current = false; onChange(e.currentTarget.value); }}
       onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) onSend?.(); } }} />
-    {spare <= NEAR && <span class="note-spare">{spare} left</span>}
+    {spare <= near && <span class="note-spare">{spare} left</span>}
   </div>;
 }
 
