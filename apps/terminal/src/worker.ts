@@ -1,9 +1,10 @@
 // Headless action: list shell sessions straight from the host's PTY registry (no window needed).
 import type { PtySession } from "@mini/sdk";
-import { defineWorker } from "@mini/sdk/worker";
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { parseInput, utf8Bytes } from "./input";
 import { parseRun, runTail } from "./run";
 import { agentSummary } from "./agents";
+import { afterCommand, CLEAR_LINE, type Mark, markOf, parseFollow, parseMark, parseTask, reusable, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "./task";
 import { sessionsWidget, toView } from "./sessions";
 import { sessionsScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
@@ -15,9 +16,31 @@ export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
   "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
+  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; onlyThere?: boolean }; output: TaskStart };
+  "terminal.task.follow.v1": { input: { sessionId: string; mark: string; waitSeconds?: number }; output: TaskLook };
+  "terminal.session.open.v1": { input: { sessionId: string }; output: { shown: boolean } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
   "terminal.launcher.sessions.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
+
+/** Where a command was started; or, asked to run only in its own session, that it was not: that one is busy or closed. */
+export interface TaskStart { started: boolean; why?: "busy" | "closed"; sessionId: string; mark: string; cwd: string; shellIntegration: boolean; reused: boolean }
+/** How one command stands: still `running`, `finished` with its exit code and what it printed, or its session is gone (`closed`). */
+export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean }
+
+const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
+  const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
+  return Array.isArray(r) ? r : r?.sessions ?? [];
+};
+const pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
+const endedCount = (s: RunLook) => (typeof s.commandsEnded === "number" ? s.commandsEnded : 0);
+/** How much a session has printed so far, as far as the host still keeps it. */
+const printed = async (ctx: Pick<WorkerCtx, "cap">, id: string): Promise<number> => {
+  const r = await ctx.cap<{ bytes?: unknown } | null>("host.pty", "snapshot", { id, maxBytes: 1 });
+  return typeof r?.bytes === "number" ? r.bytes : 0;
+};
+/** A shell that has just started says it is ready with its first prompt; one with no shell integration never does. */
+const READY_MS = 5_000;
 
 /** Whether to report coding agents: on unless the person turned recognition off. A host that hands over no settings counts as on. */
 const detects = (ctx: { settings?: Record<string, unknown> }) => ctx.settings?.agentDetect !== false;
@@ -108,5 +131,66 @@ export default defineWorker<TerminalActions>({
         ? "The wait ran out. The command was not cancelled and is still running in the session."
         : undefined;
     return { ok: true, sessionId, finished, exitCode, output: tail.text, truncated: tail.truncated, shellIntegration: integrated, ...(note ? { note } : {}) };
+  },
+
+  // Labs "Run and fix" (the Editor): one project command in a session of its own, named after it. The next run says which session
+  // that was and takes it again, unless it is running something now, has moved to another folder or was started for something else.
+  async "terminal.task.run.v1"(input, ctx) {
+    const p = parseTask(input);
+    if (!p.ok) throw new Error(p.error);
+    const { command, cwd, sessionId, onlyThere } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
+    const size = { cols: 120, rows: 30 };
+    const before = sessionId ? (await listed(ctx)).find((x) => String(x.id) === sessionId) : undefined;
+    let s = before && reusable(before, name) ? before : undefined;
+    if (!s && onlyThere) return { started: false, why: !before || toView(before).ended ? "closed" : "busy", sessionId: sessionId ?? "", mark: "", cwd: "", shellIntegration: false, reused: false };
+    const reused = s !== undefined;
+    if (!s) {
+      const made = await ctx.cap<RunLook>("host.pty", "spawn", { ...size, ...(cwd ? { cwd } : {}), name, shellIntegration: wanted });
+      const id = String(made.id);
+      s = made;
+      for (const until = Date.now() + READY_MS; wanted && s.shellIntegration !== true && Date.now() < until; ) {
+        await pause(100);
+        const now = (await listed(ctx)).find((x) => String(x.id) === id);
+        if (!now || toView(now).ended) throw new Error("The shell ended before the command could start.");
+        s = now;
+      }
+    }
+    const id = String(s.id), mark: Mark = { ended: endedCount(s), bytes: await printed(ctx, id) };
+    ctx.log(`terminal.task.run session=${id} reused=${reused} bytes=${utf8Bytes(command)}`);
+    // Whatever is half typed at the prompt goes first (the shell keeps it, Ctrl+Y brings it back), so the line is the command alone.
+    await ctx.cap("host.pty", "write", { id, data: `${reused ? CLEAR_LINE : ""}${command}\r` });
+    return { started: true, sessionId: id, mark: markOf(mark), cwd: String((s as { startCwd?: unknown }).startCwd ?? s.cwd ?? ""), shellIntegration: s.shellIntegration === true, reused };
+  },
+
+  async "terminal.task.follow.v1"(input, ctx) {
+    const p = parseFollow(input);
+    if (!p.ok) throw new Error(p.error);
+    const { sessionId, waitSeconds } = p.value, mark = parseMark(p.value.mark);
+    if (!mark) throw new Error("mark must be the one terminal.task.run.v1 returned.");
+    const start = Date.now(), none = { exitCode: null, output: "", truncated: false };
+    for (;;) {
+      const s = (await listed(ctx)).find((x) => String(x.id) === sessionId);
+      if (!s || toView(s).ended) return { state: "closed", ...none };
+      if (endedCount(s) > mark.ended) {
+        // Only the first command after the mark is this one; when more have run since, the exit code is no longer its own.
+        const bytes = await printed(ctx, sessionId), full = bytes >= SCROLLBACK_MAX;
+        const fresh = full ? TASK_OUTPUT_BYTES : Math.max(1, bytes - mark.bytes);
+        const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id: sessionId, maxBytes: Math.min(TASK_OUTPUT_BYTES, fresh) });
+        const exitCode = endedCount(s) === mark.ended + 1 && typeof s.lastExitCode === "number" ? s.lastExitCode : null;
+        const cut = afterCommand(String(snap?.text ?? ""), toView(s).title, full || fresh > TASK_OUTPUT_BYTES);
+        return { state: "finished", exitCode, output: cut.text, truncated: cut.truncated };
+      }
+      const spent = Date.now() - start, left = waitSeconds * 1000 - spent;
+      if (left <= 0) return { state: "running", ...none };
+      // Quick at first, for the commands that end at once, then once a second.
+      await pause(Math.min(left, spent < 3_000 ? 150 : spent < 15_000 ? 500 : 1_000));
+    }
+  },
+
+  async "terminal.session.open.v1"(input, ctx) {
+    const id = (input as { sessionId?: unknown } | null)?.sessionId;
+    if (typeof id !== "string" || !(await listed(ctx)).some((x) => String(x.id) === id)) throw new Error("That terminal session is closed.");
+    await ctx.cap("shell.views", "open", { viewId: "main", params: { sessionId: id } });
+    return { shown: true };
   },
 });

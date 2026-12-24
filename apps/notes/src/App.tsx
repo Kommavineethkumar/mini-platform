@@ -21,6 +21,7 @@ import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 import { useDuplicate } from "./labs/useDuplicate";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
+import { useSourceLinks } from "./sources/useSourceLinks";
 import { usePlace } from "./labs/usePlace";
 import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
@@ -1094,6 +1095,7 @@ export function App() {
   };
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
   const { openWebLink, openLinkInWrite } = useKin(refs, keepsSpots);
+  const { openCited, clickInWrite } = useSourceLinks(refs, keepsSpots, openLinkInWrite);
 
   const copy = async () => {
     if (composingNote()) {
@@ -1392,7 +1394,7 @@ export function App() {
           sharedChanges={shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
-          toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}
+          toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited}
           backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={foundOver}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />

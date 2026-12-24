@@ -9,6 +9,7 @@ import { badgeText, flatten, group, inboxLabel, presenceLabel, whenText } from "
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
 import { AppIcon } from "../pages/common/ui";
 import { StainHint } from "../pages/common/StainHint";
+import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts, reviewRequestId } from "../state/store";
@@ -101,9 +102,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body, rows.length);
+  // A row that is read moves down to "Earlier", one that is dismissed or declined fades, the rest close up; the other tab settles.
+  const waitingFor = tab === "team" && !!team && inboxLoading.value && !rows.length;
+  useRowMotion(body, waitingFor ? undefined : tab === "agents" ? agentRows.map((r) => r.key) : flatten(groups).map((v) => v.item.key), { view: tab });
   useKeepFocus(list); // a row that is dismissed, or answered elsewhere, leaves the keyboard on the next one
 
-  const rowEls = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])];
+  // The fading picture of a row that just left (kit exit.ts) is not a row.
+  const rowEls = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])].filter((el) => !el.closest("[data-exit]"));
   /**
    * Mark a row read and keep the keyboard in the queue: the row moves to "Earlier" and its "Mark read" button goes, so focus
    * moves to the next unread row below it (else the first unread, else the row itself) once the panel has redrawn.
@@ -199,7 +204,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
               <h3 class="inbox-group">{g.label}</h3>
               <ul class="inbox-list">
                 {g.rows.map((r) => (
-                  <li key={r.key} class={`inbox-row agent-${r.group}`} data-inbox-row={r.key} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.deniable ? "Enter D" : "Enter"} onClick={onRow(() => openRow(r))}>
+                  <li key={r.key} data-flip-key={r.key} class={`inbox-row agent-${r.group}`} data-inbox-row={r.key} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.deniable ? "Enter D" : "Enter"} onClick={onRow(() => openRow(r))}>
                     <span class="inbox-lead" aria-hidden="true"><AppIcon appId={r.appId} name={r.who} size={28} /></span>
                     <div class="inbox-text">
                       <div class="inbox-line" title={`${r.who} ${r.text}`}>{r.who}</div>
@@ -237,7 +242,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                 </div>
                 <ul class="inbox-list" role="list">
                   {g.items.map((v) => (
-                    <li key={v.id} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"} onClick={onRow(() => openInboxItem(v.item.key))}>
+                    <li key={v.id} data-flip-key={v.item.key} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"} onClick={onRow(() => openInboxItem(v.item.key))}>
                       <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{v.unread && <span class="inbox-dot" />}</span>
                       <div class="inbox-text">
                         <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>

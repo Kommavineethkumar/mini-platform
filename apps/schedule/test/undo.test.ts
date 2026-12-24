@@ -93,7 +93,7 @@ describe("several blocks one press changed", () => {
     const r = await takeBackAll(it);
     expect(r).toMatchObject({ done: [], changed: 1, error: new Error("The disk is full.") });
     expect([r.rest?.id, ...(r.rest?.also ?? []).map((x) => x.id)]).toEqual(["b", "c"]);
-    expect((await takeBackAll(r.rest!)).done).toHaveLength(2);
+    expect((await takeBackAll(r.rest ?? it)).done).toHaveLength(2);
   });
 
   it("a single change that was refused stays a single one", async () => {
