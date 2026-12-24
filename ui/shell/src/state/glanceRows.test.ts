@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recentFrom, workFrom } from "./glanceRows";
+import { leftChatEntry, recentFrom, workFrom } from "./glanceRows";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
 const AGENT = "dev.mini.agent";
@@ -20,5 +20,9 @@ describe("the menu bar's rows", () => {
     const r = recentFrom([chat("a", 1), chat("b", 3), chat("c1", 9), run("1"), chat("p", 8, { private: true }), chat("r", 8, { redacted: true }), chat("u", undefined), chat("held", 7),
       { appId: "dev.mini.terminal", id: "s", kind: "session", title: "build", openedAt: 2 }], name, "held");
     expect(r.map((x) => [x.title, x.here])).toEqual([["Chat b", true], ["build", undefined], ["Chat a", true]]);
+  });
+  it("lists a chat put away in the window that has no row of its own yet", () => {
+    const r = recentFrom([chat("a", 1), leftChatEntry({ id: "n", title: "Something new", at: 5, workspace: "w" })], name);
+    expect(r.map((x) => [x.key, x.title, x.here])).toEqual([[keyOf({ appId: AGENT, id: "n" }), "Something new", true], [keyOf({ appId: AGENT, id: "a" }), "Chat a", true]]);
   });
 });

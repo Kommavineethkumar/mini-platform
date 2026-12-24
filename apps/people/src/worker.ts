@@ -7,6 +7,7 @@
 //                     links are found from the keys alone, and the contacts are read without them
 //   notsame           pair keys of cards the person said are two people
 //   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
+//   agent             { lookup: false } once the person turned off that Mini's Agent looks people up when they ask
 //   photo/<id>, loose/<id>   photos, beside the cards (photoStore.ts). A card holds the id of its own
 //   change/<id>       one change: its words, the `updatedAt` each contact got, and what was there before
 //   before/<id>/<n>   what was there before, when it is too much for one value
@@ -16,11 +17,12 @@
 // (the earlier one is still under Recent changes); two "not the same person" presses in the same moment can lose one, which is
 // then asked again; and two large imports at once can together pass the limit.
 import { defineWorker, type WorkerActions, type WorkerCtx } from "@mini/sdk/worker";
-import { callerOf, failed, problem, refused } from "./access";
+import { agentAsks, callerOf, cannotOpen, failed, notAsked, problem, refused, turnedOff } from "./access";
 import { cleanDraft, cleanTag, newId } from "./core/clean";
 import { findPeople } from "./core/find";
 import { fold } from "./core/keys";
-import { cleanName, cleanRelated, cleanWord, connect, endsOf, isLinkId, type LinkHow, type LinkStep, moveLinks, whoIsNamed, type Wanted } from "./core/links";
+import { cleanName, cleanRelated, cleanWord, connect, connectionsOf, endsOf, isLinkId, type LinkHow, type LinkStep, moveLinks, whoIsNamed, type Wanted } from "./core/links";
+import { cleanAsked, cleanFields, lookUp } from "./core/lookup";
 import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
 import { findScreen } from "./launcherScreen";
@@ -35,6 +37,7 @@ const PERSON = "p/";
 const LINK = "link/";
 const NOTSAME = "notsame";
 const ME = "me";
+const AGENT = "agent";
 const CHANGE = "change/";
 
 /** Characters of JSON in one stored value: at most three bytes each, so it stays under the host's 1 MB. */
@@ -107,6 +110,19 @@ async function mineOf(ctx: WorkerCtx): Promise<Mine | null> {
   const v = await read(ctx, ME);
   if (!isRecord(v) || !isId(v.id)) return null;
   return { id: v.id, ...(Array.isArray(v.show) ? { show: v.show.filter((k): k is string => typeof k === "string") } : {}) };
+}
+
+/** On until it was turned off: what is there is only ever `{ lookup: false }`. */
+async function agentMay(ctx: WorkerCtx): Promise<boolean> {
+  const v = await read(ctx, AGENT);
+  return !(isRecord(v) && v.lookup === false);
+}
+
+/** Who `id` belongs with, by name. */
+async function connectedTo(ctx: WorkerCtx, id: string) {
+  const links = await linksWith(ctx, [id]);
+  const names = await contactsOf(ctx, [...new Set(links.flatMap((l) => endsOf(l.id)))]);
+  return connectionsOf(id, links, (other) => { const c = names.get(other); return c && nameOf(c); });
 }
 
 // ---------------------------------------------------------------- changes and undo
@@ -392,6 +408,7 @@ const listOf = (v: unknown, name: string): unknown[] => {
 /** A card's photo, as a part of the next one. It never comes from what a view sends as the card. */
 const photoOf = ({ photo }: Pick<Contact, "photo">): Pick<Contact, "photo"> => (photo ? { photo } : {});
 
+const LOOKUP: keyof Actions = "people.lookup.v1";
 const NOT_SAVED = "Mini could not save this, so nothing was changed.";
 
 const actions: WorkerActions<Actions> = {
@@ -402,20 +419,24 @@ const actions: WorkerActions<Actions> = {
   async "people.save.v1"(input, ctx) {
     const draft = cleaned(input?.contact);
     const { id } = input.contact;
+    /** Kept only once nothing else can refuse the card, and gone again when it is not saved. */
+    const keepPhoto = async () => (input.photo === undefined ? [] : (await actions["people.photos.keep.v1"]({ photos: [input.photo] }, ctx)).ids);
     if (id === undefined || id === null) {
       const taken = await room(ctx, 1);
+      const photos = await keepPhoto();
       const at = Date.now();
-      const contact: Contact = { ...draft, from: draft.from ?? { kind: "typed" }, id: freshId(taken), createdAt: at, updatedAt: at };
-      return { contact, change: await commit(ctx, at, `Added ${nameOf(contact)}`, [{ id: contact.id, before: null, next: contact }], NOT_SAVED) };
+      const contact: Contact = { ...draft, ...photoOf({ photo: photos[0] }), from: draft.from ?? { kind: "typed" }, id: freshId(taken), createdAt: at, updatedAt: at };
+      return { contact, change: await withPhotos(ctx, photos, () => commit(ctx, at, `Added ${nameOf(contact)}`, [{ id: contact.id, before: null, next: contact }], NOT_SAVED)) };
     }
     const old = await contactOf(ctx, id);
     if (typeof input.was === "number" && input.was !== old.updatedAt) {
       throw changedSince(`${nameOf(old)} was changed somewhere else since you opened it. Open it again to see the change, then edit it.`);
     }
+    const photos = await keepPhoto();
     const at = timeAfter(old);
     const from = draft.from ?? old.from;
-    const contact: Contact = { ...draft, ...photoOf(old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
-    return { contact, change: await commit(ctx, at, `Changed ${nameOf(contact)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED) };
+    const contact: Contact = { ...draft, ...photoOf(photos.length ? { photo: photos[0] } : old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
+    return { contact, change: await withPhotos(ctx, photos, () => commit(ctx, at, `Changed ${nameOf(contact)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED)) };
   },
 
   async "people.remove.v1"(input, ctx) {
@@ -606,6 +627,29 @@ const actions: WorkerActions<Actions> = {
     return { me };
   },
 
+  /** Reads only, and says nothing in the log about who was asked for. */
+  async "people.lookup.v1"(input, ctx) {
+    const name = said(() => cleanAsked(input?.name));
+    const fields = said(() => cleanFields(input.fields));
+    try {
+      if (ctx.actor.kind === "agent" && !(await agentMay(ctx))) throw turnedOff();
+      const asked = { name, fields, now: Date.now(), here: new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
+      return await lookUp(await everyone(ctx), asked, (id) => connectedTo(ctx, id));
+    } catch (e) {
+      const { code, detail } = e as { code?: unknown; detail?: { reason?: unknown } };
+      if (detail?.reason === "turned_off") throw e;
+      throw code === "forbidden" ? cannotOpen() : failed("Mini could not look this up.", e, "not_read");
+    }
+  },
+
+  "people.agent.v1": async (_input, ctx) => ({ on: await agentMay(ctx) }),
+
+  async "people.agent.set.v1"(input, ctx) {
+    if (typeof input?.on !== "boolean") throw problem("invalid_input", "Say whether the Agent may look people up.");
+    try { await (input.on ? erase(ctx, AGENT) : write(ctx, AGENT, { lookup: false })); } catch (e) { throw failed(NOT_SAVED, e, "nothing_kept"); }
+    return { on: input.on };
+  },
+
   async "people.launcher.find.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim().slice(0, 200) : "";
     const all = await everyone(ctx);
@@ -617,13 +661,19 @@ const actions: WorkerActions<Actions> = {
  * Every action checks its caller before anything else. The host opens an app's person storage only to the app's own code
  * (personscope.rs `owner`), never to a call that runs as the person, which is how the shell asks for a launcher screen: such a
  * call is passed to the same action once more, as People. `ctx.invoke` keeps an agent an agent, so this lets nobody else in.
+ * A lookup asked for in the person's chat runs as the Agent (access.ts `agentAsks`), and for that call the host lends the store
+ * for reading (personscope.rs `lend`).
  */
 function guarded(all: WorkerActions<Actions>): WorkerActions<Actions> {
   const out: Record<string, unknown> = {};
   for (const [id, run] of Object.entries(all) as [string, (input: unknown, ctx: WorkerCtx) => unknown][]) {
     out[id] = async (input: unknown, ctx: WorkerCtx) => {
       const caller = callerOf(ctx.actor, ctx.task);
-      if (caller === "other") throw refused();
+      if (caller === "other") {
+        if (id !== LOOKUP) throw refused();
+        if (!agentAsks(ctx.actor, ctx.task, input)) throw notAsked();
+        return run(input, ctx);
+      }
       return caller === "app" ? run(input, ctx) : ctx.invoke(id, input ?? {});
     };
   }

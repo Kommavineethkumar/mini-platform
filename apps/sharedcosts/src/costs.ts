@@ -25,8 +25,8 @@ export interface CostFields {
   /** The rate says how much of the cost's currency one unit of the group's currency buys. */
   rateOtherWay?: boolean;
   note?: string;
-  /** It comes every month: the next one can be added from it. */
-  monthly?: boolean;
+  /** It comes every month: the next one can be added from it. A number is the day it comes on, for one that came earlier in a short month. */
+  monthly?: boolean | number;
 }
 export interface PaymentFields { from?: string; to?: string; amount?: Typed; date?: string; note?: string }
 
@@ -145,17 +145,17 @@ export const costFrom = (f: CostFields, group: Within, today: string, { monthly:
   const date = day(f.date, today);
   if (!what) wrong("what", "Write what it was for, like dinner.");
   if (what.length > WHAT_MAX) wrong("what", `What it was for can be up to ${WHAT_MAX} characters.`);
-  return { ...kept, date, what, amount, paid, ...shared, ...(other ? { other } : {}), ...note(f.note), ...(f.monthly ? { monthly: comesOn(date, cameOn) } : {}) };
+  return { ...kept, date, what, amount, paid, ...shared, ...(other ? { other } : {}), ...note(f.note), ...(f.monthly ? { monthly: comesOn(date, f.monthly === true ? cameOn : f.monthly) } : {}) };
 });
 
-/** The fields a cost came from, amounts as decimals. People are named by id, so a later change of name does not matter. */
+/** The fields a cost came from, amounts as decimals. All of them, so that giving them again takes away what came since. People are named by id, so a later change of name does not matter. */
 export function fieldsOf(c: Cost, home: string): CostFields {
   const dec = (n: number): number => toDecimal(n, c.other?.currency ?? home), [first] = c.paid;
   return {
-    what: c.what, amount: dec(c.amount), date: c.date, note: c.note ?? "", monthly: !!c.monthly,
+    what: c.what, amount: dec(c.amount), date: c.date, note: c.note ?? "", monthly: c.monthly ?? false,
     ...(c.paid.length === 1 && first ? { paidBy: first[0] } : { paid: c.paid.map(([person, n]) => ({ person, amount: dec(n) })) }),
     ...(c.split === "equally" ? { for: c.of.map(([id]) => id) } : { split: c.split, shares: c.of.map(([person, n]) => ({ person, value: c.split === "percent" ? n / 100 : c.split === "amounts" ? dec(n) : n })) }),
-    ...(c.other ? { currency: c.other.currency, rate: c.other.rate, rateOtherWay: !!c.other.flipped } : {}),
+    currency: c.other?.currency ?? home, ...(c.other ? { rate: c.other.rate, rateOtherWay: !!c.other.flipped } : {}),
   };
 }
 
