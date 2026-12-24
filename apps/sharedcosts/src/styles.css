@@ -120,6 +120,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .comes-to > p:empty { display: none; }
 /* The answer to what is typed: always in sight, above the buttons. */
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
+/* Beside the buttons where only Cancel and the main one stand there: no empty line above them before anything is typed. */
+.sentence:not(:has(~ .to-start)) { flex: 1 1 180px; align-self: center; min-height: 0; }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
 .mini-dialog .to-start { margin-inline-end: auto; }
 .add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
