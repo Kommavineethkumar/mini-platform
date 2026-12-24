@@ -915,7 +915,7 @@ export function App() {
 
   const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Mini Settings → Vault, then choose Refresh.${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
-    : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Open Requests in Mini and choose Allow." }
+    : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Press Review in the request, then choose Allow once." }
     : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
     : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
   const status = <div class="status"><span class={`dot ${vault.status}`} aria-hidden="true" />{stateLabel}</div>;
@@ -937,7 +937,7 @@ export function App() {
         : vault.status === "locked" ? <Button size="sm" onClick={() => void refresh()}>Refresh</Button> : undefined}>
       {notice.body}
     </Banner>
-    : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner>
+    : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Press Review in the request, then choose Allow once.</Banner>
     : changeNote ? <Banner key="change" role="status" onDismiss={() => setChangeNote("")}>{changeNote}</Banner>
     : unfinished && !isChanging && !tidying && detail?.id !== unfinished.login.id ? <Banner key="kept" role="status" icon="key" onDismiss={() => setQuietCopies(quiet => new Set([...quiet, ...unfinished.copies.map(copy => copy.id)]))}
       action={<Button size="sm" onClick={() => showDetail(unfinished.login)}>Show how</Button>}>
@@ -976,7 +976,8 @@ export function App() {
         <div class="section-heading">
           <h2 id="library-title">Items {hasItems && chips.length < 2 && <span class="count">{own.length}</span>}</h2>
           <div class="heading-actions">
-            {embedded && status}
+            {/* Not beside the banner that says the same in full: waiting, locked, not allowed. */}
+            {embedded && (vault.status === "unlocked" || message) && status}
             {hasItems && !formOpen && !panel && !isChanging && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menuAt} onClick={openMenu} />
           </div>
@@ -1070,8 +1071,9 @@ export function App() {
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; fromTidy.current = undefined; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={kindIcon(item.kind)} size={16} /></span>
                 <span class="item-text">
-                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
-                  <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
+                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {item.kind === "login" && `${kindLabel(item.kind)}, `}</span>}
+                  {/* The small picture is not enough to tell a note from a login of the same name. */}
+                  <small>{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{item.site ? siteLabel(item.site) : item.username || (item.kind === "login" ? kindLabel(item.kind) : "")}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}

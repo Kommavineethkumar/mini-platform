@@ -8,11 +8,11 @@ import type { Ctx, Task } from "../src/core";
 import { personalKey } from "../src/personal";
 
 type Body = Record<string, unknown> & { base?: Task; column?: string };
-const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, on: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>(), set: vi.fn() }));
+const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, on: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>(), set: vi.fn(), openView: vi.fn(), actions: [] as { id: string }[] }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
-  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: h.set, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: h.set, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView }, cap: async () => ({ actions: h.actions }),
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),
 } }));
@@ -330,4 +330,17 @@ it("on the personal board, never moves back what an agent or another window move
   h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); if (k === key1) { h.set.mockImplementation(async (k2: string, v2: unknown) => { h.kv.set(k2, structuredClone(v2)); }); move("a", "review"); } });
   await press(byText("Undo", root));
   expect([(h.kv.get(key1) as { tasks: Task[] }).tasks.map((t) => `${t.id}:${t.column}`).sort(), words()[0]]).toEqual([["a:review", "b:done", "c:todo"], "1 task put back. 1 was not."]);
+});
+
+it("hands the selected tasks to Recipes by id and title, while Recipes is here", async () => {
+  await mount(); await press(box("a"));
+  expect(byText("Run a recipe…")).toBeUndefined();
+  await act(() => render(null, root)); h.actions = [{ id: "recipes.run.v1" }];
+  try {
+    await mount(); await press(box("a")); await press(box("c"));
+    await vi.waitFor(() => expect(byText("Run a recipe…")).toBeTruthy());
+    await press(byText("Run a recipe…"));
+    expect(h.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.recipes", view: "main", params: { forThings: { things: [{ kind: "task", id: "a", title: "Task a" }, { kind: "task", id: "c", title: "Task c" }] } } });
+    expect(words()).toEqual(["2 selected"]);
+  } finally { h.actions = []; }
 });

@@ -48,7 +48,7 @@ to use them on.
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
 `Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
 the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
-it; words you typed keep it open. Press the number of versions for the chat, with every version in it, beside the app, and `Hide the
+it; words you typed keep it open. Press `Chat and versions` for the chat, with every version in it, beside the app, and `Hide the
 chat` to give the app the window again. Drag the line between the chat and the app to give the chat another width; Builder keeps
 it, and a double-click brings back the usual one. Up in an empty box brings back the last thing you asked, and Up again older ones,
 to send again or change.
@@ -154,6 +154,12 @@ what to do.
 
 `{ project }` in Builder's view params opens one of the person's apps; when it is not there any more, Start says so under
 `Your apps`.
+
+## Copy an app to another workspace (Labs)
+
+With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
+Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
+to bring that copy to your newest version ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

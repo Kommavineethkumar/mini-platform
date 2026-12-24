@@ -7,6 +7,7 @@ import { heardFrom, isNews, withHeard } from "../core/listenNew";
 import type { HandoffContent, TeamHandoff } from "../core/teamHandoff";
 import type { HandoffTeam } from "../session/handoffTeam";
 import { teamOf } from "../session/teamOf";
+import { joined } from "./SpeakBox";
 import type { TeamStatus } from "../session/teamRoom";
 
 export interface HandoffsView {
@@ -26,6 +27,8 @@ export interface HandoffsView {
   retry(): void;
   /** What is typed as an answer and not shared yet, by question (`questionPlace`). In memory only, and kept while Voice is open. */
   answers: Map<string, { text: string; /** It was shared without a connection and then refused. */ refused?: true }>;
+  /** What is said into a box that is gone, added to the answer to that question. `was`: what the box began with, where nothing was changed in it. */
+  addLateAnswer(place: string, was: string): (words: string) => void;
   /** Handoffs that waited for a connection and could not be shared after all, until each is a draft again. */
   returned: HandoffContent[];
 }
@@ -107,7 +110,9 @@ export function useHandoffs(): HandoffsView {
     setSeen(n.newest);
     void mini.kv.set(seenKey(n.team.key), n.newest).catch(() => { /* the mark comes back next time */ });
   }, []);
-  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), fresh, isNew: (h) => !!known && h.at > known.from && isNews(h, heardSet, Date.now()), heard, look, retry, answers, returned: (team && returned.get(team.key)) ?? [] };
+  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), fresh, isNew: (h) => !!known && h.at > known.from && isNews(h, heardSet, Date.now()), heard, look, retry, answers,
+    addLateAnswer: (place, was) => (words) => { answers.set(place, { text: joined(answers.get(place)?.text ?? was, words) }); setTurn((n) => n + 1); },
+    returned: (team && returned.get(team.key)) ?? [] };
 }
 
 /** Tells Mini which handoff or message is open, so that it can show who else has it open, its discussion and handing it on. Only one that everyone there has. */

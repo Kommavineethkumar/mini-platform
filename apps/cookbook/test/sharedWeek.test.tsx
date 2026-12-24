@@ -424,6 +424,25 @@ describe("filling the empty days", () => {
     await press("Undo");
     expect(meals().every((m) => m.includes("Leftovers"))).toBe(true); expect(ids()).toHaveLength(4);
   });
+  it("plans a day once when two people fill it at the same moment", async () => {
+    await shares("d1", "Soup"); await shares("d2", "Pasta");
+    await open(); await press("Fill the empty days");
+    team.state.first = () => { team.put("dinners", "asha", dinnerKey("fill-2026-12-25"), { date: "2026-12-25", at: 1, name: "Curry", serves: 2 }); };
+    await press("Plan 2 dinners");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Someone else just changed this. Look at it again, then try once more.");
+    await press("Cancel");
+    expect(meals()).toEqual(["Friday: Curry, for 2"]);
+  });
+  it("keeps what a teammate changed, or will cook, when the others are taken back", async () => {
+    await shares("d1", "Soup"); await shares("d2", "Pasta"); await shares("d3", "Curry");
+    await open(); await press("Fill the empty days"); await press("Plan 3 dinners");
+    const [one, two] = team.all("dinners").filter((e) => e.id.startsWith("d:"));
+    if (!one || !two) throw new Error("not planned");
+    await act(async () => { team.put("dinners", "asha", one.id, { ...one.value, serves: 9 }); team.put("dinners", "asha", cookKey(two.id.slice(2), "asha"), { name: "Asha" }); }); await settle();
+    await press("Undo");
+    expect(text()).toContain("2 of them were changed since, so they stay.");
+    expect(meals()).toHaveLength(2);
+  });
   it("offers it on an empty week, and starts from as many people as last time", async () => {
     await shares("d1", "Soup"); await dinner("old", "Dal", { date: "2026-12-10", serves: 5 }, dal);
     await open(); await press("Fill the empty days");

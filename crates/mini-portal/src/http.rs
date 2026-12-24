@@ -992,6 +992,7 @@ pub fn router(state: PortalState) -> Router {
             "/tasks/{id}/comments",
             get(list_task_comments).post(add_task_comment),
         )
+        .route("/tasks/{id}/comments/read", post(read_task_comments))
         .route("/tasks/{id}/comments/{comment}/reactions", post(task_reaction))
         .route("/orgs/{org}/notifications", get(org_notifications))
         .route("/orgs/{org}/notifications/{id}/read", post(read_notification))
@@ -2866,6 +2867,7 @@ tx_handlers! {
     /// The snapshot must belong to the org in the path; anything else is not found.
     read snapshot_decisions(Path((org, id)): Path<(String, String)>) |tx, u| { let o = service::find_org(tx, &org)?; match tx.snapshot_by_id(&id)? { Some(sn) if sn.org_id == o.id => service::decisions::for_work(tx, u, DecisionLinkKind::Snapshot, &id), _ => Err(MiniError::not_found("Not found.")), } };
     read list_task_comments(Path(id): Path<String>) |tx, u| tasks::list_comments(tx, u, &id);
+    write read_task_comments(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReadIn>) |tx, u| tasks::read_comments(tx, u, &id, b);
     write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
     write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
     read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"));
