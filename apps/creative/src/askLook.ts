@@ -5,8 +5,8 @@
 // - An ask is an ordinary item of the session's room (lookItems.ts), so everyone sees it as it is made and answered. One for each
 //   card and person asked; only the one who asked takes it back, and only the one who was asked answers it.
 // - The one who was asked is told where Creative tells people things: on the list of sessions ("Asha asked you to look at 2
-//   things", waitingFor.ts), on the card itself, and with a note at once when they have the session open. Creative has no way to
-//   reach the inbox, and the dialog promises none.
+//   things", waitingFor.ts), on the card itself, and with a note at once when they have the session open; and in their inbox, as
+//   whoever asked is when they answer (lookNotice.ts).
 // - A card that is deleted takes its asks along, and brings them back with its Undo (model.ts removalOf).
 // - A Creative that does not know asks leaves them out: its board is as it was.
 //
