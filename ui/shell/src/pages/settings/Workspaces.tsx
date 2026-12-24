@@ -1,10 +1,11 @@
 // Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
 // They never leave this computer.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, tidyPath } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
+import { pathExample, typedPath } from "../../state/typedPath";
 import { addedBackText, BOTH_TEXT, CHOICE_TEXT, deleteConfirmed, keptSub, removedText, type RemoveChoice } from "../../state/keptWorkspaces";
 import { addBackWorkspace, forgetKept, keptWorkspaces, removeLocalWorkspace, restoreKept } from "../../state/keptWorkspacesStore";
 import { useContexts } from "../common/data";
@@ -54,7 +55,7 @@ export function Workspaces(props: PageProps) {
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
               <div class="tx">
                 <div class="ti">{w.name}</div>
-                <div class="su mono">{w.folder ?? "No folder"}</div>
+                <div class="su mono">{w.folder ? tidyPath(w.folder) : "No folder"}</div>
               </div>
               {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
               <RowMenu label={`Workspace ${w.name}`} items={[
@@ -79,7 +80,7 @@ export function Workspaces(props: PageProps) {
 }
 
 function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Local; pickFolder?: boolean; names: string[]; onClose: () => void; onSaved: (msg: string) => void }) {
-  const [f, setF] = useState<WsForm>({ name: ws?.name ?? "", folder: ws?.folder ?? "" });
+  const [f, setF] = useState<WsForm>({ name: ws?.name ?? "", folder: tidyPath(ws?.folder ?? "") });
   const [errs, setErrs] = useState<ReturnType<typeof validateWorkspace>>({});
   // Opened to choose a folder: focus lands on the folder field (after the dialog has put focus on its first field).
   const folderBox = useRef<HTMLDivElement>(null);
@@ -97,7 +98,7 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
     <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
       <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus={!pickFolder} onEnter={save} placeholder="Mini planning" />
-      <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder="~/projects/mini" onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
+      <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: typedPath(v) })} mono error={errs.folder} placeholder={pathExample("~/projects/mini")} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
       <ErrorNote error={act.error} />
     </Dialog>
   );

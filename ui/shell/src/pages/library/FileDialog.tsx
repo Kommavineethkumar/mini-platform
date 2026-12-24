@@ -7,6 +7,7 @@ import { Button, Dialog, Field, Icon } from "@mini/kit";
 import { validatePackagePath } from "./paths";
 import { baseName, packageLine, readDrop, sniffPackage } from "./drop";
 import { current } from "../../state/environments";
+import { pathExample, typedPath } from "../../state/typedPath";
 
 export function FileDialog(props: { onClose: () => void; onInstall: (path: string) => void }) {
   const [draft, paintDraft] = useState({ path: "", needsPath: false });
@@ -81,7 +82,7 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
           <span>{over ? "Drop to use this package" : "Drop a .minipkg here"}</span>
         </div>
         {picked && picked.path === path && <div class="pkg-picked" data-testid="pkg-picked"><Icon name="file" size={14} /><span class="num">{picked.line}</span></div>}
-        <Field label="Package path" value={path} onInput={(v) => { selection.current++; setPath(v); setErr(undefined); setNote(""); setPicked(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={() => go()}
+        <Field label="Package path" value={path} onInput={(v) => { selection.current++; setPath(typedPath(v)); setErr(undefined); setNote(""); setPicked(undefined); }} placeholder={pathExample("/Users/you/builds/notes-1.0.0.minipkg")} mono autoFocus onEnter={() => go()}
           error={err} hint={remote ? `Path on ${current.value.name}` : "The host reads this file from disk. Type its path or drop the file above."} />
         <span class="sr-only" role="status" aria-live="polite">{note}</span>
         {note && !err && <div class="hint" aria-hidden="true">{note}</div>}

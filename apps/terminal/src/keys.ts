@@ -24,9 +24,17 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
 }
 
 /**
+ * Ctrl+V on Windows pastes, as in Windows Terminal: the chord is kept from the shell (it would type ^V) and left to the webview,
+ * whose own paste event then brings the text. Nothing reads the clipboard for it.
+ */
+export const pasteChord = (e: KeyLike, os: OsKind): boolean =>
+  os === "win" && (!e.type || e.type === "keydown") && e.key.toLowerCase() === "v" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+
+/**
  * macOS uses Command for app shortcuts (Control stays with the shell). Elsewhere Ctrl+Shift is used, because plain Ctrl+letter
  * belongs to the shell (Ctrl+F forward-char, Ctrl+K kill-line, Ctrl+C interrupt).
  * `hasSelection` makes Copy a shortcut only when there is something to copy; without it Ctrl+Shift+C does nothing special.
+ * On Windows plain Ctrl+C also copies while text is selected, as Windows Terminal does; with nothing selected it still stops the program.
  */
 export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shortcut | null {
   if (e.type && e.type !== "keydown") return null;
@@ -40,6 +48,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shor
   if (e.altKey) return null;
   // Ctrl+PageDown / Ctrl+PageUp switch tabs off macOS (as in browsers and most terminals); the shell has no use for them.
   if (os !== "mac" && e.ctrlKey && !e.shiftKey && !e.metaKey && (k === "pagedown" || k === "pageup")) return k === "pagedown" ? "nextTab" : "prevTab";
+  if (os === "win" && hasSelection && k === "c" && e.ctrlKey && !e.shiftKey && !e.metaKey) return "copy";
   const mod = os === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
   if (!mod) return null;
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.

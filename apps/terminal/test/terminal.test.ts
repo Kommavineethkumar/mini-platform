@@ -11,7 +11,7 @@ describe("session helpers", () => {
     expect(titleFor({ id: "p1", shell: "/bin/zsh", cwd: "/Users/v/mini" })).toBe("zsh · mini");
     expect(titleFor({ id: "p1" })).toBe("shell");
     expect(basename("/")).toBe("/");
-    expect(titleFor({ id: "p1", shell: "C:\\Windows\\System32\\cmd.exe", cwd: "C:\\Users\\x\\proj" })).toBe("cmd · proj");
+    expect(titleFor({ id: "p1", shell: "C:\\Windows\\System32\\cmd.exe", cwd: "C:\\Users\\x\\proj" })).toBe("Command Prompt · proj");
     expect(basename("C:\\")).toBe("C:");
     expect(basename("C:\\Users\\x\\proj\\")).toBe("proj");
     expect(shortCwd("/Users/v/mini", "/Users/v")).toBe("~/mini");

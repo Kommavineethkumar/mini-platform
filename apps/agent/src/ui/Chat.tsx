@@ -1,4 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
+import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges, textPx } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
@@ -471,7 +472,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
           <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
-          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
+          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
           {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
           <span class={`status ${cls}`}>{cls ? label : ago(cv.updatedAt)}</span>
@@ -1017,7 +1018,7 @@ export function Chat({ c }: { c: Controller }) {
               {activeBranch && <Pill kind="neutral" icon="branch">{activeBranch.label}</Pill>}
               {conv?.forkOf && <Pill kind="neutral" icon="split">Fork</Pill>}
               {conv?.worktree && (
-                <button type="button" class="ag-wt-pill" title={`Works in ${conv.worktree.path}. Show the changes`} onClick={() => c.toggleInspector(true, "files")}>
+                <button type="button" class="ag-wt-pill" title={`Works in ${tidyPath(conv.worktree.path)}. Show the changes`} onClick={() => c.toggleInspector(true, "files")}>
                   <Pill kind="neutral" icon="branch">{conv.worktree.branch}</Pill>
                 </button>
               )}
