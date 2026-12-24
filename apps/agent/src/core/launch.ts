@@ -11,6 +11,8 @@
 //                  they looped with a pen; the block quoted as their draft question, never sent, whatever else it says)
 //   Living seams:  { prefill, source: "seam" }  (the shell, after the person's press of "Quote into Agent" on the Lasso card;
 //                  the quote with its source line as a draft, never sent, whatever else it says)
+//   Projects:      { attachments, source: "project" }  (labs; the shell, after the person's press of "New chat" inside a project;
+//                  a view already open starts a new chat for it, with the project as a chip, never sent)
 //   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
 //                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
 //                  run's chat, never sent, whatever else it says)
@@ -170,7 +172,7 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
-export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide"]);
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide", "project"]);
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {

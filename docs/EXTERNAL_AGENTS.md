@@ -96,6 +96,7 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__team__people__v1` | Says who is on the team there, who has Mini open now and what they show of it | `none` | No |
 | `platform__team__recap__v1` | Says what the team did since a time, with where each thing is from | `none` | No |
 | `platform__team__discussion__join__v1`, `platform__team__discussion__reply__v1` | Joins an item's discussion or writes in it as you, marked as sent through the agent | `external` | Yes |
+| `platform__team__item__done__v1`, `platform__team__discussion__resolve__v1` | Says that what was handed over is done, or closes an item's discussion, with a note on what was done | `external` | Yes |
 | `platform__team__item__handover__v1`, `platform__team__shelf__keep__v1`, `platform__team__shelf__remove__v1` | Hands an item to a teammate, or puts it on or takes it off the team shelf | `external` | Yes |
 | `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
 

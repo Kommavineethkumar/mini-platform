@@ -11,6 +11,8 @@ export const ASK_TOOL = "ask_user";
 export const SHOW_UI_TOOL = "show_ui";
 /** Labs (Projects): look up the names of the person's projects and of what is in one (core/project-names.ts). */
 export const PROJECTS_LOOK = "projects_look";
+/** Labs (Projects): a chat in one project asks another (core/project-ask.ts). */
+export const PROJECT_ASK = "project_ask";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
 export const READ_OUTPUT_TOOL = "read_output";
@@ -57,7 +59,7 @@ export const TASK_ASSIGN_TOOL = "task_assign";
 const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan",
   [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
-  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
+  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
   [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check",
