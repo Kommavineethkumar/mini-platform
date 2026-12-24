@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
-import { explain } from "./core";
+import { dayString, daysUntil, explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi, MilestonePatch } from "./portal";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
@@ -57,15 +57,16 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
+            const late = m.status !== "closed" && (p.total === 0 || p.done < p.total) ? -(daysUntil(m.dueDate ?? null, dayString(new Date())) ?? 0) : 0;
             return (
               <li key={m.id}>
                 <button type="button" class="ms-row" onClick={() => go(m.id)}>
                   <span class="ms-main">
                     <span class="ms-name ell">{m.title}</span>
-                    <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}</span>
+                    <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>
                   </span>
                   {m.status === "closed" && <Pill kind="ok" icon="check">Closed</Pill>}
-                  <ProgressMark done={p.done} total={p.total} />
+                  {p.total > 0 ? <ProgressMark done={p.done} total={p.total} /> : <span class="ms-meta muted">No tasks</span>}
                   <Icon name="right" size={13} />
                 </button>
               </li>
