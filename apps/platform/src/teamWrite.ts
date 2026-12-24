@@ -95,18 +95,23 @@ export async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, 
 }
 export const why = (e: unknown): string => (e instanceof Error ? e.message : "Try again.");
 
-export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
-  const text = saidBy(input.text, "The comment", COMMENT_MAX, true);
-  const names = Array.isArray(input.mention) ? input.mention : [];
+/** The people a text names as `@Name`. The words on the card are the words that are sent: a mention only turns the @name that is there into a notice to them. */
+export async function mentioned(ctx: WorkerCtx, at: Place, text: string, mention: unknown, what = "message"): Promise<Person[]> {
+  const names = Array.isArray(mention) ? mention : [];
   if (names.length > 10) throw coded("invalid_input", "mention takes at most 10 people.");
-  const at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(askedItem(input).app, askedItem(input).key)));
   const picked: Person[] = [];
   for (const n of names) {
-    const p = await personNamed(ctx, at, n), as = String(n).trim();
-    // The words on the card are the words that are sent: a mention only turns the @name that is there into a notice to them.
-    if (!text.toLowerCase().includes(`@${as.toLowerCase()}`)) throw coded("invalid_input", `The comment does not say @${as}. Write it where you mean them.`);
-    picked.push({ address: `user:${p.id}` as Address, name: text.slice(text.toLowerCase().indexOf(`@${as.toLowerCase()}`) + 1).slice(0, as.length) });
+    const p = await personNamed(ctx, at, n), as = String(n).trim(), i = text.toLowerCase().indexOf(`@${as.toLowerCase()}`);
+    if (i < 0) throw coded("invalid_input", `The ${what} does not say @${as}. Write it where you mean them.`);
+    picked.push({ address: `user:${p.id}` as Address, name: text.slice(i + 1).slice(0, as.length) });
   }
+  return picked;
+}
+
+export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
+  const text = saidBy(input.text, "The comment", COMMENT_MAX, true);
+  const at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(askedItem(input).app, askedItem(input).key)));
+  const picked = await mentioned(ctx, at, text, input.mention, "comment");
   const { channel, message } = await send(ctx, at, item, encodeMentions(text, picked));
   const missed = picked.length ? await notReached(ctx, at, channel.id, picked) : [];
   const done = { sent: true as const, seq: message.seq, ...(missed.length ? { notReached: missed } : {}) };

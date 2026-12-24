@@ -16,7 +16,7 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
   const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
   return [`Shared with ${s.with} by ${sharedBy(s)}${more.length ? "." : ""}`, ...more].join(" ");
 }
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
 
 export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
@@ -77,9 +77,10 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           {!g.archived && !fixed && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
           {!fixed && <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>}
           {!fixed && <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>}
-          {!blank && <MenuItem icon="download" onClick={pick("export")}>Save as a spreadsheet</MenuItem>}
+          {!blank && <MenuItem icon="download" onClick={pick("export")}>Export as a spreadsheet</MenuItem>}
+          {!g.archived && !g.shared && <MenuItem icon="upload" onClick={pick("import")}>Import costs</MenuItem>}
           {(g.intoSpending || (desk.spending.there && (!g.shared || mine))) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
-          {!g.shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
+          {!g.shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
           {!fixed && <MenuSep />}
           {!g.archived && !fixed && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
           {g.shared ? !fixed && sharing?.canStop && <MenuItem icon="lock" onClick={pick("stop")}>Stop sharing…</MenuItem> : <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>}

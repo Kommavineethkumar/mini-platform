@@ -79,6 +79,7 @@ export type LabId =
   | "listnotes"
   | "speakernotes"
   | "boardtime"
+  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -228,6 +229,7 @@ export type LabId =
   | "designpick"
   | "practice"
   | "pagechecks"
+  | "pagecalls"
   | "testrows"
   | "testcompare"
   | "testwatch"
@@ -305,6 +307,12 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
+  | "pdfreferences"
+  | "pdfreviewmarks"
+  | "teammarks"
+  | "jsonview"
+  | "logview"
+  | "database"
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "elsewhere"
@@ -396,6 +404,10 @@ export type LabId =
   | "fillhours"
   | "pdfreviewmarks"
   | "teammarks"
+  | "phonepresent"
+  | "passon"
+  | "readto"
+  | "papertag"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -421,7 +433,7 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
   | "filefinder" | "fileflags" | "foldersetup" | "newhere"
@@ -443,7 +455,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1086,6 +1098,13 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, right-click a sticky note: Plan time; Schedule, in an event: Open its board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTime" },
   },
+  {
+    id: "boardthings",
+    name: "Cards from your other apps",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu or a right-click on the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
+  },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
     id: "porthole",
@@ -1309,7 +1328,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, and see who says it looks good or needs changes.",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, see who says it looks good or needs changes, and make a task of a comment.",
     where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
@@ -1319,6 +1338,34 @@ export const LABS: readonly Lab[] = [
     sentence: "Share the passages you highlight in a PDF, and your notes, with teammates who have the same file. You see each other's on the page and in the reading view, and can reply.",
     where: "Reader, with a PDF open in a team workspace: More, \"Share highlights with …\"",
     switch: { kind: "app", app: READER_APP, key: "labsTeamMarks" },
+  },
+  {
+    id: "phonepresent",
+    name: "Present from your phone",
+    sentence: "While you present a PDF, your paired phone turns the pages and shows your own notes for the one on screen. It can also turn the screen black.",
+    where: "Reader, More › More… › Present, with a phone paired in Remote",
+    switch: { kind: "app", app: READER_APP, key: "labsPhonePresent" },
+  },
+  {
+    id: "passon",
+    name: "Turn words into a task, event or card",
+    sentence: "Select words in a PDF and add them to Board, Schedule or Flashcards. The page keeps a pen mark round them, and a note in the margin says where the task or event stands now.",
+    where: "Reader, with a PDF of your workspace open: select some words",
+    switch: { kind: "app", app: READER_APP, key: "labsPassOn" },
+  },
+  {
+    id: "readto",
+    name: "Read to here",
+    sentence: "Pull a ribbon down to where you will stop in a long PDF, by chapters and minutes. Then start, or set a time aside for it on your Schedule. The ribbon shows what is left, and a line on the page marks your stop.",
+    where: "Reader, with a PDF of five pages or more open: the ribbon at the top right, or More › Read to here…",
+    switch: { kind: "app", app: READER_APP, key: "labsReadTo" },
+  },
+  {
+    id: "papertag",
+    name: "Put a PDF where it belongs",
+    sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
+    where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
+    switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
   },
   {
     id: "fillsign",
@@ -2526,6 +2573,20 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
   },
   {
+    id: "nextSteps",
+    name: "Your next steps",
+    sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
+    where: "Schedule, More, \"Your next steps…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
+  },
+  {
+    id: "findSaid",
+    name: "Find what was said",
+    sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
+    where: "Schedule, type in the search at the top",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindSaid" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -2610,6 +2671,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
   {
+    id: "keptlists",
+    name: "Lists you keep",
+    sentence: "Press Keep this list when the notes list shows what you often look for, such as #work with to-dos. It stays in the list of sources with a count, always up to date. A list can ask for several tags, and a new note made in it gets them.",
+    where: "Notes list: \"Keep this list\", while a search or filter is on",
+    switch: { kind: "app", app: NOTES_APP, key: "labsKeptLists" },
+  },
+  {
     id: "notepictures",
     name: "Pictures in notes",
     sentence: "The picture is saved in your Pictures folder, and the note stays plain text with a line that names it. Pictures on the web stay links.",
@@ -2685,6 +2753,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "reword",
+    name: "Reword what you choose",
+    sentence: "Choose some words in a note and have your model fix the spelling, make them shorter, clearer or friendlier, or change them the way you say. You see what goes and what comes, word by word, and nothing changes until you take it. Only the words you chose are sent.",
+    where: "Open note: choose some words, then \"Reword\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReword" },
   },
   {
     id: "notecomments",
@@ -2967,6 +3042,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsLogView" },
   },
   {
+    id: "database",
+    name: "Look inside a database file",
+    sentence: "SQLite files open as their tables. Find and sort rows, and press a value to open the row it points to. Press Start, use your program, press Stop, and every row it added, changed or removed is listed. It only reads the file, and agents can't use it.",
+    where: "Editor, a .db or .sqlite file: the tables, and \"What changed\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsDatabase" },
+  },
+  {
     id: "filelines",
     name: "Lines you can work with",
     sentence: "Sort lines, number them, join them, change capitals, or remove repeated lines, empty lines and stray spaces. You see how the lines will read before you choose, and one Undo takes it back.",
@@ -2976,7 +3058,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
@@ -3498,6 +3580,14 @@ export const LABS: readonly Lab[] = [
     sentence: "In the Browser, record what you do on a page, like signing up, and run it again whenever you like. Each run says pass or fail, with a picture of the step that failed. Passwords, cards and codes are never recorded, private tabs never are, and no model is used.",
     where: "Browser menu: \"Record a page check\" and \"Page checks\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
+  },
+  // Calls this page makes: the Browser's own setting (apps/browser src/pagecalls). Off, no menu entry is shown and no engine is asked.
+  {
+    id: "pagecalls",
+    name: "See what a page asks its server for",
+    sentence: "In the Browser, see the calls a page makes, the failed and slow ones first, in words. Press Watch what this does, do one thing, and see only what that sent. Open a call in Tests or copy it for a bug report, keys covered. It can't see headers or what was sent. Nothing is kept.",
+    where: "Browser menu: \"Calls this page makes\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageCalls" },
   },
   // Run once for each row: Tests' own setting (apps/testing src/core/rows.ts, table.ts, src/ui/Rows.tsx). Off, no way to give a table is
   // shown, a table given before is not used, and a check compares with what is typed in it.
@@ -4214,12 +4304,13 @@ export const LABS: readonly Lab[] = [
     where: "Creative, under the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
   },
-  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx). The chooser's mark, which slides under the
+  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx) and Bring cards from another project
+  // (`places.look`, state/elsewhereStore.ts). The chooser's mark, which slides under the
   // pointer, comes from vibrant.design's "Playful Language Switcher Menu" (ozkan).
   {
     id: "take",
     name: "Take a session to another project",
-    sentence: "Take the cards you choose, or only a session's shape, to another of your projects. You see everything there before it is added.",
+    sentence: "Take the cards you choose, or only a session's shape, to another of your projects, or bring cards from a session there into the one you are in. You see everything before it is added, and nothing changes where the cards came from. A team's cards stay in its organisation.",
     where: "Creative, in a session's More menu and on the bar over chosen cards",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCarry" },
   },

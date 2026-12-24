@@ -13,7 +13,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   whether their own records go along.
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
   sent, moved or deleted by someone else's choice.
-- **Manage**: use only my own records again, or, for the person who shared and for admins, stop sharing for everyone.
+- **Manage**: suggest a change to the app, use only my own records again, or, for the person who shared and for admins, stop
+  sharing for everyone. **Suggest a change to this app…** opens Builder with a box for it ([where it goes](builder-team-apps.md)), or
+  the app itself for whoever makes it. The page only asks Mini to open Builder; which app it came from is Mini's word.
   Stopping can keep a copy for oneself: where a
   record is there twice, the newer one stays. An owner or admin can also delete the shared records, then or later from Share.
 - Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates

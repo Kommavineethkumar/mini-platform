@@ -107,7 +107,7 @@ const tasksWord = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
 export function PlanToday(p: PlanTodayProps) {
   const { day, kept, change } = p.today;
   const root = useRef<HTMLElement>(null);
-  useFocusScope(root, { onEscape: () => p.onClose(), trap: true, first: ["[data-pt-add]", ".pt-back"] });
+  useFocusScope(root, { onEscape: () => p.onClose(), trap: true, first: ["[data-pt-add]", ".tb-lab-head button"] });
   const picks = kept ? picksOn(kept, day) : [];
   const around = useAround(day, picks.filter((x) => !x.todo).map((x) => x.id).sort().join("\n"));
   const list = useMemo(() => todayTasks(picks, p.tasks, p.doneColumn, p.todos.said), [kept, day, p.tasks, p.doneColumn, p.todos.said]);
@@ -152,7 +152,7 @@ export function PlanToday(p: PlanTodayProps) {
     const find = want.current;
     if (!find) return;
     want.current = null;
-    (find() ?? root.current?.querySelector<HTMLElement>(".pt-back"))?.focus({ preventScroll: true });
+    (find() ?? root.current?.querySelector<HTMLElement>(".tb-lab-head button"))?.focus({ preventScroll: true });
   });
   const all = (sel: string) => [...(root.current?.querySelectorAll<HTMLElement>(sel) ?? [])];
   /** What was pressed is gone, and nothing else has the keyboard. */
@@ -427,9 +427,9 @@ export function PlanToday(p: PlanTodayProps) {
   return (
     <section ref={root} class="tb-lab pt" role="dialog" aria-modal="true" aria-label="Plan today" tabIndex={-1}>
       <header class="tb-lab-head">
-        <Button kind="ghost" icon="left" class="pt-back" onClick={p.onClose}>Back</Button>
         <h2 class="tb-lab-h">Plan today</h2>
         <span class="tb-lab-where muted ell">{dayLabel(day, { weekday: "long", month: "long", day: "numeric" })}{p.where ? ` · ${p.where}` : ""}</span>
+        <IconButton icon="x" label="Close Plan today" shortcut="Esc" onClick={p.onClose} />
       </header>
       <div class="pt-sides"><Segmented<Side> label="What to show" value={side} onChange={setSide} items={[{ value: "choose", label: "Choose" }, { value: "today", label: `Today · ${open.length}` }]} /></div>
       <div class="pt-body" data-side={side}>
@@ -532,7 +532,7 @@ export function PlanToday(p: PlanTodayProps) {
         const i = list.indexOf(menuTask), id = menuTask.task.id, close = () => setRowMenu(null);
         const button = () => root.current?.querySelector<HTMLElement>(`[data-pt-pick="${CSS.escape(id)}"] .mini-ib`) ?? null;
         return <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={menuTask.task.title} onClose={close}>
-          <MenuItem icon="note" onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
+          <MenuItem icon={menuTask.todo ? "note" : "kanban"} onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
           {around.focus && !menuTask.done && <MenuItem icon="play" onClick={() => { close(); void startFocus(menuTask); }}>Start focus</MenuItem>}
           {i > 0 && <MenuItem icon="up" shortcut={formatShortcut("Alt+ArrowUp")} onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
           {i < list.length - 1 && <MenuItem icon="down" shortcut={formatShortcut("Alt+ArrowDown")} onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}

@@ -6,13 +6,14 @@ import { computed, effect, signal } from "@preact/signals";
 import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, hush, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
 import { backWords, beyond, putAway } from "./inboxSnoozeLogic";
 import { snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
 import { noteWords, openDiscussed } from "./itemDiscussions";
+import { openShared } from "./sharedItems";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { appById, contexts, eventTaps, openView, failToast, toast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
@@ -122,7 +123,7 @@ export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY
  * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
  * the row's work read. A row in another workspace switches there first (`openView` returns no id for that).
  */
-export function openInboxItem(key: string): void {
+export function openInboxItem(key: string, { conversation = false } = {}): void {
   const it = inboxItems.peek().find((i) => i.key === key);
   if (!it) return;
   // Letting someone share an app is one yes or no, asked where the person is.
@@ -143,6 +144,17 @@ export function openInboxItem(key: string): void {
       void openDiscussed(it.note.title ?? "", at).then((opened) => {
         if (opened || openView({ appId: t.appId, viewId: t.viewId, params: t.params }) !== null) void markInboxRead(key);
       });
+      return;
+    }
+  }
+  // A message about a place in an item: that place. The conversation is a line under More, and what opens when the item is not to be had here.
+  const link = conversation ? null : leadsTo(it.note, noteWords), own = link && appById.peek().get(link.app);
+  if (link?.workspace && own?.enabled) {
+    const at = resolveContext(contexts.peek(), { account: it.account, org: bareId(it.org), workspace: `${it.account}/${link.workspace}`, ...(link.project ? { project: link.project } : {}) });
+    if (at && (!link.project || at.project)) {
+      inboxOpen.value = false;
+      openShared(link.app, link.key, link.view, at);
+      void markInboxRead(key);
       return;
     }
   }

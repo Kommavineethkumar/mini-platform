@@ -5,7 +5,7 @@
 import { mini } from "@mini/sdk";
 import type { SourceRef } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
@@ -25,8 +25,10 @@ import { FoundMarks } from "../find/FoundMarks";
 import { useFind } from "../find/useFind";
 import { CommentBubble, CommentMarks } from "../comments/CommentMarks";
 import { CommentCount, CommentsPanel } from "../comments/CommentsPanel";
-import { useTextComments } from "../comments/useTextComments";
+import { COMMENT_KEY, useTextComments } from "../comments/useTextComments";
 import { FormatBar } from "../format/FormatBar";
+import { WordsBar, type MoreButton } from "../format/WordsBar";
+import { useReword } from "../reword/useReword";
 import { MissedNotice } from "../notices/MissedNotice";
 import { AskSheet, AskedLine, ReadCount, WhoRead } from "../reads/ReadsView";
 import type { Reads } from "../reads/useReads";
@@ -50,6 +52,7 @@ import { answerSelection, selectedMarkdown } from "@mini/sdk/sendTo";
 import { noteShare, sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
+import { useNoteTasks } from "../board/useNoteTasks";
 import type { Todos } from "../todos/useTodos";
 import { useTableCard } from "../tablecard/useTableCard";
 import { TickedMenu, type useListAgain } from "../todos/TickedMenu";
@@ -70,7 +73,6 @@ import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
 import { KindMenu } from "./KindMenu";
 import { CameFrom } from "./CameFrom";
-import { OnTasks } from "./OnTasks";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
 import { aboutNote, startSession, useCreativeHere } from "../sessionAbout";
@@ -223,6 +225,7 @@ export function NoteEditor({
   const related = useLabSwitch("labsRelated");
   const noteTables = useLabSwitch("labsNoteTables");
   const format = useLabSwitch("labsFormat");
+  const reword = useReword({ taRef, text: draft, writing: writable && showWrite && !previewing, blocked: locked || readOnly || !!conflict, visit: shown.current.visit, announce });
   const tableCard = useTableCard({ on: useLabSwitch("labsTableAsk") && writable, visit, text: previewDraft, draft, taRef, composition, fixed: locked || readOnly || !!conflict || !!room || (team && !personalCopy), onInput });
   const liveMarks = useLabSwitch("labsLiveMarks");
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
@@ -230,10 +233,19 @@ export function NoteEditor({
   // The note's id while some of its to-dos are ticked and it can be changed here.
   const ticked = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" && tickedCount(draft) > 0 ? sel.id : null;
   const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, fixed: locked || readOnly || !!conflict, draftRef: refs.draftRef, composition, onInput, flush, taRef, previewRef, announce, jump, onJumped });
+  // One bar at chosen words, whichever of these are on.
+  // One bar at chosen words, whichever of these are on. With Reword, a team note's Comment and Suggest are first in it.
+  const canComment = !!comments?.canWrite && sel.kind === "note", onWords = useRef({ comment: () => {}, suggest: () => {} });
+  onWords.current = { comment: () => comments?.start(), suggest: () => comments?.suggest() };
+  const forWords = useMemo((): MoreButton[] => {
+    if (!reword.button) return [];
+    return [...(canComment ? [{ label: "Comment", icon: "chat", key: COMMENT_KEY, onPress: () => onWords.current.comment() }, { label: "Suggest a change", icon: "edit", onPress: () => onWords.current.suggest() }] : []), reword.button];
+  }, [reword.button, canComment]);
   // Asking to read, and who has: about the note they were opened on.
   const [readsOpen, setReadsOpen] = useState<"ask" | "who" | null>(null);
   useEffect(() => { setReadsOpen(null); }, [key]);
   const boardSend = useBoardSend({ sel, note: current, draft, text: previewDraft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
+  const noteTasks = useNoteTasks({ noteId: onAddToTask && sel.kind === "note" ? sel.id : null, text: previewDraft, draft, mode, taRef, fixed: !writable || locked || readOnly || !!conflict, flush, tick: tickTodo, sheet: boardSend.start });
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
@@ -313,7 +325,7 @@ export function NoteEditor({
               <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
               <KindMenu current={current} disabled={deleting !== null} fixed={readOnly ? "View only: you can't change kinds here" : undefined} onChange={(k) => void changeKind(k)} />
               <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : "History"}>
-                <Icon name="history" size={13} /><span class="hist-label">History</span>
+                <Icon name="history" size={14} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
                 surface={surface} copy={copy} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
@@ -380,12 +392,14 @@ export function NoteEditor({
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
-              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onComment={comments?.canWrite && sel.kind === "note" ? () => comments.start() : undefined} onSuggest={comments?.canWrite && sel.kind === "note" ? () => comments.suggest() : undefined} />}
+              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} more={forWords} away={reword.busy} onComment={canComment && !forWords.length ? () => comments?.start() : undefined} onSuggest={canComment && !forWords.length ? () => comments?.suggest() : undefined} />}
+              {showWrite && !format && forWords.length > 0 && <WordsBar key={shown.current.visit} taRef={taRef} text={draft} blocked={locked || readOnly || !!conflict} away={reword.busy} more={forWords} />}
+              {reword.view}
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} />
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} />
                   </LiveWindowsContext.Provider>
                 </div>
               )}
@@ -394,7 +408,7 @@ export function NoteEditor({
               {gather.column}
               {pictures.drop}
               {comments && <CommentMarks comments={comments} draft={draft} text={previewDraft} mode={mode} taRef={taRef} previewRef={previewRef} />}
-              {comments && sel.kind === "note" && !conflict && <CommentBubble comments={comments} taRef={taRef} noteId={sel.id} mode={mode} inBar={showWrite && format && !locked && !readOnly} />}
+              {comments && sel.kind === "note" && !conflict && <CommentBubble comments={comments} taRef={taRef} noteId={sel.id} mode={mode} inBar={showWrite && (format || forWords.length > 0) && !locked && !readOnly} />}
             </div>
             {comments?.shown && <CommentsPanel comments={comments} taRef={taRef} previewRef={previewRef} />}
             </div>
@@ -434,7 +448,7 @@ export function NoteEditor({
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
             {!previewing && !room && !team && sel.kind === "note" && <CameFrom noteId={sel.id} />}
-            {!previewing && <OnTasks noteId={onAddToTask && sel.kind === "note" ? sel.id : null} draft={draft} tick={writable && !locked && !readOnly && !conflict ? async (t, done) => (await flush() ? tickTodo(t, done) : "What you typed could not be saved first, so nothing was ticked.") : undefined} />}
+            {!previewing && noteTasks.foot}
             <span style={{ flex: 1 }} />
             {folds.count > 0 && <button type="button" class="btn sm ghost" onClick={() => { folds.openAll(); previewRef.current?.focus({ preventScroll: true }); }}>{folds.count === 1 ? "1 folded part" : `${folds.count} folded parts`}: unfold all</button>}
             {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}

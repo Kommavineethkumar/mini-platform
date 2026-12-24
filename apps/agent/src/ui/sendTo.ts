@@ -2,6 +2,7 @@
 // Markdown, with the way back to this chat. An answer is sent as Copy reply copies it, and a chat as "Copy this chat as Markdown"
 // writes it: never a step, what a tool returned, reasoning, or what was attached (core/chat-export.ts). What an answer read goes
 // under it, as "Copy with sources" puts it there: `sources` already leaves out what came from a private tab (core/sources.ts).
+import { readAloudView } from "@mini/sdk/readAloud";
 import { type SendBack, selectedMarkdown, sendTextRequest, sendTitle, sendTo } from "@mini/sdk/sendTo";
 import { closeOpenFence } from "../core/chat-export";
 import type { Conversation, Source } from "../core/types";
@@ -44,6 +45,13 @@ export async function sendAnswer(c: Pick<Controller, "mini" | "state">, chat: { 
   const conv = c.state.conv?.id === chat.id ? c.state.conv : undefined;
   const req = answerRequest(chat, itemId, text, of.picked, questionOf(conv, itemId), of.sources);
   if (req) await sendTo(c.mini, req, stay);
+}
+
+/** An answer, or the part of it that was selected, read by Voice beside the chat. What it read is not said. */
+export function readAnswer(c: Pick<Controller, "mini" | "state">, chat: { id: string; title: string }, itemId: string, text: string, picked = ""): void {
+  const conv = c.state.conv?.id === chat.id ? c.state.conv : undefined;
+  const req = answerRequest(chat, itemId, text, picked, questionOf(conv, itemId)), view = req && readAloudView("dev.mini.agent", req.data);
+  if (view) c.mini.ui.openView(view as never);
 }
 
 /** A whole chat, open or not: what was asked and answered, as the copy of a chat has it. */
