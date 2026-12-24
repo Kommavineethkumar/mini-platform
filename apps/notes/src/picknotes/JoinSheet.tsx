@@ -61,8 +61,7 @@ export default function JoinSheet({ notes, all, onJoin, onClose }: {
       {long && <p class="join-long" role="alert"><Icon name="warn" size={13} /> {`Together these are ${text.length.toLocaleString()} characters, and one note holds ${MAX_TEXT.toLocaleString()}. Pick fewer notes and join them in parts.`}</p>}
       <section class="join-preview" aria-label="The new note">
         <h3 class="lbl">Preview</h3>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region is reached with the keyboard */}
-        <div class="join-page" tabIndex={0} role="region" aria-label="Preview of the new note"><Markdown note readOnly text={cut > 0 ? text.slice(0, cut) : text} />{cut > 0 && <p class="pick-note">The new note goes on after this. Only its start is drawn here.</p>}</div>
+        <div class="join-page"><Markdown note readOnly text={cut > 0 ? text.slice(0, cut) : text} />{cut > 0 && <p class="pick-note">The new note goes on after this. Only its start is drawn here.</p>}</div>
       </section>
     </div>
   </Sheet>;

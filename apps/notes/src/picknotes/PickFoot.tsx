@@ -35,7 +35,7 @@ export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoi
     </div>
     {note && <p class="pick-note">{note}</p>}
     {shared ? <>
-      <p class="pick-note">These notes are shared, so here you can only save copies as files. Picking in your own notes offers more.</p>
+      <p class="pick-note">These notes are shared with others. Here, picked notes can only be saved as files.</p>
       <div class="pick-acts"><Button size="sm" icon="download" onClick={onSave}>{count === 1 ? "Save as a Markdown file" : "Save as Markdown files"}</Button></div>
     </> : <div class="pick-acts">
       <Button size="sm" disabled={busy} haspopup="dialog" onClick={(e) => onTag(e.currentTarget as HTMLElement)}>Tag…</Button>
