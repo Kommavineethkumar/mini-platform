@@ -32,6 +32,8 @@ export const READS = 20, MOST = 12;
 const FIRST_MS = 7 * 86_400_000;
 export const movedSince = (last: number | null, now: number): number => (last !== null && last <= now ? last : now - FIRST_MS);
 
+/** The words the draft from tasks writes after a blocked one (inTheWay.ts). This line says the same and who has it, so it takes its place. */
+const WAITS = " (waiting on ";
 const NOTE_MAX = 160, TITLE_MAX = 200;
 const oneLine = (text: string, max: number): string => {
   const t = text.replace(/\s+/g, " ").trim();
@@ -78,13 +80,12 @@ export function movedLines({ tasks, doneColumn, people, me, since, comments, tod
     if (state.answer === "taken" && (state.answeredAt ?? 0) > since && giver && giver.id !== me)
       taken.push({ key: `taken:${t.id}`, box: done ? "done" : isBlocked(t) || overdue(t, today, doneColumn) ? "blockers" : "next", text: `${title}, taken over from ${nameOf(giver.id) ?? (giver.name.trim() || "a teammate")}`, instead: t.title });
     if (done) continue;
-    for (const b of t.blockedBy ?? []) {
-      // Something this Board does not show is not named here either.
-      const other = byId.get(b?.id);
-      if (!other || b.done || doneTask(other, doneColumn) || personOf(other.assignee) === me || waiting.some(w => w.key === `waiting:${other.id}`)) continue;
-      const who = holderOf(other, people), what = oneLine(other.title, TITLE_MAX);
-      if (what) waiting.push({ key: `waiting:${other.id}`, box: "blockers", text: who ? `Waiting for ${who.name}: ${what}` : `Waiting for ${what}, which nobody has yet` });
-    }
+    // Something this Board does not show is not named here, and what is done or mine is nothing to wait for somebody with.
+    const on = (t.blockedBy ?? []).flatMap(b => {
+      const other = byId.get(b?.id), what = other && oneLine(other.title, NOTE_MAX);
+      return other && what && !b.done && !doneTask(other, doneColumn) && personOf(other.assignee) !== me ? [`“${what}”, ${holderOf(other, people)?.name ? `with ${holderOf(other, people)?.name}` : "which nobody has yet"}`] : [];
+    });
+    if (on.length) waiting.push({ key: `waiting:${t.id}`, box: "blockers", text: `${title}${WAITS}${on.slice(0, 2).join(on.length > 2 ? "; " : "; and ")}${on.length > 2 ? `; and ${on.length - 2} more` : ""})`, instead: t.title });
   }
   return [...finished, ...handed, ...taken, ...waiting].slice(0, MOST);
 }
@@ -92,15 +93,15 @@ export function movedLines({ tasks, doneColumn, people, me, since, comments, tod
 const BOXES = ["done", "next", "blockers"] as const;
 const says = (words: Words, line: string): boolean => { const w = sameWords(line); return BOXES.some(f => words[f].split("\n").some(l => l.trim() && sameWords(l) === w)); };
 /** The lines the check-in does not hold yet. */
-export const notSaid = (words: Words, lines: readonly MovedLine[]): MovedLine[] => lines.filter(l => !says(words, l.text));
+export const notSaid = (words: Words, lines: readonly MovedLine[]): MovedLine[] => lines.filter(l => (l.key.startsWith("waiting:") ? !BOXES.some(f => words[f].split("\n").includes(`- ${l.text}`)) : !says(words, l.text)));
 
 /** Puts the lines in: over the task's own drafted line where that stands as it was drafted, else at the end of their box. Nothing else changes. */
 export function putMoved(form: Words, lines: readonly MovedLine[]): { words: Words; added: number } {
   const words: Words = { done: form.done, next: form.next, blockers: form.blockers }, fresh = notSaid(form, lines);
   for (const l of fresh) {
-    const drafted = `- ${l.instead}`, line = `- ${l.text}`;
-    const box = l.instead === undefined ? undefined : BOXES.find(f => words[f].split("\n").includes(drafted));
-    if (box) { const rows = words[box].split("\n"); rows[rows.indexOf(drafted)] = line; words[box] = rows.join("\n"); }
+    const drafted = `- ${l.instead}`, line = `- ${l.text}`, its = (row: string) => row === drafted || row.startsWith(drafted + WAITS);
+    const box = l.instead === undefined ? undefined : BOXES.find(f => words[f].split("\n").some(its));
+    if (box) { const rows = words[box].split("\n"); rows[rows.findIndex(its)] = line; words[box] = rows.join("\n"); }
     else words[l.box] = [words[l.box].trimEnd(), line].filter(Boolean).join("\n");
   }
   return { words, added: fresh.length };

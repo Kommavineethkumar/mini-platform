@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// What the project's Board says in Check-ins: "Waiting for you", where a blocker's task stands, and what moved between people.
+// What the project's Board says in Check-ins: where a blocker's task stands, and what moved between people.
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { finishedBody, handoverBody } from "@mini/briefs/handover";
@@ -24,7 +24,6 @@ const join = (o: { viewer?: boolean } = {}) => { room = makeRoom<TalkValue>("rep
 const link = (on: typeof own, task: string) => { const b = must(blockersOf(on)[0], "blocker"); room.put(taskKey(on.id, b.words), { kind: "task", on: on.id, words: b.words, name: "Me", state: "made", task, title: b.text }, "me1", NOW - HOUR); };
 const task = (id: string, title: string, more: Partial<Task> = {}): Task => ({ id, title, column: "todo", assignee: "user:me1", assigneeLabel: "Me Lee", assignedBy: null, updatedAt: NOW - HOUR, commentCount: 1, ...more });
 const comment = (id: string, by: string, text: string, at = NOW - HOUR) => ({ id, author: { id: by, name: by }, from: null, body: text, createdAt: at });
-const card = () => root.querySelector(".waiting-card");
 const offer = () => root.querySelector(".moved-offer");
 
 beforeEach(() => {
@@ -45,53 +44,6 @@ beforeEach(() => {
   join();
 });
 afterEach(async () => { await reset(); Object.assign(mini, was); delete mini.collab; delete mini.kv; vi.useRealTimers(); });
-
-// ------------------------------------------------------------------ waiting for you
-
-it("shows one blocker that names me, the longest wait first, and “I am on it” is a reply everyone reads", async () => {
-  await mount(App);
-  expect(card()?.textContent).toContain("From Asha Rao’s check-in, today");
-  expect([...card()?.querySelectorAll("li") ?? []].map(l => l.textContent)).toEqual(["Waiting for Me Lee: the logo"]);
-  expect(card()?.textContent).toContain("Everyone in Launch can read your answer. 1 more after this one.");
-  const press = must(button("I am on it"), "I am on it");
-  await act(async () => { press.click(); press.click(); });
-  await settle();
-  expect(room.update).toHaveBeenCalledTimes(1);
-  expect(room.update.mock.calls[0]?.[1]).toEqual({ kind: "reply", on: "a1", text: "I am on it", name: "Me" });
-  expect(card()?.textContent).toContain("From Ben Smith’s check-in");
-  expect(root.querySelector('[data-row="a1"]')?.textContent).toContain("1 reply");
-});
-
-it("stays, and says why, when the answer was not sent, and a half written reply keeps its words", async () => {
-  await mount(App);
-  await click("Reply to Asha Rao");
-  const area = () => root.querySelector<HTMLTextAreaElement>('[data-row="a1"] .talk-box textarea');
-  expect(document.activeElement).toBe(area());
-  await act(async () => { const el = must(area(), "box"); el.value = "Half a"; el.dispatchEvent(new Event("input", { bubbles: true })); });
-  room.fail = Object.assign(new Error("x"), { collabCode: "collab_forbidden" });
-  await click("I am on it");
-  expect(card()?.querySelector('[role="alert"]')?.textContent).toBe("Your answer was not sent. Your access to this project is view only.");
-  expect(area()?.value).toBe("Half a");
-  room.fail = null;
-  await click("Send reply");
-  expect(card()?.textContent).toContain("Ben Smith");
-});
-
-it("shows a viewer nothing to answer, a personal workspace nothing at all, and reads no Board for either", async () => {
-  join({ viewer: true });
-  await mount(App);
-  expect([card(), reads()]).toEqual([null, 0]);
-  await reset();
-  state.context = LOCAL;
-  await mount(App);
-  expect([card(), reads()]).toEqual([null, 0]);
-});
-
-it("is quiet while the Board cannot be read", async () => {
-  boardFails = true;
-  await mount(App);
-  expect(card()).toBeNull();
-});
 
 // ------------------------------------------------------------------ where a blocker's task stands
 
@@ -163,16 +115,16 @@ it("offers what moved since my last check-in, leaves out what I untick, and one 
   await type("Completed", "Typed first");
   await click("Draft from my tasks");
   expect(box("Completed").value).toBe("Typed first\n- Write the copy");
-  expect([...offer()?.querySelectorAll("label") ?? []].map(l => l.textContent)).toEqual(["Write the copy: It is in the shared folderCompleted", "Handed Pick images to Ben SmithCompleted", "Waiting for Ben Smith: Pick imagesBlockers"]);
+  expect([...offer()?.querySelectorAll("label") ?? []].map(l => l.textContent)).toEqual(["Write the copy: It is in the shared folderCompleted", "Handed Pick images to Ben SmithCompleted", "Launch page (waiting on “Pick images”, with Ben Smith)Blockers"]);
   await act(async () => { must(offer()?.querySelectorAll<HTMLInputElement>("input")[1], "second line").click(); });
   await settle();
   expect(add().textContent).toBe("Add 2 lines");
   await act(async () => { add().click(); });
   await settle();
   expect(box("Completed").value).toBe("Typed first\n- Write the copy: It is in the shared folder");
-  expect(box("Blockers").value).toBe("- Launch page\n- Waiting for Ben Smith: Pick images");
+  expect(box("Blockers").value).toBe("- Launch page (waiting on “Pick images”, with Ben Smith)");
   expect(offer()).toBeNull();
-  expect(root.querySelector(".kept-draft")?.textContent).toBe("Added 3 lines from your tasks. Undo");
+  expect(root.querySelector(".kept-draft")?.textContent).toBe("Added 2 lines from your tasks. Undo");
   await click("Undo");
   expect([box("Completed").value, box("Blockers").value]).toEqual(["Typed first", ""]);
 });

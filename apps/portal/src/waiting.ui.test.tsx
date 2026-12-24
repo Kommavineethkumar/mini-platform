@@ -22,6 +22,8 @@ vi.mock("@mini/sdk", async original => {
     portal: { request: async () => ({}) }, ui: { openView() {}, island() {} },
   } };
 });
+// The one row for what is unread in channels and mail reads the list for itself: here only what this file is about is read.
+vi.mock("./messagesClient", async original => ({ ...await original<object>(), conversationsForHome: async () => [] }));
 vi.mock("./portal", async original => ({
   ...await original<object>(), notifications: async () => [], runHandoffs: async () => { w.offerReads++; return structuredClone(w.offers); },
 }));

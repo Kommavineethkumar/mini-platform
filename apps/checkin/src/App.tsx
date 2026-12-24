@@ -586,7 +586,7 @@ export function App() {
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
       movedOffer.look();
-      const { words, added } = addLines(taskBase(currentForm.current, step), draft, true), now = { ...wordsOf(currentForm.current), health: currentHealth.current };
+      const base = taskBase(currentForm.current, step), { words, added } = addLines(base, withoutSaid(base, draft), true), now = { ...wordsOf(currentForm.current), health: currentHealth.current };
       if (sameText(words, now)) {
         const said = !blank(draft) ? "Your tasks are already in this check-in." : draft.more.length ? `Nothing new in your tasks ${draft.from}.` : "You have no tasks on the Board to add.";
         if (!step && unsaid(draft.more, words).length) setStep({ kind: "tasks", before: now, after: now, said, more: draft.more });

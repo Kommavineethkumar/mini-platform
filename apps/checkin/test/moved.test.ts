@@ -40,10 +40,10 @@ describe("what moved since the last check-in", () => {
     expect(lines([{ ...mine, assignedBy: "user:me" }], { 1: [says("me", takeBody())] })).toEqual([]);
   });
 
-  it("says what I wait for and who has it, each once, and never a task this Board does not show", () => {
+  it("says on each of my tasks what it waits for and who has it, and never a task this Board does not show", () => {
     const images = task("i", { title: "Pick images", assignee: "user:ben" }), free = task("f", { title: "Budget", assignee: null, assigneeLabel: null });
     const waits = (id: string, on: string[]) => task(id, { blockedBy: on.map(x => ({ id: x, title: "Kept elsewhere" })) });
-    expect(lines([waits("1", ["i", "f", "hidden"]), waits("2", ["i"]), images, free])).toEqual(["blockers: Waiting for Ben Smith: Pick images", "blockers: Waiting for Budget, which nobody has yet"]);
+    expect(lines([waits("1", ["i", "f", "hidden"]), waits("2", ["i"]), images, free])).toEqual(["blockers: Task 1 (waiting on “Pick images”, with Ben Smith; and “Budget”, which nobody has yet)", "blockers: Task 2 (waiting on “Pick images”, with Ben Smith)"]);
     expect(lines([waits("1", ["i"]), { ...images, column: "done" }])).toEqual([]);
     expect(lines([waits("1", ["i"]), { ...images, assignee: "user:me" }])).toEqual([]);
     expect(lines([{ ...waits("1", ["i"]), column: "done" }, images])).toEqual([]);

@@ -54,6 +54,14 @@ describe("whatNeedsMe", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
   });
 
+  it("names who wrote in direct messages, and counts the rest of what is unread once", () => {
+    const unread = (id: string, n: number) => ({ id, mine: [{ address: `user:${ME}` as const, readSeq: 0, unread: n }] });
+    const talk = { id: "dm", with: "user:u2" as const, count: 3, head: 3, at: 4, name: "Priya", line: "Hello" };
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], talks: [talk], conversations: [unread("dm", 3), unread("team", 2)] });
+    expect(r.items.map((x) => (x.type === "unread" ? x.unread : x.type === "talk" ? x.talk.count : null))).toEqual(expect.arrayContaining([3, { count: 2, conversations: 1, conversation: "team" }]));
+    expect(r.items).toHaveLength(2);
+  });
+
   it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {
     const body = "Handed over to @{u1}.\nWhere it stands: Half done";
     const both = [
