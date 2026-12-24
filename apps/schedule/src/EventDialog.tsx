@@ -83,6 +83,8 @@ export interface EventDialogProps {
   who?: { title: string; said: string; view: ComponentChildren; asks: boolean; leads: { said: string | null; view: ComponentChildren } | null } | undefined;
   /** What else stands folded under the fields: what to talk about, what to have ready. Saved at once, and never waits for Save. */
   folds?: readonly Fold[];
+  /** "Days away" (Labs, DaysAwayView.tsx), for whole days: the tick with what falls in them, or the way to it in the menu. `value`: what the form holds. */
+  away?: ((value: ScheduleEvent, visibility: Visibility, changed: boolean) => { act?: Act; fold?: Fold } | null) | undefined;
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
@@ -162,7 +164,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], onlyMeNote, finder, alongside, elsewhere, alsoThen, early, blank, meeting = null, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, early, blank, meeting = null, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -485,8 +487,10 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   const isHere = (id: string) => !!apps?.some((a) => a.id === id && a.enabled);
   const others = useMeetingActs(mode === "edit" ? meeting : null, changed, apps === null || isHere(NOTES_APP) || isHere(CANVAS_APP));
   const asksTimes = onAskTimes && value && !clockError && !allDay && draft.visibility === "everyone" && draft.repeat === "none";
+  const days = away && allDay && !readOnly && value ? away(value, draft.visibility, changed) : null;
   const acts: Acts = {
     ...others.acts,
+    ...(days?.act ? { away: days.act } : {}),
     ...(onDuplicate ? { duplicate: { icon: "copy", label: "Duplicate", run: duplicate } } : {}),
     ...(onSend && sendable ? { send: { icon: "send", label: "Send to…", run: () => onSend(sendable) } } : {}),
     ...(onToTask && sendable ? { toTask: { icon: TASK_LINK_ICON, label: TASK_LINK_LABEL, run: () => onToTask(sendable) } } : {}),
@@ -735,7 +739,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <p class="when-said about-line">{about.said}{about.open && <> <button type="button" class="about-open" onClick={about.open}>{about.title}</button></>}</p>
             {about.more}
           </>}
-          acts={acts} can={can} row={row} meeting={others} openWith={meeting?.openWith ?? null} folds={people ? [people, ...folds] : folds} room={room}
+          acts={acts} can={can} row={row} meeting={others} openWith={meeting?.openWith ?? null} folds={[...(people ? [people] : []), ...(days?.fold ? [days.fold] : []), ...folds]} room={room}
           news={(asking || linksNote) && <>
             {asking && (
               <section aria-label="Open meeting links">

@@ -623,6 +623,23 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hold-line svg { flex: none; }
 .schedule-app .hold-said { flex: 1 1 16em; max-width: max-content; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
+/* "Days away" (Labs, DaysAwayView.tsx): the line above the week, the tick in an event's window, and the list both open. */
+.schedule-app .away-line .grow { flex: 1; }
+.away-tick { display: flex; flex-direction: column; gap: var(--sp-15); padding-block: var(--sp-15); }
+.away-list { display: flex; flex-direction: column; gap: var(--sp-4); }
+.away-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-sm); outline-offset: 2px; }
+.away-news:empty { position: absolute; }
+.away-said { min-width: 0; overflow-wrap: anywhere; }
+.away-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
+.away-list :is(.away-head h3, ul) { margin: 0; }
+.away-list ul { padding: 0; list-style: none; }
+.away-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
+.away-row + .away-row { border-top: 1px solid var(--hair-0); }
+.away-words { display: flex; flex: 1 1 14em; flex-direction: column; min-width: 0; }
+.away-title { overflow-wrap: anywhere; }
+.away-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.away-done > .mini-disc-head { width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); }
+.away-done > .mini-disc-body { padding: 0; }
 /* A meeting that landed on planned time (LandedLine.tsx): the same line, and in the dialog under the date. */
 .landed-name { color: var(--ink); font-weight: var(--fw-medium); }
 .landed-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
