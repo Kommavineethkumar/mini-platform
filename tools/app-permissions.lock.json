@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.76.0",
+    "version": "1.77.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.69.0",
+    "version": "1.70.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -318,12 +318,13 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.15.1",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "flashcards.answered.v1",
-          "focus.digest.list.v1"
+          "focus.digest.list.v1",
+          "schedule.event.create.v1"
         ]
       },
       "notify": {},
@@ -429,7 +430,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.38.0",
+    "version": "1.39.0",
     "permissions": {
       "activity.read": {},
       "condense": {},

@@ -450,3 +450,4 @@ through `startersIn` (`state/coreRooms.ts`) and `membersIn` (`state/firstDayStor
 is under way or within a quarter of a second after it (`state/sameRead.ts`). A write from this window and any event from the Portal end the
 sharing, so nobody is given an answer from before a change. Whoever reads in order to write asks for itself, with `readCoreRoom`.
 `frame/homeAsks.ui.test.ts` counts what a project with nothing up asks for. A new card that needs either of the two uses the same calls.
+`frame/homeFirstDays.e2e.test.ts` walks two people through the first days of one project on a real Portal, and says what each finds on Home.
