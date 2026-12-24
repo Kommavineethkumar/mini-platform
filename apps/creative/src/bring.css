@@ -1,0 +1,19 @@
+/* Bring cards from another project (Labs, BringSheet.tsx). The dialog is the starting sheet's own (styles.css, .creative-offer), its
+   lines are carry.css's and its places elsewhere.css's; this is the two steps, which slide past one another, and their lists. */
+.creative-bring .bring-step { min-width: 0; border-radius: var(--r-sm); }
+.creative-bring .bring-step:focus { outline: none; }
+.creative-bring .bring-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.creative-bring .bring-step.next { animation: bring-step var(--dur-base) var(--ease) backwards; }
+.creative-bring .bring-step.back { --from: -16px; animation: bring-step var(--dur-base) var(--ease) backwards; }
+@keyframes bring-step { from { opacity: 0; transform: translateX(var(--from, 16px)); } to { opacity: 1; transform: none; } }
+.creative-bring .other-place { min-width: 0; }
+.creative-bring .other-place ul { display: flex; flex-direction: column; gap: var(--sp-15); }
+.creative-bring .other-place + .other-place { margin-top: 0; }
+.creative-bring .more-rows { margin-top: var(--sp-15); }
+.creative-bring .bring-again { align-self: flex-start; }
+.creative-bring .bring-cards { list-style: none; margin: 0; padding: var(--sp-1) 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-bring .carry-count h3 { margin: 0; }
+:root[data-motion="reduced"] .creative-bring .bring-step { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-bring .bring-step { animation: none; }
+}
