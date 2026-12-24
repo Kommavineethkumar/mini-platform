@@ -14,6 +14,8 @@ body { background: var(--ground); color: var(--ink); }
 .small { font-size: var(--fs-sm); }
 .words { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .lines { white-space: pre-line; }
+/* The dot between two facts stays at the end of its line. */
+.dot { white-space: nowrap; }
 .wide { display: none; }
 
 /* One centred column. Parts are laid out by the room it has, not the window: Cookbook also lives in a narrow panel. */
