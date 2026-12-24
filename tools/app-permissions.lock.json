@@ -608,7 +608,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.79.1",
+    "version": "0.79.2",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -759,7 +759,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.27.3",
+    "version": "0.27.4",
     "permissions": {
       "actions.invoke": {
         "actions": [
