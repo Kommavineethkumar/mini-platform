@@ -197,6 +197,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
+  projectevents: "Put events in your projects, and see when each one is next.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
@@ -426,6 +427,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  codehelp: "Marks mistakes in code as you type, says what each name is, and offers repairs.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",

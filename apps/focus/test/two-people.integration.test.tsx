@@ -333,8 +333,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a time for one block is moved", async (
     await asha.press("Propose a time");
     await until("the form", () => asha.root.querySelector("fieldset"));
     await asha.press("Propose");
-    for (const p of [ben, cara]) { (await until("I’m in", () => chip(p))).click(); await until("in", () => chip(p)?.getAttribute("aria-pressed") === "true"); }
-    await until("three in", () => plans(asha).join().includes("You, Ben and Cara are in"));
+    // People stand in the order the Portal heard them: Cara presses once Ben's is there.
+    for (const [p, all] of [[ben, "You and Ben are in"], [cara, "You, Ben and Cara are in"]] as const) { (await until("I’m in", () => chip(p))).click(); await until(all, () => plans(asha).join().includes(all)); }
     expect([ben, cara].map((p) => p.button("Change"))).toEqual([undefined, undefined]);
     const room = await (await t.of("Cara").mini(APP)).collab.room("focus-plans", { presenceMs: 0 });
     // A connection of its own: it can hear of a change a moment after the pages do.
