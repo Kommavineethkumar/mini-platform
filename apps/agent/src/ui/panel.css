@@ -165,10 +165,10 @@
    send and stop buttons are ink circles; the agent's colour stays out of it. (Its focus and drop states, and its tool
    row, are agent.css's.) */
 .ag-panel .composer:not(.hero) { border-radius: var(--r-3xl); background: var(--raised); padding: var(--sp-25) var(--sp-25) var(--sp-2) var(--sp-3); }
-.ag-panel .composer:not(.hero):not(:focus-within):not(.drag) { box-shadow: var(--hover-shadow); }
+.ag-panel .composer:not(.hero):not(:focus-within):not(.drag) { box-shadow: var(--card-lift); }
 .ag-panel .composer textarea::placeholder { color: var(--faint); opacity: 1; }
-.ag-panel .composer:not(.hero) .send { border-radius: var(--r-round); background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-.ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); }
+.ag-panel .composer:not(.hero) .send { border-radius: var(--r-round); background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); }
+.ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); box-shadow: none; }
 
 /* Reduce Motion (the in-app setting, or the system's unless the person picked Full): the loops stop. */
 :root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-agents, .pn-jump > .btn) { animation: none; }

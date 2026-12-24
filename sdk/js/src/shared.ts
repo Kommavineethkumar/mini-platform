@@ -9,8 +9,8 @@
 // The first two are all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them.
 // A key that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
 import {
-  NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedKey, parseShownItem,
-  type SharedAsk, type SharedInfo, type ShownItem,
+  NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem,
+  type SharedAsk, type SharedInfo, type SharedItem, type ShownItem,
 } from "@mini/types/sharedItem";
 import type { Context } from "@mini/types";
 
@@ -19,6 +19,7 @@ export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type S
 export interface MiniShared {
   /**
    * This view shows `item` now, or no shared item (`null`). Safe to call on every render: it is sent only when it changed.
+   * Mini shows the faces of who else has it open in the view's header; add `ownPresence: true` while the app draws them itself.
    * With `discussion: false` teammates see who has it open and can go there, and Mini offers no discussion or hand-over of its
    * own: for an app that already has one place to talk about the whole item.
    */
@@ -44,11 +45,14 @@ export interface MiniShared {
    * workspace or project can read them, so say what was done and not what is in it. Call it once a change is made by hand and
    * saved, never for what a teammate, an agent or a sync did. Calls close together become one line. Nothing is sent when no
    * item is on show, and Mini leaves it out where the person may only look or keeps what they have open to themselves.
+   *
+   * `item`: for a change made without opening the item, like a button on its row in a list. The same rule as for `show`: only one
+   * that the rest of the workspace can open too. It does not become the item on show.
    */
-  did(words?: string): void;
+  did(words?: string, item?: SharedItem): void;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
-  /** `cb(info)` now and whenever it changes, for a count beside the app's own button. Returns the stop function. */
+  /** `cb(info)` now and whenever it changes, for a count beside the app's own button, or how many others are `here`. Returns the stop function. */
   onInfo(cb: (info: SharedInfo) => void): () => void;
 }
 
@@ -109,9 +113,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
         const clean = parseSharedKey(key);
         return clean !== null && host.post("shared.open", { app, key: clean, ...(context ? { context } : {}) });
       },
-      did(words) {
-        const said = parseDid(words);
-        if (item) host.post("shared.did", said ? { words: said } : {});
+      did(words, named) {
+        const said = parseDid(words), other = named === undefined ? null : parseSharedItem(named);
+        // One that cannot be named is left out, not told about the item on show.
+        if (named === undefined ? item : other) host.post("shared.did", { ...(said ? { words: said } : {}), ...(other ? { item: other } : {}) });
       },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },

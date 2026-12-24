@@ -28,6 +28,7 @@ import { REMINDER_SET, actionProvided, deviceName } from "../model";
 import { RunningNow, SetTimer } from "./RunningNow";
 import { toPhoneCommand, type ToPhoneWire } from "../tophone";
 import { FromComputer, useFromComputer } from "./FromComputer";
+import { Today } from "./Today";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
@@ -108,6 +109,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           <>
             {top}
             {phone && <PhonePad digest={s.phonepad ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendPad} haptic={ctl.haptic} />}
+            {phone && <Today ctl={ctl} online={ctl.conn === "live" && s.hostOnline !== false} onNeeds={() => pick("needs")} />}
             {phone && <FromComputer from={from} apps={s.apps} say={ctl.say} haptic={ctl.haptic} />}
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             {timing && <SetTimer ctl={ctl} onClose={() => setTiming(false)} />}

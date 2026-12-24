@@ -18,6 +18,12 @@ export const EXT_HOLE_ITEM = "exthole";
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
 export const LOGIN_SAVE_ITEM = "vaultSave";
+/** The `toolbar.item` id of the hand that says Mini answered this page's cookie notice (Labs, noticesLab.ts); a press opens Site information. */
+export const NOTICE_ITEM = "notices";
+/** The `toolbar.item` id of Fill in your details (Labs): shown while a field that asks for one has focus; a press lists what goes in. */
+export const DETAILS_ITEM = "details";
+/** The same, and the details themselves, from the menu. */
+export const DETAILS_ROW = "menu:details";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -75,12 +81,17 @@ export interface ToolbarInput {
   liveCard?: boolean;
   /** Labs, Translate a page: this tab's words may be translated (src/translateLab.ts): the menu offers Translate page. */
   translate?: boolean;
+  /** Labs, Dark websites: whether this page is shown dark (ui/DarkPageItem.tsx `darkOffer`). Absent: nothing to offer. */
+  darkPage?: boolean;
   /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
   practice?: boolean;
   /** Labs, Page checks (pagecheck/): the list is offered everywhere, recording only on a page of the person's own. */
   pageChecks?: "list" | "record";
   /** Labs, Compare pages: two pages or more are open to set side by side (compareOpen.ts). */
   comparePages?: boolean;
+  /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
+  detailsRow?: string;
+  detailsOffer?: { host: string };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
@@ -119,6 +130,8 @@ export interface ToolbarInput {
   loginOffer?: { host: string };
   /** A sign-in form was sent on this tab (src/loginSave.ts): the band shows "Save login" or "Update saved login" for the site. */
   loginSave?: { host: string; update: boolean };
+  /** Labs, Say no to cookie notices: Mini said no on this page (src/noticesLab.ts). */
+  saidNo?: boolean;
   /** The tab's identity (core/identity.ts `labelOf`): non-personal profiles stay visible by default. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
   /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
@@ -234,8 +247,12 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
+  if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
+  }
+  if (i.detailsOffer && !i.loginOffer) {
+    list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details" });
   }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
@@ -262,6 +279,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.translate) m.push(MENU_TRANSLATE);
+  if (i.web && i.darkPage !== undefined) m.push({ id: "menu:darkPage", label: "Dark page", icon: "moon", ...(i.darkPage ? { check: true } : {}) });
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
@@ -281,6 +299,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
   if (i.comparePages) m.push(MENU_COMPARE);
+  if (i.detailsRow) m.push({ id: DETAILS_ROW, label: i.detailsRow, icon: "user" });
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);

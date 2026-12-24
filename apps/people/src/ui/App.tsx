@@ -17,7 +17,7 @@ import { writeVcard } from "../core/vcard";
 import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine } from "../types";
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
-import { ComingUp, COMING_DAYS, soonSaid } from "./ComingUp";
+import { ComingUp, COMING_DAYS, SoonSaid } from "./ComingUp";
 import { copyText, saveFile } from "./device";
 import { saysPicture } from "./drawPhoto";
 import { isoDay } from "./days";
@@ -548,7 +548,7 @@ export function App() {
           )}
           {!wanted && !tagNow && !onlyNow && (near.length > 0 || pairs.length > 0) && (
             <div class="pp-lines">
-              {near.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><bdi>{soonSaid(near)}</bdi></span></span></button>}
+              {near.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><SoonSaid list={near} /></span></span></button>}
               {pairs.length > 0 && place.at !== "same" && <div class="pp-line pp-line-same"><Icon name="usercopy" size={14} /><span class="pp-line-text">{sameSaid(pairs)}</span><Button size="sm" label={`Look: ${sameSaid(pairs)}`} onClick={() => open({ at: "same" })}>Look</Button></div>}
             </div>
           )}
@@ -557,7 +557,7 @@ export function App() {
             ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
             : !wanted && onlyNow
             ? <OnlyEmpty only={onlyNow} tag={onlyCount > 0 ? tagNow : null} others={lacksOf(all).length > 0} focus={narrow} onEnd={endOnly} onOthers={() => { setOnly(null); open({ at: "complete" }); }} onAllTags={() => setTag(null)} />
-            : <EmptyPanel size="compact" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
+            : <EmptyPanel size="compact" icon="search" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
           {narrow && several}
         </aside>
       )}

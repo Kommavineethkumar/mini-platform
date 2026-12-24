@@ -1,5 +1,6 @@
 // A team runbook: its rules, and several people on one in the room of a workspace.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { COVERED } from "../src/commandShare";
 import { MY_BOOKS_MOST, type TeamRunbook } from "../src/runbookRoom";
 import { STEPS_MAX, bookId, bookProblem, coverBook, newStep, readMark, readRunbook, secretsInBook, startKey, tickKey } from "../src/runbook";
 import { openShareRoom, type ShareRoom } from "../src/shareRoom";
@@ -46,6 +47,12 @@ describe("what may go", () => {
 
 describe("what comes in", () => {
   const good = { v: 1, kind: "runbook", by: "Kim", at: 5, title: "A", steps: [{ id: "a".repeat(8), text: "Do it", command: "make" }] };
+  it("is read for secrets as it goes, with the lines of a step put together", () => {
+    const pasted = { title: "a", steps: [{ id: "aaaaaaaa", text: "Log in, password:\nhunter22abc", command: "" }] };
+    expect(secretsInBook(pasted)).toBe(1);
+    expect(coverBook(pasted).steps[0]?.text).toBe(`Log in, password: ${COVERED}`);
+  });
+
   it("is cleaned of what cannot be seen", () => {
     const b = readRunbook({ ...good, title: "A\u202e\nb", steps: [{ id: "a".repeat(8), text: "Do\u200b\n it\u0007", command: "ls\t-la\u001b[A\u202e\r\n" }], extra: 1 });
     expect(b).toEqual({ ...good, title: "A b", steps: [{ id: "a".repeat(8), text: "Do it", command: "ls -la[A" }] });
