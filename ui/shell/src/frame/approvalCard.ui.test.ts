@@ -49,6 +49,20 @@ describe("the approval card in the review dialog", () => {
     expect(document.querySelector(".approval-card")?.getAttribute("role")).toBe("group");
   });
 
+  it("says what is private in a call and who would see it, and offers only a yes for once", () => {
+    const line = "Has “Dentist, Dr Rao” from your Schedule. Everyone in Launch would see it.";
+    const cell = (text: string) => ({ text, source: "mini" });
+    const card = {
+      v: 1, kind: "edit", risk: "low", title: "Add a task to the board", who: { kind: "agent", name: "Mini" }, what: cell("Add “Pricing page”"), where: cell("Board"), cost: cell("Free"),
+      undo: { state: "undoable", text: "You can undo this", source: "mini" }, flags: ["private"], private: line, routedTo: "user", expiresAt: Date.now() + 60_000,
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+    };
+    open(req({ action: "teamboard.task.create.v1", risk: "low", detail: { input: { title: "Pricing page" }, card } as never }));
+    expect([...document.querySelectorAll(".ac-note")].map((n) => n.textContent)).toEqual([line]);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(button(MORE)).toBeUndefined();
+  });
+
   it("shows Undo as a glyph and words, never colour alone", () => {
     open(req());
     const undo = [...document.querySelectorAll(".ac-cell")][3];

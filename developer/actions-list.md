@@ -54,7 +54,7 @@ try {
 
 | App | What it is | Actions |
 | --- | --- | --- |
-| [Agent](app-actions/agent.md) | Mini's built-in agent. | 35 |
+| [Agent](app-actions/agent.md) | Mini's built-in agent. | 38 |
 | [Articles](app-actions/articles.md) | One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection. | 2 |
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 25 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 28 |
@@ -76,12 +76,12 @@ try {
 | [Invoices](app-actions/invoices.md) | Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay. | 17 |
 | [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 21 |
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
-| [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 42 |
+| [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 44 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |
 | [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 69 |
 | [Portal](app-actions/portal.md) | Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit. | 3 |
 | [QR codes](app-actions/qrcodes.md) | Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. | 5 |
-| [Reader](app-actions/reader.md) | Read PDFs in light, dark or sepia, or as plain text that fits a small screen. | 19 |
+| [Reader](app-actions/reader.md) | Read PDFs in light, dark or sepia, or as plain text that fits a small screen. | 20 |
 | [Recipes](app-actions/recipes.md) | Reusable tasks for Notes, Browser, Terminal, Editor and the Board. | 26 |
 | [Remote](app-actions/remote.md) | Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere. | 2 |
 | [Schedule](app-actions/schedule.md) | The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events and whose turn it is to lead them, live sessions in Mini, and what comes next. | 23 |
