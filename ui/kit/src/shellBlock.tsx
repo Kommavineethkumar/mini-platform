@@ -32,7 +32,7 @@ export function ShellBlockTools({ code, lang, put, copy }: { code: string; lang:
       {put && <IconSwapButton icon="term" activeIcon="check" size={13} label={`${what}. It waits at the prompt; nothing runs until you press Enter there.`} activeLabel="Put in Terminal" onClick={() => send(0, newSteps())} />}
       <IconSwapButton icon="copy" activeIcon="check" size={13} label="Copy code" activeLabel="Copied" onClick={() => copy(code)} />
     </div>
-    {next && now && <button type="button" class="mk-shell-next" title={`Put it in the same terminal: ${next}`} onClick={() => void send(now.done, now.steps)}>
+    {next && now && <button type="button" class="mk-shell-next" title={`Put in Terminal: ${next}`} onClick={() => void send(now.done, now.steps)}>
       <Icon name="term" size={13} /><span>Next command:</span><span class="cmd">{next}</span><span class="of">{now.done + 1} of {all.length}</span>
     </button>}
   </>;
