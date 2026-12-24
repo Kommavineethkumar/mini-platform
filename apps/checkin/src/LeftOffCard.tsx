@@ -78,21 +78,10 @@ export function useLeftOff({ on, ctx, client, feed, form, edit }: Input) {
     repaint(n => n + 1);
     return said;
   };
-  /** A draft that replaces the whole form keeps the choices already made. */
-  const keep = (draft: Draft): Draft => {
-    const { held, items } = choices.current;
-    return items.reduce((d, item) => {
-      const h = held.get(item.id);
-      if (!h) return d;
-      const put = putIn(d, item, h.choice);
-      held.set(item.id, put.held);
-      return put.draft;
-    }, draft);
-  };
   const posted = (id: string) => { postedHere.current.add(id); };
   const view: LeftOffView | null = last && !justPosted && choices.current.items.length
     ? { items: choices.current.items, at: last.createdAt, key, held: choices.current.held, form, choose } : null;
-  return { view, keep, posted };
+  return { view, posted };
 }
 
 function outcome(item: LeftItem, held: Held): string {

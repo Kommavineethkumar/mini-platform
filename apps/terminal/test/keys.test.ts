@@ -108,3 +108,14 @@ describe("the command list's shortcut", () => {
     expect(shortcutLabel("commands", "mac")).toBe("⌘⇧O");
   });
 });
+
+describe("run the last command again", () => {
+  it("is Cmd+Shift+Y, or Ctrl+Shift+Y, and leaves every other Y to the shell", () => {
+    expect(shortcutFor(k("y", { metaKey: true, shiftKey: true }), "mac", false)).toBe("runAgain");
+    for (const os of ["win", "linux"] as const) expect(shortcutFor(k("y", { ctrlKey: true, shiftKey: true }), os, false)).toBe("runAgain");
+    for (const os of ["mac", "win", "linux"] as const) {
+      for (const mods of [{}, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) expect(shortcutFor(k("y", mods), os, false)).toBeNull();
+      expect(shortcutLabel("runAgain", os)).toBe(os === "mac" ? "⌘⇧Y" : "Ctrl+Shift+Y");
+    }
+  });
+});

@@ -68,7 +68,7 @@ export async function projectPeople(client: Client, c: Context): Promise<Member[
 }
 export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }
 const healthValues: Health[] = ["on_track", "at_risk", "off_track"];
-function checkedHistory(value: unknown, message = "The saved check-in history is invalid. Nothing was changed."): Update[] {
+export function savedHistory(value: unknown, message = "The saved check-in history is invalid. Nothing was changed."): Update[] {
   if (!Array.isArray(value) || !value.every(item => item && typeof item.id === "string" && typeof item.body === "string"
     && Number.isFinite(item.createdAt) && healthValues.includes(item.health)
     && (item.title == null || typeof item.title === "string") && (item.author == null || typeof item.author.name === "string"))) {
@@ -79,9 +79,9 @@ function checkedHistory(value: unknown, message = "The saved check-in history is
 export async function updates(client: Client, c: Context): Promise<Update[]> {
   if (!personal(c) && c.project) {
     const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates`);
-    return checkedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
+    return savedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
   }
-  return checkedHistory((await client.get(key(c, "updates"))) ?? []);
+  return savedHistory((await client.get(key(c, "updates"))) ?? []);
 }
 export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {
   if (!healthValues.includes(d.health)) throw new Error("Choose a health status.");
@@ -96,7 +96,7 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
     const values = read?.values;
     if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Could not read check-in history. Check the workspace and try again.");
     const present = Object.hasOwn(values, k);
-    const previous = present ? checkedHistory(values[k]) : [];
+    const previous = present ? savedHistory(values[k]) : [];
     const result = await client.history("compareExchange", {
       key: k, expectedWorkspace, expected: present ? { present, value: previous } : { present },
       replacement: { present: true, value: [u, ...previous.slice(0, 199)] },
@@ -151,6 +151,7 @@ export async function milestones(client: Client, c: Context): Promise<Milestone[
   if (personal(c)) return (await client.get<Milestone[]>(key(c, "milestones"))) ?? [];
   return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
 }
+/** The sign-offs this person keeps for themselves. A shared project has its own (signoffs.ts). */
 export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return (await client.get<Signoff[]>(key(c, `signoffs:${id}`))) ?? []; }
 export async function snapshot(client: Client, c: Context, kind: "note" | "report", title: string, content: string) {
   const org = bare(c.org), workspaceId = bare(c.workspace), projectId = bare(c.project);
