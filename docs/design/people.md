@@ -83,10 +83,17 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   Never read off a phone number. A city in the card's own address is offered as "Stockholm time?" while editing, and nothing
   is kept before that press. All of it comes from this device's clock and the zones the engine has. It goes into a contacts file, and
   never into a code or to Keep in touch.
+- **Your people**, a widget. The people with a star and what time it is for them, the ones it is a good time to call (9:00 to 18:00
+  there) first; then one or two added this week, each with "Star". A box adds someone by name, kept exactly as typed, with Undo.
+  Every row is private, with no number, email or anything from About; its actions refuse everyone the others refuse.
 - **A photo.** The round initials on a page take one: press them (or More, "Add a photo…"), paste a picture while the page is open, or
   drop one. "Change photo…" and "Remove photo" are there after. It then stands wherever the initials did. See "Photos".
+- **Reaching them.** A row copies what is on it. Beside a number stand Text and Call, beside an email Write to: plain links
+  (`sms:`, `tel:`, `mailto:`) that the device's own apps take, and those ask before anything is sent or dialled. A fax, a code
+  such as `*21#` and a number with letters get neither (`dialled` in `ui/device.ts`).
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
-  Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
+  Schedule, Notes and Board when the page is open. A row says why it is there unless its own line shows the name. An app that is not installed
+  is said only under "Where this comes from", and with none of the three the section is not on the page. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
 
 ## The orders of the list

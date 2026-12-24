@@ -113,5 +113,8 @@ export function resultList(entries: readonly CollabEntry<unknown>[], me: string,
   }).sort((a, b) => b.at - a.at || a.key.localeCompare(b.key));
 }
 
+/** The results shared from one shared recipe, in the order of the list: newest first. */
+export const seriesOf = (results: readonly TeamResult[], from: string | undefined): TeamResult[] => (from ? results.filter((r) => r.from === from) : []);
+
 /** The person's own results that one more would take down: the oldest. */
 export const makingRoom = (results: readonly TeamResult[]): TeamResult[] => results.filter((r) => r.mine).slice(RESULTS_MOST - 1);

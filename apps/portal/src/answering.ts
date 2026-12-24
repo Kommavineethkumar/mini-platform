@@ -21,4 +21,4 @@ export function answered(m: ChatMessage, items: readonly ChatMessage[]): Message
 }
 
 /** Whether a person may answer this message: one that someone wrote and the portal holds. */
-export const canAnswer = (m: ChatMessage): m is Message => !m.pending && !m.notice;
+export const canAnswer = (m: ChatMessage): m is Message => !m.pending && !m.notice && !m.removed;

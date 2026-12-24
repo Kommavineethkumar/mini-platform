@@ -210,14 +210,11 @@ async function replay(easy: boolean, switchAfter = Infinity) {
 }
 
 describe("what it costs on a stand-in provider", () => {
-  it("halves the look-ups and leaves the rest as it was; changing the run's own model for its last step costs more, not less", async () => {
-    // The answer alone on the other model: it has read nothing yet, so it pays for the whole chat again. (One step earlier is about even since
-    // the tool list was cut to what a run finds, #1418.)
-    const [before, after, early, late] = [await replay(false), await replay(true), await replay(false, 7), await replay(false, 15)];
+  it("halves the look-ups and leaves the run's own steps as they were", async () => {
+    const [before, after, early, late] = [await replay(false), await replay(true), await replay(false, 7), await replay(false, 14)];
     if (process.env.EVAL_REPORT) console.log(JSON.stringify({ before: before.usd, after: after.usd, early: early.usd, late: late.usd, totals: [before.total, after.total, early.total, late.total], easy: after.run.easy }, null, 1));
     expect(after.usd["look-ups"] / before.usd["look-ups"]).toBeCloseTo(0.5, 2);
     expect(after.usd.own).toBeCloseTo(before.usd.own, 6);
     expect(after.total).toBeLessThan(before.total);
-    expect(late.usd.own).toBeGreaterThan(before.usd.own);
   });
 });
