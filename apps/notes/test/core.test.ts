@@ -10,6 +10,13 @@ describe("titles and previews", () => {
     expect(titleOf("   ")).toBe("Untitled");
     expect(titleOf("x".repeat(200))).toHaveLength(80);
   });
+  it("never cuts an emoji in two: the host refuses a whole answer that holds half of one", () => {
+    const half = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    for (let before = 0; before < 130; before++) {
+      const line = `${"a".repeat(before)}${"🎉".repeat(80)} needle`;
+      expect([titleOf(line), previewOf(`T\n${line}`), snippetFor(`T\n${line} ${"🎉".repeat(80)}`, ["needle"]), snippetFor(`T\n${line}`, ["none"])].filter((t) => half.test(t))).toEqual([]);
+    }
+  });
   it("skips blank and marker-only title lines", () => {
     expect(titleOf(`\u00a0\r\n# \n> Finished\n${"more\n".repeat(20_000)}`)).toBe("Finished");
   });
