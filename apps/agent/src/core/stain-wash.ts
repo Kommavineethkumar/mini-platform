@@ -349,7 +349,7 @@ export function washShelf(known: KnownRecipients, max = MAX_SHELF): ShelfAddress
 /** The stained values of a flag, with where each came from. Steps saved before `items` existed fall back to `values`. */
 export function stainItems(flag: StainFlag): StainMatch[] {
   if (Array.isArray(flag.items) && flag.items.length) return flag.items.slice(0, MAX_ITEMS);
-  const origin = flag.from.length === 1 ? flag.from[0]! : "a web page";
+  const origin = flag.from.length === 1 ? flag.from[0] : "a web page";
   return flag.values.slice(0, MAX_ITEMS).map((value, i) => ({ value, origin, field: flag.fields[i] ?? flag.fields[0] ?? "input" }));
 }
 
@@ -390,7 +390,7 @@ const SAID_DONE: Record<VouchSaid, string> = { wrote: "you wrote it", checked: "
 function entryFor(rec: WashRecord | undefined, key: string, stepId: string): WashEntry | undefined {
   const es = rec?.entries ?? [];
   for (let i = es.length - 1; i >= 0; i--) {
-    const e = es[i]!;
+    const e = es[i];
     if (e.key !== key) continue;
     if (e.how === "wash" || e.stepId === stepId) return e;
   }

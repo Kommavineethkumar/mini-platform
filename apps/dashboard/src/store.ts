@@ -1163,6 +1163,7 @@ export class Store {
     // A step done while the read was in flight stays done.
     const read = readSetup(dismissed, progress), cur = this.setup.value;
     this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored, goals: [...new Set([...read.goals, ...cur.goals])] } : read;
+    this.heardGoals(this.shellGoals);
   }
 
   /** A step the layout cannot show by itself happened (asked the agent, opened the widget gallery). */
@@ -1184,6 +1185,15 @@ export class Store {
     const ws = this.workspace();
     void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
   }
+
+  /** Goals started from first run or the command bar, as the shell tells them. */
+  heardGoals(ids: readonly string[]): void {
+    this.shellGoals = ids;
+    const cur = this.setup.value;
+    if (!cur || ids.every((id) => cur.goals.includes(id))) return;
+    this.setup.value = { ...cur, goals: [...new Set([...ids, ...cur.goals])] };
+  }
+  private shellGoals: readonly string[] = [];
 
   /** The apps this workspace has, for the first card's goals; null when the host will not say. */
   readonly installed = signal<string[] | null>(null);

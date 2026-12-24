@@ -86,8 +86,8 @@ export function Miniature({ room, size, loose, focusKey, ring }: MiniatureProps)
           const to = ev.key === "Home" ? 0 : ev.key === "End" ? order.length - 1 : ev.key === "ArrowRight" ? (at + 1) % order.length : ev.key === "ArrowLeft" ? (at + order.length - 1) % order.length : -1;
           if (to >= 0) {
             ev.preventDefault();
-            setActive(order[to]!.value);
-            boxRef.current?.querySelector<HTMLElement>(`[data-key="cell:${room.id}:${order[to]!.value}"]`)?.focus();
+            setActive(order[to].value);
+            boxRef.current?.querySelector<HTMLElement>(`[data-key="cell:${room.id}:${order[to].value}"]`)?.focus();
           } else if (ev.key === "z" || ev.key === "Z") { ev.preventDefault(); if (!loose) toggleZoom(x.key); }
         }}
         onZoom={() => { if (!loose) toggleZoom(x.key); }} />

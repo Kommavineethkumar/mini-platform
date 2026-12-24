@@ -93,7 +93,7 @@ export async function startRecording(o: { deviceId: string; onLevel: (v: number)
         const finish = () => {
           const peak = meter?.peak() ?? 0;
           release();
-          const type = (rec.mimeType || mime || "audio/webm").split(";")[0]!;
+          const type = (rec.mimeType || mime || "audio/webm").split(";")[0];
           const blob = new Blob(chunks, { type });
           resolve({ mime: rec.mimeType || mime || "audio/webm", durationMs: Date.now() - startedAt, peak, audio: () => blobToBase64(blob) });
         };

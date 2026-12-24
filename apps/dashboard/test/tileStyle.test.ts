@@ -11,25 +11,25 @@ describe("setTileStyle", () => {
   it("sets, merges and normalizes", () => {
     let d = docOf([tile("a"), tile("b")]);
     d = setTileStyle(d, "a", { mode: "dark" });
-    expect(d.items[0]!.style).toEqual({ preset: "glass", mode: "dark", split: true });
+    expect(d.items[0].style).toEqual({ preset: "glass", mode: "dark", split: true });
     expect(d.edited).toBe(true);
     d = setTileStyle(d, "a", { tint: "warn", split: false });
-    expect(d.items[0]!.style).toEqual({ preset: "glass", mode: "dark", tint: "warn", split: false });
+    expect(d.items[0].style).toEqual({ preset: "glass", mode: "dark", tint: "warn", split: false });
     d = setTileStyle(d, "a", { tint: null });
-    expect(d.items[0]!.style).toEqual({ preset: "glass", mode: "dark", split: false });
-    expect(d.items[1]!.style).toBeUndefined();
+    expect(d.items[0].style).toEqual({ preset: "glass", mode: "dark", split: false });
+    expect(d.items[1].style).toBeUndefined();
   });
   it("repairs a bad patch instead of throwing", () => {
     const d = setTileStyle(docOf([tile("a")]), "a", { mode: "sepia", preset: "neon", tint: "pink", split: "x" });
-    expect(d.items[0]!.style).toBeUndefined(); // everything fell back to the default, which is not stored
+    expect(d.items[0].style).toBeUndefined(); // everything fell back to the default, which is not stored
     const d2 = setTileStyle(docOf([tile("a")]), "a", { mode: "light", preset: 3, tint: 9 });
-    expect(d2.items[0]!.style).toEqual({ preset: "glass", mode: "light", split: true });
+    expect(d2.items[0].style).toEqual({ preset: "glass", mode: "light", split: true });
   });
   it("null (or a non-object) clears the style", () => {
     const d = docOf([tile("a", "s", { style: { preset: "glass", mode: "dark", split: true } })]);
-    expect(setTileStyle(d, "a", null).items[0]!.style).toBeUndefined();
-    expect("style" in setTileStyle(d, "a", null).items[0]!).toBe(false);
-    expect(setTileStyle(d, "a", "dark" as never).items[0]!.style).toBeUndefined();
+    expect(setTileStyle(d, "a", null).items[0].style).toBeUndefined();
+    expect("style" in setTileStyle(d, "a", null).items[0]).toBe(false);
+    expect(setTileStyle(d, "a", "dark" as never).items[0].style).toBeUndefined();
   });
   it("an unknown tile or a patch that changes nothing returns the same doc", () => {
     const d = docOf([tile("a", "s", { style: { preset: "glass", mode: "dark", split: true } })]);
@@ -67,9 +67,9 @@ describe("a stored dashboard with and without styles", () => {
       ],
     };
     const d = sanitizeDoc(raw)!;
-    expect(d.items[0]!.style).toEqual({ preset: "glass", mode: "light", tint: "ok", split: false });
-    for (const i of [1, 2, 3, 4]) expect("style" in d.items[i]!).toBe(false);
-    expect(d.items[5]!.style).toEqual({ preset: "glass", mode: "dark", split: true });
+    expect(d.items[0].style).toEqual({ preset: "glass", mode: "light", tint: "ok", split: false });
+    for (const i of [1, 2, 3, 4]) expect("style" in d.items[i]).toBe(false);
+    expect(d.items[5].style).toEqual({ preset: "glass", mode: "dark", split: true });
   });
   it("round-trips through export and import, normalized", () => {
     const d = setTileStyle(setTileStyle(docOf([tile("a"), tile("b")]), "a", { mode: "dark", tint: "agent" }), "b", { split: false });
@@ -78,7 +78,7 @@ describe("a stored dashboard with and without styles", () => {
     expect(out.dashboard.items[0].style).toEqual({ preset: "glass", mode: "dark", tint: "agent", split: true });
     const back = parseImport(exportDoc(d));
     expect(back.ok).toBe(true);
-    if (back.ok) expect(back.doc.items.map((i) => i.style)).toEqual([d.items[0]!.style, d.items[1]!.style]);
+    if (back.ok) expect(back.doc.items.map((i) => i.style)).toEqual([d.items[0].style, d.items[1].style]);
   });
   it("imports hostile JSON without throwing and keeps the size limits", () => {
     const hostile = `{"format":"mini.dashboard/v1","dashboard":{"customs":{},"items":[${Array.from({ length: MAX_ITEMS + 40 }, (_, i) => `{"id":"t${i}","ref":{"t":"builtin","id":"clock"},"size":"s","style":${i % 2 ? '{"mode":"<img onerror=x>","preset":{"a":1},"tint":["warn"],"split":{}}' : '{"__proto__":{"mode":"dark"},"mode":"light","evil":1}'}}`).join(",")}]}}`;
@@ -140,7 +140,7 @@ describe("placeFromCatalog", () => {
     if (!r.placed) return;
     expect(r.index).toBe(1);
     expect(r.doc.items.map((i) => i.id)).toEqual(["a", r.id, "b", "c", "d", "e"]);
-    expect(r.doc.items[1]!.ref).toEqual({ t: "app", app: "dev.mini.notes", widget: "recent" });
+    expect(r.doc.items[1].ref).toEqual({ t: "app", app: "dev.mini.notes", widget: "recent" });
     expect(r.doc.edited).toBe(true);
     const p = pack(r.doc.items, 4).placed.find((x) => x.id === r.id)!;
     expect([p.col, p.row]).toEqual([1, 0]);
