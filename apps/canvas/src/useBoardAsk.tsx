@@ -38,11 +38,12 @@ export function useBoardAsk(host: BoardAskHost): ComponentChildren {
   live.current = host;
   const [hidden, setHidden] = useState<boolean | null>(null);
   const [saying, setSaying] = useState<Saying>({ key: "hello", text: HELLO, kind: "say" });
+  const [met, setMet] = useState(true);
   const [undoable, setUndoable] = useState(false);
   const request = useRef<AbortController | null>(null), n = useRef(0);
   useEffect(() => {
     let gone = false;
-    void Promise.resolve(live.current.kv?.get(TALK_KEY)).catch(() => null).then((v) => { if (!gone) setHidden((v as { hidden?: unknown } | null)?.hidden === true); });
+    void Promise.resolve(live.current.kv?.get(TALK_KEY)).catch(() => null).then((v) => { if (gone) return; const was = v as { hidden?: unknown; met?: unknown } | null; setMet(was?.met === true); setHidden(was?.hidden === true); });
     return () => { gone = true; request.current?.abort(); };
   }, []);
   // Another board is another conversation.
@@ -50,7 +51,7 @@ export function useBoardAsk(host: BoardAskHost): ComponentChildren {
   // Its Undo is for its own change only: once anything else was done or undone, the usual Undo is the one to use.
   const mineNext = useRef(false);
   useEffect(() => { if (mineNext.current) mineNext.current = false; else setUndoable(false); }, [host.history]);
-  const hide = useCallback((h: boolean) => { setHidden(h); void Promise.resolve(live.current.kv?.set(TALK_KEY, { hidden: h })).catch(() => { /* for this visit only */ }); }, []);
+  const hide = useCallback((h: boolean) => { setHidden(h); void Promise.resolve(live.current.kv?.set(TALK_KEY, { hidden: h, met: true })).catch(() => { /* for this visit only */ }); }, []);
   if (!host.on || hidden === null) return null;
   if (hidden) return <DockHidden label="Talk to the board" show={() => hide(false)} />;
 
@@ -88,7 +89,7 @@ export function useBoardAsk(host: BoardAskHost): ComponentChildren {
   const about = one ? { title: one.length > 28 ? `${one.slice(0, 27)}…` : one, clear: () => host.setSelection([]) }
     : host.selection.length > 1 ? { title: `${host.selection.length} shapes`, clear: () => host.setSelection([]) } : null;
   return (
-    <BoardDock saying={saying} about={about} placeholder={about ? "Ask about it, or say what to change" : "Ask, or say what to do"} onTyping={() => {}} onSize={host.onSize} hide={() => hide(true)} send={(t) => void send(t)}
+    <BoardDock saying={saying} {...(met ? {} : { met: () => { setMet(true); void Promise.resolve(live.current.kv?.set(TALK_KEY, { hidden: false, met: true })).catch(() => { /* for this visit only */ }); } })} about={about} placeholder={about ? "Ask about it, or say what to change" : "Ask, or say what to do"} onTyping={() => {}} onSize={host.onSize} hide={() => hide(true)} send={(t) => void send(t)}
       offer={undoable ? { label: "Undo", run: () => { live.current.undo(); setUndoable(false); say("It's back as it was."); } } : null} />
   );
 }

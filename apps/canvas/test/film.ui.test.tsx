@@ -57,7 +57,7 @@ const $ = <T extends Element = HTMLElement>(q: string) => join.pane()?.querySele
 const bubble = () => $(".dock-bubble .sr-only")?.textContent ?? $(".dock-bubble")?.textContent ?? "";
 const press = async (label: string) => { const b = [...(join.pane()?.querySelectorAll("button") ?? [])].find((x) => x.getAttribute("aria-label") === label || x.textContent === label); if (!b) throw new Error(`no button ${label}`); await act(async () => { b.click(); }); };
 const type = async (text: string) => {
-  const el = $<HTMLInputElement>(".dock-box input");
+  const el = $<HTMLInputElement>(".dock-more input");
   if (!el) throw new Error("no box");
   await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { el.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
@@ -121,7 +121,7 @@ describe("the film", () => {
     await act(async () => { $("canvas")?.dispatchEvent(new Event("wheel", { bubbles: true, cancelable: true })); });
     expect($('[aria-label="Play"]')).not.toBeNull();
     // A draft left in the box does not hold the film for ever.
-    const draft = $<HTMLInputElement>(".dock-box input");
+    const draft = $<HTMLInputElement>(".dock-more input");
     await act(async () => { if (draft) { draft.value = "half a"; draft.dispatchEvent(new Event("input", { bubbles: true })); } });
     await press("Hide this");
     expect($(".board-dock")).toBeNull();

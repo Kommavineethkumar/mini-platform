@@ -57,10 +57,10 @@ export interface FilmHost {
 }
 export interface FilmView { /** On the stage, over the board. */ node: ComponentChildren; on: boolean }
 
-interface Memory { simple: boolean; deep: boolean; hidden: boolean; seen: Record<string, string> }
+interface Memory { simple: boolean; deep: boolean; hidden: boolean; /** The pill has shown what it holds. */ met: boolean; seen: Record<string, string> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const readMemory = (v: unknown): Memory => ({
-  simple: isObj(v) && v.simple === true, deep: isObj(v) && v.deep === true, hidden: isObj(v) && v.hidden === true,
+  simple: isObj(v) && v.simple === true, deep: isObj(v) && v.deep === true, hidden: isObj(v) && v.hidden === true, met: isObj(v) && v.met === true,
   seen: isObj(v) && isObj(v.seen) ? Object.fromEntries(Object.entries(v.seen).filter((e): e is [string, string] => typeof e[1] === "string").slice(-SEEN_MAX)) : {},
 });
 
@@ -82,7 +82,7 @@ export function useFilm(host: FilmHost): FilmView {
   const [aside, setAside] = useState<Aside | null>(null);
   /** A shared board shows only the face until this person asks for the film. */
   const [sharedOpen, setSharedOpen] = useState(false);
-  const [dock, setDock] = useState(150);
+  const [dock, setDock] = useState(44);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const told = useRef(0);
 
@@ -312,7 +312,7 @@ export function useFilm(host: FilmHost): FilmView {
           <img src={drawing.src} alt={drawing.words} />
         </div>
       )}
-      <BoardDock saying={saying} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
+      <BoardDock saying={saying} opensOnPick {...(mine && !memory?.met ? { met: () => remember((m) => ({ ...m, met: true })) } : {})} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
         placeholder={about ? "Ask about it, or say what to change" : "Ask, or say what to change"}
         {...(mine ? { send } : { closed: "This board is shared. Change a card, and the agent takes it from there." })}
         hide={() => { if (mine) remember((m) => ({ ...m, hidden: true })); else setSharedOpen(false); setPlaying(false); setFollow(false); setReading(false); }}
