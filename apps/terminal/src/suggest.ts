@@ -33,9 +33,10 @@ export const tidySuggestion = (d: SuggestDraft): SuggestDraft => ({ command: com
 /** Why this command cannot go, or null. */
 export const suggestProblem = (c: string): string | null =>
   command(c).includes("\n") ? "Keep it to one line." : command(c).length > STEP_COMMAND_MAX ? `Keep it under ${STEP_COMMAND_MAX.toLocaleString("en-US")} characters.` : null;
-export const secretsInSuggestion = (d: SuggestDraft): number => secretsInSnippet(d.note, d.command);
+/** How many values in it, as it goes, look like a secret. */
+export const secretsInSuggestion = (d: SuggestDraft): number => { const { note, command } = tidySuggestion(d); return secretsInSnippet(note, command); };
 /** With those values covered: in the command each becomes a part that everyone puts their own in. */
-export const coverSuggestion = (d: SuggestDraft): SuggestDraft => ({ command: coverSnippet(d.command).text, note: coverText(d.note).text });
+export const coverSuggestion = (d: SuggestDraft): SuggestDraft => { const { note, command } = tidySuggestion(d); return { command: coverSnippet(command).text, note: coverText(note).text }; };
 
 // ---- coming in
 

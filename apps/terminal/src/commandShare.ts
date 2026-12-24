@@ -80,9 +80,10 @@ export function coveredLines(lines: readonly string[], found: readonly (readonly
   });
 }
 
+/** Read as it goes: a character that cannot be seen would hide a value here, and be gone from it there. */
 export function coverText(text: string): { text: string; n: number } {
-  const lines = coveredLines(text.split("\n"));
-  return { text: lines.map((l) => l.text).join("\n"), n: lines.reduce((sum, l) => sum + l.n, 0) };
+  const lines = coveredLines(plainText(text).split("\n")), n = lines.reduce((sum, l) => sum + l.n, 0);
+  return { text: n ? lines.map((l) => l.text).join("\n") : text, n };
 }
 
 /** A covered value with the name or the flag before it. */
@@ -92,7 +93,7 @@ const ALREADY = /(?:\bauthorization\s*:\s*)?(?:\S+\s+)?\S*<covered>\S*/gi;
 export const secretsIn = (command: string, output: string): number => {
   const inCommand = coverText(command).n;
   // history.ts asks about names alone (TOKEN=), so a word that is covered already is not asked about again.
-  return (inCommand || (isSecretLine(command.replace(ALREADY, "")) ? 1 : 0)) + coverText(output).n;
+  return (inCommand || (isSecretLine(plainText(command).replace(ALREADY, "")) ? 1 : 0)) + coverText(output).n;
 };
 
 /** secretCover.ts reads a line that begins with a name as a setting, whose value is all the rest. In a command it ends at the next space. */
