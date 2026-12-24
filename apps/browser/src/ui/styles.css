@@ -615,7 +615,7 @@ button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-off
 /* A narrow pane: the highlights gather under the article instead of beside it. */
 @container (max-width: 900px) {
   .reader.gathered .reader-top-lane { --reader-rail: 0px; }
-  .reader.gathered .hl-rail { grid-column: 1; width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
+  .reader.gathered .hl-rail { grid-column: 1; width: 100%; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
 }
 @supports not (container-type: inline-size) { .reader.gathered { display: block; } .reader.gathered .hl-rail { width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); } }
 .swatch { width: 26px; height: 26px; border-radius: var(--r-sm); border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }

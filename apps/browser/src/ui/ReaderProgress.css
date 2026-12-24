@@ -14,7 +14,7 @@
 .reader-top:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* No free margin beside the article (680px and its padding, with the pill on both sides): the row is a strip of the paper across
    the top, so the words scroll under a plain edge and are never read through the pill. */
-@container reader-top (max-width: 1080px) {
+@container reader-top (max-width: 1040px) {
   .reader-top-row { top: 0; left: 0; right: 0; justify-content: flex-end; padding: var(--sp-15) var(--sp-3); background: inherit; border-bottom: 1px solid var(--line); }
   .reader-top { backdrop-filter: none; }
 }
