@@ -250,7 +250,7 @@ private tabs out before it builds anything.
 One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
 `ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
 
-- **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **An app that needs a step first says which** (`offered`): with no phone paired, Remote stands last with "Pair a phone first", and picking it keeps what was sent and opens pairing. Where Remote cannot work at all (this Mini is open on another device, or the host will not say) it is not offered. A handler of this kind is one line in `NEEDS`.
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
 
@@ -484,7 +484,20 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
+| `fileActions.ts` `terminal`, "Open in Terminal here" on a file or folder | `open.terminal` with `{ cwd }`: the folder's path in the workspace and no command | Terminal | what Files hides or blocks (dot names, keys, credentials) is never listed in the launcher (`pathWalk.ts`), so it has no such row | `palette.pathWalk.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
+
+## A person, from the launcher
+
+Type a teammate's name in the launcher (⌘K). The row and its preview only read: who is in the workspace, their tasks, the events you
+share and your own direct messages with them (`ui/shell/src/state/people.ts` says what is kept of each answer, `frame/palette/usePeople.ts`
+asks). From Keep in touch only the name, when you last talked and whether a number or an email is kept are used; notes, gift ideas,
+circles and past talks are dropped. Two presses hand something on:
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `palette/people.ts` `personVerbs`, "Message Sam" | `openView` of the Portal with `{ section: "messages", conversation }`, or `{ section: "messages", to }`: the email or name the workspace lists | Portal, which opens the conversation or a new message to them; the person writes and sends it there | nothing is written or sent; never for someone from Keep in touch | `palette.people.ui.test.ts`, `messagesParam.test.ts` |
+| `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
 
 ## Several found things, from the launcher
 
@@ -507,7 +520,10 @@ app holds is sent as that app (`POST /api/v1/intents/deliver`, `from` = the app 
 app it was selected in, as the Lasso card sends it; the host checks both as for any send. Words the person typed or copied have no
 sending app, and the host delivers only as an installed one, so no app is named in its place: `sendOwn` (`frame/IntentChooser.tsx`)
 offers only handlers that open a view, and the shell opens that view itself with `params: { intent, data }` and no `from`. Every row
-is checked against the workspace in front before and after the read. Left out while Mini is locked and in the floating launcher.
+is checked against the workspace in front before and after the read. Left out while Mini is locked. The floating launcher has no
+window for the chooser: it sends the main window `{ kind: "send", hit | words }`, which names the thing (id, kind, title, app,
+address or reference, workspace) or holds the words, never what is in the thing; the main window works everything out again
+(`sendTo.ts` `runSendPayload`), reads the content and shows the chooser. Words too long for that message (7,000 bytes) are refused in words.
 
 | Row | Read with | What is sent (`data`, exact keys) | Private state left out | Test |
 |---|---|---|---|---|
