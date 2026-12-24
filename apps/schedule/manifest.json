@@ -954,6 +954,13 @@
       "default": false
     },
     {
+      "key": "labsWeekWent",
+      "type": "boolean",
+      "title": "Labs: Where the week went",
+      "description": "Adds “Where the week went…” to the More menu in the Week view. It says how many hours of the week shown were in events, how that compares with the week before, how much of the working hours (weekdays, 8 AM to 6 PM) it was, the longest open stretch, and what took the most time, by title. It counts only your own time: events you host or are on and your Only me events, without those you answered Can’t, by the times on the schedule. A week that is not over counts up to now; one still ahead is called planned. You can copy it as text. Nothing is kept or sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",

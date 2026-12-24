@@ -753,3 +753,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .repeat-week .rw-said { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* Empty, it stays in the page so that what appears in it is announced; it only gives its gap back. */
 .repeat-week .rw-said:empty { margin-top: calc(-1 * var(--sp-3)); }
+
+/* ---------------------------------------------------------------- where the week went (Labs: labsWeekWent) */
+.week-went { display: flex; flex-direction: column; gap: var(--sp-3); }
+.week-went :is(p, h3, ol) { margin: 0; }
+.week-went .went-said { display: flex; flex-direction: column; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.week-went .went-said p:first-child { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.week-went .went-lines { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15) 0 0; list-style: none; }
+.week-went .went-lines li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
+.week-went .went-title { flex: 1 1 0; min-width: 40%; overflow-wrap: anywhere; }
+.week-went .went-long { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.week-went .went-bar { flex: 0 0 100%; height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.week-went .went-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress); transform-origin: left; }
+.week-went :is(.went-by, .went-rest) { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+@media (forced-colors: active) { .week-went .went-fill { background: Highlight; } }
