@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.23.1",
+  "version": "0.23.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1311,6 +1311,10 @@
           "clear": {
             "type": "boolean",
             "description": "Stop putting it off"
+          },
+          "back": {
+            "type": "object",
+            "description": "Only for undo: give it exactly as the answer to putting it off had it"
           }
         }
       },
