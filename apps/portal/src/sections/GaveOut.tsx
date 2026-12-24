@@ -16,6 +16,7 @@ import { bare } from "../util";
 import { answerKey } from "./answerParts";
 import { goingPorts } from "./answerPorts";
 import { openBoard } from "./Projects";
+import { List } from "../moves";
 
 // Comments already read, by person and task, so that coming back to Home reads nothing again until a task changed.
 interface Kept { mark: string; comments: HandoverComment[] }
@@ -94,12 +95,12 @@ function GaveOutList({ today }: { today: string }) {
             {inGroups(shown).map(({ group, rows: inGroup }) => (
               <div key={group}>
                 <h4 class="muted">{GAVE_LABEL[group]}</h4>
-                <ul class="portal-list" aria-label={GAVE_LABEL[group]}>
+                <List class="portal-list" aria-label={GAVE_LABEL[group]}>
                   {inGroup.map((r) => (
                     <Row key={r.task.id} row={r} comments={comments.of(r.task.id)} blind={!read.includes(r)} me={me} today={today} now={now} onRead={(said) => comments.put(r.task, said)}
                       onOpen={() => openBoard(s, { workspaceId: bare(r.task.workspaceId), projectId: r.task.projectId ? bare(r.task.projectId) : null, task: r.task.id })} />
                   ))}
-                </ul>
+                </List>
               </div>
             ))}
             {rows.length > GAVE_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</LinkButton></div>}

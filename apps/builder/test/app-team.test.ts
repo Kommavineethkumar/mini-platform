@@ -15,6 +15,7 @@ const TABLES = '<script type="application/json" data-mini-tables>{"deals":{"one"
 const SCRIPT = `
 const deals = mini.table("deals"), list = document.getElementById("list");
 window.people = () => mini.people();
+window.drop = () => deals.remove(deals.all()[0].id);
 const draw = () => { list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
 deals.onChange(draw); draw();
 document.getElementById("add").addEventListener("click", () => { deals.add({ name: document.getElementById("name").value }); });
@@ -100,6 +101,30 @@ describe("two people and one app", () => {
     await vi.waitFor(() => expect(kim.win.document.querySelector("mini-record")).not.toBeNull(), { timeout: 3000 });
     kim.press("Got it");
     await vi.waitFor(() => expect(kim.bar()).not.toContain("Beta"), { timeout: 3000 });
+    expect(kim.bar()).not.toContain("new change");
+  }, 15_000);
+
+  it("a person sees which field a teammate changed, and puts back a record a teammate removed, for both", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app's records");
+    sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await see(kim.list, "Acme:New");
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.values()])).toContain('"visit"'), { timeout: 6000 });
+    sam.el("#win").click();
+    await says(kim, "1 new change"); kim.press("1 new change");
+    await says(kim, "Sam changed AcmeStage: Won");
+    (sam.win as unknown as { drop(): void }).drop();
+    await see(sam.list, ""); await see(kim.list, "");
+    await says(kim, "Sam removed Acme");
+    kim.press("Put it back");
+    await see(kim.list, "Acme:Won"); await see(sam.list, "Acme:Won");
+    await vi.waitFor(() => expect(kim.bar()).not.toContain("removed"), { timeout: 3000 });
+    // For Sam it is Kim who brought it back; nothing is said of it at Kim's.
+    await says(sam, "1 new change");
     expect(kim.bar()).not.toContain("new change");
   }, 15_000);
 

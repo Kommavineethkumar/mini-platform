@@ -7,7 +7,7 @@ import { fullDate } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { sayPrice } from "./Price";
-import { howOften, isLong, looksAfter, type Row, stateText } from "./teamSubs";
+import { howOften, isLong, looksAfter, type Row, spareText, stateText } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
 import { Uses } from "./Uses";
 
@@ -34,6 +34,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const days = sub.cancelDays, question = questionOf(row, today), ask = can && asksUse(row, me, today);
   const facts = [
     ["In a year", price(perYear(sub, sub.amount))],
+    ["Seats", !!row.seats && `${row.seats}${row.seats > 1 ? `, ${price(perYear(sub, sub.amount) / row.seats)} a year each` : ""}`],
     ["Next payment", !over && fullDate(row.next)],
     ["Last day to cancel", !over && `${fullDate(row.by)}${days === undefined ? "" : days === 0 ? ", the day it renews" : days === 1 ? ", a day before it renews" : `, ${days} days before it renews`}`],
     ["Looked after by", sub.owner.id === me.id ? "You" : sub.owner.name],
@@ -53,7 +54,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
       </div>}
       {!mine && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
-      {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} ask={ask} ago={(u) => agoText(u, row, today)} onUse={(uses) => onUse(row, uses)}
+      {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} ask={ask} ago={(u) => agoText(u, row, today)} onUse={(uses) => onUse(row, uses)} seats={over ? "" : spareText(row)}
         asked={question && <p class="hint bi-ask">{askedText(row, me, today)}{can && mine && <>{" "}<LinkButton size="inline" onClick={() => onAsk(row, false)}>Stop asking</LinkButton></>}</p>}
         {...(can && mayAsk(row, me, today) ? { onAsk: () => onAsk(row, true) } : {})} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

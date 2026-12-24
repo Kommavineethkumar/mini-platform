@@ -69,7 +69,7 @@ export function useMarkRead({ it, mark }: { it: { notice: { id: string; readAt: 
 
 /** The buttons of an answer, beside the row's own Open. It draws no box, so the row lays them out itself. */
 export const Actions = ({ at, wide, children }: { at: RefObject<HTMLSpanElement>; /** Two answers with long names: they go under the words sooner. */ wide?: boolean; children?: ComponentChildren }) => <span ref={at} class={`pt-answer-actions${wide ? " wide" : ""}`}>{children}</span>;
-export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={13} />{children}</span>;
+export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={14} />{children}</span>;
 
 /** A box under the row; Escape closes it and what was typed stays. */
 export function Under({ label, onClose, children }: { label: string; onClose?: (() => void) | undefined; children: ComponentChildren }) {

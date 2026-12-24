@@ -1,6 +1,10 @@
 /* What runs the agent on its own chat's board (useRun.tsx). The paper and the keys are the kit's own: paper stays paper in the dark. */
 .canvas-app .run-note { position: absolute; z-index: 5; width: 150px; padding: 8px 11px 7px; border-radius: 4px; background: #ffe37a; color: #17181c; box-shadow: 0 3px 0 rgb(0 0 0 / .18); transform-origin: 0 0; pointer-events: none; animation: run-in var(--dur-slow) var(--ease) backwards; } /* style-ok: a slip of the kit's paper, in board units */
 .canvas-app .run-note[data-file] { background: #d6eaff; } /* style-ok: the kit's blue paper */
+/* A photo on white paper. Three times as wide as high, or the other way round, it is cut to what fits. */
+.canvas-app .run-note[data-picture] { width: 164px; padding: 8px 8px 7px; background: #fffdf5; } /* style-ok: the kit's white paper, in both themes */
+.canvas-app .run-note img { display: block; width: 100%; max-height: 132px; margin-bottom: 6px; border-radius: 2px; background: #e8e2cf; object-fit: cover; object-position: 50% 0; } /* style-ok: board units */
+.canvas-app .run-note[data-picture] p { -webkit-line-clamp: 1; }
 .canvas-app .run-note p { margin: 0; font-size: calc(14px * var(--text-scale)); line-height: calc(18px * var(--text-scale)); font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* style-ok: board units */
 .canvas-app .run-note small { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: calc(14px * var(--text-scale)); } /* style-ok: board units */
 .canvas-app .run-note i { flex: none; width: 9px; height: 9px; border-radius: var(--r-round); background: #ff8a3d; } /* style-ok: the kit's own orange, on paper */
@@ -11,6 +15,7 @@
 .canvas-app .run-ask { position: absolute; left: 50%; bottom: calc(var(--dock-h, 60px) + var(--sp-3)); z-index: 8; translate: -50% 0; display: flex; align-items: flex-start; gap: var(--sp-3); width: max-content; min-width: min(320px, calc(100% - 24px)); max-width: min(560px, calc(100% - 24px)); max-height: calc(100% - var(--dock-h, 60px) - 24px); overflow: auto; padding: var(--sp-4); border-radius: 20px; background: #d6eaff; color: #14202e; box-shadow: 0 6px 0 rgb(0 0 0 / .2), var(--pop-shadow); animation: run-pop var(--dur-slow) var(--ease) backwards; } /* style-ok: the kit's blue paper, in both themes; over the board, beside the pill */
 .canvas-app .run-ask > img { flex: none; }
 .canvas-app .run-ask > div { flex: 1; min-width: 0; }
+.canvas-app .run-who { display: block; font-size: var(--fs-body); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .canvas-app .run-ask p { margin: var(--sp-1) 0 0; font-size: var(--fs-lead); line-height: 1.35; font-weight: 700; text-wrap: pretty; overflow-wrap: anywhere; }
 .canvas-app .run-ask > button { flex: none; margin: calc(var(--sp-15) * -1) calc(var(--sp-15) * -1) 0 0; color: inherit; }
 .canvas-app .run-keys { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-3); }

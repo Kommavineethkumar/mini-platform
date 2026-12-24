@@ -51,7 +51,7 @@ function InProject(p: { scope: CollabScope; client: ReviewClient; onOpen(ref: Re
           return (
             <li key={r.id}>
               <button type="button" class="ropen" onClick={() => p.onOpen({ reviewId: r.id, revision: r.latestRevision, page: 1 })}>
-                <span class="doc-badge" aria-hidden="true"><Icon name={waitsFor(round, me) ? "eye" : "note"} size={15} /></span>
+                <span class="doc-badge" aria-hidden="true"><Icon name={waitsFor(round, me) ? "eye" : "note"} size={16} /></span>
                 <span class="rbody"><span class="rt">{r.title}</span>
                   <span class="rm">{words && <span class="look-short" data-waits={waitsFor(round, me) || undefined}>{words} · </span>}Revision {r.latestRevision}</span></span>
               </button>
