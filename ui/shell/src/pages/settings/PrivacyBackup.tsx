@@ -4,7 +4,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
 import { api, type AutoBackupStatus, type RestoreUndoInfo } from "../../api/client";
-import { eventTaps, switchContext } from "../../state/store";
+import { contexts, eventTaps, switchContext } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -20,6 +20,9 @@ export function downloadBytes(name: string, bytes: Uint8Array, mime = "applicati
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
+
+/** Every Mini starts with a workspace called Personal, so the one a restore brings often has the name of one that is here. */
+const switchName = (w: { id: string; name: string }) => (contexts.value?.local.some((l) => l.id !== w.id && l.name === w.name) ? `the restored ${w.name}` : w.name);
 
 type SecretKind = "passphrase" | "recovery";
 
@@ -44,7 +47,7 @@ export function BackupSection() {
           {done.text}
           {done.workspaces.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-              {done.workspaces.map((w) => <Button key={w.id} size="sm" onClick={() => void switchContext({ workspace: w.id })}>Switch to {w.name}</Button>)}
+              {done.workspaces.map((w) => <Button key={w.id} size="sm" onClick={() => void switchContext({ workspace: w.id })}>Switch to {switchName(w)}</Button>)}
             </div>
           )}
         </div>

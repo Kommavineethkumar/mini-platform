@@ -158,6 +158,22 @@ it("search finds the row by the words a person would use", () => {
 });
 
 describe("after a restore", () => {
+  it("a button switches to the workspace that came back, told apart from one here with the same name", async () => {
+    const go = vi.spyOn(store, "switchContext").mockResolvedValue(undefined as never);
+    store.contexts.value = { active: { workspace: "ws_1" }, local: [{ id: "ws_1", name: "Personal" }, { id: "ws_9", name: "Personal" }], accounts: [] } as unknown as typeof store.contexts.value;
+    vi.spyOn(api, "dpBackupInspect").mockResolvedValue({ version: 1, createdAt: 1, wrap: "passphrase", producer: "mini" });
+    const none = { add: 0, here: 0 };
+    vi.spyOn(api, "dpRestorePreview").mockResolvedValue({ madeAt: 1, leftOut: [], apps: [{ id: "dev.mini.notes", name: "Notes", installed: true, add: 1, same: 0, differ: 0, backupNewer: 0, hereNewer: 0 }], workspaces: none, activity: none, requests: none, history: none, vault: null, wayBack: { keep: true, newer: true, days: 30 } });
+    vi.spyOn(api, "dpRestore").mockResolvedValue({ restored: { workspaces: { restored: 1, skipped: 0, names: ["Personal"], ids: ["ws_9"] } } });
+    await show(); await click("Restore from a backup");
+    const input = document.querySelector(".mini-file-in") as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [new File(["abc"], "mine.minibackup")], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+    await type("Backup passphrase", "the phrase"); await click("See what is inside"); await click("Restore");
+    await click("Switch to the restored Personal");
+    expect(go).toHaveBeenCalledWith({ workspace: "ws_9" });
+    store.contexts.value = null;
+  });
   it("the workspaces it brought can be switched to, unless there are too many for buttons", () => {
     const r = { workspaces: { restored: 1, skipped: 0, names: ["Writing"], ids: ["ws_9"] } };
     expect(restoredWorkspaces(r)).toEqual([{ id: "ws_9", name: "Writing" }]);

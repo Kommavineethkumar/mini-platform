@@ -60,13 +60,16 @@ export function AutoBackupDialog({ status: s, onClose, onDone }: { status: AutoB
         <Button kind="primary" disabled={act.busy || !ready} onClick={() => void send()}>{step === "make" ? "Making a backup…" : act.busy ? "Working…" : s.on ? "Save" : "Turn on"}</Button>
       </>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-        <Segmented<BackupEvery> kind="choice" label="How often" value={every} onChange={setEvery} items={[{ value: "day", label: "Every day" }, { value: "week", label: "Every week" }]} />
+        <div>
+          <div class="lbl">How often</div>
+          <Segmented<BackupEvery> kind="choice" label="How often" value={every} onChange={setEvery} items={[{ value: "day", label: "Every day" }, { value: "week", label: "Every week" }]} />
+        </div>
         <Field label="Folder" value={folder} onInput={(v) => { setFolder(typedPath(v)); setFolderBad(undefined); }} mono autoFocus={!s.on} error={folderBad} placeholder={pathExample("~/Backups")} onEnter={() => void send()}
           hint="A folder that exists. Best on another disk, or one that is copied to your other devices." />
         {asking ? (
           <>
             <div>
-              <div class="lbl" id="mini-auto-backup-with">What opens the backups</div>
+              <div class="lbl">What opens the backups</div>
               <Segmented<Kind> kind="choice" label="What opens the backups" value={kind} onChange={setKind} items={[{ value: "recovery", label: "My recovery key" }, { value: "passphrase", label: "A passphrase" }]} />
             </div>
             {kind === "recovery"
@@ -87,8 +90,8 @@ export function AutoBackupDialog({ status: s, onClose, onDone }: { status: AutoB
         )}
         <Checkbox checked={vault} onChange={setVault} label="Include my vault (passwords, one-time codes, API keys)" sub="Only when the vault is unlocked at that time. If it is locked, the backup is made without it." />
         <MoreOptions open={s.keep !== 7}>
-          <Select label="How many to keep" value={String(keep)} onChange={(v) => setKeep(Number(v))} options={[...new Set([...KEEP, keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n === 1 ? "The newest one" : `The newest ${n}` }))}
-            hint="Mini removes only older backups it made itself, and only after a new one is saved and checked." />
+          <div style={{ paddingTop: "var(--sp-2)" }}><Select label="How many to keep" value={String(keep)} onChange={(v) => setKeep(Number(v))} options={[...new Set([...KEEP, keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n === 1 ? "The newest one" : `The newest ${n}` }))}
+            hint="Mini removes only older backups it made itself, and only after a new one is saved and checked." /></div>
         </MoreOptions>
         <ErrorNote error={folderBad ? undefined : act.error} />
       </div>
