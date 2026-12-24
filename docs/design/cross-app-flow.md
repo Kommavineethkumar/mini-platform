@@ -250,7 +250,7 @@ private tabs out before it builds anything.
 One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
 `ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
 
-- **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **An app that needs a step first says which** (`offered`): with no phone paired, Remote stands last with "Pair a phone first", and picking it keeps what was sent and opens pairing. Where Remote cannot work at all (this Mini is open on another device, or the host will not say) it is not offered. A handler of this kind is one line in `NEEDS`.
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
 
@@ -813,6 +813,18 @@ is only ever the person's press: the Dashboard has no action that starts it, so 
 | `apps/dashboard/src/wrapUpState.ts` `plan`, `schedule.about.today.v1` (`apps/schedule/src/about.ts` `plannedToday`) | each read of the card | asked with `{}`; the answer is `{ tasks: [{ task, start, end }], incomplete? }`: Board tasks with a time set aside today that is over, at most 50 | the Dashboard | titles, notes, event ids, times of other days and of other apps' tasks; a task with a time still on or to come is left out. Answered to the Dashboard (as the host names it) and to the person, refused to every other app and to an agent. The Dashboard shows only those Board says are open | `apps/schedule/test/about.test.ts`, `open-time.test.ts` |
 | `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again", in the choices of a task and once it was moved | view params `{ planFor: { app, task, title, minutes, start }, at }`, the same hour on the day the task goes to | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
 | the same file `writeCheckin`, read by `apps/checkin/src/fromDay.ts` `dayAsked` | "Write a check-in" | view params exactly `{ fromDay: "YYYY-MM-DD", at }` | Check-ins, which gathers the day itself and opens its list with what was finished today picked; a draft that is there stays, and nothing is posted | every word of the day. Any date but today's, or an `at` more than two minutes away, is ignored; the same ask twice gathers once. A time set aside for a Board task is not offered as a meeting, and a bot's tasks are left out | `apps/checkin/test/from-day.test.ts`, `from-day.ui.test.tsx` |
+
+## Habits, Flashcards and Focus: a habit that ticks itself
+
+A habit can be ticked by what was done in another app: "Tick it for me" under More details, when cards were answered in Flashcards or a block
+was finished in Focus, for all of them or only those with some words in their name. Habits asks when it is opened or comes back to the front,
+and before the evening reminder; there is no timer. It only ever adds: a day someone ticked by hand stays, and what was undone comes back
+only when more is done. Each count is taken once, across windows (`counted`, compare-and-swap).
+
+| Exit (file) | Entry point | What is sent (exact) | To | What stays | Tests |
+|---|---|---|---|---|---|
+| `apps/habits/src/follow.ts` `ASKS` | opening Habits, coming back to it, its reminder | nothing about habits: `flashcards.answered.v1` with `{}`, `focus.digest.list.v1` with `{ sinceDays: 7, limit: 200 }` | Flashcards, Focus | every habit, and which of them follows an app (a shared habit goes to teammates without it) | `apps/habits/test/follow.test.ts`, `ui.test.tsx` |
+| `apps/flashcards/src/worker.ts` `flashcards.answered.v1` | another app asks | for each of the last 7 days: `date`, `answers`, and `decks: [{ id, name, answers }]` | the app that asks | the cards, which ones were answered, and how well they are known | `apps/flashcards/test/worker.test.ts` |
 
 ## Voice: read aloud, and what you said goes on
 
