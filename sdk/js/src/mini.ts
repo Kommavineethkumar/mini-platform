@@ -1107,7 +1107,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   };
   const captureArea = makeCaptureArea((name, fn) => mini.handle(name, fn));
   const uiProxy: MiniUi & CaptureAreaUi = new Proxy({} as MiniUi & CaptureAreaUi, { get: (_t, k) => (k === "onCaptureArea" ? captureArea.onCaptureArea : (ui() as unknown as Record<PropertyKey, unknown>)[k]) });
-  const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
+  const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn), (id) => bridge?.post("sidebar.shows", { id }), () => state?.view.instance);
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));

@@ -41,6 +41,7 @@ import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
 } from "../../state/threadModel";
+import { viewRows } from "../../state/viewRows";
 import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
@@ -75,7 +76,7 @@ function viewOf(): View {
   const f = sidebarFocused.value;
   const appId = f && f.appId !== CORE ? f.appId : null;
   const list = entries.value;
-  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName) };
+  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName, viewRows.value) };
 }
 
 /** The app's accent for the Now marker and its bead (its own look, else the global accent); null for the system accent. */
