@@ -59,7 +59,7 @@ export function oneTask(id: string, d: BoardData | null, today: string, doneColu
   const person = assigneeKind(t) === "user" ? assigneeName(t) : "";
   const stands = [`In ${slim.column}`, ...(t.due ? [`due ${t.due}`] : []), ...(person ? [`given to ${person}`] : [])].join(", ");
   return {
-    ...slim, notes, done: t.column === doneColumn, about: aboutOf(notes), checklist: checklistOf(t), notesAgain: openSteps(notes), nextWeek: weekLater(t.due, today), person,
+    ...slim, repeat: slim.repeat ?? "none", notes, done: t.column === doneColumn, about: aboutOf(notes), checklist: checklistOf(t), notesAgain: openSteps(notes), nextWeek: weekLater(t.due, today), person,
     text: [`${stands}.`, ...(notes.trim() ? [notes.trim()] : [])].join("\n\n"), count: 1,
   };
 }

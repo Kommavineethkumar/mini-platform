@@ -30,6 +30,7 @@ describe("one task in full", () => {
   });
   it("says how it repeats by itself, so a copy made of its notes does not repeat as well", () => {
     expect(read({ notes: "Repeats every week on Monday\n\n- [x] Numbers" })).toMatchObject({ repeat: "every week on Monday", notes: "- [x] Numbers", notesAgain: "- [ ] Numbers", about: "" });
+    expect(read({}).repeat).toBe("none");
   });
   it("next week is a week after its date, and never a day that is over", () => {
     expect(weekLater("2026-12-28", "2026-12-24")).toBe("2027-01-04");

@@ -224,5 +224,7 @@ describe("retryWords", () => {
     expect(retryWords({ steps: [thinking], attempts: [first, { attempt: 2, startedAt: 10, fallback: true }] })).toBe("The model did not answer. Trying another one…");
     expect(retryWords({ steps: [{ ...thinking, endedAt: 12 }], attempts: [first, { attempt: 2, startedAt: 10 }] })).toBeUndefined();
     expect(retryWords({ steps: [thinking] })).toBeUndefined();
+    expect(retryWords({ steps: [thinking], attempts: [first, { attempt: 7, startedAt: 10, waits: 4 }] })).toBe("Still no answer from the model. Mini keeps trying…");
+    expect(retryWords({ steps: [thinking], attempts: [{ ...first, errorClass: "rate_limit" }, { attempt: 7, startedAt: 10, waits: 4 }] })).toBe("The model is still busy. Mini keeps trying…");
   });
 });

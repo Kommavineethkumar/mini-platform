@@ -1,14 +1,16 @@
 // Repeating tasks through the actions: in words, finished by an agent, a widget or the command line, and tried again.
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import type { LauncherItem } from "@mini/types/launcher";
 import { describe, expect, it } from "vitest";
 import { dayString } from "../src/core";
-import type { Task } from "../src/core";
+import type { Board, Task } from "../src/core";
 import { linkOf, stored } from "../src/linkedWork";
 import { personalKey } from "../src/personal";
 import type { PersonalState } from "../src/personal";
 import { nextDate, readPattern, repeatOf } from "../src/repeat";
 import type { Repeat } from "../src/repeat";
 import worker from "../src/worker";
+import { taskShare } from "../src/sendTo";
 import { fakePortal } from "./fake-portal";
 
 const today = dayString(new Date());
@@ -105,5 +107,27 @@ describe("finished through an action", () => {
     expect(await update({ id: once.task.id, column: "done" }, p.ctx())).not.toHaveProperty("next");
     expect(await update({ id: many.task.id, column: "doing" }, p.ctx())).not.toHaveProperty("next");
     expect(p.tasks("Many")).toHaveLength(1);
+  });
+});
+
+describe("a task that repeats, seen elsewhere", () => {
+  it("says how it repeats in the launcher as a fact, not in the notes, and marking it done there makes the next one", async () => {
+    const ctx = fakePortal().ctxFor();
+    await worker["teamboard.task.create.v1"]({ title: "Send the weekly report", notes: "To the whole team", due: "2099-01-05", assignee: "me", repeat: "every week" }, ctx);
+    const seen = async () => ((await worker["teamboard.launcher.tasks.v1"](undefined, ctx)) as { items: LauncherItem[] }).items;
+    const [row] = await seen();
+    expect(row?.detail).toMatchObject({ markdown: "To the whole team", facts: expect.arrayContaining([{ label: "Repeats", value: "Every week on Monday" }]) });
+    const done = row?.actions?.find((a) => a.title === "Mark done");
+    if (done?.do !== "run") throw new Error("Mark done must run an action");
+    await worker["teamboard.task.update.v1"](done.input as { id: string }, ctx);
+    const after = await seen();
+    expect(after.map((i) => i.title)).toEqual(["Send the weekly report", "Send the weekly report"]);
+    expect(after[0]?.detail?.facts).toContainEqual({ label: "Due", value: "2099-01-12" });
+    expect(after[1]?.detail?.markdown).toBe("To the whole team");
+  });
+
+  it("leaves the line out of what is sent to another app", () => {
+    const task = { id: "t1", title: "Pay the rent", notes: "Repeats every month on the 1st\n\nFrom the joint account", column: "todo", due: null } as unknown as Task;
+    expect(taskShare(task, { columns: [] } as unknown as Board, "2026-12-24").text).toBe("From the joint account");
   });
 });
