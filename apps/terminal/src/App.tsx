@@ -32,6 +32,7 @@ import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, t
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
+import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { terminalAsks } from "./openTerminal";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -428,6 +429,7 @@ export function App() {
         const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
+      scripts.current?.finished(id);
       metaRefresh();
     },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
@@ -445,6 +447,8 @@ export function App() {
   const commandLabs = useRef<CommandLabs | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
+  /** Labs: Run a project's scripts (scriptsLab.tsx). */
+  const scripts = useRef<ScriptsLab | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -1052,6 +1056,7 @@ export function App() {
       case "snippets": openSnippets(); break;
       case "leave": focusTab(activeTabRef.current); break;
       case "commands": commandLabs.current?.toggleCommands(); break;
+      case "scripts": scripts.current?.show(); break;
       case "runAgain": void runAgain(); break;
       default:
         if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
@@ -1313,6 +1318,7 @@ export function App() {
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
       setups.current?.refresh();
+      scripts.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
@@ -1448,7 +1454,7 @@ export function App() {
     });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList);
+      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList, settingsRef.current.labsScripts);
       // In a field (a snippet, a chat message, a tab's name) this chord is not about the terminal; held down, it is not another press.
       if (sc === "runAgain" && (e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")))) return;
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
@@ -1606,6 +1612,13 @@ export function App() {
     start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
   });
   setups.current = setupsLab;
+  const scriptsLab = useScripts({
+    settings: () => settingsRef.current, os: OS, activeId, others: !!histOpen || !!snipOpen || find.open,
+    view: (id) => sessionsRef.current.find((s) => s.id === id), folder: folderOf, live: (id) => live.current.get(id), all: () => live.current.values(),
+    start: (o) => newSession(o), held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, library: openLibrary,
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); },
+  });
+  scripts.current = scriptsLab;
   const actions = (
     <>
       {pill && (
@@ -1733,7 +1746,7 @@ export function App() {
           : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
-          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && !scriptsLab.open && live.current.get(activeId)?.focus()}>
             {tab && dividers(onScreen(tab)).map((d) => (
               <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
                 tabIndex={0} aria-label={d.dir === "row" ? "Resize the panes side by side" : "Resize the panes above and below"} title="Drag, or use the arrow keys. Enter evens the panes out."
@@ -1754,6 +1767,7 @@ export function App() {
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
@@ -1862,6 +1876,7 @@ export function App() {
             <MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {scriptsLab.row(() => setMoreMenu(null))}
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}

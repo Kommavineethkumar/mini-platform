@@ -65,6 +65,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Keep a page beside | Reader app setting `labsPageBeside` | Reader, More › Keep this page beside | Off: the layout around 800 px needs a look; not yet seen in a running Mini |
 | Copy a table as cells | Reader app setting `labsCopyTable` | Reader, point at a table, and More › Tables in this PDF | Off: small tables can be missed; not yet seen in a running Mini |
 | Project set-ups | Terminal app setting `labsSetups` | Terminal, More › Save these tabs as a set-up… and Open a set-up… | Off: profiles and SSH connections are not saved; not yet seen in a running Mini |
+| Run a project's scripts | Terminal app setting `labsScripts` | Terminal, More › Run a script…, or ⌘⇧J (Ctrl+Shift+J) | Off: reads the workspace folder only; the list, a run in place, a run in a new tab, a narrow window and light and dark were seen in a running Mini on Linux; macOS and Windows not yet |
 | Ideas from what you repeat | Recipes app setting `labsRecipeIdeas` | Recipes, a fold above the recipes when something repeats | Off: not yet tried on a real activity log; not yet seen in a running Mini |
 | See what a reference points to | Reader app setting `labsReferences` | Reader, point at a reference, or press an underlined one in the reading view | Off: English words only; not yet seen in a running Mini |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files | Off: copies up to 2 MB, no notice outside Files |
