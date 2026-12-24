@@ -109,6 +109,7 @@ describe("what stays of it", () => {
   it("keeps a figure from a table out of the memory that other chats, bots and schedules read", async () => {
     const kept = async (script: Script[]) => {
       const p = make(script);
+      p.invokeImpl = (a) => ({ status: "ok", output: a === "files.list.v1" ? { files: [] } : OUT });
       const { conversation } = await runTurn(p, { text: Q, options: asked() });
       const now = (await new MemoryEngine({ kv: p.store, now: () => 1000 }).items({}, { all: true })).length;
       p.script.push([tool("t8", "files__list__v1", {}), done("tool_use")], [text("As I said, $4,856.19."), done()]);
