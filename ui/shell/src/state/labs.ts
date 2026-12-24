@@ -294,7 +294,7 @@ export type LabId =
   | "relatednotes"
   | "followup"
   | "notetables"
-  | "notepictures"
+  | "asknotes" | "notetemplates" | "keptlists" | "notepictures"
   | "comparefiles"
   | "foldernote"
   | "tidyfolder"
@@ -1968,6 +1968,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Make a template out of a note you already have. Mini marks what changes each time by comparing it with your other notes like it, fills in today's date, and Tab goes from blank to blank. Your templates stay on this device.",
     where: "Open note: More, \"Make a template…\", then \"Start from\" in a new note",
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
+  },
+  {
+    id: "keptlists",
+    name: "Lists you keep",
+    sentence: "Press Keep this list when the notes list shows what you often look for, such as #work with to-dos. It stays in the list of sources with a count, always up to date. A list can ask for several tags, and a new note made in it gets them.",
+    where: "Notes list: \"Keep this list\", while a search or filter is on",
+    switch: { kind: "app", app: NOTES_APP, key: "labsKeptLists" },
   },
   {
     id: "notepictures",

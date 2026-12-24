@@ -18,7 +18,7 @@ const CHECKS = 40;
 const LONE_MOST = 20;
 
 /** Do `work` for each item in pieces of a few milliseconds, then `done`. Answers how to stop. */
-function inSlices<T>(items: readonly T[], work: (item: T) => boolean | undefined, done: () => void, wait = 0): () => void {
+export function inSlices<T>(items: readonly T[], work: (item: T) => boolean | undefined, done: () => void, wait = 0): () => void {
   let next = 0, timer = setTimeout(function step() {
     const until = performance.now() + SLICE_MS;
     while (next < items.length) {
