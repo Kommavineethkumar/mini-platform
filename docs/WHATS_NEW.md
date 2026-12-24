@@ -216,6 +216,7 @@ In Labs, off until you turn it on:
 - **Commands stay in your workspace folder:** Commands the Agent runs can reach only that folder and not the internet, unless you allow more when it asks. On Windows these limits are not there yet, so it asks you before it runs a command without them.
 - **Find what the team decided:** Ask where something was decided and get the exact comment, or have an agent note a new decision in place of an old one after you say yes.
 - **Team questions through an agent:** Have an agent ask the team a question with answers to pick from, answer one for you, give it more time or close it.
+- **Polls and look backs through an agent:** Ask what the team picked or what people wrote about finished work, or have an agent ask a poll, answer one or add your note after you say yes.
 - **Comments through an agent:** Have an agent reply under a comment beside an item, or correct or take back one of yours, after you see the words.
 - **Team goals and words:** Ask how the team's goals stand, what a team word means or who to ask about something. It can add a goal, link work to one or add a word after you say yes.
 
