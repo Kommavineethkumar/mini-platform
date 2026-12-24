@@ -119,6 +119,22 @@ const matches = (e: ScheduleEvent, q: string): boolean =>
   [e.title, e.host.name, e.notes ?? "", KIND_LABEL[e.kind], ...e.attendees.map((p) => p.name)].some((s) => s.toLowerCase().includes(q));
 
 /** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
+/** "Thursday, December 24, 10:00 – 11:00": when an event is, said in full. */
+const spokenSpan = (v: ScheduleEvent, hour12: boolean) =>
+  `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${rangeLabel(v.start, v.end, hour12)}`;
+
+/** How many events a search found, said once the typing rests. */
+function SearchSaid({ query, count }: { query: string; count: number }) {
+  const [said, setSaid] = useState("");
+  const line = query ? count === 0 ? `No events match “${query}”.` : `${count} ${count === 1 ? "event matches" : "events match"} “${query}”.` : "";
+  useEffect(() => {
+    if (!line) { setSaid(""); return; }
+    const t = setTimeout(() => setSaid(line), 600);
+    return () => clearTimeout(t);
+  }, [line]);
+  return <p class="sr-only" role="status">{said}</p>;
+}
+
 function Marks({ occ }: { occ: Occurrence }) {
   const repeat = repeatSaid(occ.value);
   if (!repeat && !occ.private && !occ.value.live) return null;
@@ -175,6 +191,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
+  /** What just happened, for screen readers only: the grid shows it by redrawing, which nothing reads out. */
+  const [spoken, setSpoken] = useState("");
   const [queuedGridRoom, setQueuedGridRoom] = useState<Room>();
   const gridGesture = useRef(0);
   const [now, setNow] = useState(() => Date.now());
@@ -697,7 +715,7 @@ export function App() {
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
     const gesture = ++gridGesture.current;
-    setNotice(null); setInfo(null); setQueuedGridRoom(undefined);
+    setNotice(null); setInfo(null); setSpoken(""); setQueuedGridRoom(undefined);
     const occ = occurrences.find((o) => o.id === id);
     const target = occ && roomFor(occ.private);
     const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
@@ -721,6 +739,7 @@ export function App() {
       if (saved?.pending) {
         if (gesture === gridGesture.current && !occ.private && target.scope.kind !== "personal") setQueuedGridRoom(target);
       } else if (onlyTime) indicateTime();
+      else if (gesture === gridGesture.current) setSpoken(`“${to.title}” is now ${spokenSpan(to, hour12)}.`);
     }, (e) => {
       if (roomFor(occ.private) === target) setNotice(explain(e));
     });
@@ -742,6 +761,7 @@ export function App() {
     createAttempts.current.set(request, target);
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     if (saved?.pending) throw new Error(awaitingSync);
+    setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -765,7 +785,7 @@ export function App() {
         source.capabilities.canRead && !source.readOnly;
       const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
-      if (!saved?.pending) return;
+      if (!saved?.pending) { setSpoken(`Saved “${value.title}”.`); return; }
       if (!comparable || !currentEdit()) {
         throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       }
@@ -795,6 +815,7 @@ export function App() {
       throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`);
     }
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
+    setSpoken(`Saved “${value.title}”.`);
   };
 
   const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
@@ -804,11 +825,13 @@ export function App() {
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
       const saved = await source.update(s.id, skipped, { ifSeq: seq });
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      setSpoken("Event deleted on this date.");
       return;
     }
     let removed = false;
     await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
     if (!removed) throw new Error("The deletion has not been confirmed. It may still sync. Closing the editor does not cancel it.");
+    setSpoken("Event deleted.");
   };
 
   const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
@@ -1094,6 +1117,8 @@ export function App() {
 
   return (
     <main class="schedule-app">
+      <p class="sr-only" role="status">{spoken}</p>
+      <SearchSaid query={query.trim()} count={shown.length} />
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
@@ -1149,7 +1174,7 @@ export function App() {
         </Popover>
       )}
 
-      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-label="Calendar file to import" tabIndex={-1}
+      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-hidden="true" tabIndex={-1}
         onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void readCalendarFile(file); }} />}
 
       {portfolio.controls}
@@ -1244,7 +1269,7 @@ export function App() {
                     <li key={o.id} class={`row ${v.kind} ${status}`}>
                       <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} /></span>
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>

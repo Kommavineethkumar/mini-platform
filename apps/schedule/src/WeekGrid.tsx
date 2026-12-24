@@ -319,12 +319,19 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
   const itemLabel = (it: OverlayItem, when: string) =>
     `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
 
+  /** A column in words: the date, whether it is today, and how many events are on it, which the header row only draws. */
+  const columnLabel = (d: number, i: number) => {
+    const n = (layouts[i] ?? []).filter((b) => b.value.occ).length;
+    return `${dayLabel(d)}${d === today ? ", today" : ""}${n > 0 ? `, ${n} ${n === 1 ? "event" : "events"}` : ""}`;
+  };
+
   return (
-    <div class="grid" role="group" aria-label="Week">
-      <div class="grid-head">
+    <div class="grid" role="group" aria-label={days.length === 1 ? "Day" : "Week"}>
+      {/* Hidden from screen readers: each column below says its own date, today and its count. */}
+      <div class="grid-head" aria-hidden="true">
         <div class="gutter" />
         {days.map((d, i) => (
-          <div key={d} class={`day-head${d === today ? " today" : ""}`} aria-current={d === today ? "date" : undefined}>
+          <div key={d} class={`day-head${d === today ? " today" : ""}`}>
             <span class="dow">{dayName(d)}</span>
             <span class="dom">{new Date(d).getDate()}</span>
             {(() => {
@@ -338,7 +345,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         <div class="grid-allday" role="group" aria-label="All day, from other apps">
           <div class="gutter"><span class="allday-label">All day</span></div>
           {days.map((d, i) => (
-            <div key={d} class="allday-cell">
+            <div key={d} class="allday-cell" role={sharedByDay[i]?.length || allDay[i]?.length ? "group" : undefined} aria-label={sharedByDay[i]?.length || allDay[i]?.length ? dayLabel(d) : undefined}>
               {(sharedByDay[i] ?? []).map(item =>
                 <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day}>
                   Shared milestone · {item.projectLabel}: {item.title}
@@ -364,7 +371,8 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
                 key={d}
                 class={`col${d === today && days.length > 1 ? " today" : ""}`}
                 role="group"
-                aria-label={dayLabel(d)}
+                aria-current={d === today ? "date" : undefined}
+                aria-label={columnLabel(d, i)}
                 onPointerDown={(e) => {
                   if (readOnly || e.button !== 0 || e.target !== e.currentTarget) return;
                   const box = columns.current?.getBoundingClientRect() ?? null;

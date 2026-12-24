@@ -7,7 +7,7 @@ import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented
 import { countProblem, endsNextDay, eventOf, everyProblem, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
@@ -237,6 +237,10 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const wasPrivate = audienceOf(initial.visibility).startsWith("Only");
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
+  // Once a save was refused for the day or the times, those fields point at the message under the form.
+  const minutes = value ? (value.end - value.start) / MINUTE : null;
+  const showProblem = tried && !!problem && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError;
+  const timesRefused = showProblem && (minutes === null || !!clockError || minutes < LIMITS.minMinutes || minutes > LIMITS.maxDays * DAY_MINUTES);
   // A message about a field under "More options" opens it, so the field is seen; a refused save does the same in save().
   const needsMore = !!(repeatProblem || everyError || countError || linkProblem || leavesSkippedDates);
   useEffect(() => { if (needsMore) setMoreOpen(true); }, [needsMore]);
@@ -294,7 +298,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
 
-  const notesId = useId();
+  const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
   const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -311,16 +315,16 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       onClose={passiveDismiss}
       footer={
         discard ? <>
-          <span class="confirm" role="status">Discard unsaved changes to this event?</span>
-          <button ref={keep} type="button" class="btn" onClick={() => settleDiscard(discard, false)}>Keep editing</button>
+          <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
+          <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={() => settleDiscard(discard, false)}>Keep editing</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
         </> : readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
           <>
-            <span class="confirm">
+            <span class="confirm" id={askId}>
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
                 : wasPrivate ? "Delete this event from this device?" : "Delete this event for everyone who can see it?"}
             </span>
-            <button ref={keep} type="button" class="btn" onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
+            <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
             {series && <Button kind="danger" onClick={() => void remove("one")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : "This one"}</Button>}
             <Button kind="danger" onClick={() => void remove("all")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : series ? "All of them" : "Delete"}</Button>
           </>
@@ -373,9 +377,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <>This date: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}
           </section>}
           <div class="when-row">
-            <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
-            <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
+            <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
@@ -450,7 +454,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           {linksNote && <p class="when-said" role="status">{linksNote}</p>}
         </fieldset>
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
-        {tried && problem && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError && <ErrorNote error={problem} />}
+        {showProblem && <ErrorNote id={timesId} error={problem} />}
         {failure && <ErrorNote error={failure} />}
         {queuedEdit && !readOnly && !confirming && !discard && <section aria-label="Queued event edit">
           <p role="status">{!comparison

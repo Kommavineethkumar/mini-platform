@@ -1,7 +1,7 @@
 // The month: one cell per day with the first few things on it. A press on a day opens that day; a press on an event
 // opens the event. Nothing is dragged here: the week and the day are where times are changed.
 import { Icon } from "@mini/kit";
-import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
+import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
 
 /** How many things a day shows before "N more". */
@@ -48,10 +48,12 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
               const said = new Date(day).toLocaleDateString(undefined, LONG_DAY);
               return (
                 <div key={day} data-day={dayKey(day)} class={`month-day${startOfMonth(day) === shownMonth ? "" : " out"}${day === today ? " today" : ""}`}>
-                  <button type="button" class="month-open" aria-label={`Open ${said}, ${counts || "nothing planned"}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
+                  <button type="button" class="month-open" aria-current={day === today ? "date" : undefined} aria-label={`Open ${said}${day === today ? ", today" : ""}, ${counts || "nothing planned"}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
                     <span class="dom">{new Date(day).getDate()}</span>
                   </button>
-                  {rows.length > 0 && <ul>
+                  {/* A real list in every engine (WebKit drops the role with the bullets), named by its day: Tab goes from one day's events to the next. */}
+                  {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
+                  {rows.length > 0 && <ul role="list" aria-label={said}>
                     {rows.map((row) => {
                       if ("it" in row) {
                         const it = row.it;
@@ -70,7 +72,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                           <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}`} title={`${time ? `${time} · ` : ""}${v.title}`} onClick={() => onOpen(o)}>
                             <Icon name={KIND_ICON[v.kind]} size={11} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
-                            {o.repeating && <Icon name="sync" size={10} />}
+                            {o.repeating && <><Icon name="sync" size={10} /><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
                           </button>
                         </li>
                       );
