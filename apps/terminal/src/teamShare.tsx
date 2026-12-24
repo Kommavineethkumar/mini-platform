@@ -165,8 +165,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   // The one open to read is an item of Mini's: who else has it open, its discussion, handing it over. Not while it is still on this
   // device alone, or lies under the dialog of one that is being shared.
   const read = reading ? shares.find((s) => s.key === reading) : undefined;
-  const [looking, setLooking] = useState(true);
-  useEffect(() => mini.onActive(setLooking), []);
+  const [looking, setLooking] = useState(true), found = !!read;
+  useEffect(() => (found ? mini.onActive(setLooking) : undefined), [found]);
   const named = read && !read.waiting && !draft && !snippet && looking && room?.scope === key ? read : undefined;
   const itemKey = named?.key, title = named && shareTitle(named, 80);
   useEffect(() => { sharedApi()?.show(itemKey && title ? { key: itemKey, title } : null); }, [itemKey, title]);

@@ -14,6 +14,7 @@ const f = vi.hoisted(() => ({
   collab: undefined as unknown,
   shared: undefined as unknown,
   on: new Map<string, (payload?: unknown) => void>(),
+  looking: new Set<(value: boolean) => void>(),
   toast: vi.fn<(m: string, action?: string) => void>(),
   copied: vi.fn<(t: string) => Promise<void>>(async () => {}),
   stored: new Map<string, unknown>(),
@@ -28,7 +29,7 @@ vi.mock("@mini/sdk", async (actual) => ({
     wsUrl: (p: string) => `ws://127.0.0.1:1${p}`,
     on: (event: string, cb: (payload?: unknown) => void) => { f.on.set(event, cb); return () => { f.on.delete(event); }; },
     handle: () => () => {},
-    onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
+    onActive: (notify: (value: boolean) => void) => { f.looking.add(notify); notify(true); return () => { f.looking.delete(notify); }; },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), kill: vi.fn(), list: async () => [{ id: "one", customName: "First", status: "running", cwd: "/w" }],
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (k: string) => f.stored.get(k), set: async (k: string, v: unknown) => { f.stored.set(k, v); }, delete: async () => {} },
@@ -473,6 +474,12 @@ describe("as an item of Mini's", () => {
     expect(find("button", "Discuss, 2 messages")?.textContent).toBe("Discuss2");
     await press("button", "Discuss, 2 messages");
     expect(shell.posted.at(-1)).toEqual(["shared.ask", { act: "discuss" }]);
+    const look = (on: boolean) => act(async () => { for (const tell of [...f.looking]) tell(on); });
+    await look(false); // Terminal is not in sight
+    expect(named()).toBeNull();
+    await look(true);
+    expect(named()).toMatchObject({ key: first().key });
+    await heard(first().key, { comments: 2 });
     await heard(first().key, { available: false });
     expect(find("button", /^Discuss/)).toBeUndefined();
     await press("button", "Close");
