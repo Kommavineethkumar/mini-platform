@@ -11,6 +11,8 @@ export interface Done { from: string; to: string; trashId?: string; skipped?: nu
 export interface Failed { path: string; why: string }
 export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean;
   /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[];
+  /** A job that says how it ended in its own words (zip/): the line, and what heads the list of what did not work. */ said?: string; missed?: string;
+  /** `folder` is the one file it made, not a folder. */ file?: true;
   /** Of an Undo: how many of those went to Trash, and how many stay because something is in them. */ cleared?: number; kept?: number }
 
 export interface JobSteps {
@@ -24,7 +26,8 @@ export interface JobSteps {
 export interface JobWatch {
   /** False once the job should end before the next item: the person stopped it, or the view it belongs to is gone. */
   go(): boolean;
-  progress(finished: number): void;
+  /** `share`: how far it is, from 0 to 1, when that is not `finished` of the total; `total`: a total found out on the way. */
+  progress(finished: number, share?: number, total?: number): void;
   /** Said right after each item that changed place, so the view can follow it. `to` is null when it went to Trash. */
   moved(from: string, to: string | null): void;
   /** Words for why an item must be left alone right now (unsaved edits begun while the job ran), or nothing. */
@@ -113,13 +116,15 @@ export const countItems = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
 const place = (folder: string | undefined) => folder ? `“${leaf(folder)}”` : "the workspace folder";
 
 /** What the job is doing now: "Moving 3 of 12". */
-export function progressWords(kind: JobKind, undo: boolean, finished: number, total: number): string {
-  const verb = undo ? "Putting back" : kind === "move" ? "Moving" : kind === "copy" ? "Copying" : kind === "rename" ? "Renaming" : "Moving to Trash";
+export function progressWords(kind: JobKind, undo: boolean, finished: number, total: number, doing?: string): string {
+  const verb = doing ?? (undo ? "Putting back" : kind === "move" ? "Moving" : kind === "copy" ? "Copying" : kind === "rename" ? "Renaming" : "Moving to Trash");
+  if (!total) return verb;
   return `${verb} ${Math.min(finished + 1, total)} of ${total}`;
 }
 
 /** The one line a finished job ends with, honest about what worked and what did not. */
 export function resultWords(job: JobResult): string {
+  if (job.said) return job.said;
   const did = job.done.length, all = did === job.total, some = all ? countItems(did) : `${did} of ${countItems(job.total)}`;
   const said: string[] = [];
   if (job.undo) said.push(did ? job.kind === "copy" ? `Moved ${all ? did === 1 ? "the copy" : `the ${did} copies` : `${did} of ${job.total} copies`} to Trash.` : `Put back ${some}.` : "Nothing was put back.");
@@ -143,6 +148,7 @@ export function resultWords(job: JobResult): string {
 
 /** Heads the list of what did not work: "2 were not moved". */
 export function failedWords(job: JobResult): string {
+  if (job.missed) return job.missed;
   const n = job.failed.length, was = n === 1 ? "was" : "were";
   if (job.undo) return `${n} ${n === 1 ? "stays as it is" : "stay as they are"}`;
   return `${n} ${was} not ${job.kind === "copy" ? "copied" : job.kind === "rename" ? "renamed" : "moved"}`;

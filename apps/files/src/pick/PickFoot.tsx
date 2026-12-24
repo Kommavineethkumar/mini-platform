@@ -6,7 +6,7 @@ import { formatBytes } from "../core";
 import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
 import { leafName, type Picks } from "./usePicks";
 
-export interface Running { kind: JobKind; undo: boolean; finished: number; total: number; stopping: boolean }
+export interface Running { kind: JobKind; undo: boolean; finished: number; total: number; stopping: boolean; share?: number; doing?: string; tag?: string }
 
 /** "4 picked", with how much the picked files hold. */
 export const pickedWords = (rows: readonly { kind: string; size: number }[]) => {
@@ -15,8 +15,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void;
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onZip }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onZip?: () => void;
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -27,6 +27,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
       {onCompare && <Button size="sm" onClick={onCompare}>Compare</Button>}
       <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
         { key: "copy-names", label: "Copy names", icon: "copy", onSelect: onCopyNames },
+        ...(onZip ? [{ key: "zip", label: "Make a zip", icon: "box", disabled: busy, onSelect: onZip }] : []),
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
       ]]} />
       <IconButton icon="x" label="Let go of picked items" onClick={onClear} />
@@ -42,12 +43,13 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
 }
 
 export function JobProgress({ job, onStop }: { job: Running; onStop: () => void }) {
+  const now = progressWords(job.kind, job.undo, job.finished, job.total, job.doing);
   return <div class="pick-bar" data-mini-region="file-column/job" data-mini-region-label="Progress">
     <div class="pick-head">
-      <span class="pick-grow">{job.stopping ? "Stopping after this item…" : `${progressWords(job.kind, job.undo, job.finished, job.total)}…`}</span>
+      <span class="pick-grow">{job.stopping ? "Stopping after this item…" : `${now}…`}</span>
       <Button size="sm" disabled={job.stopping} onClick={onStop}>Stop</Button>
     </div>
-    <ProgressLine value={job.total ? job.finished / job.total : 0} label={progressWords(job.kind, job.undo, job.finished, job.total)} color="var(--ink2)" />
+    <ProgressLine value={job.share ?? (job.total ? job.finished / job.total : 0)} label={now} color="var(--ink2)" />
   </div>;
 }
 

@@ -12,6 +12,7 @@ import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { RenameSheet } from "./RenameSheet";
 import { ownerOn, steps, useJobs, type JobHost, type Jobs } from "./useJobs";
 import { leafName, usePicks, type PickRow } from "./usePicks";
+import { startZip, ZIP_KEY } from "../zip/start";
 import "./pick.css";
 
 export const PICK_KEY = "labsPick";
@@ -54,6 +55,7 @@ export function usePicking(host: PickHost): Picking {
   const scope = JSON.stringify([host.workspace, host.folder, host.view]);
   const picks = usePicks(on, scope, host.shown, host.refuse);
   const jobs = useJobs(host);
+  const zipping = useLabSwitch(ZIP_KEY); // Look inside a zip (Labs: zip/)
   const [chooser, setChooser] = useState<{ verb: "Move" | "Copy"; items: PickRow[]; scope: string }>();
   const [renaming, setRenaming] = useState<{ items: PickedItem[]; scope: string }>();
   // What was chosen belongs to the list it was chosen in, and a job's line to its workspace.
@@ -95,20 +97,22 @@ export function usePicking(host: PickHost): Picking {
   const clear = () => { picks.clear(); host.focusList(); };
   const chosen = useMemo(() => chooser?.items.map((row) => row.path) ?? [], [chooser]);
   const active = picks.picked.length > 0;
-  const { running } = jobs;
-  const busy = !!running;
+  const busy = !!jobs.running;
 
   // Two files, and nothing else, can be compared.
   const [one, two] = picks.picked;
   const pair = host.compare && one && two && picks.picked.length === 2 && one.kind === "file" && two.kind === "file" ? () => host.compare?.(one.path, two.path) : undefined;
   const foot = (summary: ComponentChildren) => {
     // A finished job is said while the lab that ran it is on.
-    const result = jobs.ended && ownerOn(jobs.ended.owner) ? jobs.ended.result : undefined;
+    // The preview shows its own job (zip/): once is enough.
+    const beside = jobs.shownBeside.current, running = jobs.running?.tag && jobs.running.tag === beside ? undefined : jobs.running;
+    const result = jobs.ended && ownerOn(jobs.ended.owner) && !(jobs.ended.tag && jobs.ended.tag === beside) ? jobs.ended.result : undefined;
     if (!on && !running && !result) return summary;
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair}
+        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";

@@ -189,6 +189,13 @@
       "title": "Labs: Ask this folder",
       "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsZip",
+      "type": "boolean",
+      "title": "Labs: Look inside a zip",
+      "description": "Press a .zip in Files to see what it holds, look at a file in it without unpacking, and see what you already have from it. Unpack all of it, some files, or only what is new or changed. “Make a zip” packs a folder or the files you picked. Nothing is ever replaced, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }
