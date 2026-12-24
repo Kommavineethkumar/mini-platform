@@ -132,7 +132,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   max-width: calc(var(--sp-12) * 4);
 }
 .ed .tab:hover { color: var(--ink2); background: var(--c-row-hov-c, var(--hover)); }
-.ed .tab[aria-selected="true"] {
+.ed .tab[data-on="true"] {
   background: var(--ground);
   color: var(--ink);
   font-weight: var(--fw-medium);
@@ -153,7 +153,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .tab button.name { min-width: 0; }
 .ed .tab button.name .tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .tab button.name svg { flex: none; color: var(--faint); }
-.ed .tab[aria-selected="true"] button.name svg { color: var(--ink2); }
+.ed .tab[data-on="true"] button.name svg { color: var(--ink2); }
 .ed .tab .x {
   flex: none;
   width: var(--hit-sm);
@@ -348,7 +348,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 @media (forced-colors: active) {
   .ed .qo { border: 1px solid CanvasText; }
-  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .tab[aria-selected="true"] { outline: 1px solid Highlight; }
+  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .tab[data-on="true"] { outline: 1px solid Highlight; }
 }
 @media (pointer: coarse) { .ed .tab { height: 40px; } .ed .trow { height: 40px; } }
 

@@ -2002,7 +2002,8 @@ export function App() {
         </aside>
       )}
 
-      <div class="col">
+      <main class="col">
+        <h1 class="sr-only">{tab ? tab.name : "Editor"}</h1>
         <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
@@ -2018,10 +2019,10 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
+          <div class="tabs" role="list" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+              <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="listitem" data-on={t.path === active} title={t.draft ? t.name : t.path}>
+                <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} title={t.path} onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
@@ -2131,12 +2132,13 @@ export function App() {
           {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 
-        <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
+        {/* Not a live region: the line and column change with every key, and a save says its own words. */}
+        <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {showEditor ? <><CursorPos tracker={cursor} /><span class="sb" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · <Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
-      </div>
+      </main>
 
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={250} label="Ask Agent" onClose={() => setAskMenu(null)}>
