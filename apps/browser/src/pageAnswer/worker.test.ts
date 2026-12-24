@@ -59,7 +59,7 @@ describe("once, now", () => {
   });
   it("asks for a yes before a model reads anything, then takes only the page's own words from it", async () => {
     const h = host({ model: (q) => ({ found: "yes", parts: [{ line: q.lines.find((l: any) => l.text.includes("rooms")).n, text: "swimming baths" }] }) });
-    await expect(now(h, { ask: "what is this about" })).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "needs_model" } });
+    expect(await now(h, { ask: "what is this about" })).toEqual({ needs: "model" });
     expect(h.did("model", "complete")).toEqual([]);
     expect(await now(h, { ask: "what is this about", allowModel: true })).toMatchObject({ answer: { by: "model", parts: [{ text: "swimming baths" }] } });
     expect(h.did("model", "complete")[0]?.args).not.toHaveProperty("tools");

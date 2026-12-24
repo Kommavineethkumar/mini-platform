@@ -54,6 +54,7 @@ describe("the form", () => {
     await strip();
     expect(root.querySelector(".job-answer")?.textContent).toBe("£8.50");
     expect(root.querySelector(".job-proof q")?.textContent).toBe("Day pass £8.50");
+    expect(root.querySelector(".job-answer")?.getAttribute("data-short")).toBe("");
   });
   it("takes any public page, and says when an address is none", async () => {
     answerPanel.value = {};
@@ -98,17 +99,17 @@ describe("the card", () => {
     await strip();
     expect(root.textContent).toContain("The page doesn’t seem to say.");
     expect(root.textContent).toContain("without signing in");
-    expect(root.textContent).toContain("Your AI service read the page for this.");
+    expect(root.textContent).toContain("Read by your AI service");
     expect(labels()).not.toContain("Copy");
   });
   it("draws the page's words as text, and what it said before", async () => {
     await seed(row("a", { answer: "<b>£9</b>", said: found("<b>£9</b>") as Job["said"], was: "£8.50" }));
     await strip();
     expect(root.querySelector(".job-answer b")).toBeNull();
-    expect(root.textContent).toContain("Before: £8.50");
+    expect(root.textContent).toContain("Before £8.50");
   });
   it("asks once before the AI service reads a page, and remembers the yes", async () => {
-    answers["browser.page.answer.v1"] = (i) => { if (!i.allowModel) throw Object.assign(new Error("needs"), { code: "invalid_input", detail: { reason: "needs_model" } }); return { answer: found("green", "The slide is green", "model"), page: { title: "Baths" }, visitor: true }; };
+    answers["browser.page.answer.v1"] = (i) => { if (!i.allowModel) return { needs: "model" }; return { answer: found("green", "The slide is green", "model"), page: { title: "Baths" }, visitor: true }; };
     answerPanel.value = { url: URL_, title: "Baths", ask: "colour of the slide" };
     await draw(PageAnswerDialog);
     await press("Get it");
@@ -118,7 +119,7 @@ describe("the card", () => {
     expect(root.querySelector(".job-answer")?.textContent).toBe("green");
     expect(calls("browser.page.answer.v1").map((c: any) => c.allowModel)).toEqual([false, true]);
     // The yes is there, and still nothing to read with: then the way is Settings, not another yes.
-    answers["browser.page.answer.v1"] = () => { throw Object.assign(new Error("needs"), { code: "invalid_input", detail: { reason: "needs_model" } }); };
+    answers["browser.page.answer.v1"] = () => ({ needs: "model" });
     await press("Look now");
     expect(root.textContent).toContain(NO_MODEL);
     expect(labels()).not.toContain("Use my AI service");

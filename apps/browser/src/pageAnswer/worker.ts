@@ -41,7 +41,9 @@ export const answerActions = {
     if (input?.page !== undefined && !shown?.lines.length && !shown?.extra.length) throw fail("upstream_error", problemWords("empty"), { problem: "empty" satisfies ProblemCode });
     const page = whole(shown ?? await outOfSight(ctx, url, ask));
     const got = await readFor(ask, page, readerOf(ctx, input?.allowModel === true, ROUNDS));
-    if ("problem" in got) throw fail("invalid_input", problemWords(got.problem === "model_failed" ? "model_failed" : "no_model"), { reason: got.problem === "model_failed" ? "model_failed" : "needs_model" });
+    // Not an error: the page was read, and the person has something to say yes to.
+    if ("problem" in got && got.problem === "no_model") return { needs: "model" as const };
+    if ("problem" in got) throw fail("upstream_error", problemWords("model_failed"), { problem: "model_failed" });
     return { answer: got.answer, page: { url, title: page.title }, visitor: !shown };
   },
 };

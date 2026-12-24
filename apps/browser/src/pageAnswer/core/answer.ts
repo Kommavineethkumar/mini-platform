@@ -29,7 +29,9 @@ export function proof(a: PageAnswer): { line: string; label?: string }[] {
   return a.parts.flatMap((p) => {
     if (seen.has(p.line) || (p.line === p.text && !p.label)) return [];
     seen.add(p.line);
-    return [{ line: p.line, ...(p.label ? { label: p.label } : {}) }];
+    // Two boxes with nothing between them on the page ("Sunset18:09") are shown apart.
+    const at = p.line.indexOf(p.text), apart = at > 0 && /[\p{L}\p{N}]$/u.test(p.line.slice(0, at)) && /^[\p{L}\p{N}]/u.test(p.text);
+    return [{ line: apart ? `${p.line.slice(0, at)} ${p.line.slice(at)}` : p.line, ...(p.label ? { label: p.label } : {}) }];
   });
 }
 

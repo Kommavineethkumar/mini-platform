@@ -38,7 +38,6 @@ const DAYS = 366;
 const yes = async (): Promise<boolean> => (await mini.kv.get<unknown>(YES_KEY).catch(() => undefined)) === true;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const wordsOf = (e: unknown): string => { const m = (e as Error | null)?.message; return (typeof m === "string" && m.trim() ? m.trim() : "That did not work.").slice(0, 400); };
-const reasonOf = (e: unknown): unknown => (e as { detail?: { reason?: unknown } } | null)?.detail?.reason;
 
 /** Whether the menu offers it on this tab: a web page of the person's own. */
 export const canAsk = (tab: { url: string; agent?: boolean; private?: boolean } | null | undefined, page: PageInfo | undefined): boolean =>
@@ -85,13 +84,10 @@ async function run(job: Job, o: Asked): Promise<void> {
     if (o.every) await onSchedule(job, o, allowModel);
     else {
       const page = o.tabId ? await readTab(o.tabId, o.url) : undefined;
-      const r = await mini.call<{ answer: PageAnswer; page: { title: string }; visitor: boolean }>(ANSWER, { url: o.url, ask: o.ask, allowModel, ...(page ? { page } : {}) });
-      await settle(job.id, (j) => saidBy(j, { said: r.answer, title: r.page.title, visitor: r.visitor }, Date.now()));
+      const r = await mini.call<{ needs: "model" } | { needs?: undefined; answer: PageAnswer; page: { title: string }; visitor: boolean }>(ANSWER, { url: o.url, ask: o.ask, allowModel, ...(page ? { page } : {}) });
+      await settle(job.id, (j) => (r.needs ? notRead(j, allowModel ? NO_MODEL : NEEDS_MODEL, Date.now(), allowModel ? undefined : "model") : saidBy(j, { said: r.answer, title: r.page.title, visitor: r.visitor }, Date.now())));
     }
-  } catch (e) {
-    const needs = reasonOf(e) === "needs_model", asked = needs && !(await yes());
-    await settle(job.id, (j) => notRead(j, needs ? (asked ? NEEDS_MODEL : NO_MODEL) : wordsOf(e), Date.now(), asked ? "model" : undefined));
-  } finally { mine.delete(job.id); }
+  } catch (e) { await settle(job.id, (j) => notRead(j, wordsOf(e), Date.now())); } finally { mine.delete(job.id); }
 }
 
 /** Once and now, then again by itself: a page watch that brings the answer. Its first look is the first answer. */

@@ -34,13 +34,15 @@ function JobPages({ job, onOpen }: { job: Job; onOpen: OpenPage }) {
           <SiteTile url={p.url} title={p.title} /><span>{hostOf(p.url).replace(/^www\./, "")}</span>
         </button>
       ))}
+      {job.said?.by === "model" && <span class="muted">Read by your AI service</span>}
     </div>
   );
 }
 
 function Outcome({ job, onOpen }: { job: Job; onOpen: OpenPage }) {
   return <>
-    {job.answer && <p class="job-answer" dir="auto">{job.answer}</p>}
+    {/* The one thing they asked for is what the eye finds first; a longer answer is text to read. */}
+    {job.answer && <p class="job-answer" dir="auto" data-short={job.said?.says === "found" && job.answer.length <= 48 ? "" : undefined}>{job.answer}{job.was && <span class="job-was">{`Before ${job.was.replace(/\n/g, ", ")}`}</span>}</p>}
     {job.said && <Proof job={job} said={job.said} />}
     {job.problem && <p class="job-problem">{job.problem}</p>}
     <JobPages job={job} onOpen={onOpen} />
@@ -51,18 +53,16 @@ function Outcome({ job, onOpen }: { job: Job; onOpen: OpenPage }) {
 function Proof({ job, said }: { job: Job; said: NonNullable<Job["said"]> }) {
   const lines = proof(said);
   return <>
-    {lines.length > 0 && <div class="job-proof"><span class="muted">The page says</span>{lines.map((l) => <q key={l.line} dir="auto">{l.label ? `${l.label} … ${l.line}` : l.line}</q>)}</div>}
-    {job.was && <p class="job-line" dir="auto">{`Before: ${job.was.replace(/\n/g, ", ")}`}</p>}
-    {said.says !== "found" && job.visitor && <p class="job-line">{AS_VISITOR}</p>}
-    {said.by === "model" && <p class="job-line">Your AI service read the page for this.</p>}
+    {lines.length > 0 && <div class="job-proof"><span class="sr-only">The page says</span>{lines.map((l) => <q key={l.line} dir="auto">{l.label ? `${l.label} … ${l.line}` : l.line}</q>)}</div>}
+    {said.says !== "found" && job.visitor && <p class="job-note">{AS_VISITOR}</p>}
   </>;
 }
 
 const copyAnswer = (job: Job) => void copyAndToast(answerText(job), "Answer copied", "Couldn’t copy the answer");
 
 /** The buttons an ended job has, the most likely one first. */
-function EndedActions({ job }: { job: Job }) {
-  if (job.on) return <AnswerActions job={job} on={job.on} />;
+function EndedActions({ job, card }: { job: Job; /** On the card, where it is the one thing to press. */ card?: boolean }) {
+  if (job.on) return <AnswerActions job={job} on={job.on} card={card} />;
   return <>
     {job.state === "done"
       ? <Button size="sm" kind="ghost" icon="copy" onClick={() => copyAnswer(job)}>Copy</Button>
@@ -72,12 +72,12 @@ function EndedActions({ job }: { job: Job }) {
 }
 
 /** The same for an answer from one page. */
-function AnswerActions({ job, on }: { job: Job; on: NonNullable<Job["on"]> }) {
+function AnswerActions({ job, on, card }: { job: Job; on: NonNullable<Job["on"]>; card?: boolean }) {
   return <>
-    {job.needs === "model" && <Button size="sm" kind="primary" onClick={() => void letModelRead(job)}>Use my AI service</Button>}
+    {job.needs === "model" && <Button size="sm" kind={card ? "primary" : undefined} onClick={() => void letModelRead(job)}>Use my AI service</Button>}
     {job.said?.says === "found" && <Button size="sm" kind="ghost" icon="copy" onClick={() => copyAnswer(job)}>Copy</Button>}
     {!job.needs && <Button size="sm" kind="ghost" icon="refresh" onClick={() => void askAgain(job)}>{job.said ? "Look now" : "Try again"}</Button>}
-    {job.repeat ? <Button size="sm" kind="ghost" icon="stop" onClick={() => void stopRepeating(job)}>Stop bringing this</Button>
+    {job.repeat ? <Button size="sm" kind="ghost" onClick={() => void stopRepeating(job)}>Stop bringing this</Button>
       : job.said && <Button size="sm" kind="ghost" icon="clock" onClick={() => { answerPanel.value = { url: on.url, title: on.title, ask: job.ask, every: "day" }; }}>Get it again…</Button>}
   </>;
 }
@@ -114,7 +114,7 @@ export function JobStrip({ onOpen, onShowTab, onAll }: { onOpen: OpenPage; onSho
       <div class="job-acts">
         {others > 0 && <Button size="sm" kind="ghost" onClick={onAll}>{`${others} more`}</Button>}
         {working ? <WorkingActions job={job} onShowTab={onShowTab} /> : <>
-          <EndedActions job={job} />
+          <EndedActions job={job} card />
           <IconButton icon="x" label="Put this away. It stays in Answers" size={13} onClick={() => void putAway(job.id)} />
         </>}
       </div>
