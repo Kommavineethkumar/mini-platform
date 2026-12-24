@@ -197,7 +197,7 @@ it("says in words what it waits for, and is offered filled in", () => {
 });
 
 it("is tried first on a page the person watches, or on one made up", () => {
-  const now = Date.now(), routine = { triggerOnEvent: PAGE_EVENT, eventInputs: { page: "url" } };
+  const now = Date.now(), routine = { triggerOnEvent: PAGE_EVENT, eventInputs: { page: "url" }, inputs: {} };
   const pages = watchesIn({ watches: [{ id: "w_1", title: "Fares", url: "https://a.example/", setBy: "you" }, { id: "w_2", title: "", url: "https://b.example/", setBy: "you", changedAt: now - 1000, looksFor: "Tells you when the page says “Sold out”.", once: true }, { id: "w_3", title: "Theirs", url: "https://c.example/", setBy: "app" }, { id: "w_4", url: "nope" }, null] });
   expect(pages).toHaveLength(3);
   expect(pages?.[1]).toMatchObject({ once: true, looksFor: "Tells you when the page says “Sold out”." });
