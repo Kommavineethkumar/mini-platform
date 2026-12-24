@@ -77,7 +77,7 @@ export function Workspaces(props: PageProps) {
                 <div class="ti">{w.name} <span class="muted">{w.org}</span></div>
                 <div class="su mono">{w.folder ?? "No folder"}</div>
               </div>
-              <Button size="sm" aria-label={`${w.folder ? "Change" : "Choose"} the folder for ${w.name}`} onClick={() => setTeam(w)}>{w.folder ? "Change" : "Choose folder"}</Button>
+              <Button size="sm" label={`${w.folder ? "Change" : "Choose"} the folder for ${w.name}`} onClick={() => setTeam(w)}>{w.folder ? "Change" : "Choose folder"}</Button>
             </div>
           ))}
         </SettingGroup>
