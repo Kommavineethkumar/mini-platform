@@ -9,12 +9,14 @@ import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
 import { Editor, type RecipeForm } from "./Editor";
-import { type ForThing, inputsWith, readForThing, starterFor } from "../forThing";
+import { type ForThing, inputsWith, readForThing, starterFor, starterFromWords } from "../forThing";
 import { PickRecipe } from "./PickRecipe";
 import { ChooseRecipe } from "./ChooseRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
-import { Gallery } from "./Gallery";
+import { Gallery, type GalleryHandle } from "./Gallery";
+import { GroupsButton } from "./GroupsButton";
+import { NoMatch } from "./NoMatch";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
 import { useTeam } from "./useTeam";
 import { StatusPill, useData } from "./parts";
@@ -32,6 +34,7 @@ import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
+import { NEAR_MAX, findRecipes } from "../find";
 import { searchRecipes } from "../gallery";
 import { inWords, lastRunWords, startWords } from "../routineWords";
 import { fixStep, plainWhy } from "../whyFailed";
@@ -54,7 +57,7 @@ type Panel =
   /** "New routine": which recipe should run by itself. */
   | { kind: "choose" }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
-  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing }
+  | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
@@ -260,6 +263,10 @@ export function App() {
   const searching = q.trim() !== "";
   const shown = useMemo(() => (searching ? searchRecipes(d.recipes ?? [], q) : d.recipes ?? []), [d.recipes, q]);
 
+  // Nothing holds every word: what comes close, by the words that matter (../find.ts).
+  const near = useMemo(() => (searching && !shown.length ? findRecipes(d.recipes ?? [], q, NEAR_MAX).map((x) => x.recipe) : []), [d.recipes, q, shown]);
+  const gallery = useRef<GalleryHandle | null>(null);
+
   // The button that clears a search goes away with it: typing goes on in the search field.
   const clearSearch = () => { setQ(""); barRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); };
 
@@ -297,19 +304,27 @@ export function App() {
   const tabs = <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> },
     ...(team ? [{ value: "shared" as const, label: <>Shared{team.items.length ? <span class="rc-sub"> {team.items.length}</span> : null}</> }] : [])]} />;
 
+  // The search, and the way to a group, stay in sight while the recipes scroll.
+  const head = `rc-head${tab === "recipes" && !compact ? " rc-stay" : ""}`;
   const search = tab === "recipes" && (
-    <div ref={barRef} class="rc-bar">
+    <div ref={barRef} class={`rc-bar${compact ? " rc-stay" : ""}`}>
       <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
         <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
           onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined; if (searching && one) setPanel({ kind: "detail", id: one.id }); }}
           trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clearSearch} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
       </div>
+      {!searching && (d.recipes?.length ?? 0) > GROUPS_FROM && <GroupsButton gallery={gallery} />}
     </div>
+  );
+
+  const cards = (list: readonly Recipe[], title?: string) => (
+    <Gallery recipes={list} q={q.trim()} searching={searching} title={title} actions={d.actions} routines={d.routines} routinesOf={routinesByRecipe} installed={d.installed} catalogue={d.catalogue} compact={compact} tz={tz} dry={dryRecipe} sharing={(r) => sharingNote(r, team)}
+      handle={gallery} onOpen={(r) => setPanel({ kind: "detail", id: r.id })} />
   );
 
   // What a search found, said once the typing rests.
   const [found, setFound] = useState("");
-  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}`) : "";
+  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}${near.length ? `. ${near.length === 1 ? "One comes" : `${near.length} come`} close` : ""}`) : "";
   useEffect(() => {
     if (!foundNow) { setFound(""); return; }
     const t = setTimeout(() => setFound(foundNow), 500);
@@ -324,13 +339,13 @@ export function App() {
         <div class="sr-only" role="status">{found}</div>
         <div class="rc-page">
           {embedded ? (
-            <div class="rc-head" data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{!compact && search}{newButton}{moreButton}</div>
+            <div class={head} data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{!compact && search}{newButton}{moreButton}</div>
           ) : (
             <>
               <PageHead icon="wand" title="Recipes" count={d.recipes?.length || undefined}
                 sub="Reusable tasks for your agent and apps, and routines that run them on a schedule."
                 right={<>{newButton}{moreButton}</>} />
-              <div class="rc-head">{tabs}<span class="grow" />{!compact && search}</div>
+              <div class={head}>{tabs}<span class="grow" />{!compact && search}</div>
             </>
           )}
           {compact && search}
@@ -352,14 +367,14 @@ export function App() {
                 onMake={(draft, idea) => setPanel({ kind: "edit", key: newDraftKey(), draft, idea })} />}
               {d.recipes === null ? (
                 <Waiting class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3, 4, 5].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton width="80%" height={9} /></Card>)}</Waiting>
+              ) : shown.length === 0 && !searching ? (
+                <Empty icon="wand" title="Nothing here" sub="Make one from a task you repeat: give it inputs, steps and a prompt." action={<Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
               ) : shown.length === 0 ? (
-                <Empty icon={searching ? "search" : "wand"} title={searching ? "No matches" : "Nothing here"}
-                  sub={searching ? `No recipe mentions “${q.trim()}”. Try another word, such as an app or a day.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
-                  action={searching ? <Button icon="x" onClick={clearSearch}>Clear search</Button> : <Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
-              ) : (
-                <Gallery recipes={shown} q={q.trim()} searching={searching} actions={d.actions} routines={d.routines} routinesOf={routinesByRecipe} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe} sharing={(r) => sharingNote(r, team)}
-                  onOpen={(r) => setPanel({ kind: "detail", id: r.id })} />
-              )}
+                <NoMatch q={q.trim()} close={near.length > 0} onClear={clearSearch}
+                  onNew={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), draft: starterFromWords(q), starter: true }); }}>
+                  {near.length > 0 && cards(near, "No matches, but these come close")}
+                </NoMatch>
+              ) : cards(shown)}
             </>
           ) : (<>
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
@@ -407,7 +422,7 @@ export function App() {
           }} />
       )}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
-        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing} actions={d.actions} routines={d.routines ?? []}
+        <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || panel.starter} actions={d.actions} routines={d.routines ?? []}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
           onDraft={(form) => drafts.changed(panel.key, form && { recipeId: panel.id, form, title: form.title.trim() || (panel.id && find(panel.id)?.title) || "New recipe" })}
           onClose={() => { drafts.drop(panel.key); setAsking(false); close(); }}
@@ -448,6 +463,8 @@ const MENU_WIDTH = 220;
 /** A row shows a status pill only when the last run needs the person: the rest is in the row's history. */
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
 const HEAD_MENU_WIDTH = 240;
+/** With this many recipes or fewer, there is nowhere to go to that is not in sight. */
+const GROUPS_FROM = 12;
 
 function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onOffer, onDeleted }: {
   rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onDeleted: (d: DeletedRoutine) => void;
