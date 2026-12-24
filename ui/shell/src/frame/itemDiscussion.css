@@ -9,6 +9,8 @@
 .idisc-with svg { flex: none; }
 .idisc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
 .idisc-acts:empty { display: none; }
+/* Under the title and its Close button there is the sheet's whole width, and two buttons fit in it side by side. */
+.idisc-name > .idisc-acts { margin-inline-end: calc(-1 * (var(--hit-sm) + var(--sp-1))); }
 .idisc-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .idisc-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idisc-note { flex: none; padding: var(--sp-2) var(--sp-3) 0; }
@@ -98,6 +100,9 @@ button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* The list of a workspace's discussions. */
 .idisc-decw { color: var(--ink); }
+.idisc-find { display: flex; align-items: center; gap: var(--sp-15); padding-inline: var(--sp-15); }
+.idisc-find .inp { flex: 1; min-width: 0; }
+.idisc-find .btn { flex: none; margin-inline-start: auto; }
 .mini-sheet .idisc-list { padding: var(--sp-15); gap: var(--sp-2); }
 .idisc-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--sys-accent); }
 /* How many of "Yours" have comments not read yet: a number in the accent, no badge. */

@@ -193,9 +193,10 @@ async "notes.create.v1"(input, ctx) {
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
   await kv.set(ctx, note, input.expectedWorkspace);
-  const way = wayGiven(input.back, ctx.actor, ctx.task, titleOf(text));
-  if (way) { try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); } }
   ctx.log("created", note.id);
+  // The way back to what an app made it of. Never a reason for the note not to be there.
+  const way = wayOfCreate(input, ctx.actor);
+  if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
   await publishSidebar(ctx);
   return { id: note.id, note: view(note), undo: undoCreate(note) };
 },
@@ -308,8 +309,7 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
       "app": "$.app",
       "kinFrom": "$.kinFrom",
       "kinPage": "$.kinPage",
-      "kind": "$.kind",
-      "back": "$.back"
+      "kind": "$.kind"
     },
     "result": {
       "view": "main",

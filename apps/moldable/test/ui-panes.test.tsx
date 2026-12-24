@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../src/core/session";
 import { RAW_ID } from "../src/core/views";
 import { defaultView, Pane } from "../src/ui/Pane";
@@ -85,6 +85,22 @@ describe("a chart as a picture", () => {
     click(more);
     expect(document.body.textContent).not.toContain("Save as a picture");
     expect(document.body.textContent).toContain("Copy as a table");
+  });
+  it("can be saved as a file from its table", async () => {
+    const made: Blob[] = [], names: string[] = [];
+    const url = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { made.push(b as Blob); return "blob:x"; });
+    const press = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    const { services } = fakeServices();
+    const t = showPane(services, [{ city: "Oslo", n: 2 }, { city: "Rome", n: 1 }]);
+    await settle();
+    click(must(t.q('button[aria-label="More"]')));
+    click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("Save as a CSV file"))!);
+    await settle();
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/\.csv$/);
+    expect(await made[0]!.text()).toContain("city,n\r\nOslo,2\r\nRome,1\r\n");
+    expect(t.q(".mo-pane-said")?.textContent).toBe("Sent 2 rows to your downloads.");
+    url.mockRestore(); press.mockRestore();
   });
 });
 

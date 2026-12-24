@@ -34,7 +34,7 @@ only its name. With the switch on "Send to…" takes a handle along too, where i
 
 | | What is sent | What the person sees | The way back |
 |---|---|---|---|
-| Note | `create.note { text: <name>, back }` | Notes makes it, among the person's own notes; Mini says so, with Undo and Open | "From Files: <name>" under the note, kept beside it on this device and not in its text (`apps/notes/src/wayGiven.ts`) |
+| Note | `create.note { text: <name>, back }` | Notes makes it, among the person's own notes; Mini says so, with Undo and Open | "From Files: <name>" under the note, kept beside it on this device and not in its text (`apps/notes/src/capture/keptWay.ts`) |
 | Task | `task.link { title: <name>, back }` | Board asks which task, or makes a new one; nothing is kept before that. Not `create.task`, which would put the name on a team's board at once | a link on the task that only this person sees, kept on this device. On a team's board a new task's title starts empty, so not even the name is shown to the team by itself |
 | Event | `create.event { title: <name>, start?, back }` | the New event form, filled in; the day too when a paper's, a table's or a text's name plainly has one ("2026-12-31 invoice.pdf") | "From Files" on the event; for a schedule others see it is kept on this device, beside the event |
 
