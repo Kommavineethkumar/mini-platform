@@ -115,7 +115,7 @@ function Legend() {
     <ul class="portal-roadmap-legend" aria-label="Legend">
       {items.map(([t, label]) => <li key={t}><span class="portal-roadmap-swatch" style={{ background: TONE_FILL[t] }} aria-hidden="true" />{label}</li>)}
       <li><span class="portal-roadmap-diamond" style={{ background: "var(--muted)" }} aria-hidden="true" />Milestone</li>
-      <li><span class="portal-roadmap-flag" aria-hidden="true"><Icon name="flag" size={11} /></span>Target date</li>
+      <li><span class="portal-roadmap-flag" aria-hidden="true"><Icon name="flag" size={12} /></span>Target date</li>
     </ul>
   );
 }
@@ -232,7 +232,7 @@ function MarkButton({ m, workspace, at, today, focusable, dataAt, onFocus, onKey
   return (
     <button type="button" class={`portal-roadmap-mark ${m.kind}${m.overdue ? " overdue" : ""}${m.closed ? " closed" : ""}`} data-at={dataAt} tabIndex={focusable ? 0 : -1}
       style={{ left: `${at}%`, ["--mark-fill" as any]: TONE_FILL[m.tone] }} aria-label={words} title={words} onFocus={onFocus} onKeyDown={onKeyDown} onClick={onClick}>
-      {m.kind === "target" ? <Icon name="flag" size={11} /> : <span class="portal-roadmap-diamond" aria-hidden="true" />}
+      {m.kind === "target" ? <Icon name="flag" size={12} /> : <span class="portal-roadmap-diamond" aria-hidden="true" />}
       {m.overdue && <span class="portal-roadmap-late" aria-hidden="true" />}
     </button>
   );

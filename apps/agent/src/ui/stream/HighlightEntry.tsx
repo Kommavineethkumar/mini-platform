@@ -37,7 +37,7 @@ function Page({ p }: { p: HighlightPage }) {
         <div class="st-hl-source">
           {p.url ? (
             <a class="st-hl-link" href={p.url} target="_blank" rel="noopener noreferrer" title={p.url}>
-              <Icon name="link" size={13} />
+              <Icon name="link" size={14} />
               <span class="st-hl-title">{title}</span>
             </a>
           ) : <span class="st-hl-title">{title}</span>}

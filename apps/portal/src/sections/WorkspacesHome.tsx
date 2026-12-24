@@ -6,7 +6,7 @@ import { PortalError, toPortalError } from "../host";
 import { Async, EmptyState, Page, PageHead, SearchBox, confirmDialog, toast, useResource } from "../kitx";
 import { withdrawWorkspaceAccess } from "../myRequests";
 import { useSession } from "../session";
-import { bare, plural } from "../util";
+import { FORMER, bare, plural } from "../util";
 import type { Workspace } from "../types";
 import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
 import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
@@ -268,7 +268,7 @@ function MemberWorkspaces() {
   const leadOf = (ws: Workspace) => {
     if (!ws.leadUserId) return "";
     const name = s.nameOf(ws.leadUserId);
-    return name === "Someone" || name === "System" ? "" : name;
+    return name === "Someone" || name === FORMER || name === "System" ? "" : name;
   };
   const options = asks.loading || asks.error ? [] : asks.data?.available ?? [];
   const optionFor = (id: string) => options.find((o) => bare(o.workspaceId) === bare(id));

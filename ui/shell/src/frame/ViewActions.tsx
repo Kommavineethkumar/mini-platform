@@ -128,7 +128,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       )}
       <MenuSep />
       <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
-      {isApp && <MenuItem icon="trash" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
+      {isApp && <MenuItem icon="stop" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
     </Popover>
   );
 }
