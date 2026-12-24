@@ -55,7 +55,7 @@ describe("manifest", () => {
   it("tells an agent every change and every kind of command the launcher takes, with the host's own limits", () => {
     type Schema = { enum?: string[]; pattern?: string; maxLength?: number; maxItems?: number; properties?: Record<string, Schema>; items?: Schema };
     const action = manifest.actions.find((a) => a.id === "platform.launcher.update.v1");
-    const changes = (action?.input as unknown as Schema).properties?.changes;
+    const changes = (action?.input as unknown as Schema | undefined)?.properties?.changes;
     const change = changes?.items?.properties ?? {}, command = change.command?.properties ?? {};
     expect(changes?.maxItems).toBe(50);
     expect(change.do?.enum).toEqual(["alias", "hide", "show", "pin", "unpin", "command", "remove"]);
