@@ -10,6 +10,7 @@ export interface RunHandoff {
   evidence: { snapshotId: string; title?: string; accessible: boolean }[];
   decision: { question: string; options: string[] };
   choice?: string | null; continueStep?: string | null;
+  createdAt?: number; decidedAt?: number | null;
 }
 export interface HandoffInbox { sent: RunHandoff[]; received: RunHandoff[] }
 

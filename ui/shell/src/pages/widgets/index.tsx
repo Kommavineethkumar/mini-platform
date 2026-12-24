@@ -15,6 +15,7 @@ import { PreviewCard } from "./Gallery";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
 import { WidgetSets } from "./Sets";
+import { KeepButton, MySetsList } from "./MySets";
 import { setsFound } from "../../state/widgetSets";
 
 type Where = "all" | WidgetPlacement;
@@ -86,7 +87,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
   useRowMotion(shelf, list.map((w) => w.id));
   return (
     <section class="wg-side" aria-label="In your sidebar">
-      <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span></div>
+      <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span><KeepButton /></div>
       {!list.length ? <EmptyPanel size="compact" icon={null} title="Nothing yet." body="Add a widget below, or drag a card onto the sidebar." /> : (
         <div class="wg-side-list" ref={shelf}>
           {list.map((w) => {
@@ -112,6 +113,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
           })}
         </div>
       )}
+      <MySetsList widgets={widgets} />
     </section>
   );
 }
