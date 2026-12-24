@@ -71,6 +71,8 @@ export interface Platform {
 export const TAP_MS = 350;
 /** Send what was said after this much silence (when the person said something and "Send after I stop talking" is on). */
 export const SILENCE_MS = 2000;
+/** Send pressed this soon after Voice sent by itself is the same Send: it must not end the session and lose the words. */
+export const SAME_SEND_MS = 800;
 /** Meter levels (core/level.ts `toMeter`): above SPEECH_ON it is speech; the silence clock restarts while above SPEECH_OFF. */
 export const SPEECH_ON = 0.22;
 export const SPEECH_OFF = 0.16;
@@ -122,6 +124,8 @@ export class VoiceController {
   private meter: Meter | null = null;
   private heardSpeech = false;
   private lastLoud = 0;
+  /** When a recording last ended by itself: silence, or its own limit. */
+  private stoppedItselfAt = -Infinity;
   private cancelClose: (() => void) | null = null;
   private disposed = false;
   private cancelWait: (() => void) | null = null;
@@ -278,6 +282,7 @@ export class VoiceController {
   done() {
     this.touch();
     if (this.s.phase === "listening" && !this.s.muted) { void this.stop(); return; }
+    if (this.s.phase === "thinking" && this.p.now() - this.stoppedItselfAt < SAME_SEND_MS) return;
     this.end();
   }
 
@@ -407,7 +412,7 @@ export class VoiceController {
       const onRaw = (v: number) => this.onRaw(v, mine);
       if (this.choice.engine === "server") {
         if (!p.canRecord()) throw Object.assign(new Error("recording unsupported"), { name: "unsupported" });
-        const rec = await p.startRecording({ deviceId: settings.inputDevice, onLevel, onRaw, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) void this.stop(); } });
+        const rec = await p.startRecording({ deviceId: settings.inputDevice, onLevel, onRaw, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) this.stopItself(); } });
         if (mine !== this.session) { rec.cancel(); return; }
         this.rec = rec;
       } else {
@@ -442,7 +447,7 @@ export class VoiceController {
       if (v > SPEECH_ON) this.heardSpeech = true;
       if (v > SPEECH_OFF) this.lastLoud = t;
     }
-    if (this.heardSpeech && t - this.lastLoud >= SILENCE_MS) { this.heardSpeech = false; void this.stop(); }
+    if (this.heardSpeech && t - this.lastLoud >= SILENCE_MS) { this.heardSpeech = false; this.stopItself(); }
   }
 
   /** The noise gate is on, getting raw levels and has learned the room. */
@@ -507,6 +512,8 @@ export class VoiceController {
 
   /** "Keep listening" on the closing countdown: the session stays open and the silence clock starts again. */
   keep() { this.touch(); }
+
+  private stopItself() { this.stoppedItselfAt = this.p.now(); void this.stop(); }
 
   /** Stop recording and carry on to transcription (Done, key release, silence, the recording's own limit). */
   async stop() {
@@ -583,7 +590,7 @@ export class VoiceController {
   private async onWebDone(mine: number, r: { text: string; error?: VoiceError }) {
     if (mine !== this.session || this.web === undefined) return;
     this.web = undefined;
-    if (this.s.phase === "listening") { this.dispatch({ type: "stopped" }); this.stopMeter(); } // it ended by itself
+    if (this.s.phase === "listening") { this.stoppedItselfAt = this.p.now(); this.dispatch({ type: "stopped" }); this.stopMeter(); } // it ended by itself
     if (this.s.phase !== "thinking") return;
     if (!r.text && r.error) { if (r.error.kind !== "no_speech" || !this.missed()) this.fail(r.error); return; }
     await this.deliver(r.text, mine);
