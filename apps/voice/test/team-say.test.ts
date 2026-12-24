@@ -98,6 +98,21 @@ describe("two people in one room", () => {
     expect(sam.list()).toEqual([]);
   });
 
+  it("gives back what waited since before Voice was closed, though it is refused before anyone here listens", async () => {
+    net.left = [{ op: "set", id: "t~usr_sam~a", value: { v: 1, by: "Sam", text: "Back at two" } }]; net.refuse = "too_large";
+    const sam = await join("Sam"), back: unknown[] = [];
+    await new Promise((r) => setTimeout(r, 5));
+    sam.onUnsent((u) => back.push(u)); sam.onUnsent(() => {});
+    expect(back).toEqual([{ text: "Back at two", to: "" }]);
+  });
+
+  it("says what went wrong with a press beside it, and does not give its words back a second time", async () => {
+    const sam = await join("Sam"), back: unknown[] = [];
+    sam.onUnsent((u) => back.push(u)); net.refuse = "too_large";
+    await expect(sam.send("a", { text: "Back at two", to: "" })).rejects.toThrow("Someone has to take back an older message first.");
+    await new Promise((r) => setTimeout(r, 5)); expect(back).toEqual([]);
+  });
+
   it("opens nothing in a person's own workspace", async () => {
     expect(await openSayTeam(net.collab(PERSONAL))).toBeNull(); expect(net.open).toBe(0);
   });
