@@ -362,3 +362,110 @@ it("while a recipe runs for a list, nothing on sharing leads away from it", asyn
   expect(button("See what is shared", sheet())).toBeUndefined();
   expect(button("More for this recipe", sheet())).toBeUndefined();
 });
+
+// ---------------------------------------------------------------- the shared recipe on screen, as Mini knows it
+
+/** What Mini hears, in order, and a way to say what it answers and to open a teammate's link. */
+const shell = () => {
+  const said: (string | null)[] = [], openers = new Set<(key: string) => unknown>(), hears = new Set<(i: unknown) => void>();
+  let info = { available: false, comments: 0, unread: 0, resolved: false };
+  const discuss = vi.fn();
+  define("shared", {
+    show: (i: { key: string; title: string } | null) => { const now = i && `${i.key} ${i.title}`; if (said.at(-1) !== now) said.push(now); },
+    onOpen: (fn: (key: string) => unknown) => { openers.add(fn); return () => openers.delete(fn); },
+    info: () => info, onInfo: (cb: (i: unknown) => void) => { hears.add(cb); cb(info); return () => hears.delete(cb); }, discuss,
+  });
+  return {
+    said, discuss,
+    answer: async (comments: number) => { info = { ...info, available: true, comments }; await act(() => { for (const h of hears) h(info); }); },
+    link: async (key: string) => { await act(() => { for (const o of openers) o(key); }); await settle(); },
+  };
+};
+
+it("names a recipe to Mini only while it is shared, by the title the team sees", async () => {
+  const m = shell();
+  data.recipes = [make()];
+  await open();
+  await card("Digest");
+  expect(m.said).toEqual([null]);
+  await press("More for this recipe");
+  await press("Share with Garden…");
+  await press("Share recipe", dialog());
+  expect(m.said).toEqual([null, "digest~usr_kim Digest"]);
+  data.recipes = [make({ title: "Digest of my private plans" })];
+  await act(() => { data.paint(); });
+  await settle();
+  await press("More for this recipe");
+  await press("Stop sharing…");
+  await press("Stop sharing", dialog());
+  expect(m.said).toEqual([null, "digest~usr_kim Digest", null]);
+});
+
+it("names a teammate’s recipe, never the copy of it, and offers its discussion", async () => {
+  const m = shell();
+  await samShares();
+  await open();
+  await tab();
+  await card("Digest");
+  expect(m.said.at(-1)).toBe(`${SAMS} Digest`);
+  expect(button("Discuss", sheet())).toBeUndefined();
+  await m.answer(2);
+  await press("Discuss, 2 messages", sheet());
+  expect(m.discuss).toHaveBeenCalledOnce();
+  await press("Add to my recipes");
+  expect(words(sheet())).toContain("Added from Sam’s shared recipe.");
+  expect(m.said.at(-1)).toBeNull();
+  await press("See what is shared");
+  expect(m.said.at(-1)).toBe(`${SAMS} Digest`);
+  await act(async () => { await sam?.stop(SAMS); });
+  await settle();
+  expect(m.said.at(-1)).toBeNull();
+});
+
+it("one that still waits for a connection is not named", async () => {
+  const m = shell();
+  data.recipes = [make()];
+  await open();
+  net.offline("usr_kim", true);
+  await card("Digest");
+  await press("More for this recipe");
+  await press("Share with Garden…");
+  await press("Share recipe", dialog());
+  expect(m.said).toEqual([null]);
+});
+
+it("a teammate’s link opens the recipe, also one that comes first, and says so when it is gone", async () => {
+  const m = shell();
+  await samShares();
+  data.recipes = null as never; // not loaded yet
+  await open();
+  await m.link(SAMS);
+  expect(sheet()).toBeNull();
+  expect(root.querySelector('[aria-label="Loading shared recipes"]')).not.toBeNull();
+  data.recipes = [];
+  await act(() => { data.paint(); });
+  await settle();
+  expect(words(sheet())).toContain("Shared by Sam");
+  await press("Close", sheet());
+  await m.link("gone~usr_sam");
+  expect(sheet()).toBeNull();
+  expect(toasts.at(-1)?.[0]).toBe("! That recipe is not shared any more.");
+});
+
+it("a teammate’s link leaves unsaved work where it is, and says where to go from a personal workspace", async () => {
+  const m = shell();
+  const openView = vi.fn();
+  (mini.ui as unknown as { openView: unknown }).openView = openView;
+  await samShares();
+  await open();
+  await press("New", root);
+  const title = document.querySelector<HTMLInputElement>(".mini-sheet input") as HTMLInputElement;
+  await act(() => { title.value = "Half a recipe"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await m.link(SAMS);
+  expect(openView).toHaveBeenCalledWith({ view: "main", params: { sharedItem: SAMS }, newInstance: true });
+  expect(document.querySelector<HTMLInputElement>(".mini-sheet input")?.value).toBe("Half a recipe");
+  await act(() => render(null, root));
+  await open(ownScope());
+  await m.link(SAMS);
+  expect(toasts.at(-1)?.[0]).toBe("! That recipe is shared with a team. Switch to that workspace, then open it again.");
+});

@@ -11,6 +11,7 @@ import { type RoutineRow, api, explain } from "./api";
 import { whenWords } from "./fresh";
 import { AppTiles, type CatalogueStatus } from "./parts";
 import { type CameIn, FilledIn, LeftOut, ReviewBody, useReview } from "./RecipeFile";
+import type { Discuss } from "./sharedItem";
 import type { Team } from "./useTeam";
 
 const sharedBy = (t: TeamRecipe) => `Shared by ${t.mine ? "you" : t.by}`;
@@ -99,8 +100,8 @@ function SharedCard({ t, is, waiting, installed, catalogue, tabIndex, onOpen }: 
 const CHANGES = 8;
 
 /** A shared recipe: what it would do, and the one step that makes sense for this person next. */
-export function TeamSheet({ itemKey, team, recipes, routines, onClose, onOpen, onAdded, onUpdated }: {
-  itemKey: string; team: Team; recipes: readonly Recipe[]; routines: readonly RoutineRow[]; onClose: () => void;
+export function TeamSheet({ itemKey, team, discuss, recipes, routines, onClose, onOpen, onAdded, onUpdated }: {
+  itemKey: string; team: Team; discuss?: Discuss; recipes: readonly Recipe[]; routines: readonly RoutineRow[]; onClose: () => void;
   /** Open one of the person's own recipes. */
   onOpen: (id: string) => void; onAdded: (r: Recipe) => void;
   /** A copy now holds the newer version. `back` puts the earlier one there again. */
@@ -112,10 +113,10 @@ export function TeamSheet({ itemKey, team, recipes, routines, onClose, onOpen, o
   useEffect(() => { if (!shown && live) setShown(live); }, [live]);
   if (!shown) return null;
   return <SharedSheet key={shown.digest} item={live ? { ...live, opened: shown.opened, digest: shown.digest } : shown} gone={!live && team.phase === "open"} next={live && live.digest !== shown.digest ? () => setShown(live) : undefined}
-    {...{ team, recipes, routines, onClose, onOpen, onAdded, onUpdated }} />;
+    {...{ team, discuss, recipes, routines, onClose, onOpen, onAdded, onUpdated }} />;
 }
 
-function SharedSheet({ item, gone, next, team, recipes, routines, onClose, onOpen, onAdded, onUpdated }: Omit<Parameters<typeof TeamSheet>[0], "itemKey"> & { item: TeamRecipe; gone: boolean; next?: () => void }) {
+function SharedSheet({ item, gone, next, team, discuss, recipes, routines, onClose, onOpen, onAdded, onUpdated }: Omit<Parameters<typeof TeamSheet>[0], "itemKey"> & { item: TeamRecipe; gone: boolean; next?: () => void }) {
   const { opened } = item;
   const is = standing(item, recipes, team.links);
   const copy = is.is === "added" ? is.recipe : undefined;
@@ -170,7 +171,10 @@ function SharedSheet({ item, gone, next, team, recipes, routines, onClose, onOpe
   return (
     <>
       <Sheet title={opened.recipe.title} sub={`${sharedBy(item)} ${whenWords(item.at, Date.now())}`} width={540} onClose={close} label={`Shared recipe ${opened.recipe.title}`}
-        footer={<div class="rc-foot">{item.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setAsk("stop")} disabled={busy}>Stop sharing…</Button>}<div>{main}</div></div>}>
+        footer={<div class="rc-foot">{item.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setAsk("stop")} disabled={busy}>Stop sharing…</Button>}<div>
+          {discuss && !gone && <Button icon="chat" label={discuss.count ? `Discuss, ${discuss.count} ${discuss.count === 1 ? "message" : "messages"}` : undefined} onClick={discuss.open}>Discuss{discuss.count > 0 && <Badge>{discuss.count}</Badge>}</Button>}
+          {main}
+        </div></div>}>
         <div class="rf">
           {opened.recipe.description && <div class="rv-text">{opened.recipe.description}</div>}
           {gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{by} stopped sharing this.{copy ? " Your copy stays yours." : ""}</span></div>}

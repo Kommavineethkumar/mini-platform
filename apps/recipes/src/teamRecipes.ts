@@ -95,7 +95,9 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
   const options: CollabRoomOptions<SharedValue> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) ? null : "not a shared recipe") };
   const room = await collab.room<SharedValue, never>(TEAM_ROOM, options);
   const by = personName(scope.self?.name) || "A teammate";
-  const tried = async (go: () => Promise<unknown>) => { try { await go(); } catch (e) { throw said(e); } };
+  const heard = new Set<() => void>();
+  /** The room says when an entry changes, not when one's own has arrived. */
+  const tried = async (go: () => Promise<unknown>) => { try { await go(); } catch (e) { throw said(e); } finally { for (const f of heard) f(); } };
   return {
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     status: () => room.status,
@@ -107,7 +109,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       await tried(() => room.update(sharedId(teamKey(recipe.id, me)), value));
     },
     stop: (key) => tried(async () => { if (room.get(sharedId(key))?.by === me) await room.remove(sharedId(key)); }),
-    onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
+    onChange(f) { heard.add(f); const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { heard.delete(f); for (const o of off) o(); }; },
     close: () => room.close(),
   };
 }

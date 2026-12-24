@@ -15,6 +15,7 @@ import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Gallery } from "./Gallery";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
+import { useSharedItem, useSharedOpen } from "./sharedItem";
 import { useTeam } from "./useTeam";
 import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
@@ -85,6 +86,8 @@ export function App() {
   const held = useRef(false);
   const onHeld = (now: boolean) => { held.current = now; };
   const [asking, setAsking] = useState(false);
+  const discuss = useSharedItem(panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined);
+  useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current, onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: (key) => setPanel({ kind: "shared", key }) });
   const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
   const drafts = useDrafts({
     held: () => held.current,
@@ -385,7 +388,7 @@ export function App() {
           onMake={() => { const draft = starterFor(panel.thing); if (draft) setPanel({ kind: "edit", key: newDraftKey(), draft, thing: panel.thing }); }} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
-        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} recipes={d.recipes} routines={d.routines ?? []} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })}
+        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} discuss={discuss} recipes={d.recipes} routines={d.routines ?? []} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })}
           onAdded={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }}
           onUpdated={(r, back) => {
             undo.current = back ? () => undoUpdate(r, back) : null;

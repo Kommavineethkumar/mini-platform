@@ -152,3 +152,33 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("the Portal says whose a recipe is, keep
   await until("Sam to have it", () => s.list().some((x) => x.opened.recipe.title === "Written on the train"), 90_000);
   await until("nothing to wait", () => !k.list().some((x) => x.waiting), 30_000);
 }, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Mini is told which shared recipe is open, never one that is not, and a teammate’s link opens it", async () => {
+  const t = await team({ people: ["Sam", "Kim"], apps: APPS });
+  ends.push(t.end);
+  const sam = t.of("Sam");
+  await sam.action("recipes.save.v1", { recipe: recipe() });
+  const [ms, mk] = await Promise.all([sam.mini(APP), t.of("Kim").mini(APP)]);
+  const named = [ms, mk].map((m) => vi.spyOn(m.shared, "show")), links = vi.spyOn(mk.shared, "onOpen");
+  const s = await pageOf(ms), k = await pageOf(mk);
+  await s.card("Friday digest");
+  await s.press("More for this recipe");
+  await s.press("Share with Studio…");
+  expect(named[0]?.mock.calls.every(([i]) => i === null)).toBe(true);
+  await s.press("Share recipe");
+  const item = { key: teamKey("digest", sam.id), title: "Friday digest" };
+  await until("Sam’s Mini to hear of it", () => JSON.stringify(named[0]?.mock.lastCall) === JSON.stringify([item]));
+
+  const { act } = await import("preact/test-utils");
+  await act(async () => { links.mock.calls.at(-1)?.[0](item.key); });
+  await k.says("Shared by Sam");
+  await until("Kim’s Mini to hear of it", () => JSON.stringify(named[1]?.mock.lastCall) === JSON.stringify([item]));
+  await k.press("Add to my recipes");
+  await k.says("Added from Sam’s shared recipe.");
+  expect(named[1]?.mock.lastCall).toEqual([null]);
+  await k.press("See what is shared");
+  await s.press("More for this recipe");
+  await s.press("Stop sharing…");
+  await s.press("Stop sharing");
+  await until("both to name nothing", () => named.every((n) => n.mock.lastCall?.[0] === null));
+}, 120_000);
