@@ -597,7 +597,7 @@ if (withUi) {
     must(await f.getByRole("button", { name: `Remove ${uiPeople.zed.name}` }).count() === 1, "no Remove button for Zed");
     must(await f.getByRole("button", { name: `Remove ${who.op.name}` }).count() === 0, "operator can remove themselves from the UI");
   }));
-  await check("ui: invite dialog sends an invitation that appears under Invites, shows the link and code, and Revoke removes it", async () => withChrome(async (b) => {
+  await check("ui: invite dialog sends an invitation that appears under Invites, shows the link and code, and Take back ends it", async () => withChrome(async (b) => {
     const { f } = await openMembers(b);
     const email = emailOf(uniq("uiinvite"));
     await f.getByRole("button", { name: "Invite", exact: true }).first().click();
@@ -617,8 +617,8 @@ if (withUi) {
     await f.getByRole("button", { name: /^Invited/ }).or(f.getByText(/^Invited/)).first().click();
     const row = f.getByRole("row", { name: new RegExp(email) });
     await row.waitFor({ timeout: 15000 });
-    await row.getByRole("button", { name: "Revoke" }).click();
-    await f.getByRole("dialog").getByRole("button", { name: "Revoke invite" }).click();
+    await row.getByRole("button", { name: /^Take back/ }).click();
+    await f.getByRole("dialog").getByRole("button", { name: "Take back invitation" }).click();
     await until("invite revoked in the portal", async () => (await api("GET", `/orgs/${org}/invites`, who.op.token)).invites.find((i) => i.email === email)?.revokedAt, 15000, 400);
     const pv2 = await api("GET", `/invites/${code}/preview`);
     must(pv2.status === "revoked", `the revoked code previews as ${pv2.status}`);

@@ -4,7 +4,7 @@ import { Checkbox, Segmented, Select } from "@mini/kit";
 import type { JSX } from "preact";
 import type { Recipe } from "../core";
 import { perDayOf } from "../eventRest";
-import { burstWords, fillFor, knownEvent, thingsFor } from "../events";
+import { burstWords, fillFor, thingsFor } from "../events";
 import { InputsForm } from "./Detail";
 
 export type WhenKind = "schedule" | "event";

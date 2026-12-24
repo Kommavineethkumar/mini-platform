@@ -76,7 +76,7 @@ export function mayBePiece(url: string): boolean {
 /** Mail and health may be a window or in the sidebar, but not on top of another site's page. */
 export const mayGoOnPage = (url: string): boolean => isWebUrl(url) && !onNeverList(url);
 
-const plain = (url: string) => url.split("#")[0]!;
+const plain = (url: string) => url.replace(/#.*$/s, "");
 /** The pieces that sit on a page. Never on a page of the never-list: a bank's page stays the bank's. */
 export function piecesOn(list: readonly KeptPiece[], url: string): KeptPiece[] {
   const site = siteOf(url);
