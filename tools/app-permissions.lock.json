@@ -137,7 +137,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -195,7 +195,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -299,7 +299,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -448,7 +448,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -473,7 +473,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -483,7 +483,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -610,7 +610,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.9.0",
+    "version": "2.10.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
