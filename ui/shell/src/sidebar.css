@@ -259,7 +259,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-sechead[aria-expanded="false"] > svg:last-of-type { opacity: 1; }
 .sb-sechead.static { cursor: default; }
 .sb-sechead.static > svg { opacity: 1; }
-.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--faint); gap: var(--sp-15); }
+.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); gap: var(--sp-15); }
 
 /* Day (06) */
 .sb-dayh { padding: 0 var(--sp-15) var(--sp-25); }
