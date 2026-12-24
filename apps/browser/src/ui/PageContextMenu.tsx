@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, formatShortcut } from "@mini/kit";
 import { control, inspectTab, pages, reopenTab } from "../pages";
 import { copyText, openTab, splitTab } from "../tabActions";
@@ -18,6 +18,7 @@ import { reportsUnsupported } from "../core/automation";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { canAddImageToChat, canOfferImageActions } from "../core/pageImage";
 import { addPageImageToChat, copyPageImage, savePageImage } from "../pageImage";
+import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
 export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void }) {
@@ -37,6 +38,9 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
   // revealed row.
   const [moreFor, setMoreFor] = useState<PageMenu>();
   const more = moreFor === menu;
+  // Another window may have marked or unmarked this page since this one last looked.
+  useEffect(() => { if (more) void loadReadPages(); }, [more]);
+  const readOnly = readOnlyFor(readPages.value, tab?.url);
   const revealed = useRef<HTMLSpanElement>(null);
   const focusRevealed = useRef(false);
   useLayoutEffect(() => {
@@ -138,6 +142,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
       <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
     </>}
     <PageActions part="rest" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    {tabTakesReadMark(tab) && <MenuItem icon="lock" check={readOnly} onClick={() => run(async () => {
+      const r = await setReadPage(tab, !readOnly);
+      if (r) quietToast(r.on ? "Agents can only read this page now." : "Agents can use this page again, as your rules allow.");
+    })}>Agents can only read this page</MenuItem>}
     {(offerBuiltIn || inspectable || offerAgentStorage) && <MenuSep />}
     {offerBuiltIn && <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in</MenuItem>}
     {inspectable && <>
