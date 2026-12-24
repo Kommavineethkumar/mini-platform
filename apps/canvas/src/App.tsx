@@ -330,6 +330,8 @@ export function App() {
   const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
   const setOutcomesOpen = (on: boolean) => (on ? only("outcomes") : setOutcomesOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
+  // Mini is quitting, or a new version of Canvas comes in: leaving the field keeps the words still open for typing, as a press elsewhere does.
+  useEffect(() => mini.on("lifecycle", ({ state }) => { if (state === "discarding" && document.activeElement instanceof HTMLElement) document.activeElement.blur(); }), []);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   const [arrival, setArrival] = useState(() => { try { const message = mentionIn(mini.view.params); return message ? { message, n: 1 } : null; } catch { return null; /* not hosted yet */ } });
   useEffect(() => mini.on("command", (c) => {

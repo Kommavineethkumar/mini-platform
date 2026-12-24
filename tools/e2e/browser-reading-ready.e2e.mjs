@@ -14,6 +14,7 @@ import { chromium } from "playwright-core";
 const [ip, port = "8081"] = (process.env.MINI_READ_SITE ?? "93.184.216.34:8081").split(":");
 for (const k of ["NO_PROXY", "no_proxy"]) process.env[k] = `${process.env[k] ?? ""},${ip},127.0.0.1,localhost`;
 const { CHROME, sleep, startHost } = await import("../performance/browser-frame-lib.mjs");
+const { browserMenuRow } = await import("./lib.mjs");
 const SHOTS = process.env.SHOTS ?? tmpdir(), DAY = 86_400_000;
 let failed = 0;
 const check = (ok, what, detail) => { if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"}  ${what}${detail === undefined ? "" : `  ${JSON.stringify(detail)}`}`); };
@@ -84,8 +85,7 @@ try {
   };
   // ---- set up from Read later
   await page.getByTestId("band-more").first().click();
-  await page.getByRole("menuitem", { name: "More…" }).click();
-  await page.getByRole("menuitem", { name: "Read later", exact: true }).click();
+  await (await browserMenuRow(page, /^Read later$/)).click();
   const offer = app().getByRole("button", { name: "Have a few ready each morning…" });
   await offer.waitFor({ timeout: 10_000 });
   await shot("1-offer");
@@ -132,7 +132,8 @@ try {
   await shot("5-another");
   await press("Undo");
   check(JSON.stringify(await rows()) === JSON.stringify(was), "and back");
-  await press(`Leave ${was[2]} for another day`);
+  await press(`More for ${was[2]}`);
+  await app().getByRole("menuitem", { name: "Not today" }).click(); await sleep(900);
   check((await rows()).length === 2 && (await list()).length === 8, "one left for another day stays on Read later");
 
   // ---- the next one with no Browser open, then New Tab for whoever was away
