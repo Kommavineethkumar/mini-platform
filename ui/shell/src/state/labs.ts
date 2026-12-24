@@ -383,6 +383,7 @@ export type LabId =
   | "cookienotices"
   | "darkpages"
   | "filldetails"
+  | "hideparts"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -2968,6 +2969,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
+  },
+  // Hide parts of a site (docs/design/hide-parts.md): the Browser's own setting (apps/browser hidePartsLab.ts, hideParts.ts, hidePartsPick.ts,
+  // core/hideParts*, ui/Hide*.tsx). Off by default: it changes how other people's pages look. Off, no page is touched.
+  {
+    id: "hideparts",
+    name: "Hide parts of a site",
+    sentence: "Point at a part of a page, like a bar that follows you, a chat bubble or \"Recommended for you\", and press: it goes away, and stays away on that site or only on that page. A mark by the address lists what is hidden and shows it again. The page itself, password and payment forms, cookie notices with a no, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes, and never in the Agent's tabs.",
+    where: "Browser menu: \"Hide parts of this page…\"; the mark by the address, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" },
   },
   {
     id: "pagemarkup",

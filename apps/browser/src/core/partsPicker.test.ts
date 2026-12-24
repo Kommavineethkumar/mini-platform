@@ -1,6 +1,6 @@
 // Picking several parts at once: what a click, a key and a right-click take, what is refused, and that nothing stays on the page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PICKER_IDLE_MS, PICKER_SAY, PICKER_STOP, PICKER_WIDEN, parsePicker, partsPickerScript, pickerDropScript } from "./partsPicker";
+import { PICKER_IDLE_MS, PICKER_SAY, PICKER_STOP, PICKER_WIDEN, parsePicker, partsPickerScript, pickerDropScript, pickerKeyScript } from "./partsPicker";
 
 const run = (script: string): unknown => (0, eval)(script);
 const say = (max = 4) => parsePicker(run(PICKER_SAY), max);
@@ -68,4 +68,22 @@ it("checks what the page answers", () => {
   expect(parsePicker(null, 4)).toBeNull();
   expect(parsePicker({ parts: [{ path: "x{}", says: "a" }, { path: "#a", says: " a " }, { path: "#a", says: "twice" }, { path: "#b", says: "b" }, { path: "#c", says: "c" }], end: "other", refused: { why: "evil", n: 1 } }, 4))
     .toEqual({ parts: [{ path: "#a", says: "a" }, { path: "#b", says: "b" }] });
+});
+
+describe("one part after another", () => {
+  const each = () => run(partsPickerScript({ max: 1, tip: "tip", each: true }));
+  const hand = () => say()?.hand;
+  it("hands each pressed part over at once and goes on, also a field and an empty part", () => {
+    each(); click("#score"); expect(hand()).toEqual({ path: "#score", n: 1 }); expect(say()?.parts).toEqual([]);
+    click("#q"); expect(hand()).toEqual({ path: "#q", n: 2 }); click("#none"); expect(hand()).toEqual({ path: "#none", n: 3 });
+    expect(say()?.end).toBeUndefined(); expect(JSON.stringify(say())).not.toContain("my words");
+  });
+  it("the arrow keys go around, inside and beside, also from the Browser's bar, and Enter hands it over", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 20));
+    each(); at("#score"); run(pickerKeyScript("ArrowRight")); expect(say()?.over).toBe("241/4");
+    key("ArrowRight"); expect(say()?.over).toBe("38.2 overs"); key("ArrowUp"); expect(say()?.over).toContain("241/4"); key("ArrowDown"); key("Enter");
+    expect(hand()?.path).toBe("#overs"); key("Escape"); expect(say()?.end).toBe("done");
+    vi.restoreAllMocks();
+  });
+  it("live cards' picking has none of it", () => { start(); click("#p"); run(pickerKeyScript("Enter")); expect(say()).toEqual({ parts: [{ path: "#p", says: "Text" }] }); });
 });

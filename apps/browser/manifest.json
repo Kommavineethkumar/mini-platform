@@ -4196,6 +4196,13 @@
       "title": "Labs: Fill in your details",
       "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsHideParts",
+      "type": "boolean",
+      "title": "Labs: Hide parts of a site",
+      "description": "Point at a part of a page, like a bar that follows you or a chat bubble, and press: it goes away and stays away on that site. A mark by the address lists what is hidden and shows it again. The page itself, password and payment forms, cookie notices with a no, and parts that ask you to subscribe or sign in stay. What you hid is kept on this device; in a private tab it holds until the tab closes, and the Agent's tabs are never touched. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

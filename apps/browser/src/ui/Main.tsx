@@ -122,6 +122,10 @@ const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) 
 const LazyPageChecks = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckSurface));
 const LazyPageCheckItems = lazyModule(() => import("../pagecheck/ui/PageCheck").then((m) => m.PageCheckItems));
 const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m.CardPartsBar));
+// Hide parts of a site (Labs): the bar while parts are pointed at, and the list of what is hidden.
+const LazyHidePartsBar = lazyModule(() => import("./HidePartsBar").then((m) => m.HidePartsBar));
+const LazyHiddenPanel = lazyModule(() => import("./HiddenParts").then((m) => m.HiddenPanel));
+const LazyHiddenSection = lazyModule(() => import("./HiddenParts").then((m) => m.HiddenSection));
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
@@ -162,6 +166,7 @@ import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PipItem } from "./PipItem";
 import { noticeMark, noticesOn } from "../noticesLab";
+import { hiddenHere, hiddenTitle, hiddenWords, hideAsked, hidePartsOn, mayHideParts, watchHideParts } from "../hidePartsLab";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
@@ -197,7 +202,7 @@ import { watchDarkPages } from "../darkPagesLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, HIDDEN_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
@@ -272,7 +277,7 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "hidden" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -550,6 +555,7 @@ export function Main() {
     stops.push(startPeek());
     stops.push(startSiteZoom());
     stops.push(watchDarkPages());
+    stops.push(watchHideParts());
     stops.push(startSiteCards());
     stops.push(startPendingSwitches());
     stops.push(startSitesWait());
@@ -1387,6 +1393,8 @@ export function Main() {
       return p.press(source.tabId, step.action);
     }).catch(toastErr);
   };
+  // Hide parts of a site (Labs): only where Mini draws the page itself, and not over Reader.
+  const canHideParts = hidePartsOn.value && web && !rd && mode.value !== "iframe" && mayHideParts(tab), hidden = web ? hiddenHere(tab?.id) : null;
   const toolbarInput: ToolbarInput = {
     noConnection: notOpen || opening,
     tabId: tab?.id ?? null,
@@ -1423,6 +1431,8 @@ export function Main() {
     lookAgain: !!tab && web && hasKeptReading(tab),
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     saidNo: noticeMark(tab?.id),
+    hideParts: canHideParts,
+    hiddenParts: hidden ? { title: hiddenTitle(hidden), text: hiddenWords(hidden) } : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
@@ -1524,6 +1534,8 @@ export function Main() {
         case "engine": pop("engine", 320); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case NOTICE_ITEM: pop("site", 300); break;
+        case HIDDEN_ITEM: pop("hidden", 320); break;
+        case "menu:hideParts": if (tab && canHideParts) void hideParts(tab.id); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
         case PLACE_ITEM: pressPlace(); break;
@@ -1718,7 +1730,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
-        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} sitesNow={() => allSitesFor(tab)} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onHidden={(el) => open("hidden", el, 320)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} sitesNow={() => allSitesFor(tab)} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
@@ -1778,6 +1790,9 @@ export function Main() {
 
       {/* Live cards (Labs): the parts being picked on the page, and what the card should show. Nothing until a pick starts. */}
       {(cardShown.value || cardPartsAsked.value) && <LazyCardPartsBar front={tab?.id} />}
+
+      {/* Hide parts of a site (Labs): the bar while the person points at parts of the page. Nothing until that starts. */}
+      {hideAsked.value && <LazyHidePartsBar front={tab?.id} />}
 
       {tab && web && !covered && !stopped && <SlowNote tabId={tab.id} url={tab.url} onRetry={() => void navigate(tab.id, tab.url, { record: false }).catch(toastErr)} onStop={() => void control(tab.id, "stop").catch(toastErr)} />}
 
@@ -2003,6 +2018,7 @@ export function Main() {
               }
               window.open(source.url, "_blank", "noopener");
             }}>Open in system browser</MenuItem>
+            {tab && canHideParts && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); void hideParts(tab.id); }}>Hide parts of this page…</MenuItem>}
             {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
@@ -2067,6 +2083,7 @@ export function Main() {
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onEngine={() => setMenu((m) => m && { ...m, kind: "engine" })} />}
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
+      {menu?.kind === "hidden" && tab && hidePartsOn.value && <LazyHiddenPanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => void hideParts(tab.id)} />}
       {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
         <Popup label="Reader settings" role="dialog" x={menu.x} y={menu.y} width={280} onClose={closeReaderSettings}>
           <fieldset class="rd-panel" aria-label="Reader appearance">
@@ -2117,6 +2134,13 @@ export function Main() {
     cardPartsAsked.value = true;
     const flow = await import("../cardParts").catch(() => null);
     if (!flow || !(await flow.startParts(tabId, at ? { at } : {}))) mini.ui.toastError("This page can't have a live card.");
+  }
+
+  /** Hide parts of a site (Labs): point at parts of the page to hide them. Loaded on first use, like the picker. */
+  async function hideParts(tabId: string) {
+    hideAsked.value = true;
+    const flow = await import("../hidePartsPick").catch(() => null);
+    if (!flow || !(await flow.startHiding(tabId))) mini.ui.toastError("Parts of this page can't be hidden.");
   }
 
   /** Copy the tab's page to build an action on. Loaded on first use, like the picker below. */
@@ -2274,6 +2298,8 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       {noticesOn.value && native && !tab.agent && isWebUrl(tab.url) && <LazyNoticeSection tab={tab} onClose={onClose} />}
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
       <DarkPageSection tabId={tab.id} />
+      {/* Labs, Hide parts of a site: what is hidden here, and the way back. */}
+      {hidePartsOn.value && native && mayHideParts(tab as Tab) && <LazyHiddenSection tab={tab} />}
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />
       <TaskPermissions tab={tab} name={permissionName} />
       {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}

@@ -51,6 +51,12 @@ pub fn dark_start_script(ground: &str) -> String {
     include_str!("../../../assets/automation/page-dark-start.js").replace("__MINI_GROUND__", ground)
 }
 
+/// `create {startHold}`: a page of one of these sites is not drawn until its app has looked at it (or for a moment, if none does).
+/// `hosts` were checked by `ops.rs`.
+pub fn hold_start_script(hosts: &[String]) -> String {
+    include_str!("../../../assets/automation/page-hold-start.js").replace("__MINI_HOSTS__", &json!(hosts).to_string())
+}
+
 /// `window.find` as a fallback for in-page search (Linux, or macOS before 11).
 pub fn find_script(text: &str, backwards: bool) -> String {
     eval_wrapper(&format!("window.find({}, false, {}, true, false, false, false)", js_string(text), backwards))
@@ -969,6 +975,14 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
         assert!(js.contains("setTimeout(off,900)"), "a page nobody looks at shows by itself");
         assert!(js.contains("(prefers-color-scheme: dark)"), "only while the look is dark");
+    }
+
+    #[test]
+    fn a_start_hold_names_its_sites_and_lets_go_by_itself() {
+        let js = hold_start_script(&["news.example".into(), "localhost:8080".into()]);
+        assert!(js.contains(r#"["news.example","localhost:8080"].includes(location.host"#) && !js.contains("__MINI_HOSTS__"));
+        assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
+        assert!(js.contains("setTimeout(off,500)"), "a page nobody looks at shows by itself");
     }
 
     #[test]
