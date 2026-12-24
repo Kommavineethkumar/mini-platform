@@ -9,7 +9,8 @@ export async function loadLang(lang: Lang): Promise<Extension | null> {
     case "typescript": return (await import("@codemirror/lang-javascript")).javascript({ typescript: true });
     case "tsx": return (await import("@codemirror/lang-javascript")).javascript({ typescript: true, jsx: true });
     case "rust": return (await import("@codemirror/lang-rust")).rust();
-    case "markdown": return (await import("@codemirror/lang-markdown")).markdown();
+    // GitHub's Markdown, as Preview reads it: with plain Markdown a done task's `[x]` was drawn as a link.
+    case "markdown": { const md = await import("@codemirror/lang-markdown"); return md.markdown({ base: md.markdownLanguage }); }
     case "json": return (await import("@codemirror/lang-json")).json();
     case "css": return (await import("@codemirror/lang-css")).css();
     case "html": return (await import("@codemirror/lang-html")).html();

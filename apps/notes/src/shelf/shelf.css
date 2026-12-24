@@ -53,6 +53,7 @@
 /* Refresh: at the foot of the rail, and in the head of another app's source. */
 .notes .rail-refresh { padding: 0 0 var(--sp-2); }
 /* The button's icon and label line up with the rows above it. */
-.notes .rail-refresh .btn { padding-inline: var(--sp-2); gap: var(--sp-2); }
+.notes .rail-refresh .btn { padding-inline: var(--sp-2); gap: var(--sp-2); color: var(--muted); font-weight: var(--fw-regular); }
+.notes .rail-refresh .btn:hover { color: var(--ink); }
 .notes .shelf-title .grow { flex: 1; }
 .notes .shelf-count.kinds-note { padding-top: 0; }

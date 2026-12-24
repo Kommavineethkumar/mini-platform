@@ -58,7 +58,7 @@ pub struct Decide {
 }
 
 fn team_state(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     requester: &str,
     recipient: &str,
     projection: &Value,
@@ -100,7 +100,7 @@ fn public_projection(s: &Share) -> Value {
 }
 
 fn project_share(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     exact: &Exact<'_>,
 ) -> MiniResult<(String, Value, String)> {
@@ -161,7 +161,7 @@ fn view(s: &Share, current: bool) -> Value {
 }
 
 pub fn sender_status(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio: &str,
     requester: &str,
@@ -199,12 +199,12 @@ pub fn sender_status(
     )
 }
 
-pub fn preview(tx: &mut dyn Tx, user: &User, exact: Exact<'_>) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, exact: Exact<'_>) -> MiniResult<Value> {
     let (binding, projection, _) = project_share(tx, user, &exact)?;
     Ok(json!({"reviewBinding":binding,"proposal":projection,"shared":false}))
 }
 
-pub fn send(tx: &mut dyn Tx, user: &User, exact: Exact<'_>, body: Confirm) -> MiniResult<Value> {
+pub fn send(tx: &mut Tx<'_>, user: &User, exact: Exact<'_>, body: Confirm) -> MiniResult<Value> {
     let s = scope(tx, user, exact.portfolio, exact.requester)?;
     if !s.in_portfolio.contains(exact.recipient) {
         return Err(hidden());
@@ -256,7 +256,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, exact: Exact<'_>, body: Confirm) -> Mi
 }
 
 fn eligible_share(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     recipient: &str,
     id: &str,
@@ -280,7 +280,7 @@ fn decision_value(d: &Decision) -> Value {
     json!({"choice":d.choice,"reason":d.reason,"decidedAt":d.decided_at,"changesApplied":false})
 }
 
-fn review_state(tx: &mut dyn Tx, user: &User, row: &Share) -> MiniResult<(bool, Option<String>)> {
+fn review_state(tx: &mut Tx<'_>, user: &User, row: &Share) -> MiniResult<(bool, Option<String>)> {
     let current = tx.latest_goal_proposal_revision(&row.portfolio, &row.requester)? == row.revision;
     if !current {
         return Ok((false, None));
@@ -310,7 +310,7 @@ pub struct DirectoryQuery {
 }
 
 pub fn directory(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     recipient: &str,
     query: DirectoryQuery,
@@ -344,7 +344,7 @@ fn covers_dispatch_order(row: &Share, order: &str) -> bool {
 
 /// Look up at most one successor in the lineage of the dispatch's effective goal.
 pub(crate) fn current_dispatch_successor(
-    tx: &mut dyn Tx, user: &User, recipient: &str, order: &str, prior: &str,
+    tx: &mut Tx<'_>, user: &User, recipient: &str, order: &str, prior: &str,
 ) -> MiniResult<Option<String>> {
     let (prior, _) = eligible_share(tx, user, recipient, prior)?;
     if !covers_dispatch_order(&prior, order) {
@@ -366,7 +366,7 @@ pub(crate) fn current_dispatch_successor(
 
 /// An optional, explicit input for a dispatch preview; it is never permission
 /// to enqueue work or proof that the proposed goal became the active goal.
-pub(crate) fn acknowledged_dispatch_review(tx: &mut dyn Tx, user: &User, recipient: &str, id: &str, order: &str) -> MiniResult<Value> {
+pub(crate) fn acknowledged_dispatch_review(tx: &mut Tx<'_>, user: &User, recipient: &str, id: &str, order: &str) -> MiniResult<Value> {
     let (row, _) = eligible_share(tx, user, recipient, id)?;
     if !covers_dispatch_order(&row, order) {
         return Err(hidden());
@@ -382,7 +382,7 @@ pub(crate) fn acknowledged_dispatch_review(tx: &mut dyn Tx, user: &User, recipie
 
 /// Check lineage only; the caller must still validate the candidate's fresh acknowledgement.
 pub(crate) fn dispatch_goal_predecessor(
-    tx: &mut dyn Tx, user: &User, recipient: &str, order: &str, prior: &str, next: &str,
+    tx: &mut Tx<'_>, user: &User, recipient: &str, order: &str, prior: &str, next: &str,
 ) -> MiniResult<i64> {
     let (prior, _) = eligible_share(tx, user, recipient, prior)?;
     let (next, _) = eligible_share(tx, user, recipient, next)?;
@@ -397,7 +397,7 @@ pub(crate) fn dispatch_goal_predecessor(
     Ok(prior.revision)
 }
 
-pub fn received(tx: &mut dyn Tx, user: &User, recipient: &str, id: &str) -> MiniResult<Value> {
+pub fn received(tx: &mut Tx<'_>, user: &User, recipient: &str, id: &str) -> MiniResult<Value> {
     let (row, _) = eligible_share(tx, user, recipient, id)?;
     let (current, binding) = review_state(tx, user, &row)?;
     let prior = tx.goal_team_decision(id)?;
@@ -413,7 +413,7 @@ pub fn received(tx: &mut dyn Tx, user: &User, recipient: &str, id: &str) -> Mini
 }
 
 pub fn decide(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     recipient: &str,
     id: &str,
