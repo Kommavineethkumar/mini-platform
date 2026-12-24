@@ -12,6 +12,7 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { MOVES_KEY, filesMoved, filesUsed, type FileUseStore } from "./fileuses/serve";
 import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
 import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
@@ -494,6 +495,27 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   read: async (ids) => new Map([...await readMany(ctx, ids.map((id) => KEY_PREFIX + id))].flatMap(([key, n]) => (isNote(n) ? [[key.slice(KEY_PREFIX.length), n]] : []))),
   keep: async (note, nextText) => { await revs.keep(ctx, note, nextText, ctx.context.workspace, true); },
   publish: () => publishSidebar(ctx),
+});
+
+/** The notes that may hold one of `pieces` in their text, by the index, or the whole library for null or without an index: a window at a time. */
+async function eachHolding(ctx: WorkerCtx, pieces: string[] | null, each: (values: unknown[]) => void): Promise<void> {
+  const read = manyReader(ctx), found = new Set<string>();
+  for (const piece of pieces ?? []) {
+    const keys = await indexedSearchKeys(ctx, "notes", [piece.toLowerCase()]);
+    if (keys === undefined) { pieces = null; break; }
+    for (const key of keys) if (key.startsWith(KEY_PREFIX)) found.add(key);
+  }
+  await eachWindow(read, pieces ? { keys: [...found].sort(), have: new Map(), whole: false } : await opening(ctx), (rows) => each(rows.map((row) => row.value)));
+}
+
+/** What following a file reads and writes through (fileuses/serve.ts). */
+const fileUseStore = (ctx: WorkerCtx): FileUseStore => ({
+  scan: (pieces, each) => eachHolding(ctx, pieces, each),
+  get: (id) => kv.get(ctx, id),
+  // Files acts for the person here (serve.ts asks the host's word for it), so a note kept from agents follows the person's own move as well.
+  save: async (id, text, expectedUpdatedAt) => worker["notes.update.v1"]({ id, text, expectedUpdatedAt }, { ...ctx, actor: { kind: "app", appId: APP_ID } }),
+  kept: async () => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: MOVES_KEY }))?.value,
+  keep: (moves) => ctx.cap("storage.kv", "set", { key: MOVES_KEY, value: moves }),
 });
 
 /** The most dated to-dos one answer holds. */
@@ -992,6 +1014,11 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
       }
     });
   },
+
+  /** Which notes point at files of the workspace, for Files alone (fileuses/serve.ts). Read only. */
+  "notes.file.used.v1": (input, ctx) => filesUsed(input, ctx, fileUseStore(ctx)),
+  /** Those notes follow files the person renamed or moved in Files. */
+  "notes.file.moved.v1": (input, ctx) => filesMoved(input, ctx, fileUseStore(ctx)),
 });
 
 export default worker;

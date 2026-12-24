@@ -4,6 +4,7 @@
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import type { FileMoved, FileMovedInput, FileUsedInput, FileUses } from "@mini/sdk/fileUses";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
@@ -1298,6 +1299,8 @@ export type RecipesActions = {
   "recipes.run.stop.v1": { input: { runId: string }; output: { stopping: boolean } };
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
   "recipes.note.schedule.v1": { input: NoteScheduleInput; output: { schedule: NoteScheduleView | null } };
+  "recipes.file.used.v1": { input: FileUsedInput; output: FileUses };
+  "recipes.file.moved.v1": { input: FileMovedInput; output: FileMoved };
   "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
 };
 

@@ -103,6 +103,8 @@ export type NotesActions = {
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.file.used.v1": { input: import("@mini/sdk/fileUses").FileUsedInput; output: import("@mini/sdk/fileUses").FileUses };
+  "notes.file.moved.v1": { input: import("@mini/sdk/fileUses").FileMovedInput; output: import("@mini/sdk/fileUses").FileMoved };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };

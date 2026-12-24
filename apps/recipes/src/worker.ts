@@ -116,6 +116,7 @@ import { textJoin, textLines } from "./textParts";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
+import { filesMoved, filesUsed, type RoutineStore } from "./fileUses";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
@@ -223,6 +224,12 @@ async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promi
   }
   return res.schedule;
 }
+
+/** What following a file reads and writes through (fileUses.ts). The host's schedule names the routine only, so it stays as it is. */
+const routineStore = (ctx: WorkerCtx): RoutineStore => ({
+  routines: () => listRoutinesOnly(ctx), recipes: () => allRecipes(ctx),
+  get: (id) => kv.get<Routine>(ctx, KEY.routine + id), save: (r) => saveRoutine(ctx, r),
+});
 
 async function hostEntries(ctx: WorkerCtx): Promise<Map<string, HostEntry>> {
   try {
@@ -1695,6 +1702,10 @@ export default defineWorker<RecipesActions>({
     if (!isHeartbeat(routine)) await publishSidebar(ctx);
     return { routine, undo: undoCreate(routine) };
   },
+
+  /** Which routines run on files of the workspace, for Files alone, and those routines following a file it moved (fileUses.ts). */
+  "recipes.file.used.v1": (input, ctx) => filesUsed(input, ctx, routineStore(ctx)),
+  "recipes.file.moved.v1": (input, ctx) => filesMoved(input, ctx, routineStore(ctx)),
 
   async "recipes.widget.next.v1"(input, ctx) {
     const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);

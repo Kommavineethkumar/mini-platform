@@ -12,6 +12,8 @@ import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
 import { createNoteSync, type NoteSync } from "./noteSync";
 import { swapText } from "./placeView";
+import { useMovedFiles } from "./fileuses/useMovedFiles";
+import { lineParam, showLine } from "./fileuses/showLine";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinStoredNote, kinThereAnswer } from "./kinOpen";
@@ -720,15 +722,16 @@ export function App() {
     return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>) => {
+  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, line: number | null) => {
     if (teamRoom.current) await reach.current(id);
-    if (await openNote(id) && todo) showTodo(refs, id, todo);
+    if (!await openNote(id)) return;
+    if (todo) showTodo(refs, id, todo); else if (line !== null) showLine(refs, id, line);
   };
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line`, at that line, counted from 0), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; line?: unknown; ask?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -746,7 +749,7 @@ export function App() {
     if (typeof a.ask === "string" && typeof a.noteId !== "string") { setViewScope("notes"); askFill.current(a.ask); }
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo))); }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo), lineParam(a.line))); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -1056,6 +1059,7 @@ export function App() {
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
   pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => listAgainRef.current.forget() });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
+  useMovedFiles(refs, { composing: composingNote, setDraft, upsert, runSave, saved: batonSaved }); // Files moved: the open note's own text follows (fileuses/)
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);

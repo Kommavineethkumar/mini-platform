@@ -77,6 +77,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./fileUses": {
+      "types": "./src/fileUses.ts",
+      "default": "./src/fileUses.ts"
+    },
     "./seam": {
       "types": "./src/seam.ts",
       "default": "./src/seam.ts"

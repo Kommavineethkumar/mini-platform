@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1712,6 +1712,126 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.file.used.v1",
+      "title": "Which routines run on a file",
+      "description": "Lists the routines whose saved answers name a file or a folder of the workspace. A folder stands for everything in it. Only the Files app is answered, when the person asks there; anyone else gets an empty list. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "Files or folders, by their path in the workspace",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "uses": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "At most 100: the file's path, the routine's id and title, how it points at the file, the line that names it and where to open it"
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many routines in all"
+          },
+          "noun": {
+            "type": "object",
+            "description": "What is counted: routine, routines",
+            "properties": {
+              "one": {
+                "type": "string"
+              },
+              "many": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "uses",
+          "total"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.file.moved.v1",
+      "title": "Let routines follow a file that moved",
+      "description": "After the person renames or moves a file or folder in Files, the routines whose saved answers name it are given its new place. Nothing else in a routine is changed, and it runs when it did before. Only the Files app may ask, for the person. Asking twice changes nothing more.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "moves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Old and new paths in the workspace. None may start where another ends",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ]
+            }
+          }
+        },
+        "required": [
+          "moves"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "description": "How many routines were changed"
+          },
+          "noun": {
+            "type": "object",
+            "description": "What is counted: routine, routines",
+            "properties": {
+              "one": {
+                "type": "string"
+              },
+              "many": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "changed"
+        ]
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Gives the routines that run on a file you moved its new place"
+      },
+      "sideEffect": "local",
       "handler": "worker"
     }
   ],

@@ -10,6 +10,7 @@
 // The first three are a note's source addresses (where it was kept from); all four are what it cites.
 import { MAX_KEPT_ADDRESS as MAX_ADDRESS, parseKeptAddress } from "@mini/sdk/kept";
 import { kindOf, titleOf, type Note, type NoteKind } from "../core";
+import { addressOf } from "../pictures/model";
 
 export { MAX_ADDRESS };
 
@@ -188,15 +189,22 @@ export const subjectNoun = (s: AboutSubject): string => s.kind;
 
 // ---------------------------------------------------------------- documents
 
-const PATH_BEFORE = /[\s([<>{"'`*_~|“‘«]$/;
-const PATH_AFTER = /^(?:[\s)\]>}"'`*_~|,;:#?”’»]|\.(?:\s|$)|$)/;
+/** What may stand right before and right after a path that is a word of its own (fileuses/refs.ts goes by the same rule). */
+export const PATH_BEFORE = /[\s([<>{"'`*_~|“‘«]$/;
+export const PATH_AFTER = /^(?:[\s)\]>}"'`*_~|,;:#?”’»]|\.(?:\s|$)|$)/;
 
 /**
  * Whether `text` names the document at `path`: the whole path, letter for letter, standing as a word of its own (or
- * after `file://`). A longer path that ends with it, or one it is the start of, is another document.
+ * after `file://`), as it is or as a Markdown address writes it (`Pictures/a%20b.png`). A longer path that ends with it,
+ * or one it is the start of, is another document.
  */
 export function citesPath(text: string, path: string): boolean {
   if (!path) return false;
+  const address = addressOf(path);
+  return namesWhole(text, path) || (address !== path && namesWhole(text, address));
+}
+
+function namesWhole(text: string, path: string): boolean {
   for (let at = text.indexOf(path); at >= 0; at = text.indexOf(path, at + 1)) {
     const before = text.slice(0, at);
     const after = text.slice(at + path.length);
@@ -326,14 +334,15 @@ export function subjectView(s: AboutSubject): NonNullable<AboutAnswer["subject"]
  * sections are made from them alone. Null when a note can belong without its text naming the subject, and the library
  * is read whole instead.
  *
- * - A document: a note cites it only by writing its whole path (`citesPath`), so every piece of the path is in the text.
+ * - A document: a note cites it only by writing its whole path (`citesPath`), so every plain piece of it is in the text.
  * - A web page: no. A clip kept from a Browser tab names its page in `source.page`, which is not part of the text (the
  *   citation under it can be edited away), so text alone would miss it.
  * - A chat: no. A note it made or that cites it says so in `madeBy` and `source`, never in the text.
  */
 export function aboutTerms(subject: AboutSubject): string[] | null {
   if (subject.kind !== "document") return null;
-  const pieces = subject.path.toLowerCase().split(/[^!-~]+/).filter(Boolean);
+  // Only what a Markdown address leaves as it is: `(`, `%` and the like may stand there encoded.
+  const pieces = subject.path.toLowerCase().split(/[^!-~]+|[%()<>[\]#?"`|]+/).filter(Boolean);
   return pieces.length ? pieces : null;
 }
 

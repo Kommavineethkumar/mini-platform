@@ -27,10 +27,13 @@ export function picturePath(url: unknown): string | null {
 /** "Kitchen refit 2" for `Pictures/Kitchen refit 2.png`. */
 export const pictureName = (path: string): string => path.slice(path.lastIndexOf("/") + 1).replace(EXTENSION, "");
 
-/** The Markdown for a kept picture. Only what would end the address early is encoded, so a name in any language stays readable. */
+/** A path as a Markdown address. Only what would end the address early is encoded, so a name in any language stays readable. */
+export const addressOf = (path: string): string => path.replace(/[\s%()<>[\]#?"`|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)));
+
+/** The Markdown for a kept picture. */
 export function pictureLink(label: string, path: string): string {
   const said = label.replace(/[[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-  return `![${said}](${path.replace(/[\s%()<>[\]#?"`|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)))})`;
+  return `![${said}](${addressOf(path)})`;
 }
 
 const ONE = /!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
