@@ -7,6 +7,7 @@ import { activeTeamScope } from "./itemDiscussions";
 import { PREVIEW } from "./packPreview";
 import { momentTaps, type DoneItem } from "./sharedItems";
 import { contexts, eventTaps, isRuntimeWindow } from "./store";
+import { OWED_KEY } from "./teamRulesOwed";
 
 /** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
 export const rulesSheet = signal<{ scope: CollabScope; did?: boolean } | null>(null);
@@ -30,6 +31,8 @@ const engine = () => import("./teamRulesRun"), store = () => import("./teamRules
 let loaded: Awaited<ReturnType<typeof store>> | null = null;
 function onEvent(ev: MiniEvent): void {
   if (rulesMayDiffer(ev)) { loaded?.rulesChanged(ev); rulesHeard.value++; }
+  // The Portal is back: what it did not answer about is looked at now.
+  if (ev.type === "portal.resync" || (ev.type === "portal.feed" && (ev as { open?: unknown }).open === true)) resume();
   // A second window hears the same events: the main one sees to them.
   else if (!isRuntimeWindow && ruleMayStart(ev)) void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.heard(ev); }, () => undefined);
 }
@@ -43,6 +46,10 @@ const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
 function lookForLate(): void {
   if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), store()]).then(([m, s]) => { loaded = s; return m.lookForLate(); }).catch(() => undefined);
 }
+/** What was done just before Mini was closed, or while the Portal was away. Most often there is nothing, and nothing is loaded. */
+function resume(): void {
+  if (!isRuntimeWindow && localStorage.getItem(OWED_KEY)) void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.resumeRules(); }, () => undefined);
+}
 let wired = false;
 /** Once in every window. */
 export function wireRules(): void {
@@ -50,5 +57,5 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
-  if (!isRuntimeWindow) { setTimeout(lookForLate, LATE_FIRST_MS); setInterval(lookForLate, LATE_EVERY_MS); }
+  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookForLate(); }, LATE_FIRST_MS); setInterval(lookForLate, LATE_EVERY_MS); }
 }

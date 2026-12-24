@@ -22,6 +22,8 @@ const AGO = re("(\\d{1,4}|a|an|one)\\s+(day|week|month|year)s?\\s+ago");
 const NEAR = re("(today|tomorrow|yesterday)");
 const NEXT_WEEKDAY = re(`(?:(?:on|next|this)\\s+)?${WEEKDAY}`);
 const TIME_12 = re("(?:at\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])\\.?m\\.?");
+/** "9 - 11 am", "1:30 to 3pm": it counts to where that starts. */
+const HOURS = re("(?:at\\s+|from\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:([ap])\\.?m\\.?)?\\s*(?:-|–|—|to|until|till)\\s*(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*([ap])\\.?m\\.?)?");
 const TIME_24 = re("(?:at\\s+)?(\\d{1,2}):(\\d{2})");
 const NOON = re("(?:at\\s+)?(noon|midday)");
 const YEARLY = re("every year|each year|yearly|annually|once a year");
@@ -35,6 +37,17 @@ const step = (today: string, n: number, unit: string): string => {
   const u = unit.toLowerCase();
   return u === "day" ? addDays(today, n) : u === "week" ? addDays(today, n * 7) : addMonths(today, u === "month" ? n : n * 12);
 };
+/** The start of a stretch of hours. One "am" or "pm" at its end is meant for both, unless the start would then come after the end. */
+function startOf([, h, m, a, h2, m2, b]: readonly (string | undefined)[]): string {
+  const half = (x?: string) => x?.toLowerCase(), at = (hour: number, min: string | undefined, x?: string) => `${pad(x ? (hour % 12) + (x === "p" ? 12 : 0) : hour)}:${min ?? "00"}`;
+  if (!(a || b || (m && m2))) return "";
+  const [from, to] = [Number(h), Number(h2)];
+  if ((a && (from < 1 || from > 12)) || (b && (to < 1 || to > 12))) return "";
+  if (a || !b || from < 1 || from > 12) return at(from, m, half(a));
+  const same = at(from, m, half(b));
+  return same < at(to, m2, half(b)) ? same : at(from, m, half(b) === "a" ? "p" : "a");
+}
+const pad = (n: number): string => String(n).padStart(2, "0");
 const amount = (s: string): number => (/^\d/.test(s) ? Number(s) : 1);
 
 /** The first 29 February from the year of `today`, forwards or back. */
@@ -53,6 +66,9 @@ export function readLine(line: string, today: string): Read | null {
     if (m) text = `${text.slice(0, m.index)} , ${text.slice(m.index + m[0].length)}`;
     return m;
   };
+  // "5 Jan 28": two figures that end the line are its year when they can be one to come.
+  const now = parts(today)[0], short = /(?:^|\s)(?:\d{1,2}(?:st|nd|rd|th)?\s+\p{L}{3,9}\.?|\p{L}{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?),?\s+['’]?(\d\d)$/iu.exec(text), year = 2000 + Number(short?.[1]);
+  if (short && (DAY_MONTH.test(short[0]) || MONTH_DAY.test(short[0])) && year >= now && year <= now + 20) text = `${text.slice(0, -2).replace(/['’]$/, "")}${year}`;
   const yearly = !!take(YEARLY), weekdays = !!take(WORKING);
   let date = "", open = false, time = "";
   /** A day and month, with the year when it was said. Empty when there is no such day, and the words stay where they were typed. */
@@ -81,7 +97,9 @@ export function readLine(line: string, today: string): Read | null {
     if (date) { take(what); break; }
   }
   const twelve = TIME_12.exec(text), hour = Number(twelve?.[1]), full = TIME_24.exec(text), at24 = `${(full?.[1] ?? "").padStart(2, "0")}:${full?.[2] ?? ""}`, at12 = `${String((hour % 12) + (twelve?.[3]?.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${twelve?.[2] ?? "00"}`;
-  if (hour >= 1 && hour <= 12 && isTime(at12)) { time = at12; take(TIME_12); }
+  const first = startOf(HOURS.exec(text) ?? []);
+  if (isTime(first)) { time = first; take(HOURS); }
+  else if (hour >= 1 && hour <= 12 && isTime(at12)) { time = at12; take(TIME_12); }
   else if (isTime(at24)) { time = at24; take(TIME_24); }
   else if (take(NOON)) time = "12:00";
   const since = !!take(SINCE);

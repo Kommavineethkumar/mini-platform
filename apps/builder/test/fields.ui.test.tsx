@@ -52,6 +52,22 @@ describe("the rows", () => {
     await press("More for Done");
     expect(button("Must be filled in")).toBeUndefined();
   });
+  it("take the kind the name of a new line says, until one is picked, and leave the first line and an app's own fields alone", async () => {
+    const kinds = () => [...root.querySelectorAll<HTMLSelectElement>(".bd-row-line select")].map((x) => x.value);
+    await show([newRow("Name"), newRow(), newRow(), { id: "seen", label: "Seen", type: "text" }]);
+    await type(field("Name of field 2"), "Next watering date");
+    await type(field("Name of field 3"), "Price");
+    expect(kinds()).toEqual(["text", "date", "number", "text"]);
+    await type(field("Name of field 2"), "Next watering date palm");
+    expect(kinds()[1]).toBe("text");
+    const pick = root.querySelectorAll<HTMLSelectElement>(".bd-row-line select")[2] as HTMLSelectElement;
+    await act(async () => { pick.value = "text"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
+    await type(field("Name of field 3"), "Price paid");
+    await type(field("Name of field 3"), "Total price");
+    await type(field("Name of field 1"), "Due date");
+    await type(field("Name of field 4"), "Due date");
+    expect(kinds()).toEqual(["text", "text", "text", "text"]);
+  });
   it("give a choice its words, one to a line", async () => {
     await show([newRow("Stage", "choice", ["New", "Won"])]);
     await press("Change the words of Stage");
@@ -85,7 +101,7 @@ describe("the panel", () => {
     expect(got.show.mock.lastCall?.[0]).toContain('"labels": {"phone":"Mobile"}');
     expect(got.dirty).toHaveBeenLastCalledWith(true);
     await press("Keep");
-    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"birthday": "text"'), "Change what it keeps: rename Phone to Mobile in customers, add Birthday in customers");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"birthday": "date"'), "Change what it keeps: rename Phone to Mobile in customers, add Birthday in customers");
     expect(got.onClose).toHaveBeenCalled();
   });
   it("puts the app back on Cancel, and closes on Escape only while nothing is changed", async () => {
@@ -123,7 +139,7 @@ describe("the panel", () => {
     await press("Add a field");
     await type(field("Name of field 8"), "Birthday");
     await press("Write it");
-    expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind text.");
+    expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind date.");
     expect(got.show).not.toHaveBeenCalledWith(expect.any(String));
   });
 });

@@ -266,6 +266,15 @@ describe("reviewing", () => {
     await key("Escape"); expect([title(), document.querySelector("[role=dialog]")]).toEqual(["Spanish", null]);
     await key("Escape"); expect(title()).toBe("Flashcards");
   });
+  it("says why the last card is there again at once, and only then", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    const early = "Back early, because nothing else is left.";
+    await press("Show answer"); await key("3");
+    expect([text().includes("dos"), text().includes(early)]).toEqual([true, false]);
+    await press("Show answer"); await key("4");
+    expect([text().includes("uno"), text().includes(early)]).toEqual([true, true]);
+  });
   it("goes through every card on wish, and leaves their days alone", async () => {
     await add("Spanish", ["uno", "dos", "tres"]);
     h.settings = { newPerDay: 1 };
