@@ -268,6 +268,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`), saveLogin (`{site, username?, password}` → `{status: "created"|"updated"|"unchanged", item}` with the item's metadata, never the password: keeps one login per site host and sign-in name, creating it when there is none and changing only the password of the one changed last when the password differs; side effect `local`; the Agent and external agents get `forbidden`; `site` must be a website address and `password` non-empty, else `invalid`; `crates/mini-caps/src/vault_cap.rs`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill`/`create`/`saveLogin`/`delete`/`totpCode` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it. **One exemption:** the Vault app that comes with Mini asks no question for `list`, `create`, `delete` and `totpCode` on its own behalf (`Actor::App` with its own id). It applies only when the app's id is `dev.mini.vault`, the installed copy is first party (source `local`) and its package hash is one baked into the host binary, and the manifest declares `vault`; a developer-linked folder, a file or any other package that names itself `dev.mini.vault` is asked as for any app. `fill`, `saveLogin` and `use` are never exempt (the `saveLogin` question names the site and the sign-in name, never the password; it is what the Browser's Save login offer reaches through Vault's `vault.login.save.v1`), nor is any other app, the Agent or an external agent. A rule that says to ask still asks, a deny rule still blocks, and a locked vault still refuses (the exemption skips the question, not the lock). The decision is `vault_manages_own_items` in `crates/mini-host/src/caps.rs` |
 | `model` | — | complete (streaming), models, transcribe | install review |
+| `web.pdf` | — | get, keep (§ 3.0.5): save one PDF from a public web address or from Downloads into the workspace's `PDFs` folder; no other network or file access. Refused for agents | install review |
 | `condense` | — | text, translate (§ 3.0.3): shorten or translate text for display through the person's model; no other use of the model | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply). A declaration may carry `actions`: 1 to 24 patterns (an exact action id, or `*.` and a tail of at least two segments ending in a version, such as `*.kept.list.v1`); a call to another app's action must then match a pattern of both the manifest and the grant, otherwise `forbidden` with `detail.reason: "action_not_declared"`. A `*.` pattern reaches only actions with side effect `none`. | install review |
 | `notify` | — | island, toast, badge, status, activity (§ 3.11), sessions (below) | automatically |
@@ -442,6 +443,27 @@ codes from it and nothing it writes reaches the prompt outside a numbered `<pass
 * The answer is lined up by number. A passage that is missing, repeated, unfinished or run together with another is `null`; the
   host never guesses. An answer with no text at all is `upstream_error`.
 * Everything else (caller, policy, scrubbing, limits, errors) is as for `condense/text`.
+
+### 3.0.5 `web.pdf` (one PDF into the workspace; implemented in `mini-caps/src/web_pdf.rs`)
+
+An app that reads PDFs (the Reader) needs one file from the web or from Downloads, not the network and write access to a folder. The host
+does that one thing and answers a path in the workspace, which the app then reads under its own `host.fs`.
+
+* `web.pdf/get {url}` (side effect `external`) streams `{type: "progress", received, total?}` about eight times a second, then one of
+  `{type: "done", path, name, size, reused, url}` (`url` after redirects) and `{type: "error", error}` (a MiniError). Closing the stream
+  stops it, and nothing is kept.
+* `web.pdf/keep {path}` (side effect `local`) copies a PDF that lies directly in the person's Downloads folder: `{path, name, size, reused}`.
+
+*Reaches.* `http` and `https` on public addresses only: a local name, a private address and a name that resolves to one are refused for the
+first address and for each of at most 8 redirects. No cookie, saved sign-in or header of the app's goes along. `keep` takes a plain file whose
+folder is Downloads itself, never a link or a folder below it.
+*Writes.* Only a new file in `PDFs` at the top of the workspace folder (an existing one in any letter case; made when missing; refused when it
+leads out of the workspace). The bytes must start as a PDF does and be at most 200 MB, whatever the site or the name says. The same bytes
+already there are reused (`reused: true`), another file of that name gets a number, nothing is replaced, and an unfinished one is taken away.
+*Callers.* The app's own view or worker for the person. An agent, also when it runs an action of the app's, is refused.
+*Organization.* `browser.downloads: "block"`, `browser.blockedDomains` and `browser.httpsOnly` hold here too.
+Refusals (`detail.reason`), each with a sentence for the person: `address`, `local`, `sign_in`, `gone`, `busy`, `refused`, `offline`,
+`timeout`, `not_pdf`, `too_large`, `no_folder`, `read_only`, `disk_full`, `write_failed`, `elsewhere`, `agent`, `org_policy`.
 
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
@@ -2089,7 +2111,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | type | payload | notes |
 | --- | --- | --- |
 | `hello` | `{actor}` | first frame, every client |
-| `events.lagged` | `{missed}` | the client fell behind; refetch state |
+| `events.lagged` | `{missed}` | the client fell behind; refetch state. The SDK also tells an app's listeners `{missed: 0, reconnected: true}` when the connection comes back after it was gone |
 | `context.changed` | `{context}` | active context switched or its workspace was deleted |
 | `contexts.changed` | `{workspace, deleted?}` | local workspaces changed |
 | `apps.changed` | `{appId, change: installed\|uninstalled\|enabled\|disabled\|stopped}` | `stopped` after `POST /api/v1/apps/{id}/stop` |
