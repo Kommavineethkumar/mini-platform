@@ -115,9 +115,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-field .hint { margin: 0; }
 /* Day, month and year stay on one line as long as each can be read: the month and the year give way together. */
 .kt-date { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.kt-date > :not(:first-child) { flex: 1 1 104px; min-width: 0; }
-.kt-date > :nth-child(2) { max-width: 128px; }
-.kt-date > :nth-child(3) { max-width: 118px; }
+.kt-date > :not(:first-child) { flex: 1 1 calc(104px * var(--text-scale)); min-width: 0; }
+.kt-date > :nth-child(2) { max-width: calc(128px * var(--text-scale)); }
+.kt-date > :nth-child(3) { max-width: calc(118px * var(--text-scale)); }
 .kt-add { display: flex; box-sizing: border-box; width: 100%; align-items: flex-start; gap: var(--sp-2); }
 .kt-add > :first-child { flex: 1; min-width: 0; }
 .kt-other { display: flex; width: 100%; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }

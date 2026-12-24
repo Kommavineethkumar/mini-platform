@@ -69,7 +69,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tallies: "Each frame's name shows how many things are in it.",
   sprout: "Press + beside a shape to add the next one, already connected.",
   turn: "Drag near a corner to turn a shape.",
-  borrow: "Copy another shape's colours and lines onto your selection.",
+  borrow: "Hold Alt over another shape to try its colours and lines on.",
   cursorchat: "Type a short message beside your pointer for everyone on the board.",
   laser: "Point at things with a fading trail everyone can see.",
   edgemarks: "Shows where teammates are when they are out of view.",
@@ -451,6 +451,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   commitfiles: "Read what changed since your last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
+  sayedit: "Say what should change in your code, and read the new lines before you keep them.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Home page
