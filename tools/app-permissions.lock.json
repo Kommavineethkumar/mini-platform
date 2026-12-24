@@ -164,13 +164,15 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.9.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "notes.create.v1"
         ]
       },
+      "notify": {},
+      "schedule": {},
       "shell.views": {},
       "storage.kv": {}
     }
