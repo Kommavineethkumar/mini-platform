@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.80.0",
+    "version": "1.81.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.5.1",
+    "version": "0.6.1",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.74.0",
+    "version": "1.74.1",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -315,7 +315,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.29.0",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -373,7 +373,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.62.0",
+    "version": "1.63.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -581,7 +581,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.71.0",
+    "version": "0.74.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -591,7 +591,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.19.1",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -726,11 +726,14 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.21.1",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.event.create.v1",
+          "schedule.event.change.v1",
+          "schedule.event.remove.v1",
+          "schedule.origin.events.v1",
           "schedule.about.list.v1",
           "sharedcosts.groups.list.v1",
           "sharedcosts.costs.list.v1"
