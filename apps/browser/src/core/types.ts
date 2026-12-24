@@ -252,6 +252,10 @@ export const KV = {
   readLater: "browser.readLater",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
+  /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
+  collection: "browser.collections/c/",
+  collectionPicture: "browser.collections/p/",
+  collectionPrefs: "browser.collectionsPrefs",
   /** Site searches (core/siteSearch.ts): the sites the address field can search, and the hosts taken off the list. Never from private tabs. */
   siteSearches: "browser.siteSearches",
   settings: "browser.settings",

@@ -125,6 +125,13 @@ export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Prom
   return { id: found[0].id, name: found[0].name };
 }
 
+/** The members a place lists: `path` is `workspaces/<id>` or `projects/<id>`. */
+export interface Member { id: string; name: string; email: string; role: string }
+export async function membersOf(ctx: WorkerCtx, path: string): Promise<Member[]> {
+  const r = await portal<{ members?: unknown }>(ctx, "GET", `${path}/members`), str = (v: unknown): string => (typeof v === "string" ? v : "");
+  return (Array.isArray(r?.members) ? r.members.filter(isObj) : []).flatMap((m) => (ID.test(str(m.userId)) ? [{ id: str(m.userId), name: str(m.name) || str(m.email) || "A teammate", email: str(m.email), role: str(m.role) }] : []));
+}
+
 /** The person a question is about: a teammate, or "me" for the one the agent works for. Null when it is about everyone. */
 export const askedPerson = async (ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor | null> =>
   who === undefined ? null : typeof who === "string" && who.trim().toLowerCase() === "me" ? at.me : personNamed(ctx, at, who);

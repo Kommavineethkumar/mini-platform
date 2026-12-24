@@ -18,7 +18,8 @@ import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
-import { FinishedNote, ReadyNote, WaitingOnThis, holderSays } from "./TaskWaits";
+import { FinishedNote, WaitingOnThis, holderSays } from "./TaskWaits";
+import { ReadyNote } from "./ReadyNote";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
@@ -1091,7 +1092,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
           {hand.top}
           {how.top}
           <FinishedNote task={task} data={data} comments={comments} />
-          <ReadyNote task={task} data={data} comments={comments} />
+          <ReadyNote task={task} data={data} comments={comments} meId={meId} api={api} canSay={canEdit} onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <NotesTaken room={presenceRoom} taskId={task.id} meId={meId} />
           {blockedByServer(task) && <div class="t-labels"><BlockedPill task={task} /></div>}
