@@ -79,6 +79,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
           ...(desk.shareDish ? [{ label: "Share with the team", icon: "users" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
+          { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />
       </Top>
