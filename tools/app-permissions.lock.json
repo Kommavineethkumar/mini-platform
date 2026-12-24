@@ -238,11 +238,14 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "agent.ask.v1"
+          "agent.ask.v1",
+          "*.file.used.v1",
+          "notes.file.moved.v1",
+          "recipes.file.moved.v1"
         ]
       },
       "host.fs": {
@@ -261,6 +264,7 @@
         "create": "Open another folder",
         "privacy": "private"
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
@@ -333,7 +337,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.41.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -475,7 +479,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},

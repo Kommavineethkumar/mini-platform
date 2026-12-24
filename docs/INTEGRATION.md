@@ -175,6 +175,7 @@ shapes and parsers are `@mini/sdk/fileUses`. Like `kept.items` it is consumed **
   for a move; absent, slow, failing, refusing or malformed all read as nothing. An app whose rule asks the person is asked once per view.
 * **Safe to repeat.** `parseFileMoves` refuses a call whose moves touch each other; `fileMoveBatches` splits a run of moves into calls
   that do not, in order.
+
 ## `dates.items`: the days an app knows, beside the person's events
 
 Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full page for app authors is
