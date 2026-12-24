@@ -71,7 +71,7 @@ export interface Draft {
   /** Try another way (Labs): the project this draft was copied from, so Start can keep the copies together (core/ways.ts). */
   copyOf?: string;
   /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
-  fromTeam?: import("./teamBase").TeamBase;
+  fromTeam?: import("./teamBase").TeamOrigin;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */

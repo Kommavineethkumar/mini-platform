@@ -120,7 +120,7 @@ export function App() {
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
-  const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : undefined, useCallback((deck: DeckRow) => {
+  const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : page.at === "review" ? page.deck : undefined, useCallback((deck: DeckRow) => {
     call("flashcards.team.unlink.v1", { deck: deck.id }).then(() => tell(`${deck.name} is no longer shared with ${deck.team?.where}. The cards you have stay yours.`), () => {}).then(refresh);
   }, [tell, refresh]));
   /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
@@ -215,7 +215,7 @@ export function App() {
           }} />
       )}
       {page.at === "review" && (
-        <ReviewView key={page.sitting} deck={page.deck} all={page.all} library={library} tell={tell} refresh={refresh}
+        <ReviewView key={page.sitting} deck={page.deck} all={page.all} library={library} team={team} tell={tell} refresh={refresh}
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>

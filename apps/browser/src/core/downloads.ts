@@ -193,6 +193,11 @@ export function sourceLine(d: Pick<Download, "url" | "pageUrl" | "private">): st
   return host ? `From ${host}` : "";
 }
 
+/** The address to copy for where a file came from: its own, or the page it was on when the page made the file itself. */
+export function sourceAddress(d: Pick<Download, "url" | "pageUrl">): string | undefined {
+  return [d.url, d.pageUrl].find((u) => !!u && /^https?:\/\//i.test(u));
+}
+
 /** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */
 export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
 

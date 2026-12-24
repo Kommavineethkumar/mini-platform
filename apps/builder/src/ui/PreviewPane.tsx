@@ -159,7 +159,7 @@ export interface AppStageProps {
    * App first (docs/design/builder-no-code.md): the stage has no bar of its own. How the app is shown (Try it, Edit, Map) goes in
    * the header and the rest in the row under the app, both drawn here since the stage knows their state. Null until on screen.
    */
-  slots?: { mode: HTMLElement | null; tools: HTMLElement | null };
+  slots?: { mode: HTMLElement | null; tools: HTMLElement | null; /** The row is over the app, in a window about a phone's width. */ narrow?: boolean };
 }
 
 /** What the stage needs to say which screens the app has, and to open one. A new `key` asks again. */
@@ -502,7 +502,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       {slots?.tools && createPortal(inEdit ? editTools : showMap ? null : (
         <StageTools data={data} onData={onData} width={showAll ? "all" : width} sizes={Boolean(sizes)} toggle={beside?.toggle}
           onWidth={(v) => { if (v === "all") { take(null); setAllSizes(true); } else { setAllSizes(false); onWidth(v); } }}
-          {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} />
+          {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} narrow={slots.narrow} />
       ), slots.tools)}
       {styling && look && draft.app && (
         <LookPanel html={draft.app.html} x={styling.x} y={styling.y}
@@ -542,27 +542,29 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
 const VIEW_MENU_WIDTH = 230;
 
 /** App first: how the app is tried, in the row under it. The two sizes used most are here; the rest is in the View menu. */
-function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle }: {
+function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle, narrow = false }: {
   data: StageData; onData: (d: StageData) => void; width: StageWidth | "all"; onWidth: (w: StageWidth | "all") => void; sizes: boolean;
-  comparing?: boolean; onCompare?: () => void; onReload: () => void; toggle?: ComponentChildren;
+  comparing?: boolean; onCompare?: () => void; onReload: () => void; toggle?: ComponentChildren; narrow?: boolean;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (act: () => void) => () => { setMenu(null); act(); };
+  // The window is about a phone's width already, so a size is offered only to leave one picked in a wider window.
+  const widths = narrow && width === "wide" ? [] : (["wide", "tablet", "phone", ...(sizes ? ["all" as const] : [])] as const);
   return (
     <div class="bd-stage-under">
       {toggle}
       {comparing && <Button size="sm" icon="split" pressed onClick={onCompare} title="Stop comparing (Esc)">Compare</Button>}
-      <Button size="sm" icon="sliders" haspopup="menu" expanded={Boolean(menu)} title="Size, sample data, compare and reload"
+      <Button size="sm" icon="sliders" haspopup="menu" expanded={Boolean(menu)} title={narrow ? "Sample data, compare and reload" : "Size, sample data, compare and reload"}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenu(menu ? null : { x: Math.max(8, r.right - VIEW_MENU_WIDTH), y: r.top - 6 });
+          setMenu(menu ? null : { x: Math.max(8, r.right - VIEW_MENU_WIDTH), y: narrow ? r.bottom + 4 : r.top - 6 });
         }}>View{width !== "wide" ? `: ${WIDTH_WORD[width]}` : data === "sample" ? ": sample data" : ""}</Button>
       {menu && (
-        <Popover x={menu.x} y={menu.y} up width={VIEW_MENU_WIDTH} label="View" onClose={() => setMenu(null)}>
-          {(["wide", "tablet", "phone", ...(sizes ? ["all" as const] : [])] as const).map((w) => (
+        <Popover x={menu.x} y={menu.y} up={!narrow} width={VIEW_MENU_WIDTH} label="View" onClose={() => setMenu(null)}>
+          {widths.map((w) => (
             <MenuItem key={w} icon={WIDTH_ICON[w]} check={width === w} onClick={pick(() => onWidth(w))}>{WIDTH_WORD[w]}</MenuItem>
           ))}
-          <MenuSep />
+          {widths.length > 0 && <MenuSep />}
           <MenuItem icon="db" check={data === "sample"} onClick={pick(() => onData(data === "sample" ? "empty" : "sample"))}>With sample data</MenuItem>
           {onCompare && <MenuItem icon="split" check={comparing === true} onClick={pick(onCompare)}>Compare versions</MenuItem>}
           <MenuItem icon="refresh" onClick={pick(onReload)}>Reload the app</MenuItem>
