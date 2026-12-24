@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3501,6 +3501,67 @@ async function boardReviewWorkflow(opts) {
   }
 }
 
+/**
+ * What Mini itself shares over any app (collaboration-framework.md, "Shared items"): who has what open (`core/people`), and an
+ * item's discussion, which is an open channel found by its title plus an index entry (`core/items`). Sent with the shell's token
+ * the way state/coreRooms.ts and state/itemThread.ts send it. Titles and index ids come from the shell's own module.
+ */
+async function sharedItems() {
+  const m = (metrics.scenarios["shared-items"] = {});
+  const core = (h, room, tail = "", extra = "") => `/api/v1/collab/workspace/${enc(h.wsId)}/${room}${tail}?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core${extra}`;
+  const org = (h, method, path, body, o) => h.call(method, `/api/v1/portal/${h.acct}/orgs/${enc(ORG)}/${path}`, body, o);
+  const key = `Plans/${run}.md`, title = sdk.discussionTitle(APP, key), id = sdk.discussionEntryId(APP, key);
+  const a = await userOf(A), b = await userOf(B);
+  m.feedLiveMs = await feedsLive(roomName("shared-items"));
+
+  // Who is here: relayed to the teammate's shell, told who sent it by the portal, and never to an app.
+  let t = now();
+  const live = { v: 1, app: APP, key, title: "Plan", since: Date.now() };
+  await A.call("POST", core(A, "people", "/presence"), { session: "e2e-people", live });
+  const beat = await B.shellRec.wait("B's shell to hear A's heartbeat", (ev) => ev.type === "portal.collab.presence" && ev.target?.id === "core/people" && canon(ev.data?.live ?? ev.data) .includes(key), 10000, t);
+  m.heartbeatMs = r1(beat.at - t);
+  must(JSON.stringify(beat.ev).includes(a), "the heartbeat does not say who sent it", beat.ev);
+  must(!B.rec.since(t).some((f) => f.ev.target?.id === "core/people"), "an app's socket carried who is here");
+  // An app that asks for Mini's own room gets the room of that name under its own id, or is refused; never Mini's.
+  const byApp = await A.app("POST", core(A, "items", "/ops"), { session: "e2e-app", ops: [{ op: "set", id: "forged", value: { v: 1 }, ifSeq: 0 }] }, { allow: ["*"] });
+  must(!(await A.call("GET", core(A, "items"))).json.entries?.forged, "an app's token wrote into Mini's own room", byApp);
+  m.appWrite = byApp.status;
+
+  // The first comment makes the channel; the teammate who opens the same item lands in it.
+  const channel = { kind: "channel", title, open: true, scope: { kind: "workspace", id: WS } };
+  const made = (await org(A, "POST", "conversations", channel)).json.conversation;
+  t = now();
+  const body = `@{user:${b}} the second part needs a look`;
+  const said = (await org(A, "POST", `conversations/${enc(made.id)}/messages`, { body, clientId: `itm-${run}` })).json.message;
+  must(said.seq === 1 && said.mentions.includes(`user:${b}`), "the comment was not stored with its mention", said);
+  const entry = { v: 1, app: APP, key, title: "Plan", conversation: made.id, count: 1, lastSeq: 1, lastAt: said.at, lastBy: a, lastByName: "Alice" };
+  const wrote = (await A.call("POST", core(A, "items", "/ops"), { session: "e2e-items", ops: [{ op: "set", id, value: entry, ifSeq: 0 }] })).json;
+  must(wrote.applied.length === 1, "the index entry was refused", wrote);
+  const heard = await B.shellRec.wait("B's shell to hear of the discussion", (ev) => ev.type === "portal.collab.ops" && ev.target?.id === "core/items" && JSON.stringify(ev.data).includes(id), 10000, t);
+  m.indexMs = r1(heard.at - t);
+  const joined = (await org(B, "POST", "conversations", channel)).json.conversation;
+  must(joined.id === made.id, `B opened another discussion (${joined.id}, not ${made.id})`);
+  must((await org(B, "GET", `conversations/${enc(made.id)}/messages?limit=50`)).json.messages.some((x) => x.id === said.id), "B cannot read A's comment");
+  const note = await until("B's notification", async () => ((await org(B, "GET", "notifications")).json.notifications ?? []).find((n) => n.messageId === said.id), 10000, 200);
+  must(note.title === title, "the notification does not name the item's channel", note);
+
+  // Two people change the entry at once: the second is told what is there now, and puts its change on top.
+  const seq = wrote.applied[0].seq;
+  await B.call("POST", core(B, "items", "/ops"), { session: "e2e-items-b", ops: [{ op: "set", id, value: { ...entry, resolved: { by: b, byName: "Bob", at: Date.now() } }, ifSeq: seq }] });
+  const late = (await A.call("POST", core(A, "items", "/ops"), { session: "e2e-items", ops: [{ op: "set", id, value: { ...entry, count: 2 }, ifSeq: seq }] })).json;
+  must(late.rejected[0]?.code === "conflict" && late.rejected[0].current?.value?.resolved?.by === b, "a late change did not come back with the newer entry", late);
+
+  // Someone who may only look: hears who is here and reads the index, and cannot write a comment or the index.
+  await ensureViewer(roomName("shared-items"), m);
+  must((await VW.call("GET", core(VW, "items"))).json.entries?.[id]?.value?.key === key, "the viewer cannot read the index");
+  const refused = [await org(VW, "POST", "conversations", { ...channel, title: `${title}-v` }, { allow: ["*"] }), await VW.call("POST", core(VW, "items", "/ops"), { session: "e2e-items-v", ops: [{ op: "set", id, value: entry }] }, { allow: ["*"] })];
+  must(refused.every((r) => r.status === 403), "a viewer could write", refused.map((r) => [r.status, r.json]));
+  // The code the sheet goes by to say "You can read this discussion but not write in it."
+  must(refused[0].json?.error?.detail?.code === "read_only", "the refusal does not say read_only", refused[0].json);
+  await VW.call("POST", core(VW, "people", "/presence"), { session: "e2e-people-v" });
+  return m;
+}
+
 const SCENARIOS = [
   { name: "board-review-workflow", run: boardReviewWorkflow },
   { name: "board-review-worker", run: () => boardReviewWorkflow({ workerOnly: true }) },
@@ -3530,6 +3591,8 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
+  // Mini's own: who is here and discussions, over any app
+  { name: "shared-items", run: sharedItems },
   // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
   { name: "portal-messages-ui", run: portalMessagesUi },
   // ---- company

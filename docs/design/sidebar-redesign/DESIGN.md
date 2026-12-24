@@ -47,7 +47,7 @@ What the shell already knows, and what this builds on:
 
 - **Lens per app.** The Lens choice (Day, Stacks, Tabs) is remembered per app. A first-time app gets a default from what it publishes: mostly tabs → Day; mostly tasks or items → Stacks; mostly chats, runs or sessions → Tabs. Switching the lens while in an app keeps it for that app. A small "auto" dot on the Lens control shows the choice came from the app, not from you.
 - **The app comes forward, the rest steps back.** Rows from the focused app are full strength; rows from other apps stay in place but at lower contrast (never hidden, so nothing goes missing). In Tabs and Stacks the focused app's group moves to the top. The spine's Now marker and the bead of the focused app's stack take the app's accent.
-- **App header.** Under the search pill, a slim row names the focused app (icon and name) with up to three of its own quick actions taken from the entries it publishes (for example New tab, New note, New chat). It is the only part that changes shape per app, so the rest of the sidebar stays familiar.
+- **App header.** Under the search pill, a slim row names the focused app (icon and name) with up to three of its own quick actions taken from the entries it publishes (for example New tab, New note, New chat). It is the only part that changes shape per app, so the rest of the sidebar stays familiar. With a browser in front and only its tabs in the list, the row holds the tabs' own buttons at the same height: the search, the pins and the app icons stay where they were.
 
 ### 2. It follows split panes
 
