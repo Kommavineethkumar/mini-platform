@@ -10,6 +10,7 @@ import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
 import { withFreshPortalReads } from "./portal";
 import { Count, answered } from "./moves";
+import { useSaidOver } from "./reach";
 import { SlashHint, usePageSearch } from "./pageSearch";
 
 // ---------------------------------------------------------------- toasts
@@ -158,11 +159,12 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
 
 /** Standard loading, error and empty handling around a resource. */
 export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Resource<T>; children: (data: T) => ComponentChildren; isEmpty?: (d: T) => boolean; empty?: ComponentChildren; rows?: number }) {
+  const older = useSaidOver(res.error);
   if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} read />;
   if (res.data === undefined) return <LoadingRows rows={rows} />;
   return (
     <>
-      {res.error && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} read loadedAt={res.loadedAt} /></div>}
+      {res.error && !older && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} read loadedAt={res.loadedAt} /></div>}
       {isEmpty?.(res.data) && empty ? empty : children(res.data)}
     </>
   );
@@ -187,10 +189,12 @@ export function LoadingRows({ rows = 4 }: { rows?: number }) {
 /**
  * A failed load. With Pre-mended on (the shell's word, premended.ts), a portal failure is the three-part card: what happened,
  * what is safe (`read`: a failed read changed nothing; `loadedAt`: the page still shows data from then), and the one thing
- * to do. A caller's own sentence (a string) keeps today's line either way.
+ * to do. A caller's own sentence (a string) keeps today's line either way. Offline, a read that did not get through is one
+ * quiet line: the page says once, on top, what happened, and it is read again when the connection is back.
  */
 export function ErrorState({ error, onRetry, read, loadedAt }: { error: PortalError | string; onRetry?: () => void; read?: boolean; loadedAt?: number }) {
-  const mended = usePremended();
+  const mended = usePremended(), said = useSaidOver(typeof error === "string" ? null : error);
+  if (said && read) return <p class="muted pt-away">Not available without a connection.</p>;
   if (mended && typeof error !== "string") return <PremendedError error={error} onRetry={onRetry ? () => onRetry() : undefined} read={read} loadedAt={loadedAt} />;
   const e = typeof error === "string" ? { message: error, code: "" } : error;
   return <Failed error={plainText(e.message)}>{onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}</Failed>;
