@@ -202,6 +202,9 @@
   display: flex; align-items: center; gap: var(--sp-3); flex: 0 1 auto; min-width: 0; margin: 0;
   font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--ink);
 }
+/* The row wraps only for Browser's well: a long title is cut at the tools, not the reason they drop to a second row. */
+:root[data-frame="wall"] .wall-top:not(:has(.wall-field:not(:empty))) .wall-ttl { flex: 1 1 0; }
+:root[data-frame="wall"] .wall-top:has(.wall-field:not(:empty)) .wall-ttl { max-width: 45%; }
 :root[data-frame="wall"] .wall-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* side by side: only the side you are on has a filled shape */
 :root[data-frame="wall"] .wall-head[data-aside] .wall-ttl .wall-sh { fill: none; }
