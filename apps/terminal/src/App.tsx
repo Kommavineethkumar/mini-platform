@@ -2095,12 +2095,12 @@ export function App() {
             {changes.row(() => setMoreMenu(null))}
             <Rare n={8}>{lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}</Rare>
             <Rare n={12}><MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem></Rare>
-            <Rare n={5}>{(hasSelection || hasLastOutput) && <MenuItem icon="send" onClick={() => { setMoreMenu(null); void sendOutput(); }} sub={hasSelection ? "Only the output you selected" : "What the last command printed"}>{SEND_TO}</MenuItem>}</Rare>
-            <Rare n={13}>{noteLab.row(() => setMoreMenu(null))}</Rare>
+            <Rare n={9}>{(hasSelection || hasLastOutput) && <MenuItem icon="send" onClick={() => { setMoreMenu(null); void sendOutput(); }} sub={hasSelection ? "Only the output you selected" : "What the last command printed"}>{SEND_TO}</MenuItem>}</Rare>
+            <Rare n={3}>{noteLab.row(() => setMoreMenu(null))}</Rare>
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
-          <Rare n={11}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
+          <Rare n={3}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
           {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {ended.size > 1 && <>
             <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
