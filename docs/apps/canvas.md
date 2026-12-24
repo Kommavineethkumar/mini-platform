@@ -304,7 +304,7 @@ The top three items choose the scope, which is the set of shapes that go into th
 
 If you do not pick a scope, the menu uses `Selection` when something is selected and `Whole board` otherwise. The choice is forgotten each time the menu is opened.
 
-Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to the three picture actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
+Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept on this device and applies to the three picture actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
 
 ### Choosing what to do with it
 
