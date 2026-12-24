@@ -137,10 +137,12 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.close)?.sideEffect).toBe("destructive");
     expect(entry(IDS.tidy)?.sideEffect).toBe("destructive");
     expect(entry(IDS.mute)?.sideEffect).toBe("local");
-    expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
+    // The empty message is how the command bar knows not to say "…: done." over what each of these shows for itself.
+    for (const id of PALETTE_ACTION_IDS) expect(entry(id)?.output.properties, id).toMatchObject({ message: { type: "string" } });
+    expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" }, message: { type: "string" } });
     expect(entry(IDS.agentsRead)?.sideEffect).toBe("local");
     expect(entry(IDS.readLater)?.title).toBe("Read page later");
-    expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" } });
+    expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" }, message: { type: "string" } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
@@ -183,7 +185,7 @@ describe("Translate page", () => {
 describe("Close unpinned tabs", () => {
   it("closes three unpinned tabs, says so with Undo, and Undo brings them back", async () => {
     await fresh(() => open("a"), () => open("b"), () => open("c"));
-    expect(await run(IDS.close, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.close, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(openIds().filter((id) => ["a", "b", "c"].includes(id))).toEqual([]);
     const note = toasts.value.find((t) => t.text.startsWith("Closed 3 tabs."));
     expect(note?.action?.label).toBe("Undo");
@@ -230,7 +232,7 @@ describe("Tidy inactive tabs", () => {
   it("closes the idle tabs through the sidebar path, and Bring back reopens them", async () => {
     await fresh(() => open("front"), idle("old1"), idle("old2", 12));
     setDays(7);
-    expect(await run(IDS.tidy, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.tidy, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(openIds()).toEqual(["front"]);
     expect(toast).toHaveBeenCalledWith("Tidied 2 tabs.", "Bring back");
     await act(async () => { for (const fn of [...commandListeners]) fn({ name: "toast.action", args: { action: "Bring back" } }); await new Promise((r) => setTimeout(r, 150)); });
@@ -240,7 +242,7 @@ describe("Tidy inactive tabs", () => {
   it("with the setting on and nothing idle it says \"Nothing to tidy.\" and resolves", async () => {
     await fresh(() => open("front"), idle("fresh", 1));
     setDays(7);
-    expect(await run(IDS.tidy, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.tidy, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(said()).toContain("Nothing to tidy.");
     expect(openIds()).toEqual(["fresh", "front"]);
   });
@@ -267,9 +269,9 @@ describe("Tidy inactive tabs", () => {
 describe("Let agents only read this page", () => {
   it("marks the page, then takes the mark off on the next run", async () => {
     await fresh(() => open("news"));
-    expect(await run(IDS.agentsRead, ctxOf(user))).toEqual({ readOnly: true });
+    expect(await run(IDS.agentsRead, ctxOf(user))).toEqual({ readOnly: true, message: "" });
     expect(toastText()).toContain("Agents can only read this page now.");
-    expect(await run(IDS.agentsRead, ctxOf(user))).toEqual({ readOnly: false });
+    expect(await run(IDS.agentsRead, ctxOf(user))).toEqual({ readOnly: false, message: "" });
   });
 
   it("refuses a private tab and a page that is not on the web", async () => {
@@ -284,7 +286,7 @@ describe("Let agents only read this page", () => {
 describe("Read page later", () => {
   it("saves the page in front and leaves its tab open", async () => {
     await fresh(() => open("news"));
-    expect(await run(IDS.readLater, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.readLater, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(toastText()).toContain("Saved to Read later.");
     expect(readLater.peek().items.map((x) => x.url)).toEqual(["https://news.example/"]);
     expect(openIds()).toEqual(["news"]);
@@ -306,10 +308,10 @@ describe("Read page later", () => {
 describe("Mute or unmute this site", () => {
   it("mutes the site, then unmutes it on the next run", async () => {
     await fresh(() => open("news"), () => open("news2", { url: "https://news.example/two", activate: false }));
-    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true });
+    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true, message: "" });
     expect(Object.keys(siteMutes.peek())).toHaveLength(1);
     expect(toast).toHaveBeenCalledWith("news.example is muted.");
-    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: false });
+    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: false, message: "" });
     expect(siteMutes.peek()).toEqual({});
     expect(toast).toHaveBeenCalledWith("news.example is unmuted.");
   });
@@ -336,7 +338,7 @@ describe("Mute or unmute this site", () => {
 describe("Copy page link as Markdown", () => {
   it("copies the front page as a Markdown link through the menu row's path", async () => {
     await fresh(() => open("docs"));
-    expect(await run(IDS.markdown, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.markdown, ctxOf(user))).toEqual({ ok: true, message: "" });
     await settle(20);
     expect(toastText()).toMatch(/Markdown link copied|Couldn't copy the link/);
   });
@@ -368,7 +370,7 @@ describe("Reopen closed tabs", () => {
   it("with the lab on it runs the menu row's reopen and says what happened", async () => {
     closedTabsOn.value = true;
     await fresh(() => open("a"));
-    expect(await run(IDS.reopen, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.reopen, ctxOf(user))).toEqual({ ok: true, message: "" });
     await settle(20);
     // Earlier tests in this file closed tabs in the same Browser session, so the count depends on the order they ran in.
     expect(said()).toEqual([expect.stringMatching(/^(Reopened 1 tab\.|Reopened \d+ tabs\.|No closed tabs to reopen\.)$/)]);
@@ -386,9 +388,9 @@ describe("Switch to your last tab", () => {
   it("goes to the tab that was in front before this one", async () => {
     await fresh(() => open("a"), () => open("b"), () => open("c"));
     await front("a"); await front("c");
-    expect(await run(IDS.recent, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.recent, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(tabs.peek().activeId).toBe("a");
-    expect(await run(IDS.recent)).toEqual({ ok: true });
+    expect(await run(IDS.recent)).toEqual({ ok: true, message: "" });
     expect(tabs.peek().activeId).toBe("c");
   });
 
@@ -426,8 +428,8 @@ describe("who may run them", () => {
 
   it("answers a person, and a direct call with no context", async () => {
     await fresh(() => open("a"));
-    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true });
-    expect(await run(IDS.mute)).toEqual({ muted: false });
+    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true, message: "" });
+    expect(await run(IDS.mute)).toEqual({ muted: false, message: "" });
   });
 });
 
@@ -454,7 +456,7 @@ describe("Bookmark all tabs and Bookmark this group", () => {
 
   it("save every open page into a new folder, with the one Remove folder toast", async () => {
     await fresh(() => open("a"), () => open("b"));
-    expect(await run(IDS.bookmarkAll, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.bookmarkAll, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(bookmarks.peek().items.map((b) => b.url).sort()).toEqual(["https://a.example/", "https://b.example/"]);
     expect(bookmarks.peek().folders).toHaveLength(1);
     expect(toast.mock.calls.at(-1)?.[1]).toBe("Remove folder");
@@ -475,7 +477,7 @@ describe("Bookmark all tabs and Bookmark this group", () => {
     await dispatch({ type: "createGroup", id: "g1", name: "Trip", tabId: "a" });
     await dispatch({ type: "setGroup", id: "b", group: "g1" });
     await front("a");
-    expect(await run(IDS.bookmarkGroup, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.bookmarkGroup, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(bookmarks.peek().items.map((b) => b.url).sort()).toEqual(["https://a.example/", "https://b.example/"]);
     expect(bookmarks.peek().folders.map((f) => f.name)).toEqual(["Trip"]);
   });
@@ -519,7 +521,7 @@ describe("Back to the pinned page and New tab in this group", () => {
     await dispatch({ type: "createGroup", id: "g1", name: "Trip", tabId: "a" });
     await dispatch({ type: "setGroup", id: "b", group: "g1" });
     await front("a");
-    expect(await run(IN_GROUP, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IN_GROUP, ctxOf(user))).toEqual({ ok: true, message: "" });
     const list = tabs.peek().tabs;
     const made = list.find((t) => t.id === tabs.peek().activeId);
     expect(made?.group).toBe("g1");
@@ -632,7 +634,7 @@ describe("Compare pages (Labs)", () => {
   it("opens the page to tick the tabs on, and answers with nothing about them", async () => {
     await lab(true);
     await fresh(() => open("a"), () => open("b"));
-    expect(await run(IDS.compare, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.compare, ctxOf(user))).toEqual({ ok: true, message: "" });
     await settle();
     expect(comparing()).toBe(1);
   });
@@ -657,7 +659,7 @@ describe("Back to where this group came from (Labs)", () => {
     Object.defineProperty(mini, "ui", { value: new Proxy(ui, { get: (target, field) => (field === "openView" ? openView : Reflect.get(target, field)) }) });
     await act(async () => { openLinksLab.set(true); });
     await grouped();
-    expect(await run(IDS.groupBack, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.groupBack, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_1" } });
   });
 });
@@ -678,7 +680,7 @@ describe("Add from this page (Labs)", () => {
   it("opens the panel for the tab in front, and answers with nothing about the page", async () => {
     await lab(true);
     await fresh(() => open("a"));
-    expect(await run(IDS.offers, ctxOf(user))).toEqual({ ok: true });
+    expect(await run(IDS.offers, ctxOf(user))).toEqual({ ok: true, message: "" });
     expect(offersTab.value).toBe(tabs.peek().activeId);
   });
 });
