@@ -39,6 +39,12 @@
 .term .teambtn[data-new]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); pointer-events: none; }
 @media (forced-colors: active) { .term .teambtn[data-new]::after { background: Highlight; } }
 
+/* The commands a runbook is made from (RunbookPick.tsx). */
+.bookpick { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.bookpick .mini-check > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.bookpick code { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; unicode-bidi: plaintext; }
+.bookpick [data-failed] { color: var(--danger-ink); }
+
 /* A runbook: opened beside the terminal (RunbookPanel.tsx) and written (RunbookDialog.tsx). */
 .term .bookbar { flex-wrap: nowrap; align-items: flex-start; padding-inline-start: var(--sp-15); }
 .term .bookbar .ib { flex: none; }
@@ -62,3 +68,5 @@
 .bookedit { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
 .bookedit fieldset { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bookedit .sharehead { min-height: var(--hit-sm); }
+/* All of a step is read before it goes: its fields grow with what is in them, up to a third of the window. */
+.bookedit textarea { field-sizing: content; max-height: 33vh; }

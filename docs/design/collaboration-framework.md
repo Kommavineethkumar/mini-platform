@@ -290,6 +290,8 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **A step that says something else is another step.** It gets a new id when its author changes it, so an old tick never vouches for new words or a new command.
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
+- **It can start from what was done.** "Make a runbook from commands…" lists what this terminal ran, newest first and from memory only. The latest stretch of work starts ticked, without what failed, what only looked around (`ls`, `cd`, `git status`) and earlier runs of the same command. The ticked ones become the steps of a draft in the same dialog, in the order they ran, with the words left to write. Nothing leaves the device before that dialog's Share, and its check for secrets is the only one.
+- **What changed** says "shared a runbook", "changed the runbook", "ticked off the last step" and "started it over", never which step.
 
 ### Suggesting a command
 
@@ -379,7 +381,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills and Terminal's suggested commands call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills and Terminal call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 
