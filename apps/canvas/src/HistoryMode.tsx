@@ -184,7 +184,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     if (!g) return;
     draw(g, {
       layout, moved: new Map(), selection: chosen, peers: marked.length ? [{ hue: 0, name: "Changed", selection: marked }] : [],
-      marquee: null, draft: null, editing: null, handles: false,
+      marquee: null, draft: null, editing: null, handles: false, crisp: true,
     }, vp, { w, h, dpr }, readPalette(el));
   }, [layout, vp, size, marked, chosen.join(" ")]);
 

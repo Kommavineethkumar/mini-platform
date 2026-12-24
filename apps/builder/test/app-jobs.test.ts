@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { checkApp } from "../src/core/app/check";
 import { usedActions } from "../src/core/app/crossApp";
-import { JOB_LIMITS, JOB_OFF_PREFIX, JOB_PREFIX, jobKit, jobNotes, jobWords, jobsOf, readJobs } from "../src/core/app/jobs";
+import { JOB_AT_PREFIX, JOB_LIMITS, JOB_OFF_PREFIX, JOB_PREFIX, jobKit, jobNotes, jobWords, jobsOf, readJobs } from "../src/core/app/jobs";
 import { deriveCaps } from "../src/core/app/permissions";
 import { appBootSource } from "../src/core/app/runtime";
 import { sanitize } from "../src/core/app/sanitize";
@@ -256,6 +256,28 @@ describe("a run while the app is closed", () => {
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
   });
 
+  it("goes by the time the person moved it to, until a version names another", async () => {
+    const moved = { [`${JOB_AT_PREFIX}daily-summary`]: { at: "10:00", was: "08:30" } };
+    const runs = async (html: string) => {
+      const m = mini({ ...moved, [`${JOB_PREFIX}daily-summary`]: { since: at(7), runs: [] } });
+      vi.setSystemTime(at(9));
+      return (await jobOf(draft(html))({ why: "start" }, m)).text;
+    };
+    expect(await runs(page(block("return String(mini.due.getHours());")))).toBe("Nothing was missed.");
+    expect(await runs(page(block("return String(mini.due.getHours());", 'id="daily-summary" data-title="T" data-daily="08:45"')))).toBe("8");
+  });
+
+  it("counts a run Mini started a moment early as the one for its time, so it is not done again", async () => {
+    const m = mini();
+    const run = jobOf(draft(page(block("return String(mini.due.getTime());"))));
+    vi.setSystemTime(at(8, 0));
+    await run({ why: "start" }, m);
+    vi.setSystemTime(at(8, 30) - 700);
+    expect((await run({ why: "time" }, m)).text).toBe(String(at(8, 30)));
+    vi.setSystemTime(at(8, 31));
+    expect((await run({ why: "start" }, m)).text).toBe("Nothing was missed.");
+  });
+
   it("shows a job's notifications once its work is saved, and none of a run that failed", async () => {
     const m = mini();
     await jobOf(draft(page(block('await mini.notify("Ready"); localStorage.setItem("app:x", "1"); return "ok";'))))({ why: "time" }, m);
@@ -298,7 +320,7 @@ describe("a run while the app is closed", () => {
 
   it("says in plain words that a site could not be reached", async () => {
     const m = mini();
-    m.cap.mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ ok: true })).mockImplementationOnce(async () => ({ entries: [] })).mockImplementationOnce(async () => {
+    m.cap.mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ ok: true })).mockImplementationOnce(async () => ({ entries: [] })).mockImplementationOnce(async () => {
       throw new Error("could not reach `api.example.org`: dns error");
     });
     await expect(jobOf(draft(page(block('await mini.fetch("https://api.example.org/x"); return "ok";'))))({ why: "time" }, m)).rejects.toThrow("Could not reach api.example.org. It tries again at its next time.");

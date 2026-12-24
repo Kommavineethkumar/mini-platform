@@ -22,6 +22,8 @@ export interface SpeechDecl {
 /** One provider from `model/models` (`providers`). Unlike the model rows, it is there even when the provider lists no models. */
 export interface ProviderRow {
   id: string;
+  /** The name the person gave it in Settings › Models. */
+  name?: string;
   kind?: string;
   gateway?: boolean;
   /** False when the provider is turned on but cannot be used (shown disabled). */
@@ -33,10 +35,12 @@ export interface ProviderRow {
 export const ON_DEVICE = "local_speech";
 /** That model hears English only (crates/mini-caps/src/speech.rs); the host skips it for other languages. */
 export const isEnglish = (language?: string) => !language || language === "en" || language.startsWith("en-");
-const nameOf = (p: { id: string; kind: string }) => (p.kind === ON_DEVICE ? "On this device" : p.id);
+/** What a person calls a provider: its own name; its id only when it has none. */
+export const nameOf = (p: { id: string; kind: string; name?: string }) => (p.kind === ON_DEVICE ? "On this device" : p.name?.trim() || p.id);
 
 export interface SpeechProvider {
   id: string;
+  name?: string;
   kind: "openai" | "openai_compatible" | typeof ON_DEVICE;
   /** The speech model the host will use (or the first listed), for display. */
   model: string;
@@ -73,12 +77,14 @@ export function speechProviders(models: ModelEntry[], rows: ProviderRow[] = []):
     if (p) Object.assign(p, { model, auto: true, declared: true });
     else out.push({ id: r.id, kind: r.kind, model, auto: true, declared: true });
   }
+  for (const p of out) { const name = rows.find((r) => r.id === p.id)?.name; if (name) p.name = name; }
   return out;
 }
 
 /** A provider that can read text aloud through `model/speak`. */
 export interface Speaker {
   id: string;
+  name?: string;
   kind: SpeechKind;
   model: string;
   /** The voice it declares; undefined leaves the choice to the provider. */
@@ -91,7 +97,7 @@ export function speakers(rows: ProviderRow[]): Speaker[] {
   for (const r of rows) {
     if (!usable(r)) continue;
     const model = r.speech?.speak ?? (r.kind === "openai" ? "gpt-4o-mini-tts" : "");
-    if (model) out.push({ id: r.id, kind: r.kind, model, ...(r.speech?.voice ? { voice: r.speech.voice } : {}) });
+    if (model) out.push({ id: r.id, kind: r.kind, model, ...(r.name ? { name: r.name } : {}), ...(r.speech?.voice ? { voice: r.speech.voice } : {}) });
   }
   return out;
 }

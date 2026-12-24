@@ -19,5 +19,5 @@ export const LAB_PARTS = {
 export type LabPart = keyof typeof LAB_PARTS;
 
 /** Apps with labs whose switches are all Mini's own, so they are not in `LAB_APP_NAMES` (state/labs.ts). */
-export const LAB_GUEST_APPS = { "dev.mini.dashboard": "Dashboard", "dev.mini.notes": "Notes" } as const;
+export const LAB_GUEST_APPS = { "dev.mini.dashboard": "Dashboard" } as const;
 export type LabGuestApp = keyof typeof LAB_GUEST_APPS;
