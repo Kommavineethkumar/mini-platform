@@ -28,11 +28,13 @@ import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unf
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
+import { copySettings } from "./duplicate";
+import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
 import { SHARED_GONE, useSharedSession } from "./sharedSession";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
-type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object };
+type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object; /** Said once in the session as it opens. */ note?: string };
 
 /** How long a session waits for the words kept on this device before it opens without them. */
 const UNFINISHED_WAIT_MS = 1500;
@@ -413,6 +415,24 @@ export function App() {
     return room.update(session, { ...rest, title: next, by: room.scope.self ?? ME, at: Date.now() });
   }, [index.room, open]);
 
+  // The next one (nextSession.ts): from a session that has ended to the one after it, listed already or started here.
+  const next = open && index.room?.scope.key === open.scope ? nextSession(list.entries, open.opening) : null;
+  const goNext = async () => {
+    const room = index.room, from = open?.opening;
+    if (!room || !from || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope) throw new Error("This session is not in the list of this workspace any more.");
+    // Read again at the press: a teammate may have started it a moment ago.
+    let opening = nextSession(room.entries(), from), note: string | undefined;
+    if (!opening) {
+      const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME, title = nextTitle(from.title, from.kind);
+      if (!(await copySettings(mini.collab, from.session, session, by))) note = NEXT_NO_RULES;
+      await room.update(session, { title, kind: from.kind, by, at: Date.now() });
+      opening = { session, title, kind: from.kind };
+    }
+    const to = opening;
+    // Only from the session it was pressed in: someone who has gone elsewhere meanwhile stays there, and finds it in the list.
+    setOpen((o) => (o?.opening.session === from.session && o.scope === room.scope.key ? { opening: to, scope: o.scope, from: "home", listVisit, note } : o));
+  };
+
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
   if (open && opening && !offer && !mine.ready) return null;
@@ -423,6 +443,7 @@ export function App() {
         ...(origin.back ? { back: origin.back } : {}),
       }}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
+      note={open.note} next={next ? "open" : canRename ? "start" : undefined} onNext={goNext}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
