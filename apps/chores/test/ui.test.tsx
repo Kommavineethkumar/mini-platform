@@ -368,7 +368,7 @@ describe("the morning reminder", () => {
     host.revoke("schedule");
     await mount();
     await press("More"); await press("Remind me in the morning"); await toggle(); await press("Save");
-    expect(dialog()?.textContent).toContain("has not been allowed to use schedule");
+    expect(dialog()?.textContent).toContain("is not allowed to use reminders and schedules");
     expect(shell.settings).toEqual({});
   });
   it("follows a change made in Settings, and is put back in the schedule when the view opens", async () => {
