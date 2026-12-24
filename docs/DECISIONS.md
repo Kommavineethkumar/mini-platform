@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Which apps agents may use
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D171 | Which apps agents may use | (Builder's call; the owner asked to see what the agent did across apps and to keep it in hand.) (1) For each app the person chooses: agents can use it, only read it, or not use it. Everything starts as "can use", so nothing changes until they choose. (2) The host decides, before rules, modes and cards: a limit only takes away, and nothing but the person's own change in Settings gives it back. (3) It holds for every agent, helpers, schedules and outside agents too, never for the person's own presses. (4) An agent cannot leave a closed step in a recipe or routine that runs later. | `crates/mini-host/src/app_limits.rs`, `docs/design/agent-apps.md`. The line under a reply is worked out from the run's own steps; there is no second log |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |
