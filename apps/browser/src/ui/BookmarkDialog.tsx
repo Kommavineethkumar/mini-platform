@@ -9,17 +9,12 @@ import { displayHost } from "../core/url";
 import { useOcclusion } from "../tabActions";
 
 const NO_FOLDER = "";
-const TOAST_NAME_MAX = 28;
 
 export type BookmarkChoice = { title: string; folder: string | null };
 export type BookmarkSaveProblem = "folder-missing" | "bookmark-changed" | "context-changed";
 export type BookmarkRemoveProblem = "bookmark-changed";
 
-/** The toast shown once a bookmark is saved, e.g. `Bookmarked “Ferry timetable” in Travel`. */
-export function bookmarkedToast(title: string, folderName: string | null): string {
-  const name = title.length > TOAST_NAME_MAX ? `${title.slice(0, TOAST_NAME_MAX)}…` : title;
-  return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
-}
+export { bookmarkedToast } from "../core/bookmarks";
 
 export function BookmarkDialog(props: {
   title: string;

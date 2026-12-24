@@ -47,6 +47,14 @@ export function addBookmark(s: BookmarksState, b: { id: string; url: string; tit
   return { ...s, items: [...s.items, item] };
 }
 
+const TOAST_NAME_MAX = 28;
+
+/** The toast shown once a bookmark is saved, e.g. `Bookmarked “Ferry timetable” in Travel`. */
+export function bookmarkedToast(title: string, folderName: string | null): string {
+  const name = title.length > TOAST_NAME_MAX ? `${title.slice(0, TOAST_NAME_MAX)}…` : title;
+  return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
+}
+
 export const removeBookmark = (s: BookmarksState, id: string): BookmarksState => ({ ...s, items: s.items.filter((b) => b.id !== id) });
 
 /**
