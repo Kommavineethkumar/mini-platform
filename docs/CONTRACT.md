@@ -421,6 +421,7 @@ All of it is optional; a call without these options is answered as before, with 
 | `timeoutMs` | 1000 to 120000, for the whole request over all its hops. Without it each hop has 30 s. The person's time to answer a question never counts |
 | `attach: {itemId, as, name?}` | The host puts a vault secret into the request: the `key` of an `api_key` item or the `password` of a `login`; notes and portal tokens are refused. `bearer`: `Authorization: Bearer`; `basic`: a login's user name and password; `header`: the header `name`; `query`: the query parameter `name`. It replaces what the app put there itself |
 | `ownCertificate` | Accepts a certificate the server signed itself, only while the connection goes to the person's own computer or network, checked on every hop |
+| `onlyTo: [url]` | The servers this request may reach, itself and every redirect: scheme, host and port must match one of them (paths are ignored). It narrows the grant and never widens it. Anywhere else is refused before anything is sent there (`forbidden`, `other_server`) |
 
 The answer also has `elapsedMs` (network time to the whole body), `size` (body bytes as received) and `redirects: [{status, url}]`, the hops followed in order: the status that sent the request on and the address it was sent on to.
 
@@ -432,7 +433,7 @@ The secret leaves with a redirect to another origin, in the header and in the qu
 
 `net.fetch.local` and `vault.send` are names of grants, not capabilities: no app can declare or call them. Their lines are in the Trust ledger and on the app's page, are kept by an update of the same app from the same source while it still asks for what they are about, and go with the app.
 
-Refusals (`detail.reason`): `forbidden` with `insecure_send`, `own_certificate_public`, `not_own_network`, `blocked_address`, `secret_in_redirect`, `agent`, `other_app` or `vault_locked`; `upstream_error` with `packed_answer`, or `certificate` when the server's certificate was not accepted (the case `ownCertificate` is for); `request_denied`; `request_expired` after two minutes; `denied_by_rule`; `capability_not_declared` and `capability_not_granted`; `not_found` for an item that is gone; `invalid_input` for a kind that cannot be sent.
+Refusals (`detail.reason`): `forbidden` with `other_server`, `insecure_send`, `own_certificate_public`, `not_own_network`, `blocked_address`, `secret_in_redirect`, `agent`, `other_app` or `vault_locked`; `upstream_error` with `packed_answer`, or `certificate` when the server's certificate was not accepted (the case `ownCertificate` is for); `request_denied`; `request_expired` after two minutes; `denied_by_rule`; `capability_not_declared` and `capability_not_granted`; `not_found` for an item that is gone; `invalid_input` for a kind that cannot be sent.
 `condense/translate {texts, to, from?, provider?, model?}` → `{texts: (string|null)[], to}` (additive). Side effect `external`. The
 same door for another language: the host owns the prompt and the list of languages (`mini-caps/src/translate.rs`), the caller picks
 codes from it and nothing it writes reaches the prompt outside a numbered `<passage>` wrapper, with tags inside defused.
@@ -1340,6 +1341,38 @@ Input: an agent or external agent may only pass keys the action's input schema d
 **Rules** (A7): `{ id, actorKind: user|agent|external|any, actionPattern ("terminal.*", or "cap:<capability>.<op>"), where (domain/path or "*"), decision: allow|ask|deny, scope?, source: "local"|"org:<id>", createdAt, expiresAt?, createdFrom?: {requestId?, via?}, kind?, risk?, constraints?: {amountMax?: {value, currency}, agent?} }`. Org rules are locked in the UI. The optional fields are left out when absent, so older rows and org policy rules read unchanged. A rule past its `expiresAt` stops applying: the host keeps a tombstone for 30 days, logs `trust.expired` and emits `trust.changed`, and never deletes one silently. A local allow rule with no `expiresAt` was made before yeses had an end; it keeps working unchanged and is listed as `legacy` until the person keeps it for 30 days (the ledger makes the same rule with an end and removes the old one) or strikes it. `constraints.agent` binds a guest's pane scope to that one external agent (EXTERNAL_AGENTS.md); `constraints.amountMax` caps a pay line made in the ledger, which covers a call only when the action declares its amount in the same currency and at most that much.
 
 **Trust lines** (TRUST-HOST.md, HOST_API "Trust"). Every lasting or task yes, block and connection is a line in `GET /api/v1/trust`: `rule:<id>` (rules), `req:<id>` (live task yeses), `grant:<id>` (grants made from a request), `harness:<agentId>:<n>` (an agent's "Allow for this conversation", AGENT_HARNESSES.md) and `agent:<agentId>` (a guest's connection). The person strikes and restores lines there and makes a lasting line the cards never offer (high risk, send, pay, delete, share, install) with a typed confirm sentence. A call a rule allowed notes `approvedBy: "rule:<id>"` on its `action.invoke` activity row (a once-yes notes the request id), with `trustLine: "req:<id>"` for the task yes or once-yes that let it run and `leashLine: "rule:<id>"` for the ask line whose question was answered; kv `core:trust-use/<lineId>` counts each line's uses. The Agent marks a step that ran under a line with no card ("Allowed by your yes"), and the mark opens the line in Settings.
+
+### 4.2 Actions asked every time (`asks: "every-time"`; implemented in `mini-host/src/ask_every.rs`)
+
+An action may declare `asks: "every-time"` when a yes should never outlive the run it was given for. Only an action with `handler: "worker"` may; another value, or another handler, makes the manifest invalid. An older host drops a field it does not know, so an app that opens such an action to the Agent must also check for `$asked` (below) and refuse without it.
+
+**Who may ask.** The person and the app itself call the action as any other; they are not asked. Of everyone else only Mini's own Agent may, in a chat the person has open. The rest are refused at once and no request is made (`forbidden`, `detail.reason`):
+
+| Caller | Reason |
+| --- | --- |
+| Another app, or an agent another app runs | `every_time_other_app` |
+| An agent from outside (MCP, the command line with `--as-agent`, a connected harness) | `every_time_outside` |
+| Mini's Agent with nobody there: a schedule, a routine, a bot, a background run, a helper it started, its worker | `every_time_unattended` |
+| Mini's Agent where the organization answers for the person | `every_time_routed` |
+
+`InvokeRequest.attended: true` is how the Agent says the person is in the chat. The host believes it only from an app token minted for an open view (never a surface, a worker or a token with no view) and clears it from any other call, so a run without a view cannot claim it.
+
+**What is asked.** The host calls the app's worker with the hidden handler `describeCall {action, input}`, as the app itself. It is never one of the app's actions and must send nothing and change nothing. It answers:
+
+```jsonc
+{ "title": "Run “Orders”",                       // at most 60 characters
+  "what": "10 requests, 4 change data",
+  "lists": [{ "title": "Sends 10 requests", "lines": ["Sign in", "Create order"], "more": 8 }],  // at most 5 lists, 12 lines shown in each
+  "notes": ["4 of them change data on the server."],                                            // at most 6
+  "servers": ["https://api.example.com"],                                                       // at most 12: every server it may reach
+  "plan": "…" }                                  // everything that decides what will run, up to 8 MB; never shown
+```
+
+An error it throws goes back to the caller and nobody is asked. No answer in 15 seconds, or one the host cannot read, is `not_described`. The host reads each server itself and adds "Goes to 2 servers" with the host names; the card is built from this answer (`card.facts`, `card.factNotes`) and never from the caller's input, which is left out of the request (`detail.input` is `{}`, `detail.everyTime` is `true`).
+
+**What a yes covers.** One run. The request takes `allow_once` and `deny` only, in Mini's main window; the phone, the island, the menu bar, the lock screen, the Dashboard and the command line may only say no (`needs_full_card`). No allow rule, trust line, mode, leash, grant or earlier yes counts; a block still blocks. The yes is bound to a hash of the input and the plan: the host asks for the description again when the run starts, and a plan that differs is a new question. The run then gets `input.$asked = {plan}`, which the worker must hold itself to (a caller may not send `$asked`), and every `net.fetch` of that run has `onlyTo` set to the described servers by the host, redirects included.
+
+First user: `testing.run.v1` ([agent-runs-tests.md](design/agent-runs-tests.md)).
 
 ## 5. Bridge (app UI ⇄ shell ⇄ host)
 

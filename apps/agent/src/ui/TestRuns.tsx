@@ -8,8 +8,8 @@ import type { Controller } from "./controller";
 
 export function TestRuns({ run, c }: { run: Pick<Run, "steps">; c: Controller }) {
   return <>{testRuns(run).map((t) => (
-    <p key={t.id} class="ag-tests" data-ok={t.ok ? "" : undefined}>
-      <Icon name={t.ok ? "check" : "warn"} size={14} />
+    <p key={t.id} class="ag-tests">
+      <Icon name={t.ok ? "check" : "warn"} size={14} color={t.ok ? "var(--ok-ink)" : "var(--danger-ink)"} />
       <span>{numbersMasked(t.says)}</span>
       <LinkButton onClick={() => openView(c, { app: TESTS_APP, view: "main", params: { collection: t.collection } })}>Open in Tests</LinkButton>
     </p>

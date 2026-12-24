@@ -30,6 +30,10 @@
     "actions": {
       "items": {
         "properties": {
+          "asks": {
+            "const": "every-time",
+            "description": "Mini's Agent asks the person before every run, and nobody else but the person may run it. Needs handler worker and a describeCall handler in the worker."
+          },
           "description": {
             "type": "string"
           },

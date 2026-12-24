@@ -858,12 +858,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-failed > .btn { margin-block: var(--sp-1); }
 .run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
-/* A ready-made recipe the Agent found (RecipeOffer.tsx): what it does, when and with what, and one button that opens it. */
 /* How a run of saved tests went (ui/TestRuns.tsx): one line, with its way to Tests. */
-.ag-tests { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); }
-.ag-tests .ic, .ag-tests > svg { align-self: center; flex: none; color: var(--danger-ink); }
-.ag-tests[data-ok] .ic, .ag-tests[data-ok] > svg { color: var(--ok-ink); }
-.ag-tests > span { min-width: 0; overflow-wrap: anywhere; }
+.ag-tests { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A ready-made recipe the Agent found (RecipeOffer.tsx): what it does, when and with what, and one button that opens it. */
 .ag-offer { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); font-size: var(--fs-meta); }
 .ag-offer-head { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
 .ag-offer-head b { font-weight: var(--fw-semibold); }
