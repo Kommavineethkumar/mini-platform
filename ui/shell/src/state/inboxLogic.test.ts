@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askHowBody, handoverBody, movedBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
+import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
@@ -107,6 +107,20 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Ready for review. @{zed}\ncc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
     expect(one(said("a", 5, "Looks good. @{u}"))).toMatchObject({ in: "new", who: "Ben", what: "said “Looks good” to", title: "Fix it", said: undefined });
     expect(one(said("a", 5, "Ready for review. @{u}"), said("b", 9, "Finished. @{u}"))).toMatchObject({ in: "new", what: "finished" });
+  });
+  it("words an offer of help and a reminder as sentences, and keeps a reminder with what it reminds of", () => {
+    const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Cy", body }) as OrgNotification;
+    const one = (...n: OrgNotification[]) => { const g = group(tree, items(...n), 60_000, { app: () => undefined, item: () => undefined, me: () => "u" }); return { in: g[0].id, ...g[0].items[0] }; };
+    const offer = one(said("a", 5, canHelpBody("u")));
+    expect(offer).toMatchObject({ in: "new", who: "Cy", what: "can help with", title: "Fix it", said: undefined });
+    expect(offer.label).toContain("Cy can help with Fix it. Launch in Design.");
+    for (const [about, what] of [["look", "is still waiting for your look at"], ["answer", "is still waiting for your answer on"], ["decision", "is still waiting for your decision on"]] as const)
+      expect(one(said("a", 5, remindBody("u", about)))).toMatchObject({ in: "yours", who: "Cy", what, title: "Fix it", said: undefined });
+    expect(one(said("a", 5, "Ready for review. @{u}\nThe second page"), said("b", 9, remindBody("u", "look")))).toMatchObject({ in: "yours", count: 2, what: "is still waiting for your look at" });
+    // For somebody else, or with more in it: words like any other, shown whole.
+    for (const body of [canHelpBody("zed"), remindBody("zed", "look")]) expect(one(said("a", 5, body)).what, body).toBe("mentioned you in");
+    expect(one(said("a", 5, "I can help. @{u} but not today"))).toMatchObject({ in: "new", what: "mentioned you in", said: "I can help. @you but not today" });
+    expect(one(said("a", 5, "Still waiting for your look. @{zed} cc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
   });
   it("says the date of what waits on the reader, and puts what is due today or late first", () => {
     const now = new Date(2026, 11, 24, 12).getTime();

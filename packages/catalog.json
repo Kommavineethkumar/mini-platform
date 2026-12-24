@@ -8872,8 +8872,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.22.0",
-    "sha256": "0b8f839a1d50095c3ec6baaf2a52dc8dff85db08ffaea7e1393dd4561f616dbd",
-    "size": 360272,
+    "sha256": "e4001373b1881eaef69b20c9fd10db6ff297c4593deb2494cc14748219550831",
+    "size": 360324,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -12326,8 +12326,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.28.0",
-    "sha256": "d62e11691bcf7c3f8c4ab256a6afb1e2972f625b78ec37480e1c605b8d29f680",
-    "size": 377721,
+    "sha256": "3e4102d8606491f151e2fd6dc4772169f99866ea200b93f00f2b1da7c23baf55",
+    "size": 377902,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -27516,14 +27516,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.30.0",
+    "version": "0.34.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.30.0",
+      "version": "0.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27590,7 +27590,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, give a task nobody has to the person you pick in What came of this board, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -30844,14 +30844,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "sha256": "429f312f7ee91e4fe2a8fa97243579bdfdf6997d718f2b23865229b6f8acdf0a",
     "size": 422076,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31297,7 +31297,7 @@
         },
         {
           "id": "checkin.handovers.list.v1",
-          "title": "Who has what while somebody is away",
+          "title": "Show who has what while somebody is away",
           "description": "What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. Goes by what this computer last saw, so `known` is false until Check-ins has been open here.",
           "input": {
             "type": "object",
@@ -31784,8 +31784,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.25.0",
-    "sha256": "9217d085d1b2a25900bca37256594453de7a684bbc1ffad26b6de451ee1503d5",
-    "size": 334798,
+    "sha256": "5ef9728e3d80c639660b88a34ae4b8662c5e92893d0a7c12ee1e472a5619867c",
+    "size": 334993,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -38790,8 +38790,8 @@
   {
     "packageId": "dev.mini.countdowns",
     "version": "0.1.0",
-    "sha256": "93752584d6e0dc285bdc7671e321a44cd4a9a7ce8d2ed925fd6c35c8500fa577",
-    "size": 268450,
+    "sha256": "63dc551f7ada937f93665f51b0a22f350e6f363634b1defa35daddd118e2b58c",
+    "size": 268456,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.countdowns",
@@ -39604,18 +39604,18 @@
             "subtitle": "coming up",
             "items": [
               {
-                "title": "Exam",
-                "subtitle": "12 days · Friday 14 March",
+                "title": "12 days · Exam",
+                "subtitle": "Friday 14 March",
                 "icon": "cal"
               },
               {
-                "title": "Lisbon",
-                "subtitle": "40 days · Friday 11 April",
+                "title": "40 days · Lisbon",
+                "subtitle": "Friday 11 April",
                 "icon": "cal"
               },
               {
-                "title": "Wedding",
-                "subtitle": "96 days · Friday 6 June, 5 pm",
+                "title": "96 days · Wedding",
+                "subtitle": "Friday 6 June, 5 pm",
                 "icon": "cal"
               }
             ]
@@ -39637,14 +39637,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.36.0",
+    "version": "0.40.0",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.36.0",
+      "version": "0.40.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39879,6 +39879,10 @@
           "id": "shell.sidebar",
           "create": "New session",
           "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Tell a teammate in their inbox that you asked them to look at a card or a session, and tell whoever asked you that you answered: one short message to them in your team's messages, with what you wrote for them and a link. Only when you press Ask or send your answer. Creative reads none of your messages"
         },
         {
           "id": "actions.invoke",
@@ -41530,14 +41534,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.19.0",
-    "sha256": "2ab273fbf52ade598a45ade5a460861e9096f1d9366c002edc6aab417763afd2",
-    "size": 1191242,
+    "version": "1.20.0",
+    "sha256": "b9bff9ff1997f48c1ba2037f97d1a742f785b6ec39192faff8fa03b93ace91cd",
+    "size": 1523294,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41814,6 +41818,267 @@
           "preview": {
             "kind": "text",
             "template": "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "editor.words.change.v1",
+          "title": "Change words on a page in its code",
+          "description": "Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. Writes nothing when no file has them or it is not sure which one does.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "was": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The words as the page shows them"
+              },
+              "now": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The words to put there"
+              },
+              "file": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "The file the page's build names for the part, when it names one"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The line in that file"
+              },
+              "exact": {
+                "type": "boolean",
+                "description": "Only in that file, on that line"
+              }
+            },
+            "required": [
+              "was",
+              "now"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "several",
+                  "none"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "places": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "editor.look.change.v1",
+          "title": "Change how part of a page looks in its style sheet",
+          "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. Writes nothing when no sheet has it or several do.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "selector": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "The rule's selector as the page has it"
+              },
+              "media": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "string"
+                },
+                "description": "The conditions of the @media rules round it"
+              },
+              "set": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prop": {
+                      "type": "string",
+                      "enum": [
+                        "color",
+                        "background-color",
+                        "font-size",
+                        "font-weight",
+                        "padding",
+                        "border-radius",
+                        "gap",
+                        "opacity",
+                        "text-align"
+                      ]
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Null takes the declaration out"
+                    }
+                  },
+                  "required": [
+                    "prop",
+                    "value"
+                  ]
+                }
+              },
+              "file": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "The style sheet the page names, when it names one"
+              },
+              "exact": {
+                "type": "boolean",
+                "description": "Only in that file"
+              }
+            },
+            "required": [
+              "selector",
+              "set"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "several",
+                  "none"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "was": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "editor.classes.change.v1",
+          "title": "Change the classes of part of a page in its code",
+          "description": "Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. For looks made with Tailwind and the like. Writes nothing when no file has it or several do.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "The element's class list as the page has it"
+              },
+              "swap": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              },
+              "file": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "The file the page's build names for the part, when it names one"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The line in that file"
+              },
+              "exact": {
+                "type": "boolean",
+                "description": "Only in that file, on that line"
+              }
+            },
+            "required": [
+              "all",
+              "swap"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "several",
+                  "none"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "state"
+            ]
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -42286,7 +42551,7 @@
             "l"
           ],
           "defaultSize": "m",
-          "refreshSec": 120,
+          "refreshSec": 60,
           "placements": [
             "sidebar",
             "dashboard"
@@ -42478,6 +42743,10 @@
           "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
         },
         {
+          "id": "model",
+          "reason": "Labs, off unless you turn it on: Change code by saying so (your words, the lines you chose and some of the lines around them go to the model you chose in Settings › Models, with values that look like passwords or keys taken out and never from a file that may hold them; it answers with lines for you to read). Only when you ask, and nothing in your file changes until you press Keep"
+        },
+        {
           "id": "actions.invoke",
           "reason": "Find in files, rename, move to Trash and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
         },
@@ -42575,6 +42844,13 @@
           "default": false
         },
         {
+          "key": "labsYourPage",
+          "type": "boolean",
+          "title": "Labs: Your page, checked as you save",
+          "description": "With a page from this computer open in Browser, the lines its errors come from are marked here, and the page is looked at again after each save. A page that does not take in new code by itself is loaded again, unless you typed something into it. Press the words in the status bar, or F8, to go from one error to the next. Private tabs and pages from other places are never read. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTwoFiles",
           "type": "boolean",
           "title": "Labs: Keep a second file in view",
@@ -42641,7 +42917,7 @@
           "key": "labsComments",
           "type": "boolean",
           "title": "Labs: Comments on a line",
-          "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+          "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Ask teammates to look, in More and in Diff, shares the lines you changed, so they can comment on them and say Looks good or Needs changes. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -42678,6 +42954,13 @@
           "title": "Labs: Go to where a name is defined",
           "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and in other files where you tick it, and @ in Quick open finds any function, type or heading of the folder. While Code help is on this works too, also with this switch off, and its answers are exact. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsSayEdit",
+          "type": "boolean",
+          "title": "Labs: Change code by saying so",
+          "description": "Select lines, or put the caret in a function, press Ctrl+Shift+I (⌘⇧I on a Mac) and say what should change. The model you chose in Settings › Models answers with new lines, shown next to the old ones. Your file stays as it is until you press Keep, and one Undo takes it back. On an empty line it writes something new. Before the first time you see what is sent. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "extensionPoints": [
@@ -42708,6 +42991,11 @@
         },
         {
           "id": "coding.site",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "coding.page",
           "range": "^1.0.0",
           "optional": true
         },
@@ -46911,8 +47199,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.22.1",
-    "sha256": "55285e1ac7dc6968f723d933785f4f621536b30f922d548c11f700a278dd87ca",
-    "size": 355889,
+    "sha256": "39acc6243319ac22de0c53d8cc32f3c882306303db9d920c18a20154dba2493d",
+    "size": 355894,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -52813,8 +53101,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.17.0",
-    "sha256": "ed12d3ee9d77215671a98f50408de28cda1042c605998286553c19a331417189",
-    "size": 320206,
+    "sha256": "0005d4f04f9169b4c66cd1161cfb94f91eb4c5ae71b2015c33589d7f1d7f7671",
+    "size": 320413,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -56749,8 +57037,8 @@
   {
     "packageId": "dev.mini.invoices",
     "version": "0.1.0",
-    "sha256": "db656d1faa3b646f1f2a01046d2027ebb92161f64bd60b07fa6859c6beed3e34",
-    "size": 305312,
+    "sha256": "03a83d4cfa0c81b46e30bfcef8ce983635202d2f46947d8a6bbe5664d051d1e4",
+    "size": 305657,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.invoices",
@@ -60913,8 +61201,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.10.0",
-    "sha256": "d3836cb9c257d9d77bd706b99320217c92c431d6a2fc5c0725c409944ff8213a",
-    "size": 309166,
+    "sha256": "191286db88e971c517d20d9c8a75ea5ec6e19b2b4bdb5e7638c209b4fc846b45",
+    "size": 309232,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -80399,14 +80687,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.30.0",
+    "version": "0.34.0",
     "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
     "size": 882971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.30.0",
+      "version": "0.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -90795,8 +91083,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.21.0",
-    "sha256": "ae43d8f15c8893d7cd862c2ece0b8695ef556a976a6a6756b3257a2b4b8f03b4",
-    "size": 395036,
+    "sha256": "856334edf8ec395b84ebd52cf617f0152f4d0d1020c7ed6eb0a9337030010f0c",
+    "size": 395383,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -98081,8 +98369,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.7.0",
-    "sha256": "10ac6ca8c36098e2c0469f27aa8885c864db908763dbf1d8df894fe8da1b3819",
-    "size": 311734,
+    "sha256": "0f1796d85f181fce3d070a26eb88191e2949c7a7b87122e6f662a9a70330b8b9",
+    "size": 312078,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -101729,14 +102017,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.44.0",
+    "version": "1.47.0",
     "sha256": "beeb71286a65c92e30f8201b8e64cd1ae80a201c25045fd95137fe38b9d16cdb",
     "size": 890138,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.44.0",
+      "version": "1.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -107166,14 +107454,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.27.0",
-    "sha256": "eae59b62e975ea1c93a0d804b11102a8d2b680a2d0e5b86c4b9ce04dbca2d218",
-    "size": 429819,
+    "version": "0.27.2",
+    "sha256": "2e320f3abe4c24f0815134467c4473e522821788538344df5e7de60501c0a76d",
+    "size": 430249,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.27.0",
+      "version": "0.27.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -116440,8 +116728,8 @@
   {
     "packageId": "dev.mini.workouts",
     "version": "0.1.0",
-    "sha256": "37b52919e73403b5367925b329050fc9e4935dfb838d6992fbb5e5bd32541688",
-    "size": 305925,
+    "sha256": "4c7eb16652fbaec6ca03c66160f6cc0400e2d5128fec7bd3c7afc98e0dce457e",
+    "size": 306190,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.workouts",

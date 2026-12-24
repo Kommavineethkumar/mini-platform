@@ -41,6 +41,20 @@ beforeEach(async () => {
 afterEach(async () => { act(() => render(null, root)); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
 
 describe("adding columns from another table", () => {
+  it("finds the other table with the keyboard: Escape empties the box and keeps the dialog, Enter takes the first one found", async () => {
+    for (let i = 0; i < 9; i++) host.put(`more/list-${i}.csv`, ORDERS);
+    await open("Orders.csv"); await press("More"); await press("Add columns from another table…"); await until(".bring .start-find input");
+    const box = () => document.querySelector<HTMLInputElement>(".bring .start-find input") as HTMLInputElement;
+    const type = async (text: string) => { await act(async () => { box().focus(); box().value = text; box().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const key = async (k: string) => { await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await wait(); };
+    await type("custom");
+    expect(all(".bring .files-open")).toHaveLength(1);
+    await key("Escape");
+    expect([box().value, all(".bring .files-open").length > 1]).toEqual(["", true]);
+    await type("custom"); await key("Enter"); await until(".mini-dialog .tb-say");
+    expect(say()).toBe("Match Customer no with Number in Customers.xlsx");
+  });
+
   it("says how the rows were matched and what they will look like, and adds what is ticked", async () => {
     await start("Orders.csv", "Add columns from another table…", "Customers.xlsx");
     expect(say()).toBe("Match Customer no with Number in Customers.xlsx");
