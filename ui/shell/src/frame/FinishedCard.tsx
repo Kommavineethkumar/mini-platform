@@ -1,10 +1,11 @@
 // On Home, in a project: that it is finished, with what was said about how it went, for everybody in it until "Got it"; or, for those who
 // look after it, that nothing in it is open any more and it can be wrapped up. When either shows is state/wrapUpStore.ts.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Icon, ago } from "@mini/kit";
+import { Button, Icon, ago, markWords } from "@mini/kit";
 import { teamPlace } from "../state/homeTeamStore";
 import { openStory, placeName } from "../state/starters";
 import { connection, eventTaps } from "../state/store";
+import { openWord, wordsIn } from "../state/teamWordsStore";
 import { countWords } from "../state/wrapUp";
 import { finished, gotFinished, lookWrap, mayWrap, notYet, openWrap, ready, wrapCame } from "../state/wrapUpStore";
 import { keepHomeFocus } from "./NextThingCard";
@@ -26,7 +27,7 @@ export function FinishedCard({ quiet }: { quiet: boolean }) {
         <div class="finished-head"><h2 id="finished-title">{name} is finished</h2><p>{countWords(it.facts)}</p></div>
       </div>
       {said && <div class="finished-said">
-        <p data-cut={long && !all ? "" : undefined}>{said.body || said.title}</p>
+        <p data-cut={long && !all ? "" : undefined}>{markWords(said.body || said.title, wordsIn(it.scope), openWord)}</p>
         <small>{said.by}{said.at ? `, ${ago(said.at)}` : ""}</small>
       </div>}
       <div class="finished-acts">
