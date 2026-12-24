@@ -99,7 +99,8 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 .count {
-  font: var(--fw-medium) var(--fs-meta) var(--mono);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   background: var(--c-badge-c, var(--fill2));
@@ -162,8 +163,8 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   padding: var(--sp-05);
   gap: var(--sp-05);
-  background: var(--fill2);
-  border-radius: var(--c-seg-r, 7px);
+  background: var(--c-seg-c, var(--fill2));
+  border-radius: var(--c-seg-r, var(--r-md));
 }
 .segments button {
   border: 0;
@@ -173,13 +174,13 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 9px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  border-radius: var(--c-thumb-r, 5px);
+  border-radius: var(--c-thumb-r, var(--r-sm));
 }
 .segments button:hover { color: var(--ink); }
 .segments button.active {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--c-thumb-sh, var(--card-shadow));
+  box-shadow: var(--c-thumb-sh, var(--pill-shadow));
 }
 
 /* List + detail */
@@ -221,8 +222,14 @@ h1, h2, h3, p { margin: 0; }
 .item:active, .item-row.selected .item:active { background: var(--press); }
 /* Inside the row: the list clips what hangs outside it, and the ring lost its sides. */
 .item:focus-visible { outline-offset: -2px; }
-/* Beside the details the list is narrow: the chips give way before the name does. */
-.item > .chip.mini-chip { flex: 0 1 auto; min-width: 0; }
+/* Where the list is narrow the chip goes under the site, so the name has the line. */
+.item-marks { flex: none; display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.with-detail .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--sp-1); }
+.with-detail .item-marks { grid-area: 2 / 2; }
+@media (max-width: 480px) {
+  .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--sp-1); }
+  .item-marks { grid-area: 2 / 2; }
+}
 .item > svg:last-child { color: var(--faint); flex: none; }
 .item-icon {
   width: 28px;
@@ -248,7 +255,7 @@ h1, h2, h3, p { margin: 0; }
   white-space: nowrap;
 }
 .item-text strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
-.item-text small { color: var(--muted); font: var(--fs-meta) var(--mono); margin-top: 1px; }
+.item-text small { color: var(--muted); font-size: var(--fs-meta); margin-top: 1px; }
 
 /* Detail inspector */
 @media (min-width: 641px) { .shell:not(.changing) .detail { position: sticky; top: var(--sp-3); } }
@@ -357,9 +364,10 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   justify-content: space-between;
   color: var(--muted);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
+.delete-area > span { flex: 1 0 100%; color: var(--ink2); font-size: var(--fs-sm); } /* the question on its line, its two answers under it */
 .delete-area {
   display: flex;
   align-items: center;
@@ -414,6 +422,8 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
+.field input[type="password"]::placeholder { font-family: var(--sans); letter-spacing: normal; } /* words, not a secret */
+.field :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 .field textarea { resize: vertical; line-height: var(--lh); }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--field-fs); font-weight: var(--fw-regular); }
@@ -592,6 +602,7 @@ h1, h2, h3, p { margin: 0; }
 .easy-note { margin-bottom: var(--sp-25); }
 
 .strength {
+  min-height: var(--hit-sm); /* as tall as the slider beside it, so the two share a middle */
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
@@ -715,7 +726,7 @@ h1, h2, h3, p { margin: 0; }
 /* Kept by Mini for itself: rows to read, not to press. */
 .minis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .minis-list li { display: flex; align-items: center; gap: var(--sp-25); }
-.minis-list .item-text small { font: inherit; font-size: var(--fs-meta); white-space: normal; }
+.minis-list .item-text small { font-size: var(--fs-meta); white-space: normal; }
 
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {
