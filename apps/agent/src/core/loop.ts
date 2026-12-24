@@ -4,7 +4,7 @@ import { parseAddress } from "@mini/types";
 import { bringUpdateSpec } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
-import { costPlatform, CostLimit, addCost, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
+import { costPlatform, CostLimit, addCost, offCostLimit, onCostLimit, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
@@ -1155,6 +1155,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Configured hook commands run on the host, outside the sandbox’s simulated writes.
   if (!isSub && !dryRun && !ephemeral) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
+    if (opts.hooks?.notice) run.segments.push({ type: "notice", kind: "info", text: opts.hooks.notice });
   }
   // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
   const holdFor = (skill: string | undefined) => {
@@ -1954,6 +1955,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       error = providerSaid;
     }
     execution?.stop();
+    if (!isSub) offCostLimit(opts);
     run.status = status;
     run.reason = reason;
     run.endedAt = now();
@@ -3519,7 +3521,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
     // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
     const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
-    const extraWith = (key: string | undefined) => hostStain || key ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}) } : undefined;
+    const mustAsk = gated.call.mustAsk;
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -3948,7 +3951,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
       mStep.status = "ok";
@@ -3976,6 +3979,24 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return changed;
   };
   /** True when the run may go on. At the budget the person decides (UI); a headless run just ends. */
+  const budgetAsks = new Mutex();
+  if (p.askBudget && !isSub) onCostLimit(opts, (shortBy) => budgetAsks.run(async () => {
+    const limit = run.costBudgetUsd ?? 0, used = paid(), step = opts.costBudgetUsd ?? 0;
+    // Another budget's worth, or what the next step needs when that is more.
+    const more = Math.max(step, Math.ceil(shortBy * 100) / 100), raised = Math.round((limit + more) * 100) / 100;
+    run.status = "waiting";
+    run.pause = { kind: "budget", used, limit, money: true };
+    await saveRun();
+    island("needs", `${run.title} · spending limit reached`);
+    const answer = await p.askBudget!({ runId, used, limit, money: { raised, ...(run.cost?.unpriced ? { about: true as const } : {}) } }, signal).catch(() => "stop" as const);
+    run.pause = undefined;
+    run.status = "running";
+    if (answer !== "continue" || signal?.aborted) return 0;
+    run.costBudgetUsd = raised;
+    await saveRun();
+    island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+    return raised - limit;
+  }), conv.goal);
   const withinBudget = async (): Promise<boolean> => {
     const limit = run.budget ?? 0;
     if (limit <= 0 || tokensUsed() < limit) return true;
@@ -3985,7 +4006,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       run.pause = { kind: "budget", used, limit };
       await saveRun();
       island("needs", `${run.title} · token budget reached`);
-      const answer = await p.askBudget({ runId, used, limit }, signal).catch(() => "stop" as const);
+      const answer = await budgetAsks.run(() => p.askBudget!({ runId, used, limit }, signal)).catch(() => "stop" as const);
       run.pause = undefined;
       run.status = "running";
       if (answer === "continue" && !signal?.aborted) {
@@ -4595,6 +4616,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           ...(project ? { project } : {}),
           stream: true as const,
         };
+        // A run at its money limit asks here: nothing has gone out yet, and the clock of a silent stream has not started.
+        await pricedPlatform.room(req);
+        if (signal?.aborted) return await finish("stopped", "stopped");
         // Dispatch is a durable boundary of its own. A failed checkpoint must never reach the
         // provider or the model retry loop, even when no external report has arrived yet.
         mStep.providerAttemptId = globalThis.crypto.randomUUID();
@@ -4896,7 +4920,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
-        if (continueReason) { appendUser(conv.history, continueReason); continue; }
+        if (continueReason) {
+          appendUser(conv.history, continueReason);
+          run.segments.push({ type: "notice", kind: "info", text: "A check you turned on asked the agent to look at its work once more." });
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
         // A helper asked for at the last moment, or one that waits its turn, still works before the run ends.
         await applyTune();
         if (waitingHelpers().length || childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
@@ -5375,6 +5408,7 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
     window: input.contextWindow,
     focus: input.focus,
     reason: "manual",
+    ...(conv.tune?.own?.length ? { own: conv.tune.own } : {}),
     hooks: input.hooks,
     signal: input.signal,
     now: t,

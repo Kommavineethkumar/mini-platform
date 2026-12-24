@@ -24,7 +24,7 @@ export type Live = LiveTask | LiveEvent | LiveNote | LiveChat | { k: LiveKind; s
 export const isLive = (v: unknown): v is Live => isObj(v) && typeof v.k === "string" && typeof v.s === "string";
 
 // ---------------------------------------------------------------- what the apps answer (never trusted)
-/** `teamboard.tasks.list.v1`. The last column is the finished one, as on the board itself; one with a review is finished there, not here. */
+/** `teamboard.tasks.list.v1`. The last column is the finished one, as on the board itself; one with a review, or a team's, is finished there, not here. */
 export function readTask(out: unknown, taskId: string): Live {
   if (!isObj(out) || !Array.isArray(out.tasks) || !isObj(out.board) || !Array.isArray(out.board.columns)) return { k: "task", s: "away" };
   const t = out.tasks.find((x) => isObj(x) && x.id === taskId) as Record<string, unknown> | undefined;
@@ -34,7 +34,7 @@ export function readTask(out: unknown, taskId: string): Live {
   const done = !!finished && columnId === finished, blocked = t.blocked === true;
   return {
     k: "task", s: "ok", id: taskId, title: text(t.title, 200) ?? "Task", column: text(t.column, 60) ?? "", columnId, due: isDay(t.due) ? t.due : null, done,
-    ...(finished && !review && !blocked && out.board.readOnly !== true ? { doneColumn: finished } : {}), ...(blocked ? { blocked } : {}),
+    ...(finished && !review && !blocked && out.board.readOnly !== true && out.board.finishOnBoard !== true ? { doneColumn: finished } : {}), ...(blocked ? { blocked } : {}),
   };
 }
 export const TASKS_MAX = 500;
