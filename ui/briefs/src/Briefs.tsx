@@ -9,7 +9,7 @@ import { addressParts, noticeText, type Address, type ChatMessage, type Conversa
 import { addressLabel, previewText, rowKey, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
 import { momentsOf, type Aside } from "./aside";
 import { BotNote, GiveChip, GivenMark, usualJob } from "./BotLine";
-import { newsOf, standingOfWork } from "./bots";
+import { newsOf } from "./bots";
 import { KeepButton, KeptMark } from "./KeepLine";
 import type { Held } from "./useHeldSend";
 import type { BotLines } from "./useBots";
@@ -528,7 +528,7 @@ function Noted({ b, m, margin, keep, bots, names, me, canAnswer, onDm, onAnswer 
       parts.push(" ", <button key={`${key}:n`} type="button" class="brief-ask" data-done="" onClick={() => { if (first && !first.pending) b.go(first.id); }}>{got.length === 1 ? "1 answer" : `${got.length} answers`}</button>);
     }
     if (bots && !g && open && m.from !== me) parts.push(" ", <GiveChip key={`${key}:b`} at={key} words={previewText(l.text, names, 200)} job={usualJob(l.question)} m={m} who={whoText(m.from, names, me)} names={names} bots={bots} />);
-    if (bots && g && g.seen !== newsOf(bots.look(g.task)) && standingOfWork(bots.look(g.task)) !== "gone") {
+    if (bots && g && g.seen !== newsOf(bots.look(g.task))) {
       notes++;
       row.push(<BotNote key={`${key}:r`} at={key} g={g} bots={bots} canUse={canAnswer} onUse={(words) => {
         // Added under what is already typed; the box is opened afresh so it shows. Sending stays the person's.

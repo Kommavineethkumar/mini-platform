@@ -156,6 +156,11 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
     return null;
   };
 
+  // One deleted on Board, or given to someone else there, is no bot's any more: its line can be given again.
+  const heldIn = (conversation: string): ReadonlyMap<string, Given> => {
+    const m = all.get(conversation) ?? NOTHING;
+    return [...m.values()].some((g) => standingOfWork(looks.get(g.task)) === "gone") ? new Map([...m].filter(([, g]) => standingOfWork(looks.get(g.task)) !== "gone")) : m;
+  };
   const isMine = (a: Address) => bots?.find((b) => b.address === a)?.mine ?? true;
   const open = [...all].flatMap(([conversation, m]) => [...m].map(([key, given]): GivenLine => { const look = looks.get(given.task); return { conversation, key, given, ...(look ? { look } : {}) }; }))
     .filter((x) => { const s = standingOfWork(x.look); return s !== "gone" && (s === "going" || x.given.seen !== newsOf(x.look)); }).sort((a, b) => b.given.at - a.given.at);
@@ -171,7 +176,7 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
     },
     lines: (conversation) => ({
       bots, preferred, shared: desk?.shared ?? true, usual: bots?.find((b) => b.address === preferred) ?? null,
-      given: all.get(conversation) ?? NOTHING, look: (task) => looks.get(task),
+      given: heldIn(conversation), look: (task) => looks.get(task),
       giving: giving?.conversation === conversation ? giving : null, typed,
       give: (key, ask, task) => give(conversation, key, ask, task), undo,
       see: (key, seen) => change(conversation, (m) => { const g = m.get(key); if (g) { const { seen: _, ...rest } = g; m.set(key, seen ? { ...rest, seen: newsOf(looks.get(g.task)) } : rest); } }),

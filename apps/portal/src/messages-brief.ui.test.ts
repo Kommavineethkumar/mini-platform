@@ -325,6 +325,7 @@ it("forgets a task that is gone or was given to someone else, and keeps the word
   await open("c1");
   expect(note()).toBeNull();
   expect(chip("c1")).toBe("Your reply");
+  expect(chips()).toEqual(["Give to Scout", "Give to Scout"]); // the line can be given again
   w.lose = Object.assign(new Error("Priority is required."), { code: "invalid_input", status: 400 });
   await click([...root.querySelectorAll(".brief-give")].at(-1));
   await leave();
