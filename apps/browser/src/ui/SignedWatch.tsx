@@ -83,14 +83,14 @@ function Form({ tabId, url, title, ask: startAsk, watch, instead }: SignedAsk) {
           </div>
           {refreshable && <div class="wd-refresh">
             <Checkbox checked={refresh} disabled={busy} onChange={setRefresh} label="Refresh the tab every hour" />
-            <p class="muted">Opens the page again as you, only behind other tabs, and for a day after you last looked. Otherwise Mini reads what the open tab shows.</p>
+            <p class="muted">Opens the page again as you while it’s behind another tab, for a day after you last looked.</p>
           </div>}
           {!watch && <section class="wd-allow" aria-label={`What you allow on ${host}`}>
             <h3>{before ? `You allowed ${host} ${dayWords(before, Date.now())}` : `Allow Mini to read this page on ${host}?`}</h3>
             <ul>
-              <li><Icon name="eye" size={15} /><span>Mini reads it only in your open tab, on this computer.</span></li>
+              <li><Icon name="eye" size={15} /><span>Mini reads it only in your open tab, on this computer. Close the tab, and it waits.</span></li>
               <li><Icon name="shield" size={15} /><span>It never presses, types or signs in there. No AI service, other app or teammate gets anything from it.</span></li>
-              <li><Icon name="trash" size={15} /><span>It keeps none of the page’s words. Stop watching, and the permission is gone too.</span></li>
+              <li><Icon name="trash" size={15} /><span>It keeps the page’s name and address, and none of its words. Stop watching, and your permission ends.</span></li>
             </ul>
             <p class="muted">Not for banking or health pages.</p>
           </section>}

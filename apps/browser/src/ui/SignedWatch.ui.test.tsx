@@ -43,6 +43,7 @@ afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = "
 describe("the way there", () => {
   it("is offered where the ordinary form ends, and takes the words along", async () => {
     await show(); await act(async () => { signedAsk.value = null; });
+    host.now.kv.set("browser.tabs", { tabs: [tab()], groups: [], activeId: "t", rev: 1 });
     await act(async () => { askWatch({ url: URL_, title: "Your order", tabId: "t", ask: "when it says “Shipped”" }); }); await settle(400);
     expect(text()).toContain("This page needs a sign-in, and Mini checks pages without yours.Mini can read it in your own tab instead, while it’s open.");
     await press("Use my sign-in…");
@@ -59,7 +60,7 @@ describe("the yes", () => {
   it("names the site and says what Mini does, never does and keeps, before one button", async () => {
     await show();
     expect(text()).toContain("Allow Mini to read this page on shop.example?");
-    for (const says of ["only in your open tab, on this computer", "never presses, types or signs in", "No AI service", "keeps none of the page’s words", "Not for banking or health pages"]) expect(text()).toContain(says);
+    for (const says of ["only in your open tab, on this computer", "never presses, types or signs in", "No AI service", "none of its words", "Not for banking or health pages"]) expect(text()).toContain(says);
     expect(document.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
     await press("Allow and watch");
     expect(signedWatches.value).toMatchObject([{ url: URL_, host: "shop.example", refresh: false, rule: { kind: "change" } }]);

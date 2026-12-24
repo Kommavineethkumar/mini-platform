@@ -166,18 +166,20 @@ export const ledTo = (url: string): NonNullable<SignedWatch["out"]> => (looksSig
 export interface Look { watch: SignedWatch; /** What to remember to compare with. Absent: as it was. Null: nothing any more. */ marks?: string[] | null }
 
 /**
- * What one reading of the open tab comes to. `front`: the person is looking at it, so nothing on it is news to them. The page's words
- * go no further than this function: what comes out is the watch, and marks.
+ * What one reading of the open tab comes to. `front`: the tab is in front of the person since then, and shows what was loaded at `loaded`.
+ * What they found when they came or loaded it is no news to them. What came later is, though the tab is in front: they may be away from
+ * the computer. The page's words go no further than this function: what comes out is the watch, and marks.
  */
-export function readingOf(w: SignedWatch, before: readonly string[] | undefined, r: Pick<Reading, "title" | "lines" | "extra" | "password" | "url" | "check">, o: { now: number; front: boolean }): Look {
-  const { out: _o, doubtAt, ...rest } = w, seen: SignedWatch = { ...rest, readAt: o.now, ...(o.front ? { usedAt: o.now } : {}) };
-  if (o.front) delete seen.news;
-  if (r.check === "page" || wordsOn(r.lines, 10) < 3) return { watch: { ...w, ...(o.front ? { usedAt: o.now } : {}) } }; // a check for people, or a page still being drawn: nothing to go by
+export function readingOf(w: SignedWatch, before: readonly string[] | undefined, r: Pick<Reading, "title" | "lines" | "extra" | "password" | "url" | "check">, o: { now: number; front?: number; loaded?: number }): Look {
+  const front = o.front !== undefined, came = Math.max(o.front ?? 0, o.loaded ?? 0), theirs = front && (w.readAt ?? 0) <= came;
+  const { out: _o, doubtAt, ...rest } = w, seen: SignedWatch = { ...rest, readAt: o.now, ...(front ? { usedAt: o.now } : {}) };
+  if (front && seen.news && seen.news.at < came) delete seen.news;
+  if (r.check === "page" || wordsOn(r.lines, 10) < 3) return { watch: { ...w, ...(front ? { usedAt: o.now } : {}) } }; // a check for people, or a page still being drawn: nothing to go by
   const compare = w.rule.kind === "change" || w.rule.not === true, now = compare ? marksOf(r.lines, w.salt) : [], kept = before?.length ? keptOf(before, now) : undefined;
   if (signedOut(r, kept)) { const { readAt: _r, ...was } = seen; return { watch: { ...was, ...(w.readAt ? { readAt: w.readAt } : {}), out: "signed_out" } }; }
   // Nearly nothing of the page is left: half loaded, a notice in its place, or truly another one.
-  if (kept !== undefined && kept < 0.25 && !o.front && (doubtAt === undefined || o.now - doubtAt < DOUBT_MS)) return { watch: { ...seen, doubtAt: doubtAt ?? o.now } };
-  const told = (watch: SignedWatch): SignedWatch => ({ ...watch, lastAt: o.now, ...(o.front ? {} : { news: watch.news ?? { at: o.now } }) });
+  if (kept !== undefined && kept < 0.25 && !theirs && (doubtAt === undefined || o.now - doubtAt < DOUBT_MS)) return { watch: { ...seen, doubtAt: doubtAt ?? o.now } };
+  const told = (watch: SignedWatch): SignedWatch => ({ ...watch, lastAt: o.now, ...(theirs ? {} : { news: watch.news ?? { at: o.now } }) });
   if (w.rule.kind === "change") {
     const news = !!before && differs(before, now);
     return { watch: news ? told({ ...seen, met: false }) : { ...seen, met: false }, marks: now };

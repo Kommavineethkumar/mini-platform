@@ -22,6 +22,13 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const docShown = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 /** The person has this tab's page in front of them. */
 const inFront = (tabId: string): boolean => visible.peek() && !cover.peek() && docShown() && activeTab.peek()?.id === tabId;
+/** The tab in front, and since when: what is on it by then the person has seen. */
+let front: { id: string; since: number } | null = null;
+function frontSince(tabId: string): number | undefined {
+  if (!inFront(tabId)) { if (front?.id === tabId) front = null; return undefined; }
+  if (front?.id !== tabId) front = { id: tabId, since: Date.now() };
+  return front.since;
+}
 /** A tab whose page is here, up and can be asked. */
 const ready = (t: Tab): boolean => { const p = pages.peek()[t.id]; return !!p?.wvId && !p.loading && !p.failed && !p.stopped && !p.elsewhere && !p.askEngine && !t.sleeping && !t.snoozedUntil && answersScripts(t.id); };
 const open = (id: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === id);
@@ -47,7 +54,8 @@ async function read(w: SignedWatch, tabId: string) {
 async function keep(w: SignedWatch, next: SignedWatch, marks: readonly string[] | null | undefined): Promise<void> {
   await changeSigned((list) => {
     const now = list.find((x) => x.id === w.id);
-    return now && now.rev === w.rev ? { list: list.map((x) => (x.id === w.id ? next : x)), result: true, ...(marks !== undefined ? { marks: { [w.id]: marks } } : {}) } : null;
+    // Another view read it, or told of it, meanwhile: what this reading says of the rest is old.
+    return now && JSON.stringify(now) === JSON.stringify(w) ? { list: list.map((x) => (x.id === w.id ? next : x)), result: true, ...(marks !== undefined ? { marks: { [w.id]: marks } } : {}) } : null;
   });
 }
 const plain = ({ readAt: _r, usedAt: _u, ...w }: SignedWatch): string => JSON.stringify(w);
@@ -55,9 +63,11 @@ const plain = ({ readAt: _r, usedAt: _u, ...w }: SignedWatch): string => JSON.st
 async function look(w: SignedWatch, tab: Tab): Promise<void> {
   const page = await read(w, tab.id);
   if (!page) return;
-  const now = Date.now(), raw = await readMarksOf(w.id), before = readMarks(raw), got = readingOf(w, before, page, { now, front: inFront(tab.id) });
+  const now = Date.now(), since = frontSince(tab.id), loaded = pages.peek()[tab.id]?.loadStart, raw = await readMarksOf(w.id), before = readMarks(raw), got = readingOf(w, before, page, { now, ...(since !== undefined ? { front: since } : {}), ...(loaded !== undefined ? { loaded } : {}) });
   const marks = got.marks === undefined || JSON.stringify(got.marks) === JSON.stringify(before ?? null) ? undefined : got.marks;
-  if (marks === undefined && plain(got.watch) === plain(w) && now - (w.readAt ?? 0) < NOTE_MS && got.watch.usedAt - w.usedAt < NOTE_MS) return;
+  // When it was last read has to be right next to when the person came to it: that says what they saw.
+  const noted = (w.readAt ?? 0) > Math.max(since ?? 0, loaded ?? 0);
+  if (noted && marks === undefined && plain(got.watch) === plain(w) && now - (w.readAt ?? 0) < NOTE_MS && got.watch.usedAt - w.usedAt < NOTE_MS) return;
   await keep(w, got.watch, marks);
 }
 
@@ -146,6 +156,7 @@ export function startReading(): () => void {
   const go = () => { void round(); };
   const timer = setInterval(go, EVERY_MS);
   const stops = [
+    effect(() => { void visible.value; void cover.value; const id = activeTab.value?.id; if (id === undefined || frontSince(id) === undefined) front = null; }),
     effect(() => {
       const list = signedWatches.value, ps = pages.value, front = activeTab.value?.id;
       const now = list.filter((w) => w.status === "on").map((w) => `${w.id}.${w.rev}:${tabs.value.tabs.filter((t) => shows(w, t)).map((t) => `${t.id}.${ps[t.id]?.loadCompletion ?? 0}.${ps[t.id]?.loading ? 1 : 0}.${t.id === front && visible.value ? 1 : 0}`).join()}`).join(" ");

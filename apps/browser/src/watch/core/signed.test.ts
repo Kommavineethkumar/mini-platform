@@ -11,7 +11,7 @@ const watch = (over: Partial<SignedWatch> = {}): SignedWatch => ({
 });
 const LINES = ["Your orders", "Hello Asha, here is what you bought from us this year.", "Oak desk with two drawers and a lamp", "Total", "₹12,400", "Status", "Packed", "We send you a message when it leaves the warehouse.", "Delivery to the address you chose in November", "Ordered on 3 December 2026 at 10:15", "You can change the delivery day until it is sent.", "Read how returns work in our shop"];
 const page = (lines: readonly string[] = LINES, over = {}) => ({ url: ORDERS, title: "Orders", lines: [...lines], extra: ["Home", "Sign out"], password: false, ...over });
-const back = { now: NOW, front: false }, front = { now: NOW, front: true };
+const back = { now: NOW }, front = { now: NOW, front: NOW - MINUTE };
 const marks = marksOf(LINES, 77), at = (i: number, line: string) => LINES.map((l, k) => (k === i ? line : l));
 
 describe("which pages", () => {
@@ -87,9 +87,18 @@ describe("one reading", () => {
     expect(got.watch).toMatchObject({ usedAt: NOW, readAt: NOW });
     expect(readingOf(got.watch, got.marks ?? undefined, page(at(6, "Shipped")), back).watch.news).toBeUndefined();
   });
+  it("is news in the tab in front when it came after they came to it: they may be away from the computer", () => {
+    const w = watch({ readAt: NOW - MINUTE }), lines = page(at(6, "Shipped"));
+    expect(readingOf(w, marks, lines, { now: NOW, front: NOW - HOUR }).watch.news).toEqual({ at: NOW });
+    expect(readingOf(w, marks, lines, { now: NOW, front: NOW - HOUR, loaded: NOW - 1000 }).watch.news).toBeUndefined();
+    // It stays until they come back to the tab or load it again.
+    const told = watch({ readAt: NOW - MINUTE, news: { at: NOW - MINUTE, toldAt: NOW - MINUTE } });
+    expect(readingOf(told, marks, page(), { now: NOW, front: NOW - HOUR }).watch.news).toBeDefined();
+    expect(readingOf(told, marks, page(), { now: NOW, front: NOW - 1000 }).watch.news).toBeUndefined();
+  });
   it("tells once until the person has looked", () => {
     const one = readingOf(watch(), marks, page(at(6, "Shipped")), back), told = { ...one.watch, news: { at: NOW, toldAt: NOW } };
-    expect(readingOf(told, one.marks ?? undefined, page(at(6, "Delivered")), { now: NOW + HOUR, front: false }).watch.news).toEqual({ at: NOW, toldAt: NOW });
+    expect(readingOf(told, one.marks ?? undefined, page(at(6, "Delivered")), { now: NOW + HOUR }).watch.news).toEqual({ at: NOW, toldAt: NOW });
   });
   it("waits for the words to come, not for words that are there already", () => {
     const first = readingOf(watch({ rule: { kind: "says", words: "Packed" }, met: undefined as never }), undefined, page(), back);
@@ -123,8 +132,8 @@ describe("when the session ends", () => {
     const gone = page(["We are working on this page and will be back soon"]);
     const one = readingOf(w, marks, gone, back);
     expect(one.watch).toMatchObject({ doubtAt: NOW }); expect(one.watch.news).toBeUndefined(); expect(one.marks).toBeUndefined();
-    expect(readingOf(one.watch, marks, page(), { now: NOW + HOUR, front: false }).watch).not.toHaveProperty("doubtAt");
-    expect(readingOf(one.watch, marks, gone, { now: NOW + HOUR, front: false }).watch.news).toBeDefined();
+    expect(readingOf(one.watch, marks, page(), { now: NOW + HOUR }).watch).not.toHaveProperty("doubtAt");
+    expect(readingOf(one.watch, marks, gone, { now: NOW + HOUR }).watch.news).toBeDefined();
   });
   it("reads nothing from a check for people or a page still being drawn", () => {
     expect(readingOf(w, marks, page(LINES, { check: "page" }), back)).toEqual({ watch: w });
