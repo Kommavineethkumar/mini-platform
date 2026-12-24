@@ -827,13 +827,16 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** A session offers to find a card only when its board holds more cards than this. */
 export const FIND_FROM = 12;
 /** What someone is looking for on a board: words, and one label or any. */
-export interface CardFind { words: string; label: Label | null }
+export interface CardFind { words: string; label: Label | null; /** The id of the person who wrote it. */ by?: string | null }
 export const NO_FIND: CardFind = { words: "", label: null };
-export const finding = (f: CardFind): boolean => f.label !== null || f.words.trim() !== "";
+/** Whether the board is narrowed to a label or to a person's cards. */
+export const filtering = (f: CardFind): boolean => f.label !== null || !!f.by;
+export const finding = (f: CardFind): boolean => filtering(f) || f.words.trim() !== "";
 
-/** Whether a card has the label asked for and every word, in any order, in its text or its writer's name. */
+/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text or its writer's name. */
 export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind): boolean {
   if (f.label !== null && card.label !== f.label) return false;
+  if (f.by && card.by?.id !== f.by) return false;
   const words = fold(f.words).split(" ").filter(Boolean);
   if (words.length === 0) return true;
   const text = fold(`${card.text} ${writerOf(card)}`);
@@ -853,6 +856,18 @@ export function labelCounts(board: Board): Record<Label, number> {
   const out: Record<Label, number> = { idea: 0, question: 0, risk: 0, action: 0 };
   for (const l of board.lanes) for (const c of l.cards) if (isLabel(c.card.label)) out[c.card.label]++;
   return out;
+}
+
+export interface Writer { id: string; name: string; cards: number }
+/** Who wrote cards on the board and how many, the most first. A card with no name on it, or an app's, is nobody's here. */
+export function writersOnBoard(board: Board): Writer[] {
+  const out = new Map<string, Writer>();
+  for (const l of board.lanes) for (const { card: { by } } of l.cards) {
+    if (!by) continue;
+    const was = out.get(by.id);
+    if (was) was.cards++; else out.set(by.id, { id: by.id, name: by.name, cards: 1 });
+  }
+  return [...out.values()].sort((a, b) => b.cards - a.cards || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
@@ -910,21 +925,6 @@ export function topOf(cards: readonly CardView[]): string | null {
   return best !== null && best.votes > 0 && best.votes > second ? best.id : null;
 }
 
-/** The cards whose lane is not the one they had before: what moved between two looks at a board. */
-export function movedCards(before: ReadonlyMap<string, string>, board: Board): string[] {
-  const out: string[] = [];
-  for (const l of board.lanes) for (const c of l.cards) {
-    const was = before.get(c.id);
-    if (was !== undefined && was !== l.lane.id) out.push(c.id);
-  }
-  return out;
-}
-
-/** Each card's lane on a board, to compare with the next one (see movedCards). */
-export function lanesOf(board: Board): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const l of board.lanes) for (const c of l.cards) out.set(c.id, l.lane.id);
-  return out;
 /** A card's place by votes in its lane, said on the first three. */
 export type Rank = 1 | 2 | 3;
 export const RANK_WORDS: Record<Rank, string> = { 1: "Most votes in this lane", 2: "Second most votes in this lane", 3: "Third most votes in this lane" };
@@ -942,6 +942,21 @@ export function ranksOf(cards: readonly CardView[]): ReadonlyMap<string, Rank> {
   return out;
 }
 
+/** The cards whose lane is not the one they had before: what moved between two looks at a board. */
+export function movedCards(before: ReadonlyMap<string, string>, board: Board): string[] {
+  const out: string[] = [];
+  for (const l of board.lanes) for (const c of l.cards) {
+    const was = before.get(c.id);
+    if (was !== undefined && was !== l.lane.id) out.push(c.id);
+  }
+  return out;
+}
+
+/** Each card's lane on a board, to compare with the next one (see movedCards). */
+export function lanesOf(board: Board): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of board.lanes) for (const c of l.cards) out.set(c.id, l.lane.id);
+  return out;
 }
 
 /** A board at a glance in plain words: "12 cards · 5 votes". Nothing for an empty board. */

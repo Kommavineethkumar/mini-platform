@@ -15,7 +15,7 @@ import {
 } from "@mini/kit";
 import {
   appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
-  spentText, STARTERS, tallyOf, topOf, ranksOf, RANK_WORDS, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
+  spentText, STARTERS, tallyOf, topOf, ranksOf, RANK_WORDS, writersOnBoard, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
@@ -2863,6 +2863,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [find, setFind] = useState<CardFind>(NO_FIND);
   const found = useMemo(() => findCards(board, find), [board, find]);
   const counts = useMemo(() => labelCounts(board), [board]);
+  const boardWriters = useMemo(() => writersOnBoard(board), [board]);
   const findable = board.cards > FIND_FROM || finding(find);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   // Weigh up a choice (Labs): the cards a question can be put to, by lane, and the shortlist it starts from.
@@ -5738,7 +5739,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ended={ended} me={me} readOnly={rs.readOnly} here={here} stacks={stacks} spot={spot} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && findable && (
-        <FindCards find={find} onFind={setFind} counts={counts} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} />
+        <FindCards find={find} onFind={setFind} counts={counts} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>

@@ -151,7 +151,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Find a card, over the lanes of a big session: the search, a chip for each label in use and how many match, in one row. */
 .creative-app .card-find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; }
 .creative-app .card-find-field { flex: 0 1 32ch; min-width: 0; }
-.creative-app .card-find-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* One quiet button for the filter; with one on it says which, on the wash of a chosen chip. */
+.creative-app .card-filter { max-width: 28ch; min-width: 0; color: var(--muted); }
+.creative-app .card-filter.on { background: var(--sel); color: var(--ink); }
 .creative-app .card-find-count { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .creative-app .card-find:focus-within .search-key { opacity: 0; }
 /* Both searches are pills, as the chips beside them are. */
@@ -449,11 +451,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The lane's clear leader by votes, and a card that has just arrived from another lane: each said in words with an icon. */
 .creative-app .top-mark, .creative-app .landed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); }
 .creative-app .top-mark { background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
-.creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
-/* A card someone else just added: the word New with a dot, for a few seconds. */
 /* A place by votes: one figure in a mark as wide as it is tall; the second and the third are quieter than the first. */
 .creative-app .rank-mark { justify-content: center; min-width: 1.6em; padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .creative-app .rank-mark[data-rank="2"], .creative-app .rank-mark[data-rank="3"] { background: var(--fill2); color: var(--ink2); }
+.creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
+/* A card someone else just added: the word New with a dot, for a few seconds. */
 .creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .new-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .card.arrived { border-color: var(--k); }
@@ -635,7 +637,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    field's send button take at least a 44 by 44 px target. A mouse keeps the smaller sizes. A quick press shows on touch:
    the card, vote, tab or first-card button sinks a little while held (kit buttons already do). */
 @media (pointer: coarse) {
-  .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 44px; }
+  .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle, .creative-app .card-filter { min-height: 44px; }
   .creative-app .card-text-toggle, .creative-app .filter-chip { min-height: 44px; }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
