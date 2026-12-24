@@ -12,6 +12,7 @@ import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { appById, dismissToast, toast } from "./store";
 import { mySets, saveMySets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetNow } from "./widgets";
 import { addSidebarWidget, type SidebarWidget } from "./widgetsModel";
+import { windowSlot } from "./windowSlot";
 
 /** What the sidebar shows now. */
 export const shownNow = (): Shown => ({ items: sidebarWidgets.value, one: sidebarStack.value });
@@ -170,7 +171,11 @@ export function askTheClock(now = Date.now(), again = false): void {
   if (again) dealt = undefined;
   const wasSets = mySets.peek();
   if (!sidebarLoaded.peek() || lockedNow.peek() || presenting.peek()) return;
-  const here = placeNow.peek(), moved = here !== undefined && here !== dealt;
+  const slot = windowSlot();
+  if (typeof slot !== "string") { void slot.then(() => askTheClock(Date.now(), again)); return; }
+  const here = placeNow.peek();
+  // Starting in no project ends the set of the one that was open when Mini was closed. Not in a second window: the first is still in it.
+  const moved = here !== undefined && here !== dealt && !(dealt === undefined && here === null && !again && slot);
   if (!(wasSets.turn || wasSets.place || wasSets.sets.some((x) => x.when || x.project))) { dealt = here; return; }
   const was = peekShown();
   const t = turnWidgets(wasSets, was, now, moved ? here : placeProject(wasSets.place) ?? null);
