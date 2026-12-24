@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.17.1",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -265,7 +265,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.13.0",
+    "version": "0.14.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -439,7 +439,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

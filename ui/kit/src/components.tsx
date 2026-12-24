@@ -9,13 +9,13 @@ import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { useQuietTitles } from "./quietTitles";
-import { popups, type FocusableLike, type PopupReason } from "./popup";
+import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops, useKeepFocus } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -102,7 +102,7 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
-      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined} aria-keyshortcuts={ariaKeyShortcuts(props.shortcut)}>
+      aria-pressed={props.pressed} aria-expanded={menuState(props.expanded, props.haspopup)} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined} aria-keyshortcuts={ariaKeyShortcuts(props.shortcut)}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>
@@ -117,7 +117,7 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
-      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
         style={color ? { color } : undefined}>
         <Icon name={icon} size={size} />
       </button>
@@ -134,7 +134,7 @@ export function IconButton(props: IconButtonProps) {
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <Icon name={icon} size={size} />
     </button>
@@ -1281,6 +1281,8 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
     : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal }
     : { menu: true, restore: false, trap: modal });
+  // A menu that shows other rows in place ("Move to another day…" and then the days) keeps the keyboard.
+  useKeepFocus(ref);
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
   useEffect(() => {
@@ -1326,7 +1328,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (!m || !el || !closeRef.current) return;
     // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
     // when an app frame focuses itself (popup.ts, `backdrop`).
-    return m.open({ el, label, backdrop: true, from: from as unknown as FocusableLike | null | undefined, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    const done = m.open({ el, label, backdrop: true, from: from as unknown as FocusableLike | null | undefined, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place, el); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    const opener = m.triggerOf(el), was = opener instanceof HTMLElement && opener.hasAttribute("aria-haspopup") ? opener.getAttribute("aria-expanded") : "true";
+    if (was !== "true") (opener as HTMLElement).setAttribute("aria-expanded", "true");
+    return () => {
+      if (was === null) (opener as HTMLElement).removeAttribute("aria-expanded"); else if (was !== "true") (opener as HTMLElement).setAttribute("aria-expanded", was);
+      done();
+    };
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.
