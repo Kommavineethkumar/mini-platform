@@ -1,5 +1,6 @@
 import { render } from "preact";
 import "@mini/kit";
+import { installFocusKeeper } from "./focusKeeper";
 import { boot, mini, plainError } from "./host";
 import { watchPremended } from "./premended";
 import { watchTouch } from "./touch";
@@ -13,6 +14,8 @@ document.documentElement.style.height = "100%";
 watchPremended(mini);
 // The same for What it can touch (touch.ts): a listing's access drawn as the map.
 watchTouch(mini);
+// Keyboard focus stays near where it was when its row or button goes away (focusKeeper.ts).
+installFocusKeeper(document.body);
 
 // Each view is its own chunk, fetched once the shell says which view this is: the topbar island never loads the sections.
 async function start() {

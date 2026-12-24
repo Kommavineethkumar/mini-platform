@@ -116,7 +116,7 @@
       "type": "boolean",
       "title": "Labs: No-code view",
       "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
-      "default": false
+      "default": true
     },
     {
       "key": "labsFirstLook",

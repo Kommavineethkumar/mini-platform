@@ -13,7 +13,7 @@ const req = createRequire(import.meta.url);
 const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
-const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
 const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
 const BOOT_PACKS_TOKEN = "/*__MINI_BOOT_PACKS__*/{}";
 const LOOK_PROPS = [

@@ -142,7 +142,7 @@ function DateTime(props: DateTimeProps & { type: "date" | "time" | "datetime-loc
   return (
     <Shell {...props} id={id}>
       {({ describedby, invalid }) => (
-        <input id={id} class="inp mini-datetime" type={props.type} name={props.name} value={props.value} min={props.min} max={props.max} step={props.step} required={props.required}
+        <input id={id} class="inp mini-datetime" data-empty={props.value ? undefined : ""} type={props.type} name={props.name} value={props.value} min={props.min} max={props.max} step={props.step} required={props.required}
           disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={describedby}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)} />
       )}

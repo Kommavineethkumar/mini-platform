@@ -1,6 +1,7 @@
 // Standing in the Commons, the pure part (state/commons.ts): where cards stand, which one you face, how a turn steps, where a card
 // sits on the flat dial, and what the view says about it and about who else is here.
 import { describe, expect, it } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import {
   anglesFor, bearingWords, cardGroups, cardText, dialPlace, dragTurn, facingIndex, FIELD, KEPT_LIMIT, MAX_REACH, nearestIndex, openingYaw, parseKept, presenceOf, presenceWords,
   reachOf, sayLine, sayPair, stepTurn, withKept, withoutKept, wrap,
@@ -116,7 +117,7 @@ describe("words", () => {
     expect(cardText({ app: "Notes" })).toBe("Notes");
   });
   it("says what you face is the focused pane, and between cards which pane still is", () => {
-    expect(sayLine({ app: "Browser", title: "Casa" }, null)).toBe("Facing Browser · Casa. It is the focused pane: ⌘K and anything that acts on the focused pane act on it.");
+    expect(sayLine({ app: "Browser", title: "Casa" }, null)).toBe(`Facing Browser · Casa. It is the focused pane: ${formatShortcut("Mod+K")} and anything that acts on the focused pane act on it.`);
     expect(sayLine(null, { app: "Notes" })).toBe("Between cards. The focus stays on Notes until you face another card.");
     expect(sayLine(null, null)).toBe("Between cards. Nothing on screen to face yet.");
   });
@@ -160,7 +161,7 @@ describe("a split pair stands as one card", () => {
   });
   it("says both halves and which one has the focus", () => {
     expect(sayPair([{ app: "Notes" }, { app: "Browser", title: "Docs" }], { app: "Browser", title: "Docs" }))
-      .toBe("Facing Notes and Browser · Docs, a split pair that turns together. Browser · Docs is the focused pane: ⌘K and anything that acts on the focused pane act on it.");
+      .toBe(`Facing Notes and Browser · Docs, a split pair that turns together. Browser · Docs is the focused pane: ${formatShortcut("Mod+K")} and anything that acts on the focused pane act on it.`);
   });
 });
 

@@ -11,7 +11,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { LockedPanel, PassphraseSetup, RecoveryKeyBox, downloadText } from "../onboarding/Recovery";
-import { daysLabel, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
+import { daysLabel, keychainWord, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
@@ -152,7 +152,7 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
   return (
     <SettingGroup id="passphrase-group">
       <Setting id="passphrase" title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}
-        help={s.hasPassphrase && !s.hasOsSlot ? "This computer has no keychain Mini can use, so the passphrase cannot be removed." : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
+        help={s.hasPassphrase && !s.hasOsSlot ? `This computer has no ${keychainWord()} Mini can use, so the passphrase cannot be removed.` : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
         control={!open ? (
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>

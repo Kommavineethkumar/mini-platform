@@ -476,6 +476,10 @@ export function Messages() {
     event.preventDefault();
     next.focus();
   };
+  // The list is one Tab stop, so Tab goes from the search to the open conversation past any number of rows: the row last
+  // focused, else the open conversation, else the first. The arrows above move between rows.
+  const [rowStop, setRowStop] = useState<string | null>(null);
+  const tabStop = [rowStop, openId].find((id) => id && displayed.some((c) => c.id === id)) ?? displayed[0]?.id;
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
@@ -524,7 +528,7 @@ export function Messages() {
             const place = distinctPlaces.get(c.id);
             return (
               <li key={c.id}>
-                <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
+                <button type="button" class="msg-row" data-conversation={c.id} tabIndex={c.id === tabStop ? 0 : -1} onFocus={() => setRowStop(c.id)} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <ConversationFace c={c} kind={c.kind} title={title} me={me} />
                   <span class="msg-row-main">

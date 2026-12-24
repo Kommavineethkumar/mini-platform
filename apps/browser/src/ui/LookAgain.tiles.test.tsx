@@ -4,11 +4,16 @@
 // a plain click opens it at the change, Option-click as it is now. Nothing shows, and nothing is read, with the switch off or in a
 // private or Agent tab; pages already looked at, pages kept only in another profile and never-store sites wear nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
+const ALT = isApplePlatform() ? "Option" : "Alt";
+const CTRL = isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -120,7 +125,7 @@ describe("the new tab's tiles", () => {
     await showStart();
     // The row shows one list at a time, so the page wears its chip once.
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
-    expect(tile("Harbour story").title).toMatch(/Click opens the page at the change; Option-click opens it as it is now\.$/);
+    expect(tile("Harbour story").title).toMatch(new RegExp(`Click opens the page at the change; ${ALT}-click opens it as it is now\\.$`));
     expect(tile("Harbour story").querySelector(".d")).toBeNull();
     expect(tile("Other start").title).toBe(OTHER);
     expect(tile("Other start").querySelector(".d")?.textContent).toBe("other.example");
@@ -217,8 +222,8 @@ describe("the Bookmarks page", () => {
     const onOpenBeside = vi.fn();
     await act(async () => render(h(BookmarksPage, { onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, viewer: viewerOf() }), root));
     await settle();
-    expect(bookmarkRow("Harbour story").title).toMatch(/Option-click opens it as it is now\.\nCmd- or Ctrl-click opens it in a new tab behind this one\.$/);
-    expect(bookmarkRow("Other start").title).toBe(`${OTHER}\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.`);
+    expect(bookmarkRow("Harbour story").title).toMatch(new RegExp(`${ALT}-click opens it as it is now\\.\\n${CTRL}-click opens it in a new tab behind this one\\.$`));
+    expect(bookmarkRow("Other start").title).toBe(`${OTHER}\n${CTRL}-click opens it in a new tab behind this one. ${ALT}-click opens it beside this tab.`);
     await click(bookmarkRow("Harbour story"), { altKey: true });
     expect(onOpen.mock.calls).toEqual([[STORY]]);
     expect(onOpenBeside).not.toHaveBeenCalled();

@@ -13,6 +13,7 @@
 // A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
 // command bar, and ⌘Z while the shell's focus is not in a field).
 import { batch, signal } from "@preact/signals";
+import { formatShortcut, isApplePlatform } from "@mini/kit";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";
@@ -284,8 +285,8 @@ export function askDraft(text: string, where: string): string {
   return `About this, from ${where}:\n\n${quote}\n\n`;
 }
 
-const PICK_TWIN = "Without a pen: put the cursor in it and choose “Pick the paragraph at the cursor” in the command bar (⌘K).";
-const CUT_TWIN = "Without a pen: put the cursor in it and choose “Cut the paragraph at the cursor” in the command bar (⌘K).";
+const PICK_TWIN = `Without a pen: put the cursor in it and choose “Pick the paragraph at the cursor” in the command bar (${formatShortcut("Mod+K")}).`;
+const CUT_TWIN = `Without a pen: put the cursor in it and choose “Cut the paragraph at the cursor” in the command bar (${formatShortcut("Mod+K")}).`;
 const PLUG_TWIN = "Without a pen: the dots and rings in the pane headers plug the same cable.";
 const UNPLUG_TWIN = "Without a pen: press the count on the cable and choose Unplug.";
 
@@ -319,7 +320,7 @@ function proposeBlock(kind: "loop" | "strike", pane: string, b: BlockInfo, app: 
 }
 
 /** How the prompt names ⌘Z: the shell's own window only, so it says where. */
-const UNDO_KEY = "⌘Z / Ctrl+Z outside a text field";
+const UNDO_KEY = `${isApplePlatform() ? "⌘Z / Ctrl+Z" : "Ctrl+Z"} outside a text field`;
 
 /** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
