@@ -183,6 +183,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The notice after a hand-off landed (handoff.ts): two buttons, so it may be a little wider than the kit's toast. */
 .canvas-app .handoff-notice { min-width: 300px; max-width: 560px; }
 .canvas-app .handoff-notice .ta { display: inline-flex; gap: var(--sp-1); }
+/* What came, and how much of it, both in sight: the clamp counts them as one text. */
+.canvas-app .handoff-notice .tt { -webkit-line-clamp: 4; }
+/* On a phone the words take the notice's width and its buttons a row under them, so the name of what came is not two words wide. */
+@media (max-width: 560px) {
+  .canvas-app .toast-wrap:has(> .handoff-notice) { width: calc(100% - 24px); }
+  .canvas-app .handoff-notice { flex-wrap: wrap; row-gap: var(--sp-1); min-width: 0; width: 100%; }
+  .canvas-app .handoff-notice .tt { flex: 1 1 0; min-width: calc(100% - var(--sp-12) - var(--sp-10)); }
+  .canvas-app .handoff-notice .ta { order: 1; flex: 1 0 100%; justify-content: flex-end; }
+}
 /* Trail (Labs, trail.ts): the path's chips stand where "From X: title" was, the count under them. */
 .canvas-app .handoff-notice .tt.handoff-trail { display: flex; flex-direction: column; gap: var(--sp-05); font-weight: var(--fw-regular); overflow: visible; }
 
