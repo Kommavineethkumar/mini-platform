@@ -15,6 +15,7 @@ import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/ta
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
@@ -338,9 +339,10 @@ export default {
     return { woken: due.length };
   },
 
-  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), shaped by `tabsWidget`. */
+  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */
   async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
-    return tabsWidget(await get<TabsState>(ctx, KV.tabs));
+    const [tabs, closed] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<unknown>(ctx, KV.closed)]);
+    return tabsWidget(tabs, Date.now(), readClosed(closed).length > 0);
   },
 
   /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */

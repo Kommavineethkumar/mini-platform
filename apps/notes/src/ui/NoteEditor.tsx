@@ -67,7 +67,7 @@ export interface NoteEditorProps {
   togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>;
   /** Say whether agents may change the open note or only read it. Absent where agents cannot reach the notes (a team's). */
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
-  deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; copy: () => Promise<boolean>;
+  deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; onAddToTask?: () => void; copy: () => Promise<boolean>;
   /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
@@ -125,7 +125,7 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, copy, files,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
   surface, baton, history, actionItems, handOff, tickTodo, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -217,7 +217,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}

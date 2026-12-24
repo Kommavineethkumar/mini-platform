@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // A bot's profile in a real DOM: the sheet the controller opens on any bot (who it is, what it can do, what makes it
-// run, how it is doing) and its three ways on: Chat, Edit, Open Bot Studio.
+// run, how it is doing) and its three ways on: Chat, Edit, Open bot settings.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -162,10 +162,10 @@ describe("A bot's profile", () => {
     expect(sheet()).toBeNull();
   });
 
-  it("Open Bot Studio opens the Studio on that bot, and closes the profile", async () => {
+  it("Open bot settings opens the Studio on that bot, and closes the profile", async () => {
     const { c, relay } = await setup();
     await openProfile(c, relay);
-    await click(button("Open Bot Studio"));
+    await click(button("Open bot settings"));
     expect(c.state.studioOpen).toBe(true);
     expect(c.state.studioBotId).toBe(relay);
     expect(c.state.profileBotId).toBeUndefined();
@@ -224,6 +224,6 @@ describe("A bot's profile", () => {
     expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("This bot no longer exists.");
     expect(button("Chat")).toBeUndefined();
     expect(button("Edit")).toBeUndefined();
-    expect(button("Open Bot Studio")).toBeUndefined();
+    expect(button("Open bot settings")).toBeUndefined();
   });
 });
