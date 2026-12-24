@@ -1939,7 +1939,7 @@ export function Main() {
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
-            <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
+            <MenuItem icon="undo" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
             <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
             {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
@@ -1948,7 +1948,7 @@ export function Main() {
             {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 320)}>How Mini browses…</MenuItem>}
             {!standalone && <>
               <MenuSep />
-              {canAskTeamPage(tab) && <MenuItem icon="book" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
               <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>
               <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>
               <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send a pack of pages…</MenuItem>
@@ -1969,7 +1969,7 @@ export function Main() {
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
-            {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
+            {tab && !standalone && canPractice && <MenuItem icon="copy" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
             {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
             {canComparePages && <MenuItem icon="columns" onClick={() => { setMenu(null); void openCompare().catch(toastErr); }}>Compare pages…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}

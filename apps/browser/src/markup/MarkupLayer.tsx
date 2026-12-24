@@ -190,8 +190,8 @@ function Editor({ m }: { m: Markup }) {
           ))}
         </div>
         <div class="mkp-steps">
-          <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={busy || !m.history.past.length} onClick={() => undoMark(m.tabId)} />
-          <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !m.history.next.length} onClick={() => redoMark(m.tabId)} />
+          <IconButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={busy || !m.history.past.length} onClick={() => undoMark(m.tabId)} />
+          <IconButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !m.history.next.length} onClick={() => redoMark(m.tabId)} />
         </div>
         <IconButton icon="x" label="Close" onClick={leave} disabled={!!m.busy} />
       </div>

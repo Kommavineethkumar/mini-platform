@@ -113,7 +113,7 @@ export function LaterReading({ item, reader, onBack, onOpen, onMark, keepPlace =
         <span class="rl-when" title={copy?.cut ? "This page is very long, so only its first part was saved." : undefined}>{copy ? (copy.cut ? `First part only, saved ${saved}` : `Saved copy from ${saved}`) : ""}</span>
         {article && <IconButton icon="sliders" label="Reader appearance" haspopup="dialog" expanded={!!look}
           onClick={(e) => { const opener = e.currentTarget as HTMLElement; setLook(look ? null : { ...anchorBelow(opener, 280), opener }); }} />}
-        {article && <Button size="sm" kind="ghost" icon={read ? "rotate-left" : "check"} label={read ? "Mark as unread" : "Mark as read"} title={read ? "Mark as unread" : "Mark as read"} onClick={() => void mark(!read)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button>}
+        {article && <Button size="sm" kind="ghost" icon={read ? "undo" : "check"} label={read ? "Mark as unread" : "Mark as read"} title={read ? "Mark as unread" : "Mark as read"} onClick={() => void mark(!read)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button>}
         <Button size="sm" icon="globe" label="Open the page" title="Open the page" onClick={() => onOpen(item.url)}><span class="rl-word">Open the page</span></Button>
       </div>
       <div class="rl-paper" ref={paper}>

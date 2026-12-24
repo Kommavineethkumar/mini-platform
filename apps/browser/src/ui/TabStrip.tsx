@@ -424,7 +424,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} tabIndex={tabIndex} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" tabIndex={tabIndex} aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id, e.currentTarget); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" tabIndex={tabIndex} aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} title="Close tab" onClick={(e) => { e.stopPropagation(); closeStripTab(t.id, e.currentTarget); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });

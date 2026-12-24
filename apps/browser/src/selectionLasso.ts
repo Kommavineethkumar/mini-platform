@@ -11,7 +11,7 @@ export interface SelectionShortcut { action: LassoRunAction; label: string; icon
 export const SELECTION_SHORTCUTS: readonly SelectionShortcut[] = [
   { action: "summarize", label: "Summarize selection", icon: "list" },
   { action: "translate", label: "Translate selection", icon: "globe" },
-  { action: "explain", label: "Explain selection", icon: "wand" },
+  { action: "explain", label: "Explain selection", icon: "info" },
 ];
 
 /** The Lasso's own cap on selected text (apps/browser/src/lasso.ts LASSO_MAX). */
