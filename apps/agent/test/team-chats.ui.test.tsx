@@ -1199,6 +1199,7 @@ describe("asking the team what the agent asked", () => {
         await act(async () => { form.querySelectorAll<HTMLInputElement>("input")[1]?.click(); });
         await act(async () => { const el = form.querySelector("textarea") as HTMLTextAreaElement; el.value = "Keep the ones\nfrom March"; el.dispatchEvent(new Event("input", { bubbles: true })); });
       });
+      expect(pane()?.textContent).toContain("Their agent’s plan. Shared with Design");
       // Ben sees no way to start it.
       expect(button("Start", document.body)).toBeUndefined();
       await ben.hide();

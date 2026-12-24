@@ -8,6 +8,8 @@ import { cleanLine } from "./shared";
 
 export const PLAN_CHOICES = ["I'd start it", "I'd change something first"] as const;
 const STEP = "plan:";
+/** Whether a question in the room is about a plan, by the choices it gives. It only changes how the question is introduced. */
+export const aboutPlan = (ask: { choices?: readonly string[] }): boolean => ask.choices?.length === PLAN_CHOICES.length && PLAN_CHOICES.every((c, i) => ask.choices?.[i] === c);
 /** What this device notes a question was about, in place of the agent's step. */
 export const planStep = (plan: Pick<PlanArtifact, "id">): string => STEP + plan.id;
 /** The plan as it reads. A changed one can be asked about again. */
