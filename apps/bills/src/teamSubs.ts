@@ -8,11 +8,11 @@
 // (asking.ts), and whoever can not look after one any more says so in `o:<subscription>` (keeper.ts). What the team may pay in a year is one entry, `l:year` (limit.ts). The room lets everyone who may write change every entry: that whoever
 // looks after a subscription decides about it is the team's agreement, shown and kept to here, not a lock. Mini pays and cancels nothing.
 import { hasCardNumber, perYear } from "./core";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dateText, dayOfMonth, daysBetween, isDay, monthsBetween, monthsOn, rhythmText, type Unit, whenText } from "./days";
 import type { Limit } from "./limit";
 import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
-import { type Cash, MAX_WHOLE } from "./money";
+import { type Cash, MAX_WHOLE } from "@mini/sdk/money";
 
 export const ROOM = "subscriptions";
 export const NAME_MAX = 80;

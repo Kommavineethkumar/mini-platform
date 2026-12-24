@@ -49,9 +49,9 @@ async function one(ctx: WorkerCtx, h: Habit, today: number): Promise<OneHabit> {
 function untick(h: Habit, day: number, was: Mark, now: Mark, today: number): Undo | null {
   const which = { id: h.id, date: dateText(day) }, on = day === today ? "today" : `on ${longDate(day, today)}`;
   if (was.skip) {
-    // A tick can write over part of an amount, which skipping again would not bring back.
-    const back = skipped(h, day, now, true, today);
-    return back.n === was.n ? { action: "habits.skip.v1", input: which, title: `Skip “${h.name}” ${on} again` } : null;
+    // Skipping again does not take off what a tick added to part of an amount: then the tick is taken off, and the day skipped with it.
+    const back = skipped(h, day, now, true, today), title = `Skip “${h.name}” ${on} again`;
+    return back.n === was.n ? { action: "habits.skip.v1", input: which, title } : { action: "habits.tick.v1", input: { ...which, add: was.n - now.n, skip: true }, title };
   }
   return now.n === was.n ? null : { action: "habits.tick.v1", input: { ...which, add: was.n - now.n }, title: now.n > was.n ? `Take back “${h.name}” ${on}` : `Tick “${h.name}” ${on} again` };
 }

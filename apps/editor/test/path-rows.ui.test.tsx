@@ -77,7 +77,7 @@ it("leaves out an app that is not installed or is turned off", async () => {
 
 it("a right-click on a file, a folder and a tab offers the same", async () => {
   expect((await rightClick('.trow[title="src/util.ts"]')).defaultPrevented).toBe(true);
-  expect(names()).toEqual(["Open", "Rename", "Show in Files", "Open a terminal here", "Copy path", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Go to its tests", "Rename", "Show in Files", "Open a terminal here", "Copy path", "Move to Trash"]);
   await pressRow("Open a terminal here");
   expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
 
@@ -87,7 +87,7 @@ it("a right-click on a file, a folder and a tab offers the same", async () => {
   expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
 
   await rightClick(".tabs .tab .name");
-  expect(names()).toEqual(["Rename", "Show in Files", "Open a terminal here", "Copy path", "Close"]);
+  expect(names()).toEqual(["Go to its tests", "Rename", "Show in Files", "Open a terminal here", "Copy path", "Close"]);
   await pressRow("Copy path");
   expect(writeText).toHaveBeenLastCalledWith("src/util.ts");
 });

@@ -6,6 +6,7 @@
 // Left out on purpose: whatever an app marks private or gives as a busy block (`mayShow`; the person's own Only me events are
 // theirs to find, and are marked `facts.private` so they are never kept or handed on), and what a terminal shows or was
 // asked to do: a session is known by its name and folder.
+import { headOf } from "./headOf";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "./crossSearch";
 import { dateWords } from "./dateWords";
@@ -28,7 +29,7 @@ export const ROUTINES_LIST = "recipes.routines.list.v1";
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
 /** What an app marks private, or gives without its words, is not for the launcher. */
 const mayShow = (r: Row): boolean => r.private !== true && r.busy !== true && r.redacted !== true;
 const rows = (out: unknown, key: string): Row[] => {

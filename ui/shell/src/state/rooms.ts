@@ -1051,6 +1051,8 @@ export function parseRoom(v: unknown): Room | null {
   return room;
 }
 
+/** Is this parsed value rooms this Mini understands whole? */
+export const roomsRead = (v: unknown): boolean => isObj(v) && v.v === ROOMS_VERSION && Array.isArray(v.rooms) && v.rooms.every((r) => parseRoom(r) !== null);
 /** Validate what was stored: an unreadable store or an unknown version is empty; otherwise bad rooms are dropped and the rest kept. */
 export function parseRooms(raw: unknown): RoomsState {
   let v = raw;

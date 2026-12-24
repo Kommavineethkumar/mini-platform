@@ -89,6 +89,17 @@ describe("ticking", () => {
     expect(undo).toEqual({ action: "habits.skip.v1", input: { id, date: "2026-12-24" }, title: "Skip “Read” today again" });
     expect((await run("habits.skip.v1", undo?.input as never)).habit.today.state).toBe("skipped");
   });
+  it("takes back a tick on a skipped day that had part of an amount, also the one that filled it", async () => {
+    const { id } = await add({ name: "Drink water", amount: 4 });
+    await run("habits.tick.v1", { id, add: 2 });
+    for (const more of [1, 2]) {
+      await run("habits.skip.v1", { id });
+      // The card still shows the day from before the skip.
+      const { undo } = await run("habits.tick.v1", { id, date: "2026-12-24", add: more });
+      expect(undo?.title).toBe("Skip “Drink water” today again");
+      expect((await run("habits.tick.v1", undo?.input as never)).habit.today).toMatchObject({ state: "skipped", amount: 2 });
+    }
+  });
   it("marks today done by name, once however often it is asked, and unticks", async () => {
     await add({ name: "Read" });
     for (let i = 0; i < 2; i++) expect((await run("habits.tick.v1", { name: "read" })).habit).toMatchObject({ today: { state: "done", amount: 1 }, run: { count: 1, unit: "days", text: "1 day" } });
@@ -267,6 +278,8 @@ describe("the widget", () => {
     expect(w.items?.[0]?.action?.input).toEqual({ id: water.id, date: "2026-12-24", add: 1 });
     await run("habits.skip.v1", { id: water.id });
     expect((await widget()).items?.map((i) => i.badge)).toEqual(["Done", "Skipped"]);
+    // Nothing is left: the folded card and the menu bar say so, not a count.
+    expect(await widget()).toMatchObject({ progress: { value: 1, max: 1, label: "All done today" }, glance: { text: "All done", tint: "ok" } });
   });
   it("skips today from the row, and takes back a tick or a skip that was a mistake", async () => {
     await add({ name: "Read" }); await add({ name: "Drink water", amount: 2 });

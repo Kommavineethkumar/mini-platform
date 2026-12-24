@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.87.0",
+  "version": "1.89.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2739,6 +2739,76 @@
         }
       },
       "preview": { "kind": "text", "template": "Adds tabs from another workspace" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.tabs.sources.v1",
+      "title": "Open a note's pages",
+      "description": "Opens the web pages a note quotes in the background, as one tab group named after the note. A page that is open already gets no second tab. Only the person can do this, from Notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The note's title, for the group"
+          },
+          "pages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "A web address with no sign-in details in it"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "pages"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "integer",
+            "description": "Tabs that were added"
+          },
+          "already": {
+            "type": "integer",
+            "description": "Pages that were open already"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group the tabs are in"
+          }
+        },
+        "required": [
+          "opened",
+          "already"
+        ]
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens the pages of {name} in the background"
+      },
       "sideEffect": "local",
       "handler": "worker"
     },

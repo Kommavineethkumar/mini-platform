@@ -3,7 +3,8 @@
 //! `Timed` wraps the future that runs the worker's JavaScript and adds up how long its polls take. Awaiting the host (a
 //! capability, an action, a timer) happens between polls, so it is not counted: the sum is the CPU the call used, which is
 //! what the widget runtime budgets. One pool thread runs many calls, so the thread's own CPU clock would blame a call for its
-//! neighbours; the polls of one future cannot overlap, so their sum is exact for it.
+//! neighbours; the polls of one future cannot overlap, so their sum is exact for it. The first call of a worker version also
+//! compiles it, inside a poll: `execute` takes that part off again, since no refresh of a widget could do anything about it.
 //!
 //! A poll is also the only time the thread runs JavaScript, so `Timed` keeps the thread's "in JS" count while it polls:
 //! the dispatcher sends new calls to threads that are not stuck in a long-running script.

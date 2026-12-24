@@ -42,7 +42,7 @@ import { bills, explain, useBills, useWide } from "./useBills";
 import { usePrices } from "./usePrices";
 import { useSpending } from "./useSpending";
 import { type Back, useTeamSubs } from "./useTeamSubs";
-import { moneyIn } from "./viewMoney";
+import { moneyIn } from "@mini/sdk/view-money";
 import type { Undo } from "./worker";
 
 const TITLE = "Bills";

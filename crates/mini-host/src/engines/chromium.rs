@@ -53,6 +53,11 @@ pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
 /// The same for the private store, which is a browser of its own: about 350 MiB with no page in it, measured on Linux
 /// (docs/performance/background-pages.md). Nothing in it is meant to outlive its pages, and pages checked in the background use it.
 pub const IDLE_PRIVATE: Duration = Duration::from_secs(30);
+/// How long the caller of a navigation waits for Chrome's answer once the page is loading. An address that cannot be reached
+/// answers within a few milliseconds; a slow site must not hold up the page that opens it.
+const NAV_ANSWER_GRACE: Duration = Duration::from_millis(100);
+/// How long an answer that came too late for the caller is still listened for (Chrome gives up on a silent server before that).
+const NAV_ANSWER_LATEST: Duration = Duration::from_secs(300);
 /// Most pixels per CSS pixel a page renders and streams at, whatever the display reports.
 pub const MAX_STREAM_SCALE: f64 = 2.0;
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -1431,7 +1436,11 @@ impl Chromium {
     /// Send the page to `url`. `Ok(false)` is a navigation that left the page where it was without failing: the
     /// address turned out to be a download (or answered with nothing to show), so the page it was asked from
     /// stays, and says so, rather than reading as a page that could not load.
-    pub async fn navigate(&self, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<bool> {
+    ///
+    /// Chrome answers `Page.navigate` when the site does, so a slow site is not waited for: once the page is loading, the
+    /// caller gets only an answer that comes within [`NAV_ANSWER_GRACE`] (an address that cannot be reached at all). A
+    /// later one is told as an event of the page, `loadError` for a failure.
+    pub async fn navigate(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<bool> {
         let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
         let from = t.url.clone();
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
@@ -1439,24 +1448,66 @@ impl Chromium {
             t.url = url.to_string();
         }
         self.page_event(app, id, "loading", json!({ "url": url }));
-        // A login prompt or a dialog can hold `Page.navigate` open until someone answers: return then, the page is loading.
-        let notified = t.auto.signal.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        let issued = b.cdp.issue("Page.navigate", json!({ "url": url }), Some(&t.session))?;
+        let (ask, started) = (t.auto.ask_nav(), t.auto.nav_started());
+        let mut issued = b.cdp.issue("Page.navigate", json!({ "url": url }), Some(&t.session))?;
         drop(guard);
-        let r = tokio::select! {
-            r = issued.wait() => r?,
-            _ = &mut notified => return Ok(true),
+        let mut deadline = tokio::time::Instant::now() + cdp::CALL_TIMEOUT;
+        let mut loading = false;
+        let r = loop {
+            let notified = t.auto.signal.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            // A login prompt or a dialog can hold `Page.navigate` open until someone answers: return then, the page is loading.
+            if t.auto.prompt_open() {
+                self.answer_navigation_later(&t, id, app, url, from, ask, issued.detach());
+                return Ok(true);
+            }
+            if !loading && t.auto.nav_started() != started {
+                loading = true;
+                deadline = tokio::time::Instant::now() + NAV_ANSWER_GRACE;
+            }
+            tokio::select! {
+                r = issued.answer_until(deadline) => match r {
+                    Err(e) if loading && e.code == ErrorCode::Timeout => {
+                        self.answer_navigation_later(&t, id, app, url, from, ask, issued.detach());
+                        return Ok(true);
+                    }
+                    r => break r?,
+                },
+                _ = &mut notified => {}
+            }
         };
-        if navigation_stayed(&r) {
+        self.navigation_answered(&t, id, app, url, &from, ask, &r)
+    }
+
+    /// Wait for the answer of a navigation nobody waits for any more, and tell the page's app what came of it.
+    #[allow(clippy::too_many_arguments)]
+    fn answer_navigation_later(self: &Arc<Self>, t: &Tab, id: &str, app: &str, url: &str, from: String, ask: u64, mut issued: cdp::Issued<'static>) {
+        let (me, t, id, app, url) = (Arc::downgrade(self), t.clone(), id.to_string(), app.to_string(), url.to_string());
+        tokio::spawn(async move {
+            // No answer (the page or the browser is gone, or the site never spoke) says nothing about the address.
+            let Ok(r) = issued.answer_until(tokio::time::Instant::now() + NAV_ANSWER_LATEST).await else { return };
+            let Some(me) = me.upgrade() else { return };
+            if !t.auto.nav_in_charge(ask) || !me.tabs.lock().unwrap().contains_key(&id) {
+                return;
+            }
+            if let Err(e) = me.navigation_answered(&t, &id, &app, &url, &from, ask, &r) {
+                me.page_event(&app, &id, "loadError", json!({ "url": url, "error": e.message }));
+            }
+        });
+    }
+
+    /// What Chrome's answer to `Page.navigate` means for the page.
+    #[allow(clippy::too_many_arguments)]
+    fn navigation_answered(&self, t: &Tab, id: &str, app: &str, url: &str, from: &str, ask: u64, r: &Value) -> MiniResult<bool> {
+        if navigation_stayed(r) {
             // Only the navigation still in charge of the page puts its address back: one that was aborted because
             // a later one replaced it leaves the page to that later one.
             let stayed = {
                 let mut tabs = self.tabs.lock().unwrap();
-                tabs.get_mut(id).filter(|t| t.url == url).map(|t| {
+                tabs.get_mut(id).filter(|now| now.url == url && t.auto.nav_in_charge(ask)).map(|t| {
                     t.loading = false;
-                    t.url = from.clone();
+                    t.url = from.to_string();
                     t.clone()
                 })
             };

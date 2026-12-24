@@ -6,6 +6,7 @@ import { fileTitle } from "@mini/bring/text";
 import { boardHandoff, boardLeftOut, mini, putOnBoard, sendToSession, sessionCardsHere, SESSION_CARDS_LIMITS } from "@mini/sdk";
 import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsFile, excerptsMarkdown, notesCapture, sessionSend, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
+import { compareInTable, useReadingTables } from "../notebook/readingTable";
 import { sendTo } from "@mini/sdk/sendTo";
 import { excerptsRequest } from "../sendTo";
 
@@ -25,6 +26,8 @@ export interface ShareApi {
   toBoard(docs: readonly ShareDoc[]): void;
   /** Into a live session: Creative asks which cards and which session. Absent while Creative is not here, or is off. */
   session?: (docs: readonly ShareDoc[]) => void;
+  /** Their PDFs as the rows of a reading table in Notes. Absent where Notes makes none. */
+  table?: (docs: readonly ShareDoc[]) => void;
   copy(docs: readonly ShareDoc[]): void;
   /** The same words as a Markdown file. */
   save(docs: readonly ShareDoc[]): void;
@@ -98,6 +101,7 @@ export function useShare(deps: ShareDeps): ShareApi {
         if (!sent.ok) now.current.problem(sent.message);
         else if (send.cards.length > most) now.current.tell(`The first ${most} of ${send.cards.length} went to Creative.`);
       },
+      table(docs) { try { compareInTable(docs); } catch { now.current.problem(NO_NOTES); } },
       copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
       save(docs) {
         const n = countOf(docs), first = docs[0];
@@ -110,6 +114,6 @@ export function useShare(deps: ShareDeps): ShareApi {
       copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
     };
   }, []);
-  const here = useCreativeHere(deps.on);
-  return useMemo(() => { const { session, ...rest } = api; return here ? { ...rest, session } : rest; }, [api, here]);
+  const here = useCreativeHere(deps.on), tables = useReadingTables(deps.on);
+  return useMemo(() => { const { session, table, ...rest } = api; return { ...rest, ...(here ? { session } : {}), ...(tables ? { table } : {}) }; }, [api, here, tables]);
 }
