@@ -131,7 +131,7 @@ A PDF of five pages or more has a ribbon end at the top right. Pulled down (drag
 and Page Down; Enter keeps it, Escape leaves it as it was) it runs along a ruler of the reading ahead, two hours of it at most, and
 stays at the page to stop at. *More › Read to here…* does the same. Pushed back up to the top, it comes off.
 
-* `seam.tsx` is all that loads with the switch off: the switch, what `App` is given, and `openSitting`, which answers view params
+* `seam.tsx` is all that loads with the switch off: the switch, what `App` is given, and `openSitting`, which `openTask` (`passon/switch.ts`) calls for view params
   `{ task: "sit:<id>" }` (Schedule's way back to a planned sitting). `Sitting.tsx` and the rest are fetched with the switch on.
 * `model.ts` (pure): the ruler goes by the words of each page, so equal distance is equal reading time; the ribbon catches within
   8 px of a chapter's end. Chapters are the outline's top level, and the levels under it while there are fewer than three. A

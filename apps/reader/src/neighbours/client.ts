@@ -12,8 +12,10 @@ export const SCHEDULE_APP = "dev.mini.schedule";
 export const READ_MS = 2500;
 
 export const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** Control characters, and the marks that turn the direction of what stands after them. */
+const HIDDEN = /[\p{Cc}\s]+/gu, TURNS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** One line of text from another app, cut to `max`; "" for anything else. */
-export const line = (v: unknown, max = 200): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+export const line = (v: unknown, max = 200): string => (typeof v === "string" ? v.replace(TURNS, "").replace(HIDDEN, " ").trim().slice(0, max) : "");
 
 const NONE: ReadonlySet<string> = new Set();
 

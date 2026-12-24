@@ -228,10 +228,11 @@ export function PassOn(p: PassOnProps) {
     const workspace = contextNow()?.workspace;
     if (!asked) return;
     let on = true;
-    const { tell, seek, problem } = deps.current;
+    const { generation } = session.state, { tell, seek, problem } = deps.current;
     void (async () => {
       const rows = workspace ? await (await mini.kv.getPrefix?.<unknown>(workspacePrefix(workspace), MAX_PDFS, workspace)) ?? [] : [];
-      if (!on || contextNow()?.workspace !== workspace) return;
+      // Another PDF was opened meanwhile, or another workspace: the person is there now.
+      if (!on || contextNow()?.workspace !== workspace || session.state.generation !== generation) return;
       for (const { key, value } of rows) {
         const m = readMarks(value).find((x) => x.id === asked.id), path = m && workspace ? pathOf(key, workspace) : null;
         if (!m || !path) continue;
