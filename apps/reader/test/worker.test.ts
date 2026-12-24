@@ -4,7 +4,7 @@ import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
 import worker, { docKey, SWAP_ATTEMPTS } from "../src/worker";
 import { createTestHost } from "@mini/sdk/testing";
-import { MAX_RECENT, RECENT_KEY } from "../src/core";
+import { KEPT_KEY, MAX_KEPT, MAX_RECENT, RECENT_KEY } from "../src/core";
 import { makeHandlers } from "../src/handlers";
 
 /** What an old host answers for an operation it has never heard of (crates/mini-caps/src/util.rs `unknown_op`). */
@@ -278,6 +278,52 @@ describe.each(RACES)("overlapping: %s", (_name, seed, one, other) => {
   });
 });
 
+describe("a PDF on a project's shelf keeps its page (shelf/keep.ts)", () => {
+  const records = (h: { store: Map<string, unknown> }) => new Set([...h.store.keys()].filter((k) => k.startsWith("reader:doc:")));
+  it("when newer PDFs push it out of the recents, whose lists stay as long as they were", async () => {
+    const h = await seeded([save("kept.pdf", 12), save("loose.pdf", 5), ...FULL.slice(2)]);
+    h.store.set(KEPT_KEY, ["never-opened.pdf", "kept.pdf"]);
+    await worker["reader.progress.save.v1"]({ path: "new.pdf", page: 1, pages: 2 }, h.ctx);
+    await worker["reader.progress.save.v1"]({ path: "newer.pdf", page: 1, pages: 2 }, h.ctx);
+    expect(h.store.get(docKey("kept.pdf"))).toMatchObject({ path: "kept.pdf", page: 12 });
+    expect(h.store.has(docKey("loose.pdf"))).toBe(false);
+    expect(h.store.get(KEPT_KEY)).toEqual(["never-opened.pdf", "kept.pdf"]);
+    const listed = (await worker["reader.library.list.v1"]({ limit: 100 }, h.ctx)).documents.map((d) => d.path);
+    expect(listed).toHaveLength(MAX_RECENT);
+    expect(listed).not.toContain("kept.pdf");
+    expect(records(h).size).toBe(MAX_RECENT + 1);
+  });
+  it("lets the oldest past the cap go with their records, but not one that is a recent PDF, or the one being read", async () => {
+    const h = await seeded([save("recent.pdf", 2)]);
+    const kept = Array.from({ length: MAX_KEPT }, (_, i) => `k${i}.pdf`);
+    for (const p of ["k0.pdf", "gone.pdf"]) h.store.set(docKey(p), { path: p, title: p, page: 3, pages: 9, progress: 0.3, updatedAt: 1 });
+    h.store.set(KEPT_KEY, [...kept, "gone.pdf", "recent.pdf", "now.pdf"]);
+    await worker["reader.progress.save.v1"]({ path: "now.pdf", page: 1, pages: 2 }, h.ctx);
+    expect(h.store.get(KEPT_KEY)).toEqual(kept);
+    expect(records(h)).toEqual(new Set(["k0.pdf", "recent.pdf", "now.pdf"].map(docKey)));
+  });
+  it("until the person removes it: its page goes too, in one swap, and Undo brings it back", async () => {
+    const h = await seeded([save("a.pdf", 12)]);
+    h.store.set(KEPT_KEY, ["b.pdf", "a.pdf"]);
+    h.calls.length = 0;
+    expect(await worker["reader.forget.v1"]({ path: "a.pdf" }, h.ctx)).toEqual({ forgotten: true });
+    expect(swaps(h)).toHaveLength(1);
+    expect(h.store.get(KEPT_KEY)).toEqual(["b.pdf"]);
+    expect(records(h).size).toBe(0);
+    await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 12, pages: 80, back: { index: 0, updatedAt: 5 } }, h.ctx);
+    expect(h.store.get(docKey("a.pdf"))).toMatchObject({ page: 12, updatedAt: 5 });
+  });
+  it("on a host from before swaps as well, and a damaged list keeps nothing and breaks nothing", async () => {
+    const h = host("old");
+    h.store.set(KEPT_KEY, ["p1.pdf"]);
+    for (let i = 1; i <= MAX_RECENT + 2; i++) await worker["reader.progress.save.v1"]({ path: `p${i}.pdf`, page: 1, pages: 2 }, h.ctx);
+    expect([h.store.has(docKey("p1.pdf")), h.store.has(docKey("p2.pdf"))]).toEqual([true, false]);
+    h.store.set(KEPT_KEY, { v: 9 });
+    await worker["reader.progress.save.v1"]({ path: "q.pdf", page: 1, pages: 2 }, h.ctx);
+    expect(records(h).size).toBe(MAX_RECENT + 1); // p1 is no longer among the recents that are trimmed
+  });
+});
+
 describe("the library changes in one host transaction", () => {
   it("a save that evicts sends the record, the list and the eviction as one guarded swap, and writes nothing beside it", async () => {
     const h = await seeded(FULL);
@@ -287,7 +333,7 @@ describe("the library changes in one host transaction", () => {
     expect(ops(h)).toEqual(["getMany", "compareExchangeMany"]);
     expect(swaps(h)[0]).toEqual({
       expectedWorkspace: "local:ws_1",
-      checks: { [docKey("new.pdf")]: { present: false }, [RECENT_KEY]: { present: true, value: before } },
+      checks: { [docKey("new.pdf")]: { present: false }, [RECENT_KEY]: { present: true, value: before }, [KEPT_KEY]: { present: false } },
       entries: { [docKey("new.pdf")]: saved, [RECENT_KEY]: ["new.pdf", ...before.slice(0, MAX_RECENT - 1)] },
       deleteKeys: [docKey(OLDEST)],
     });
@@ -305,14 +351,14 @@ describe("the library changes in one host transaction", () => {
     h.calls.length = 0;
     expect(await worker["reader.forget.v1"]({ path: "a.pdf" }, h.ctx)).toEqual({ forgotten: true });
     expect(ops(h)).toEqual(["getMany", "compareExchangeMany"]);
-    expect(swaps(h)[0]).toEqual({ expectedWorkspace: "local:ws_1", checks: { [RECENT_KEY]: { present: true, value: ["a.pdf", "x.pdf"] } }, entries: { [RECENT_KEY]: ["x.pdf"] }, deleteKeys: [docKey("a.pdf")] });
+    expect(swaps(h)[0]).toEqual({ expectedWorkspace: "local:ws_1", checks: { [RECENT_KEY]: { present: true, value: ["a.pdf", "x.pdf"] }, [KEPT_KEY]: { present: false } }, entries: { [RECENT_KEY]: ["x.pdf"] }, deleteKeys: [docKey("a.pdf")] });
     expect([...h.store.keys()].sort()).toEqual([docKey("x.pdf"), RECENT_KEY].sort());
   });
   it("tells a stored null from a missing key, so either can be swapped", async () => {
     const h = host("atomic");
     h.store.set(docKey("n.pdf"), null);
     await worker["reader.progress.save.v1"]({ path: "n.pdf", page: 2, pages: 5 }, h.ctx);
-    expect(swaps(h)[0].checks).toEqual({ [docKey("n.pdf")]: { present: true, value: null }, [RECENT_KEY]: { present: false } });
+    expect(swaps(h)[0].checks).toEqual({ [docKey("n.pdf")]: { present: true, value: null }, [RECENT_KEY]: { present: false }, [KEPT_KEY]: { present: false } });
     expect(h.store.get(docKey("n.pdf"))).toMatchObject({ path: "n.pdf", title: "n.pdf", page: 2 });
   });
   it("six saves at once all land", async () => {
@@ -370,17 +416,17 @@ describe("a host from before compareExchangeMany", () => {
   ])("%s refuses the name before writing, and only then are the writes sent separately", async (_host, message, code) => {
     const h = host("atomic", { swap: () => { throw Object.assign(new Error(message), { code }); } });
     await worker["reader.progress.save.v1"]({ path: "a.pdf", title: "Named", page: 2, pages: 5 }, h.ctx);
-    expect(ops(h)).toEqual(["getMany", "compareExchangeMany", "get", "get", "set", "set"]);
+    expect(ops(h)).toEqual(["getMany", "compareExchangeMany", "get", "get", "get", "set", "set"]);
     h.calls.length = 0;
     expect(await worker["reader.forget.v1"]({ path: "a.pdf" }, h.ctx)).toEqual({ forgotten: true });
-    expect(ops(h)).toEqual(["getMany", "compareExchangeMany", "get", "set", "delete"]);
+    expect(ops(h)).toEqual(["getMany", "compareExchangeMany", "get", "get", "set", "delete"]);
     expect(h.store.get(RECENT_KEY)).toEqual([]);
     expect(h.store.has(docKey("a.pdf"))).toBe(false);
   });
   it("a host from before getMany as well is not asked to swap at all", async () => {
     const h = host("atomic", { read: () => { throw noOp("getMany"); } });
     await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 2, pages: 5 }, h.ctx);
-    expect(ops(h)).toEqual(["getMany", "get", "get", "set", "set"]);
+    expect(ops(h)).toEqual(["getMany", "get", "get", "get", "set", "set"]);
     expect((await worker["reader.library.list.v1"](undefined, h.ctx)).documents.map((d) => d.path)).toEqual(["a.pdf"]);
   });
   it("still loses an overlapping change there: the price of the separate writes, kept on record", async () => {

@@ -59,9 +59,18 @@ says nothing to an app with nothing in the project, and takes it back while pres
 it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The
 finished ones stand at the end under "Read", and the one read last is pulled forward, with "Continue" under the shelf; "Open a PDF…"
 stays the screen's one primary button. Pointing at a book says its title and page. "Show as a list" gives plain rows instead and is
-remembered. The Reader remembers the page of the last 30 PDFs only, so an older one says "No page saved yet", not that it was never
-opened. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
+remembered. The Reader remembers the page of its last 30 PDFs, and beside those, of up to 600 it has seen in projects: a PDF is noted
+when it stands on the shelf or is read in its project, and then keeps its page however many others are opened. One that was read long before
+that says "No page saved yet", not that it was never opened. "Remove from this list" and "Take off" are the person's word: the page goes
+too, also for a book on a shelf, and Undo brings it back. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
 from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
+
+**What is marked in them.** With Study on (`labsStudy`), a book has a thin flag on its edge at the height of each marked page, in the
+passage's colour, like the ones people stick in books; close ones are one, and there are at most 12. The line under the shelf says "Page 12 of 80 ·
+5 passages marked". One quiet line under it, "14 passages marked in 3 PDFs", opens Study's list of the project beside the start screen, and Study
+offers the same list as "In Trip" while a PDF is open. It goes by book as they stand on the shelf, and a press on a passage opens its page.
+"Save all to Notes" opens Notes with one note, "Trip: what I marked", by PDF with the page and the way back at each passage, and "Copy
+all" copies it. Both act only on a press. Notes makes a new note each time: the Reader does not know which note came from it before.
 
 ## From inside an app
 

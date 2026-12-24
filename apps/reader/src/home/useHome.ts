@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { insideWorkspace, isFullPath, type FolderStat } from "@mini/kit/src/workspacePath";
+import { keptRecord } from "../shelf/keep";
 import { api } from "../api";
 import { basename, hostPath, WORKSPACE } from "../policy";
 import { hostRead } from "../ranged";
@@ -140,7 +141,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     const { session, study } = deps.current;
     const { generation } = session.state, open = session.state.path === to && session.inThisWorkspace() ? session.state : null;
     const records = await api.library(30).then((r) => r.documents, () => []);
-    const place = records.find((r) => r.path === from), here = records.find((r) => r.path === to);
+    const place = records.find((r) => r.path === from) ?? await keptRecord(from, ws).catch(() => undefined), here = records.find((r) => r.path === to);
     const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });
     const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
     const before = await loadHome(kv, ws);

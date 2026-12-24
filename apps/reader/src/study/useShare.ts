@@ -15,7 +15,8 @@ export interface ShareDeps {
   webOf?(path: string): string | undefined;
 }
 export interface ShareApi {
-  toNotes(docs: readonly ShareDoc[]): void;
+  /** `named`: the note's title, for a whole project. */
+  toNotes(docs: readonly ShareDoc[], named?: string): void;
   ask(docs: readonly ShareDoc[]): void;
   toBoard(docs: readonly ShareDoc[]): void;
   copy(docs: readonly ShareDoc[]): void;
@@ -40,8 +41,8 @@ export function useShare(deps: ShareDeps): ShareApi {
     const stayed = (left: number) => { if (left) now.current.tell(`This set is too long to send at once. ${excerptWords(left)} at the end ${left === 1 ? "was" : "were"} left out.`); };
     const withWeb = (docs: readonly ShareDoc[]): ShareDoc[] => docs.map((d) => { const web = now.current.webOf?.(d.path); return web ? { ...d, web } : d; });
     return {
-      toNotes(docs) {
-        const note = notesCapture(withWeb(docs));
+      toNotes(docs, named) {
+        const note = notesCapture(withWeb(docs), named);
         if (!note) return;
         try { mini.ui.openView(note.target); } catch { now.current.problem(NO_NOTES); return; }
         stayed(note.left);

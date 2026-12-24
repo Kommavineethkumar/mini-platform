@@ -30,7 +30,7 @@ src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
-src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages)
+src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages, keep.ts keeps them past the 30 recents, marks.ts is the flags and words for what Study has marked)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
@@ -171,7 +171,7 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 ## Study (Labs: `labsStudy`)
 
 Excerpts of a PDF as cards beside its pages: [Study](../../docs/design/reader-study.md). They go to Notes, the Agent and the
-clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), and show in Notes
+clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), or of the project the person is in, and show in Notes
 (`keptExcerpts.ts`).
 
 ## Agent and cross-app surface

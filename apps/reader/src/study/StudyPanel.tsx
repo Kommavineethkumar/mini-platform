@@ -2,7 +2,8 @@
 // hung under one another as the person likes; each card keeps its passage, the person's own words and the way back to the
 // page. "Map it in Canvas" opens the same tree beside the PDF as a mind map; More sends it to Notes or the
 // Agent, puts it on a board as stickies, or copies it.
-// Once a second PDF has excerpts, "All PDFs" lists every one of them (AllExcerpts.tsx). The rules are in model.ts, the storage
+// Once a second PDF has excerpts, "All PDFs" lists every one of them (AllExcerpts.tsx), and in a project "In Trip" lists the
+// project's; that list opens from the start screen too, with no PDF open. The rules are in model.ts, the storage
 // in useStudy.
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -116,7 +117,7 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
     );
   };
 
-  const everywhere = all.scope === "all", inAll = all.found.reduce((n, d) => n + d.excerpts.length, 0);
+  const everywhere = all.scope !== "this", inAll = all.found.reduce((n, d) => n + d.excerpts.length, 0);
   const thisPdf = () => [mapDoc({ title, path }, api.map)];
   return (
     <aside ref={panelRef} class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
@@ -127,13 +128,13 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
         onClose();
       }}>
       <div class="side-head">
-        <h2 class="study-title">Study</h2>
-        <span class="study-count" aria-live="polite">{everywhere ? (all.query.trim() ? "" : `${excerptWords(inAll)} in ${all.found.length} PDFs`) : count ? <><RollingNumber value={count} />{count === 1 ? " excerpt" : " excerpts"}</> : ""}</span>
+        <h2 class="study-title">{all.project && !all.offered ? all.project.label : "Study"}</h2>
+        <span class="study-count" aria-live="polite">{everywhere ? (all.query.trim() ? "" : `${excerptWords(inAll)} in ${all.found.length} ${all.found.length === 1 ? "PDF" : "PDFs"}`) : count ? <><RollingNumber value={count} />{count === 1 ? " excerpt" : " excerpts"}</> : ""}</span>
         <button type="button" class="tool plain" aria-label="Close study" title="Close study (Esc)" onClick={onClose}><Icon name="x" size={14} /></button>
       </div>
       {all.offered && (
         <div class="study-scope">
-          <Segmented kind="choice" label="Whose excerpts to show" value={all.scope} onChange={all.setScope} items={[{ value: "this", label: "This PDF" }, { value: "all", label: "All PDFs" }]} />
+          <Segmented kind="choice" label="Whose excerpts to show" value={all.scope} onChange={all.setScope} items={all.scopes} />
         </div>
       )}
       <div class="side-body study-body" ref={listRef}>

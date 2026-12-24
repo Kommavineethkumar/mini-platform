@@ -3,7 +3,7 @@
 import { useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
-import { Icon, IconButton } from "@mini/kit";
+import { Icon, IconButton, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import type { DocRecord } from "./core";
 
@@ -37,6 +37,7 @@ export function useRemoveRecent({ docs, take, reload, problem }: {
   reload: () => void;
   problem: (text: string) => void;
 }): { remove: (doc: DocRecord) => void; /** A press of a button on one of Mini's messages (`toast.action`). */ pressed: (action: unknown) => void } {
+  const project = useProjectHere();
   const last = useRef<{ doc: DocRecord; index: number; context: Context | undefined; done: Promise<unknown> } | null>(null);
   const pressed = (action: unknown) => {
     const was = last.current;
@@ -55,7 +56,7 @@ export function useRemoveRecent({ docs, take, reload, problem }: {
     const removal = { doc, index, context, done };
     last.current = removal;
     void done.then(
-      () => { if (last.current === removal) mini.ui.toast(`Removed ${doc.title} from the list`, UNDO); },
+      () => { if (last.current === removal) mini.ui.toast(project ? `Removed ${doc.title} from the list, with the page you were on` : `Removed ${doc.title} from the list`, UNDO); },
       (e: unknown) => {
         if (last.current === removal) last.current = null;
         if (!sameWorkspace(context, activeContext())) return;

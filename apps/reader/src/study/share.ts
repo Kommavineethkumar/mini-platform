@@ -44,8 +44,8 @@ const cardText = (e: Excerpt): string => [e.note, quoteLine(e.quote)].filter(Boo
  * Excerpts as Markdown, stopping before the one that would pass `max`; `left` says how many that leaves out. `under` writes the
  * line below each quote. A PDF gets its own heading only when there are several.
  */
-function markdown(docs: readonly ShareDoc[], under: (d: ShareDoc, e: Excerpt) => string, max: number): { text: string; count: number; left: number } {
-  const out: string[] = [], several = docs.length > 1;
+function markdown(docs: readonly ShareDoc[], under: (d: ShareDoc, e: Excerpt) => string, max: number, several = docs.length > 1): { text: string; count: number; left: number } {
+  const out: string[] = [];
   let len = 0, count = 0, left = 0;
   for (const d of docs) {
     let waiting = several ? [`## ${headingText(d.title) || d.path}`] : [];
@@ -74,18 +74,19 @@ export interface NotesTarget { app: string; view: "capture"; slot: "pane"; param
 
 /**
  * "Send to Notes": Notes' capture sheet with one note. One excerpt is a quote whose source Notes writes itself; more are kept as
- * they are, each quote with its own source line. Null with nothing to send.
+ * they are, each quote with its own source line. `named`: the title of a set that is about more than its PDFs (a project), so each
+ * PDF has its heading, a single one too, and none is the note's own source. Null with nothing to send.
  */
-export function notesCapture(docs: readonly ShareDoc[]): { target: NotesTarget; left: number } | null {
+export function notesCapture(docs: readonly ShareDoc[], named = ""): { target: NotesTarget; left: number } | null {
   const first = docs[0], n = countOf(docs);
   if (!first || !n) return null;
   const to = (capture: Record<string, unknown>): NotesTarget => ({ app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { app: "Reader", ...capture } } });
-  const title = (docs.length > 1 ? `Excerpts from ${docs.length} PDFs` : oneLine(first.title) || first.path).slice(0, 300);
-  const only = n === 1 ? docs.flatMap(all)[0] : undefined;
+  const title = (named ? oneLine(named) : docs.length > 1 ? `Excerpts from ${docs.length} PDFs` : oneLine(first.title) || first.path).slice(0, 300);
+  const only = n === 1 && !named ? docs.flatMap(all)[0] : undefined;
   if (only) return { target: to({ title, selection: cardText(only), quoted: true, path: first.path, page: only.page, ...(first.web ? { web: first.web } : {}), prefer: "clip" }), left: 0 };
-  const md = markdown(docs, (d, e) => `\n\n${sourceLine(d, e.page)}`, SHARE_LIMITS.note);
+  const md = markdown(docs, (d, e) => `\n\n${sourceLine(d, e.page)}`, SHARE_LIMITS.note, !!named || docs.length > 1);
   // The whole set is about one PDF, or about none in particular.
-  const about = docs.length === 1 ? { path: first.path, ...(first.web ? { web: first.web } : {}) } : {};
+  const about = docs.length === 1 && !named ? { path: first.path, ...(first.web ? { web: first.web } : {}) } : {};
   // Notes keeps a selection already written as quotes as it is, up to its limit for one; a longer set goes as the whole text.
   const body = md.text.length <= SHARE_LIMITS.quotes ? { selection: md.text, quoted: true, prefer: "clip" } : { text: md.text, prefer: "page" };
   return { target: to({ title, ...body, ...about }), left: md.left };
