@@ -2,4 +2,4 @@
 .surface-page > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .surface-page > .frame-note { position: absolute; inset: 0; }
 /* In a card (Diagnostics), the page fills the foot of it: one line above, the card's own edge on the other three sides, not a box in a box. */
-.set-group > .surface-page { margin: var(--sp-2) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-05)); border-width: 1px 0 0; border-color: var(--hair-0); border-start-start-radius: 0; border-start-end-radius: 0; border-end-start-radius: var(--c-group-r, var(--r-xl)); border-end-end-radius: var(--c-group-r, var(--r-xl)); }
+.set-group > .surface-page { margin: var(--sp-2) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-05)); border-width: 1px 0 0; border-color: var(--hair-0); border-radius: var(--c-group-r, var(--r-xl)); border-top-left-radius: 0; border-top-right-radius: 0; }

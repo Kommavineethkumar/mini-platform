@@ -1,0 +1,63 @@
+/* About this file (Labs, labsFileStory). None of these classes is drawn while the switch is off. */
+
+/* Beside what the file shows while there is room, else in its place. The name above it stays in sight. */
+.preview-column:has(> .story) { position: relative; container: about / inline-size; }
+.preview-column:has(> .story) > :not(.preview-head, .story) { margin-inline-end: 300px; /* style-ok: the width of the panel */ }
+.story { position: absolute; inset-block: 38px 0; inset-inline-end: 0; width: 300px; box-sizing: border-box; display: flex; flex-direction: column; border-inline-start: 1px solid var(--hair); background: var(--side); outline: 0; }
+@container about (max-width: 579px) { .preview-column > .story { width: 100%; border-inline-start: 0; } }
+
+.story-head { display: flex; align-items: center; justify-content: space-between; flex: none; height: 38px; padding: 0 var(--sp-15) 0 var(--sp-4); }
+.story-head h3 { margin: 0; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.story:focus-visible h3 { border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.story-body { flex: 0 1 auto; min-height: 0; overflow: auto; padding: var(--sp-05) var(--sp-2) var(--sp-3); }
+.story-none { margin: 0; padding: 0 var(--sp-2); color: var(--muted); line-height: 1.5; }
+
+.story-lines { margin: 0; padding: 0; list-style-type: ""; }
+.story-lines > li { position: relative; }
+/* The line they hang on, from mark to mark. */
+.story-lines > li:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 19px; inset-block: 32px -4px; width: 1px; background: var(--hair2); }
+.story-row { display: flex; align-items: flex-start; gap: var(--sp-2); box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+button.story-row { cursor: pointer; }
+button.story-row:hover { background: var(--hover); }
+button.story-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.story-dot { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); }
+.story-words { flex: 1; min-width: 0; padding-top: var(--sp-05); line-height: 1.4; overflow-wrap: anywhere; text-wrap: wrap; }
+.story-words strong { font-weight: var(--fw-semibold); }
+button.story-row strong { text-decoration: underline 1px var(--hair3); text-underline-offset: 3px; }
+button.story-row:hover strong { text-decoration-color: currentColor; }
+.story-words small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.story-row > svg { flex: none; margin-top: var(--sp-15); color: var(--muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+
+.story-foot { flex: none; margin: 0 var(--sp-4); padding: var(--sp-3) 0 var(--sp-4); border-top: 1px solid var(--hair); }
+.story-foot p { margin: 0; line-height: 1.4; }
+.story-foot small { display: block; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.story-foot .btn { margin-top: var(--sp-2); }
+.story-verdict { font-weight: var(--fw-semibold); }
+.story-wait { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+
+/* Under all of Files, so it is there whether the list or the file is on screen. */
+.story-line { flex: none; container-type: inline-size; border-top: 1px solid var(--hair); background: var(--side); font-size: var(--fs-body); }
+.story-line-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); }
+.story-line-row > svg { flex: none; color: var(--muted); }
+.story-line p { flex: 1; min-width: 0; margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.story-line-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
+.story-line ul { max-height: 160px; overflow: auto; margin: 0; padding: 0 var(--sp-2) var(--sp-15) calc(var(--sp-3) + var(--sp-3)); list-style-type: ""; }
+.story-line li > button { display: flex; align-items: baseline; gap: var(--sp-2); box-sizing: border-box; width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.story-line li > button:hover { background: var(--hover); }
+.story-line li > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.story-line li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-line li small { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+@container (max-width: 460px) {
+  .story-line-row { flex-wrap: wrap; }
+  .story-line-row > svg { align-self: flex-start; margin-top: var(--sp-05); }
+  .story-line-row > p { flex-basis: calc(100% - 40px); }
+  .story-line-acts { flex: 1 0 100%; justify-content: flex-end; }
+}
+/* The arrow of a line that opens something. */
+button.story-row:is(:hover, :focus-visible) > svg { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .story { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) .story-line { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+}
+@media (forced-colors: active) { .story, .story-line { border: 1px solid CanvasText; } }
