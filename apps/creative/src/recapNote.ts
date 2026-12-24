@@ -6,16 +6,16 @@
 // under a card says who gave it, as in Copy summary), and while the votes are hidden
 // neither are the counts nor an order made from them (the board handed in is veiled already, as Copy summary's is).
 import { LEAD } from "./handoff";
-import { cardLine, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, oneLine, tallyOf, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane } from "./model";
+import { cardLine, isLabel, isTask, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, oneLine, tallyOf, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane } from "./model";
 
 export const MAKE_A_NOTE = "Make a note";
 /** The most text Notes' sheet reads (apps/notes/src/capture/capture.ts MAX_PAGE_TEXT). */
 export const NOTE_TEXT_MAX = 100_000;
 export const NOTE_CUT = "The rest of the cards are in the session in Creative.";
 
-/** The lane that is a list of actions by itself, and the one whose cards are done with: an Action there is not to do. */
-const ACTIONS_LANE = "actions", DONE_LANE = "done";
-const toDo = (lane: Lane, c: CardView) => lane.id === ACTIONS_LANE || (c.card.label === "action" && lane.id !== DONE_LANE);
+/** The lane that is a list of actions by itself. */
+const ACTIONS_LANE = "actions";
+const toDo = (lane: Lane, c: CardView) => isTask(lane, c.card);
 
 /** An action as a checklist row, saying the lane it was written in and its votes: "- [ ] Book the venue (Decided, 2 votes)". */
 function actionLine(lane: Lane, c: CardView): string {

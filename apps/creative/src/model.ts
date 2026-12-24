@@ -840,8 +840,8 @@ export function recapText(title: string, kind: Kind, board: Board, day: string, 
   return `${out.join("\n")}\n`;
 }
 
-/** A card that says what someone will do: any card in a meeting's Actions, or one labelled Action elsewhere. */
-const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || card.label === "action";
+/** A card that says what someone will do: any card in a meeting's Actions, or one labelled Action in a lane that is not done with. */
+export const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || (card.label === "action" && lane.id !== "done");
 
 /** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes, and under it what
  *  people answered. An action is written as a task with an empty box, which Notes and most editors tick. */
