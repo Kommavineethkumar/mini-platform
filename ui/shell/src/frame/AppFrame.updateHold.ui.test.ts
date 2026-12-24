@@ -34,7 +34,8 @@ it("saves, then changes", () => {
   show("1.0.0");
   const old = frame();
   const ctx = bridge.frameById("i1");
-  expect(ctx).toBeTruthy(); ctx!.ready = true;
+  if (!ctx) throw new Error("the frame isn't there");
+  ctx.ready = true;
   show("1.1.0");
   expect(posted).toContainEqual(expect.objectContaining({ type: "lifecycle", state: "discarding" }));
   expect(frame()).toBe(old);
