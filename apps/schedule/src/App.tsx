@@ -40,6 +40,8 @@ import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDia
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
+import { findSaid } from "./saidFound";
+import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
@@ -1159,6 +1161,12 @@ export function App() {
     else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
   };
+  /** The event of something written down in a meeting, on the day it was. */
+  const openMeeting = (s: { event: string; day: string }) => {
+    const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event);
+    const at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
+    if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
+  };
   const goToFound = (o: Occurrence) => {
     portfolio.close();
     goingTo.current = o;
@@ -2064,6 +2072,8 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
+  // "Find what was said" (Labs, saidFound.ts): only read through once something is typed.
+  const saidLines = labs.findSaid && q ? findSaid(talk.said(), q) : [];
   // "Your next steps" (Labs, nextSteps.ts): from the agendas of this schedule, so there is none without them.
   const stepsShown = labs.nextSteps && talk.state !== "off";
   const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown;
@@ -2406,6 +2416,8 @@ export function App() {
         <ElsewhereLine found={elsewhereFound} query={q} none={shown.length === 0} now={now} onGo={goToFound} />
       )}
 
+      {saidLines.length > 0 && <SaidFound found={saidLines} query={q} onOpen={openMeeting} />}
+
       <WhichTimeLine which={which} onOpen={openQuestion} />
 
       {nextShown.length > 0 && (
@@ -2616,10 +2628,7 @@ export function App() {
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
       {stepsOpen && stepsShown && (
         <NextStepsDialog talk={talk} me={me} now={now} onClose={() => setStepsOpen(false)}
-          onOpenEvent={(s) => { setStepsOpen(false);
-            const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event), at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
-            if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
-          }} />
+          onOpenEvent={(s) => { setStepsOpen(false); openMeeting(s); }} />
       )}
       {wentOpen && wentShown && (
         <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
