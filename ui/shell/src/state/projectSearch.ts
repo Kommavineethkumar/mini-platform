@@ -5,7 +5,7 @@ import type { CrossHit, CrossKind } from "./crossSearch";
 import { EDITOR_APP, FILES_APP, hasItem, OPEN_PREFIX, pageUrl, READER_APP, type Project, type ProjectItem } from "./projects";
 
 /** The kinds asked for. Tabs are left out: the open ones are listed already. */
-export const FIND_KINDS: ReadonlySet<CrossKind> = new Set(["note", "chat", "file", "document", "recent", "task", "bookmark", "history"]);
+export const FIND_KINDS: ReadonlySet<CrossKind> = new Set(["note", "chat", "file", "document", "recent", "task", "bookmark", "teampage", "history"]);
 
 /** What a project keeps for a hit, or null for one it can't point at. Its id is the one the app's own row has. */
 export function itemOfHit(h: CrossHit, now: number): ProjectItem | null {
@@ -16,7 +16,7 @@ export function itemOfHit(h: CrossHit, now: number): ProjectItem | null {
     case "file": case "document": { const id = openItemId(OPEN_PREFIX, h.ref ?? ""); return id ? { ...at, id, kind: "item" } : null; }
     case "chat": return h.ref ? { ...at, id: h.ref, kind: "chat" } : null;
     case "task": return h.ref ? { ...at, id: h.ref, kind: "task" } : null;
-    case "bookmark": case "history": {
+    case "bookmark": case "teampage": case "history": {
       const url = pageUrl(h.url);
       // No tab has it yet: it is known by its address, and takes the tab's id once it is opened.
       return url ? { ...at, id: `page:${url}`.slice(0, 2048), kind: "tab", url } : null;

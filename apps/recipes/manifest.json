@@ -2119,7 +2119,7 @@
               {
                 "id": "recipes.routine.skip.v1",
                 "label": "Skip the next run",
-                "icon": "right",
+                "icon": "clock",
                 "input": {
                   "id": "r2"
                 },

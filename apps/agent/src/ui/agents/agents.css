@@ -55,6 +55,10 @@
    picture. */
 .mini-bot.ag-orb:is([data-solid], :not([data-plain])) .mini-bot-art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 34% 26%, color-mix(in oklch, var(--on-badge) 42%, transparent), transparent 46%); box-shadow: inset 0 -1px 0 var(--ag-orb-rim); pointer-events: none; }
 @media (forced-colors: active) { .mini-bot.ag-orb .mini-bot-art::after { display: none; } }
+/* All of the above is the orb of someone on the Classic icons. One of Mini's bot icons, or an icon drawn for the bot, brings its own light
+   and its own outline, so it takes no gloss and no round ring in a stack. */
+:root:not([data-icon-pack="classic"]) .mini-bot.ag-orb[data-icon] .mini-bot-art::after { display: none; }
+:root:not([data-icon-pack="classic"]) .ag-face-stack > .mini-bot[data-icon], .ag-face-stack > .mini-bot[data-drawn] { box-shadow: none; }
 /* Larger tiles round their corners more. */
 .ag-face[data-shape="tile"][data-size="md"] .mini-bot, .ag-face[data-shape="tile"][data-size="md"] .mini-bot-art { border-radius: var(--r-md); }
 .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot, .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot-art { border-radius: var(--r-xl); }

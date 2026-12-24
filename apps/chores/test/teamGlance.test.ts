@@ -77,6 +77,13 @@ it("say who asks for a hand, with their words, and who does it for them", async 
   expect((await widget()).items).toMatchObject([{ title: "Take out the bins", subtitle: "You do it for Asha · due 3 days ago · as of 23 Dec" }, { title: "Water the plants" }]);
   expect(await ask()).toMatchObject({ summary: expect.stringContaining("2 wait for the person"), chores: [{ name: "Take out the bins", turn: "You", doneFor: "Asha" }, {}] });
 });
+it("say how far one is that people do together, and who did what", async () => {
+  chore("plants", { parts: ["Water", "Dust the leaves"] }); kept("p:plants:u1", { name: "Asha", round: "2026-12-15", parts: ["Water"] });
+  expect(await ask()).toMatchObject({ chores: [{ key: "plants", parts: [{ name: "Water", doneBy: ["Asha"] }, { name: "Dust the leaves" }] }, {}] });
+  expect((await screen())[0]?.items[0]?.detail?.facts).toContainEqual({ label: "Parts", value: "1 of 2 done" });
+  kept("d:plants:2026-12-23:u2", { name: "Ben", with: [{ id: "u1", name: "Asha" }] }, "u2");
+  expect(await ask()).toMatchObject({ chores: expect.arrayContaining([expect.objectContaining({ key: "plants", lastDoneBy: ["You", "Asha"], turn: "Asha", parts: [{ name: "Water" }, { name: "Dust the leaves" }] })]) });
+});
 it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
   expect(await screen(HOME)).toEqual([]);
   expect(await widget(HOME)).toMatchObject({ kind: "empty" });

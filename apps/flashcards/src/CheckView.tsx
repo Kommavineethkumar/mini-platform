@@ -82,17 +82,22 @@ export function SeeCheck({ card, ways, tell, onEdit, onClose }: { card: SharedCa
   );
 }
 
+/** Puts a number about the deck on screen right on the list of decks, once it is known. */
+export function useListed(known: boolean, deck: string | undefined, n: number, listed: number, put: () => Promise<void> | undefined): void {
+  useEffect(() => {
+    if (!known || n === listed) return;
+    // A moment later: a card and what is asked about it come from two rooms, and one may be ahead of the other.
+    const t = setTimeout(() => { put()?.catch(() => {}); }, 400);
+    return () => clearTimeout(t);
+  }, [known, deck, n, listed]);
+}
+
 /** The cards of a deck that somebody asks about. Whoever has the deck in front of them keeps their number right on the list of decks. */
 export function useAsked(deck: { id: string; name: string } | undefined, cards: readonly CardRow[] | undefined, ways: Ways | undefined, team: TeamDecks | undefined, behind: boolean): { cards: CardRow[]; of: (card: CardRow) => Check | undefined } {
   const of = (c: CardRow) => { const card = sharedCard(c); return card && ways?.check(card); };
   const asked = ways && cards ? cards.filter((c) => isAsked(of(c))) : [];
   const known = !!deck && !!cards && !!ways?.mayWrite && !!team?.ready && !behind, n = asked.length, listed = deck ? team?.askedOf(deck.id) ?? 0 : 0;
-  useEffect(() => {
-    if (!known || !deck || n === listed) return;
-    // A moment later: a card and its question come from two rooms, and one may be ahead of the other.
-    const t = setTimeout(() => { team?.setAsked(deck.id, deck.name, n).catch(() => {}); }, 400);
-    return () => clearTimeout(t);
-  }, [known, deck?.id, n, listed]);
+  useListed(known, deck?.id, n, listed, () => deck && team?.setAsked(deck.id, deck.name, n));
   return { cards: asked, of };
 }
 

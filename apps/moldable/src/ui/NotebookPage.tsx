@@ -243,10 +243,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {(close) => (
             <>
               {own && <MenuItem icon="pin" onClick={() => { close(); own.onPin(); }}>{page.pinned ? "Unpin page" : "Pin to the top"}</MenuItem>}
-              {own?.onShare && <MenuItem icon="users" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
-              {own && <MenuItem icon="layers" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
+              {own?.onShare && <MenuItem icon="share" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
+              {own && <MenuItem icon="copy" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
               {shared && <MenuItem icon="usercopy" onClick={() => { close(); shared.onKeep(); }}>Keep my own copy</MenuItem>}
-              <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
+              <MenuItem icon="doc" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
               {own && <MenuItem icon="upload" onClick={() => { close(); setDialog("import"); }}>Import markdown…</MenuItem>}
               {edits && <MenuSep />}

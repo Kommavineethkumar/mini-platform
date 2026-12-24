@@ -70,6 +70,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsGuide === "boolean") s.labsGuide = raw.labsGuide;
   if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   if (typeof raw.labsPageChecks === "boolean") s.labsPageChecks = raw.labsPageChecks;
+  if (typeof raw.labsPageCalls === "boolean") s.labsPageCalls = raw.labsPageCalls;
   if (typeof raw.labsPlayer === "boolean") s.labsPlayer = raw.labsPlayer;
   if (typeof raw.labsTranslate === "boolean") s.labsTranslate = raw.labsTranslate;
   if (typeof raw.translateTo === "string") s.translateTo = raw.translateTo.trim().slice(0, 20);

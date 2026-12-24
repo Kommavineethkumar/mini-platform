@@ -49,8 +49,12 @@
 :root[data-frame="ruler"] .ruler-run { flex: 1; min-height: 0; margin-top: calc(6px + var(--frame-traffic-top, 0px)); overflow-y: auto; /* clipped below the window buttons, so a scrolled row never slides under them */ scrollbar-width: none; }
 :root[data-frame="ruler"] .ruler-run::-webkit-scrollbar { display: none; }
 /* Rows hidden below the end fade out, so a list that scrolls says so (the mask is alpha only) */
-:root[data-frame="ruler"] .ruler-run[data-more] { -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, currentColor calc(100% - 28px), transparent); }
-:root[data-frame="ruler"] .ruler-base { padding-bottom: 0; }
+:root[data-frame="ruler"] :is(.ruler-run, .ruler-base)[data-more] { -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, currentColor calc(100% - 28px), transparent); }
+/* More apps than the ruler has room for: they scroll in their own box, and the lists keep five rows. At their full height the apps
+   ran on under the person's circle and out of the window, and squeezed the lists to nothing. */
+:root[data-frame="ruler"] .ruler-base { flex: 0 1 auto; min-height: 0; padding-bottom: 0; overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="ruler"] .ruler-base::-webkit-scrollbar { display: none; }
+:root[data-frame="ruler"] .ruler-run:has(.ruler-row) { min-height: calc(var(--ruler-row) * 5); }
 :root[data-frame="ruler"] .ruler-sec ul { margin: 0; padding: 0; list-style: none; }
 
 :root[data-frame="ruler"] .ruler-h {

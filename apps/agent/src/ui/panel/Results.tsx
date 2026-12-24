@@ -72,7 +72,7 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
       <span class="pn-card-t num">{title}</span>
       <span class="pn-card-s">{sub}</span>
       <span class="visually-hidden">. {hint}</span>
-      <Icon name="right" size={9} />
+      <Icon name="right" size={12} />
     </button>
   );
 }
@@ -96,10 +96,10 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
     <div class="pn-results" role="group" aria-label="What this run left">
       {files.length > 0 && (
-        <Card kind="files" lead={<Icon name="file" size={13} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
       {hosts.length > 0 && (
-        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
     </div>
   );
@@ -137,7 +137,7 @@ export function AgentsUsed({ c, s, run }: { c: Controller; s: UiState; run: Run 
       <span class="pn-agents-lead" aria-hidden="true"><AgentFaceStack s={s} agents={agents} size="xs" /></span>
       <span class="pn-agents-t">{text}</span>
       <span class="visually-hidden">. Open the full Agent view</span>
-      <Icon name="right" size={9} color="var(--faint)" />
+      <Icon name="right" size={12} color="var(--faint)" />
     </button>
   );
 }

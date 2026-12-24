@@ -56,6 +56,8 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
   const mine = file.by.id === host.me?.id, online = host.state === "live";
   const { note: changed, before } = host.told(file);
   const { talk, info, discuss } = useGather(file, host.scopeKey);
+  // After `useGather` named it, so that Mini knows which file it is about.
+  useEffect(() => host.did(file), [file.id]);
   /** The copy `opened` is about: just after an update it is still the one before. */
   const tried = useRef<string>();
   // Looked at once its words are on screen, or once it is clear that they can't be. Offline it is still to be seen.
@@ -133,6 +135,7 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
       setPart(0);
       const said = await host.update(file, next, words, version, (sent, of) => { if (alive.current) setPart(sent / of); });
       if (!alive.current) return;
+      host.did(file);
       setLine("");
       setView("file");
       if (version === undefined) setOwn((state) => state && state.kind !== "gone" ? { ...state, kind: "same" } : state);
@@ -174,6 +177,7 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
       {talk === "yes" && <Button size="sm" icon="chat" label={discussLabel(file.name, info)} onClick={discuss}>{discussWords(info)}</Button>}
       {!host.readOnly && host.mayStop(file) && <Button size="sm" disabled={!online || !!busy} onClick={() => setAsking("stop")}>{busy === "stop" ? "Stopping…" : "Stop sharing…"}</Button>}
     </div>
+    {host.from?.file === file.id && <p class="shelf-note"><Icon name="info" size={13} /><span>You sent this from {host.from.app}.{host.from.open && <> <button type="button" class="shelf-link" onClick={host.from.open}>Open in {host.from.app}</button></>}</span></p>}
     {!host.canSave && <p class="shelf-note"><Icon name="info" size={13} /><span>To save a copy, choose a folder for this workspace on the Files page.</span></p>}
     {busy === "update" && <ProgressLine value={part} label={`Updating ${file.name}`} />}
     {canUpdate && <p class="shelf-note"><Icon name="info" size={13} /><span>Your file is different from this copy. Updating replaces the copy that teammates see.{host.draft(own.path) ? " Your unsaved edits are not included." : ""}</span></p>}
