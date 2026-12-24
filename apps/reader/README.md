@@ -41,6 +41,7 @@ src/neighbours/      which of Mini's other apps' actions are here, and one time-
 src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its ruler, and a time for it
 src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
+src/learn/           a PDF's own words learned with Flashcards (Labs), and the lines under them that go as they are known
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -154,6 +155,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   (`passageSeek.ts`); one whose words are gone keeps its note at the top of the page. A day is filled in only when the words
   name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
   which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
+* **Learn a PDF's words** (`labsLearnWords`, `src/learn/`). Brings Terms explained with it. More › Terms in this PDF gets one
+  button, "Learn these 18 words": the list becomes boxes to tick, each with the card it would make, and Add sends them to one deck
+  in Flashcards named after the PDF; a term's card has "Learn it" for that one. Each word then has a dotted line on the pages and
+  in the reading view, as long as it is unknown: 100, 66, 30 and 0 percent for new, learning, nearly known (its card came back
+  after 6 days or more) and known (14 or more), read from Flashcards' own spacing (`steps.ts`). A line that got shorter since the
+  person last looked is rubbed back once it is in sight. The card says the same in words ("Learning, back on Friday"). The deck
+  is read when the PDF opens and when the person comes back, never on a timer; until it answers, the lines stand as they were.
+  Kept on this device: the deck's id and each term's card id, so a changed card or a renamed deck is still found. A deck of the
+  same name that is the person's own, or shared, is left alone and "(2)" is used. A PDF that was renamed or moved finds its deck
+  again on the next press of the button, and sends nothing twice. Answers are given in Flashcards only.
 
 ### Together
 

@@ -234,6 +234,10 @@ Coming back: Schedule opens the Reader with `{ task: "pass:<mark id>" }` from th
 (`apps/schedule/src/about.ts`); the Reader looks the mark up in that storage and opens the PDF at the words. The id names nothing
 outside this device.
 | `worker.ts` `reader.cite.details.v1` (`cite/kept.ts`) | for the paths that were named: title, authors, year, publisher, DOI, arXiv id and web address, as found in the file or as the person wrote them | the Notes app acting for the person; never an agent run, another app or a guest | any other PDF, the text, where the person is in it | `cite.test.ts` |
+| `learn/useLearn.ts` `learn`, `flashcards.cards.add.v1` (Labs `labsLearnWords`: "Add N words to Flashcards" under the ticked list, or "Learn it" on a term's card) | `{ deck, cards: [{ front, back }] }`: `deck` the PDF's title (up to 60 characters, "(2)" after it when that name is taken) or the id of the deck made before; `front` the term, `back` the PDF's own definition of it (up to 1,000 characters), at most 200 cards | Flashcards, a deck of the person's own. When that deck has been shared, who gets the words is said first and it takes another press | the file, its path, the pages, words not ticked | `learn.ui.test.tsx`, `learn.test.ts` |
+| the same file, `flashcards.deck.get.v1` | `{ deck: <id> }`, only for a PDF whose words are being learned: when it opens, each time the person comes back to the Reader, and around an add; never on a timer. One step for each word is kept on this device | Flashcards | everything about the PDF | as above |
+| the same file, `flashcards.decks.list.v1` | `{}`: when a deck is to be made, to leave one of the same name alone, and when a deck did not answer, to tell a deleted one from a late one. Nothing of the answer is kept | Flashcards | everything about the PDF | as above |
+| the same file `open` ("Review N in Flashcards", "Open in Flashcards") | `{ deck, review? }` | Flashcards, which alone takes answers | everything else | as above |
 
 ## What the Agent sends out with a source
 

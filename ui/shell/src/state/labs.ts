@@ -447,6 +447,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
+  | "learnwords"
   | "collectpage" | "earliertimes" | "afterwards" | "during";
 
 export type LabSwitch =
@@ -1344,6 +1345,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Pull a ribbon down to where you will stop in a long PDF, by chapters and minutes. Then start, or set a time aside for it on your Schedule. The ribbon shows what is left, and a line on the page marks your stop.",
     where: "Reader, with a PDF of five pages or more open: the ribbon at the top right, or More › Read to here…",
     switch: { kind: "app", app: READER_APP, key: "labsReadTo" },
+  },
+  {
+    id: "learnwords",
+    name: "Learn a PDF's words",
+    sentence: "Make a Flashcards deck of the words a PDF defines. Each word then has a dotted line on the page that gets shorter as you learn it, and is gone once you know it. Rest on a word at any time to see its meaning.",
+    where: "Reader, with a PDF of your workspace open: More › Terms in this PDF, or point at a term",
+    switch: { kind: "app", app: READER_APP, key: "labsLearnWords" },
   },
   {
     id: "papertag",

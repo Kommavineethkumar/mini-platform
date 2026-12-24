@@ -4,6 +4,7 @@ import { FILES_KEEP } from "../src/fill/open";
 import { WANTED } from "../src/passon/apps";
 import { ASKED } from "../src/sitting/time";
 import { ACTIONS as PAPER } from "../src/paper/places";
+import { WANTED as LEARN } from "../src/learn/steps";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
@@ -92,7 +93,7 @@ describe("manifest and code agree", () => {
     expect(manifest.capabilities[5]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
     // Each action of another app by its exact id: what the Labs tools that use one name in their code, and no more.
     const { actions = [] } = manifest.capabilities[2] as { actions?: string[] };
-    expect([...actions].sort()).toEqual([...new Set<string>([FILES_KEEP, ...WANTED, ...ASKED, ...PAPER])].sort());
+    expect([...actions].sort()).toEqual([...new Set<string>([FILES_KEEP, ...WANTED, ...ASKED, ...PAPER, ...LEARN])].sort());
     // None of them deletes: an app of Mini's that has such an action marks it destructive.
     const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
     const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));

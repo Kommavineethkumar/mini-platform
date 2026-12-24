@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.14.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -866,6 +866,13 @@
       "type": "boolean",
       "title": "Labs: Put a PDF where it belongs",
       "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Labs.",
+        "default": false
+      },
+      {
+      "key": "labsLearnWords",
+      "type": "boolean",
+      "title": "Labs: Learn a PDF's words",
+      "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -880,11 +887,11 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, and what you made from a PDF in another app, on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, and what you made from a PDF in another app, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "For four Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
+      "reason": "For five Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
       "actions": [
         "files.pdf.keep.v1",
         "teamboard.task.create.v1",
@@ -894,6 +901,8 @@
         "schedule.time.open.v1",
         "schedule.about.list.v1",
         "flashcards.cards.add.v1",
+        "flashcards.deck.get.v1",
+        "flashcards.decks.list.v1",
         "focus.session.start.v1",
         "bills.upcoming.v1",
         "bills.add.v1",

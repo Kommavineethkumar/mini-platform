@@ -453,7 +453,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.14.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -465,6 +465,8 @@
           "schedule.time.open.v1",
           "schedule.about.list.v1",
           "flashcards.cards.add.v1",
+          "flashcards.deck.get.v1",
+          "flashcards.decks.list.v1",
           "focus.session.start.v1",
           "bills.upcoming.v1",
           "bills.add.v1",
