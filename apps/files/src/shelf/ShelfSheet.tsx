@@ -101,7 +101,8 @@ export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: 
   const askFor = host.readOnly || !host.me || asks.state !== "ready" ? undefined : { label: "Ask for a file…", icon: "plus", haspopup: "dialog" as const, onClick: () => setAsking(true) };
   const both = !narrow, detail = pick !== undefined && (file || gone);
   const sub = host.state === "loading" || host.state === "failed" || host.state === "removed" ? undefined : `${host.team}${rows.length ? ` · ${plural(rows.length, "file")}` : ""}`;
-  return <Sheet title="Shared files" sub={sub} width={1040} scrim onClose={onClose}>
+  // The dialog stands beside the sheet, not in it: inside, the kit gives the keyboard to its close button before its first field.
+  return <><Sheet title="Shared files" sub={sub} width={1040} scrim onClose={onClose}>
     <div class="sr-only" role="status">{said}</div>
     {host.state === "loading" ? <EmptyPanel kind="loading" title="Opening shared files" />
       : host.state === "failed" ? <EmptyPanel kind="error" title="Shared files can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
@@ -140,8 +141,8 @@ export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: 
                 </section>}
               </div>}
           </div>}
-    {asking && askFor && <AskDialog team={host.team} people={asks.people} online={asks.online} ask={asks.ask} words={host.needed.words} onClose={() => setAsking(false)} />}
-  </Sheet>;
+  </Sheet>
+  {asking && askFor && <AskDialog team={host.team} people={asks.people} online={asks.online} ask={asks.ask} words={host.needed.words} onClose={() => setAsking(false)} />}</>;
 }
 
 function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; now: number; back?: () => void }) {

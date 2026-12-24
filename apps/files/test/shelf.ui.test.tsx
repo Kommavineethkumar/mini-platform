@@ -452,6 +452,9 @@ it("asks for a file only once Ask is pressed, says who will see it, and takes it
   await openShelf();
   await press(button(sheet(), "Ask for a file…")); await settle();
   const form = dialog("Ask for a file");
+  // Inside the sheet the kit would give the keyboard to the close button, and a typed space would press it.
+  expect(form?.closest(".mini-sheet") ?? null).toBeNull();
+  expect(document.activeElement).toBe(form?.querySelector("input"));
   expect(form?.textContent).toContain("Everyone who can open Acme will see this in Shared files, with your name. No message is sent.");
   // Nobody has shared or asked here, so there is no list of people to pick from.
   expect(form?.querySelector("select")).toBeNull();
@@ -489,6 +492,7 @@ it("shows a teammate's request as it arrives, and shares the file picked for it 
 
   await press(button(needed(), "Share a file for this: The <b>March</b> budget")); await settle();
   const chooser = dialog("Choose a file for Ben");
+  expect(document.activeElement).toBe(chooser?.querySelector(".picker-list button"));
   const row = (name: string) => [...(chooser?.querySelectorAll<HTMLButtonElement>(".shelf-choice") ?? [])].find((b) => b.querySelector(".file-name")?.textContent === name);
   // A folder opens in place; nothing hidden is offered.
   expect(row(".env")).toBeUndefined();

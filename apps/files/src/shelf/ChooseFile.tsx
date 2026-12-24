@@ -1,7 +1,7 @@
 // "Share a file for this…": walk the workspace's folders and press one file. Nothing is shared here, the next dialog asks first.
 import { Button, Dialog, Field, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import { type FileEntry, fileIcon, fileTone, formatBytes, sortEntries } from "../core";
 import { holdsWords, shareProblem } from "./shelf";
@@ -28,6 +28,8 @@ export function ChooseFile({ name, what, start, onPick, onClose }: { /** Who ask
     }).catch((e) => { if (live) { setEntries([]); setFailed(explain(e)); } });
     return () => { live = false; };
   }, [folder]);
+  // The dialog opens before the folder is read: the list holds the keyboard until then, or Cancel would get it.
+  useLayoutEffect(() => { list.current?.focus({ preventScroll: true }); }, []);
   // The folder pressed goes away with its list: the list holds focus while the next one is read, then its first row.
   const enter = (next: string) => { list.current?.focus({ preventScroll: true }); setQuery(""); setFolder(next); };
   useEffect(() => { if (entries && document.activeElement === list.current) list.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true }); }, [entries]);
