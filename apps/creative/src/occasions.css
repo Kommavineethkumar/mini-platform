@@ -23,7 +23,7 @@
 
 .creative-app .occasion-tag { position: absolute; left: var(--sp-2); top: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-xs, var(--fs-sm)); white-space: nowrap; transform-origin: var(--sp-2) 0; animation: occasion-hang var(--dur-loop) var(--ease-pop) both; }
 .creative-app .occasion-tag-mark { color: var(--glow); }
-.creative-app .occasion-tag[data-up] { left: auto; right: 0; top: calc(var(--sp-1) * -1); padding: 0; border-color: transparent; background: transparent; color: var(--muted); animation: occasion-fold var(--dur-slow) var(--ease) both; }
+.creative-app .occasion-tag[data-up] { left: auto; right: 0; top: calc(var(--sp-3) * -1); padding: 0; border-color: transparent; background: transparent; color: var(--muted); animation: occasion-fold var(--dur-slow) var(--ease) both; }
 
 @keyframes occasion-swing { 0% { transform: rotate(0); } 25% { transform: rotate(.4deg); } 60% { transform: rotate(-.25deg); } 100% { transform: rotate(0); } }
 @keyframes occasion-breathe { from { opacity: .72; } to { opacity: 1; } }

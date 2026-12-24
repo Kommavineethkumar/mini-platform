@@ -397,3 +397,12 @@ describe("paneMap", () => {
     });
   });
 });
+
+describe("many items of one app in the Tabs lens", () => {
+  const notes = Array.from({ length: 9 }, (_, i): SbEntry => ({ appId: NOTES, id: `n${i}`, kind: "item", title: `Note ${i}`, lastActiveAt: t(15, 40 - i) }));
+  it("shows the newest few and folds the rest, and leaves out the way to all of them", () => {
+    const m = buildLensTabs([tab("Lo-fi", { lastActiveAt: t(15, 20) }), ...notes, { appId: NOTES, id: "all", kind: "item", title: "All notes" }], NOW, name);
+    expect(titles(m.rows.map((r) => r.entry))).toEqual(["Note 0", "Note 1", "Note 2", "Note 3", "Note 4", "Lo-fi"]);
+    expect(titles(m.earlier!.rows.map((r) => r.entry))).toEqual(["Note 5", "Note 6", "Note 7", "Note 8"]);
+  });
+});

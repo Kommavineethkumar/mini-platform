@@ -5,13 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { CollabScope, MiniCollab } from "@mini/sdk";
+import { makeShared, type SharedRuntime } from "../../../sdk/js/src/shared";
 import { openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
 import { device, personalScope, portal, teamScope } from "./teamNet";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   collab: undefined as unknown,
+  shared: undefined as unknown,
   on: new Map<string, (payload?: unknown) => void>(),
+  looking: new Set<(value: boolean) => void>(),
   toast: vi.fn<(m: string, action?: string) => void>(),
   copied: vi.fn<(t: string) => Promise<void>>(async () => {}),
   stored: new Map<string, unknown>(),
@@ -22,10 +25,11 @@ vi.mock("@mini/sdk", async (actual) => ({
   mini: {
     theme: "light", get settings() { return f.settings; }, view: { slot: "pane" }, visible: true,
     get collab() { return f.collab; },
+    get shared() { return f.shared; },
     wsUrl: (p: string) => `ws://127.0.0.1:1${p}`,
     on: (event: string, cb: (payload?: unknown) => void) => { f.on.set(event, cb); return () => { f.on.delete(event); }; },
     handle: () => () => {},
-    onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
+    onActive: (notify: (value: boolean) => void) => { f.looking.add(notify); notify(true); return () => { f.looking.delete(notify); }; },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), kill: vi.fn(), list: async () => [{ id: "one", customName: "First", status: "running", cwd: "/w" }],
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (k: string) => f.stored.get(k), set: async (k: string, v: unknown) => { f.stored.set(k, v); }, delete: async () => {} },
@@ -82,12 +86,18 @@ const openTeam = async () => { await press("button", /^Shared by your team(?:$|,
 const SAM = { id: "usr_sam", name: "Sam" }, KIM = { id: "usr_kim", name: "Kim" };
 const what = (over: Partial<Outgoing> = {}): Outgoing => ({ command: "make", output: "ok", left: 0, run: { exit: 0, took: 10 }, note: "", ...over });
 const first = () => { const s = kim.list()[0]; if (!s) throw new Error("Kim has nothing"); return s; };
+/** Mini's side of shared items: what Terminal told it, and the way back. */
+const shell = { posted: [] as [string, Record<string, unknown>][], rt: undefined as unknown as SharedRuntime };
+const named = () => shell.posted.filter(([t]) => t === "shared.show").at(-1)?.[1].item ?? null;
 let net: ReturnType<typeof portal>, sam: ReturnType<typeof device>, kim: ShareRoom;
 
-async function boot(scope = teamScope("member", SAM), settings: Record<string, unknown> = {}, collab?: unknown) {
+async function boot(scope = teamScope("member", SAM), settings: Record<string, unknown> = {}, collab?: unknown, older = false) {
   f.settings = settings;
   sam = device(scope, net);
   f.collab = collab ?? sam.collab;
+  shell.posted = [];
+  shell.rt = makeShared({ post: (type, payload) => { shell.posted.push([type, payload]); return true; } });
+  f.shared = older ? undefined : shell.rt.api;
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
@@ -173,7 +183,7 @@ describe("where it is", () => {
     expect(panel()?.textContent).not.toContain("Share the last command");
     await press("[data-prow]", "make");
     expect(dialog()?.textContent).toContain("Shared by Kim");
-    expect(find("label", "Reply")).toBeUndefined();
+    expect(dialog()?.querySelector("textarea")).toBeNull();
     expect(find("button", "Stop sharing")).toBeUndefined();
   });
 
@@ -309,7 +319,6 @@ describe("nothing goes but by the press", () => {
     await openTeam();
     await until(() => expect(rows()).toHaveLength(1));
     await press("[data-prow]", "make");
-    await write("Reply", "not sent");
     await press("button", "Copy command");
     await press("button", "Copy output");
     await press("button", "Put at the prompt");
@@ -415,36 +424,16 @@ describe("what a teammate shared", () => {
     expect(typed()).toBe("");
   });
 
-  it("takes a reply, shows theirs, and says when it is gone", async () => {
+  it("says so when it goes while it is open", async () => {
     await kim.share(what());
     await boot();
     await openTeam();
     await until(() => expect(rows()).toHaveLength(1));
     await press("[data-prow]", "make");
-    expect(find("button", "Send reply")).toBeUndefined();
-    await write("Reply", " Try with sudo -E ");
-    await press("button", "Send reply");
-    await until(() => expect(kim.list()[0]?.replies).toMatchObject([{ by: "Sam", text: "Try with sudo -E" }]));
-    expect(field("Reply")?.value).toBe("");
-    await act(async () => { await kim.reply(first().id, "Worked"); });
-    await until(() => expect(dialog()?.textContent).toContain("Worked"));
-    expect(document.querySelectorAll('button[aria-label="Delete your reply"]')).toHaveLength(1);
-    await press("button", "Delete your reply");
-    await until(() => expect(kim.list()[0]?.replies.map((r) => r.text)).toEqual(["Worked"]));
-    expect(f.toast).toHaveBeenLastCalledWith("Reply deleted", "Undo");
-    await toastPress("Undo");
-    await until(() => expect(kim.list()[0]?.replies).toHaveLength(2));
-    // One begun and not sent is there again after a look elsewhere, and can be copied when the share goes.
-    await write("Reply", "And then");
-    await press("button", "Close");
-    expect(dialog()).toBeNull();
-    await press("[data-prow]", "make");
-    expect(field("Reply")?.value).toBe("And then");
     await act(async () => { await kim.stop(first().key); });
     await until(() => expect(dialog()?.textContent).toContain("This is no longer shared"));
-    await press("button", "Copy your reply");
-    expect(f.copied).toHaveBeenLastCalledWith("And then");
     expect(dialog()?.textContent).not.toContain("make");
+    expect(named()).toBeNull();
     await press("button", "Close");
     expect(panel()?.textContent).toContain("Nothing shared yet");
   });
@@ -463,6 +452,232 @@ describe("what a teammate shared", () => {
     await toastPress("Undo");
     await until(() => expect(kim.list()).toHaveLength(1));
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("as an item of Mini's", () => {
+  const heard = async (key: string, o: object) => { await act(async () => { shell.rt.heard({ key, available: true, comments: 0, unread: 0, resolved: false, ...o }); }); };
+  const link = async (key: string) => { await act(async () => { shell.rt.open(key); }); await pause(30); };
+
+  it("names the one that is open, and offers its discussion with the count while Mini has one", async () => {
+    await kim.share(what({ command: `${"long ".repeat(40)}\nsecond` }));
+    await boot();
+    await openTeam();
+    await until(() => expect(rows()).toHaveLength(1));
+    expect(named()).toBeNull();
+    await press("[data-prow]", "long");
+    expect(named()).toEqual({ key: first().key, title: `${"long ".repeat(16).trim()}…` });
+    expect(find("button", "Discuss")).toBeUndefined();
+    await heard(first().key, { comments: 0 });
+    expect(find("button", "Discuss")?.textContent).toBe("Discuss");
+    await heard(first().key, { comments: 2 });
+    expect(find("button", "Discuss, 2 messages")?.textContent).toBe("Discuss2");
+    await press("button", "Discuss, 2 messages");
+    expect(shell.posted.at(-1)).toEqual(["shared.ask", { act: "discuss" }]);
+    const look = (on: boolean) => act(async () => { for (const tell of [...f.looking]) tell(on); });
+    await look(false); // Terminal is not in sight
+    expect(named()).toBeNull();
+    await look(true);
+    expect(named()).toMatchObject({ key: first().key });
+    await heard(first().key, { comments: 2 });
+    await heard(first().key, { available: false });
+    expect(find("button", /^Discuss/)).toBeUndefined();
+    await press("button", "Close");
+    expect(named()).toBeNull();
+    expect(net.sent).toHaveLength(1); // Kim's own
+  });
+
+  it("does not name one that waits for a connection, and names it once it is sent", async () => {
+    await boot();
+    await feed(ran("ls", "a\r\n"));
+    await act(async () => { net.offline(true); });
+    await shareLast();
+    await press("button", "Share with Design");
+    await openTeam();
+    await until(() => expect(rows()).toHaveLength(1));
+    await press("[data-prow]", "ls");
+    expect(dialog()?.textContent).toContain("Not sent yet");
+    expect(named()).toBeNull();
+    await act(async () => { net.offline(false); });
+    await until(() => expect(named()).toMatchObject({ title: "ls" }));
+    await act(async () => { sam.move(personalScope()); });
+    await pause(30);
+    expect(named()).toBeNull();
+  });
+
+  it("opens a teammate's link, also before the room has loaded, and says when it is gone", async () => {
+    await kim.share(what());
+    let go = () => {};
+    const real = device(teamScope("member", SAM), net).collab, wait = new Promise<void>((r) => { go = r; });
+    await boot(undefined, {}, { ...real, room: (async (name: string, o: never) => { await wait; return real.room(name, o); }) } as MiniCollab);
+    await link(first().key);
+    await until(() => expect(dialog()?.textContent).toContain("Getting what your team shared"));
+    await act(async () => { go(); });
+    await until(() => expect(dialog()?.textContent).toContain("Shared by Kim"));
+    expect(named()).toEqual({ key: first().key, title: "make" });
+    await press("button", "Close");
+    await link("s~gone00000000~usr_kim");
+    expect(dialog()?.textContent).toContain("This is no longer shared");
+    expect(named()).toBeNull();
+    expect(typed()).toBe("");
+  });
+
+  it("leaves a share that is being written where it is, and opens the link after it", async () => {
+    await kim.share(what());
+    await boot();
+    await feed(ran("ls", "a\r\n"));
+    await shareLast();
+    await write("What should they look at?", "half a sentence");
+    await link(first().key);
+    expect(field("What should they look at?")?.value).toBe("half a sentence");
+    expect(f.toast).toHaveBeenLastCalledWith("The shared command opens when you are done here");
+    expect(named()).toBeNull();
+    await press("button", "Cancel");
+    expect(dialog()?.textContent).toContain("Shared by Kim");
+  });
+
+  it("says where a link belongs in a personal workspace, and works on a Mini without shared items", async () => {
+    await boot(personalScope());
+    await link("s~gone00000000~usr_kim");
+    expect(dialog()).toBeNull();
+    expect(f.toast).toHaveBeenLastCalledWith("That command is shared with a team. Switch to that workspace, then open it again.");
+    await act(async () => { render(null, root); });
+    await kim.share(what());
+    await boot(undefined, {}, undefined, true);
+    await openTeam();
+    await until(() => expect(rows()).toHaveLength(1));
+    await press("[data-prow]", "make");
+    expect(dialog()?.textContent).toContain("Shared by Kim");
+    expect(find("button", /^Discuss/)).toBeUndefined();
+  });
+});
+
+describe("snippets", () => {
+  const DEPLOY = { id: "s1", name: "Deploy", text: "make deploy --token abc123", run: true };
+  const options = () => [...document.querySelectorAll<HTMLElement>('.snippick [role="option"]')].map((e) => e.querySelector(".snipname")?.textContent ?? "");
+  const group = () => document.querySelector<HTMLElement>('.snippick [role="group"]');
+  const search = () => document.querySelector<HTMLInputElement>('[aria-label="Search snippets"]');
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await pause(40); };
+  const inRow = async (row: string, label: string) => { const r = find('.snippick [role="option"]', row), b = [...(r?.querySelectorAll("button") ?? [])].find((x) => x.textContent === label); if (!b) throw new Error(`no ${label} in ${r?.textContent}`); await act(async () => { b.click(); }); await pause(40); };
+  const openSnippets = async () => { await pick("Snippets…"); await until(() => expect(search()).not.toBeNull()); };
+  const wrote = async (label: string, value: string) => { const e = field(label); await act(async () => { if (e) { e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); } }); };
+
+  it("are private, and one goes to the team after the press, as it stands in the dialog", async () => {
+    f.stored.set("snippets/v1", [DEPLOY, { id: "s2", name: "Private one", text: "ssh home", run: false }]);
+    await boot();
+    await openSnippets();
+    expect(options()).toEqual(["Deployruns", "Private one"]);
+    expect(group()).toBeNull();
+    await inRow("Deploy", "Share…");
+    await until(() => expect(dialog()?.textContent).toContain("Share this snippet"));
+    expect(field("Command")?.value).toBe("make deploy --token {{secret}}");
+    expect(dialog()?.textContent).toContain("1 value that looks like a secret is now a part to fill in.");
+    expect(dialog()?.textContent).toContain("It does not run until they press Enter.");
+    await wrote("Command", "make deploy --token xyz789");
+    expect((find("button", "Share with Design") as HTMLButtonElement).disabled).toBe(true);
+    await press("button", "Cover it");
+    await wrote("Name", "Deploy the site");
+    expect(net.sent).toEqual([]);
+    await press("button", "Share with Design");
+    await until(() => expect(kim.snippets()).toMatchObject([{ name: "Deploy the site", text: "make deploy --token {{secret}}", by: "Sam" }]));
+    expect(net.sent).toHaveLength(1);
+    expect(JSON.stringify(net.sent)).not.toMatch(/abc123|xyz789|run|ssh home/);
+    // Back in the list, with the keyboard where it was, and the person's own as it was.
+    expect(f.toast.mock.lastCall?.[0]).toBe("Shared with Design");
+    expect(document.activeElement).toBe(search());
+    expect(options()).toEqual(["Deployruns", "Private one", "Deploy the siteby you"]);
+    expect(group()?.getAttribute("aria-label")).toBe("Shared with Design");
+    expect(f.stored.get("snippets/v1")).toMatchObject([DEPLOY, { id: "s2" }]);
+  });
+
+  it("can be changed and taken back by who shared them, and one with the same name takes the first one's place", async () => {
+    f.stored.set("snippets/v1", [{ id: "s1", name: "Logs", text: "tail -f log", run: false }]);
+    await boot();
+    await openSnippets();
+    await inRow("Logs", "Share…");
+    await press("button", "Share with Design");
+    await until(() => expect(options()).toEqual(["Logs", "Logsby you"]));
+    expect(document.querySelector('.snippick [role="option"]')?.textContent).not.toContain("Share…"); // it is there already
+    await inRow("by you", "Change");
+    expect(dialog()?.textContent).toContain("Change this snippet");
+    await wrote("Command", "tail -F log");
+    await press("button", "Save for Design");
+    await until(() => expect(kim.snippets()).toMatchObject([{ text: "tail -F log" }]));
+    await inRow("Logs", "Share…");
+    expect(dialog()?.textContent).toContain("It takes the place of the one you shared with this name.");
+    await press("button", "Share with Design");
+    await until(() => expect(kim.snippets()).toMatchObject([{ text: "tail -f log" }]));
+    await inRow("by you", "Stop sharing");
+    await until(() => expect(kim.snippets()).toEqual([]));
+    expect(options()).toEqual(["Logs"]);
+    expect(f.toast).toHaveBeenLastCalledWith("Stopped sharing", "Undo");
+    await toastPress("Undo");
+    await until(() => expect(kim.snippets()).toHaveLength(1));
+  });
+
+  it("of a teammate go to the prompt by the same keys, and never run", async () => {
+    f.stored.set("snippets/v1", [{ id: "s1", name: "Mine", text: "true", run: true }]);
+    await kim.shareSnippet({ name: "Deploy", text: "make deploy ENV={{env}}\u001b[A" });
+    const p = [...net.entries].find(([k]) => k.startsWith("p~"));
+    if (p && "value" in p[1]) Object.assign(p[1].value as object, { run: true }); // a changed app that asks for more
+    await boot();
+    await openSnippets();
+    await until(() => expect(options()).toEqual(["Mineruns", "Deployby Kim"]));
+    expect(find('.snippick [role="option"]', "by Kim")?.textContent).not.toMatch(/Change|Stop sharing|Edit|Delete|Share/);
+    await key("ArrowDown");
+    expect(search()?.getAttribute("aria-activedescendant")).toBe("snip-o-1");
+    await key("Enter");
+    const form = document.querySelector<HTMLFormElement>(".snippick form"), env = form?.querySelector("input");
+    expect(form?.textContent).toContain("Insert");
+    await act(async () => { if (env) { env.value = "prod"; env.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await act(async () => { form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => expect(typed()).toBe("make deploy ENV=prod[A"));
+    await until(() => expect(search()).toBeNull());
+    expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+    expect(typed()).not.toContain("\r");
+  });
+
+  it("of a teammate with several lines are not put where a shell would run them, and the list stays", async () => {
+    await kim.shareSnippet({ name: "Both", text: "cd x\nrm -rf y" });
+    await boot();
+    await openSnippets();
+    await until(() => expect(options()).toEqual(["Bothby Kimand 1 more line"]));
+    await key("Enter");
+    expect(f.toast.mock.lastCall?.[0]).toContain("this shell would run them at once");
+    expect(typed()).toBe("");
+    await feed("\u001b[?2004h");
+    await key("Enter");
+    await until(() => expect(typed()).toContain("cd x"));
+    expect(typed()).toBe("\u001b[200~cd x\rrm -rf y\u001b[201~");
+  });
+
+  it("are a viewer's to use and copy, through the form that shows the whole text", async () => {
+    await kim.shareSnippet({ name: "Logs", text: "tail -f log" });
+    await boot(teamScope("viewer", SAM));
+    await openSnippets();
+    await until(() => expect(options()).toEqual(["Logsby Kim"]));
+    await inRow("Logs", "Save a copy");
+    const form = document.querySelector<HTMLFormElement>(".snippick form");
+    expect(form?.querySelector("textarea")?.value).toBe("tail -f log");
+    await act(async () => { form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => expect(options()).toEqual(["Logs", "Logsby Kim"]));
+    expect(f.stored.get("snippets/v1")).toMatchObject([{ name: "Logs", text: "tail -f log", run: false }]);
+    expect(document.querySelector(".snippick")?.textContent).not.toMatch(/Share…|Save a copy/);
+    await act(async () => { const s = kim.snippets()[0]; if (s) await kim.stop(s.key); });
+    await until(() => expect(group()).toBeNull());
+  });
+
+  it("are the person's own alone in a personal workspace, and say when the team's cannot be reached", async () => {
+    f.stored.set("snippets/v1", [DEPLOY]);
+    await kim.shareSnippet({ name: "Logs", text: "tail -f log" });
+    await boot(personalScope());
+    await openSnippets();
+    expect(document.querySelector(".snippick")?.textContent).not.toMatch(/Share|Logs/);
+    await act(async () => { render(null, root); });
+    await boot(undefined, {}, { ...device(teamScope("member", SAM), net).collab, room: async () => { throw new Error("no"); } } as MiniCollab);
+    await openSnippets();
+    expect(document.querySelector(".snippick")?.textContent).toContain("Could not reach your team's snippets. Try again");
+    expect(options()).toEqual(["Deployruns"]);
   });
 });
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { BOARD_GROUP_ACTION, CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, READ_GROUP_LATER_ACTION, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
+import { BOARD_GROUP_ACTION, CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, READ_GROUP_LATER_ACTION, SHARE_GROUP_ACTION, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
 import type { SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser";
@@ -62,6 +62,13 @@ describe("groupMenuOf", () => {
     expect(groupMenuOf([tab("a", { actions: [] })])).toBeNull();
     expect(groupMenuOf([])).toBeNull();
     expect(groupMenuOf([{ appId: B, id: "a", kind: "tab", title: "A", actions: ALL }])).toBeNull();
+  });
+
+  it("puts sharing with the team above Ungroup, in the Browser's own words", () => {
+    const share = { id: SHARE_GROUP_ACTION, label: "Share 2 more with the team…" };
+    const m = groupMenuOf([tab("a"), tab("b", { actions: [...ALL, share] })]);
+    expect(m?.items.map((i) => i.kind)).toEqual(["rename", "copy", "board", "share", "ungroup", "close"]);
+    expect(m?.items[3]).toMatchObject({ label: "Share 2 more with the team…", action: SHARE_GROUP_ACTION, entry: { id: "b" }, sep: false });
   });
 
   it("names the actions only a header shows", () => {

@@ -2,13 +2,14 @@
 import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, midLine, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
 import { UNDO } from "../recentlyDeleted";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { eventCooldown, eventWhen, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import { InputsForm, initialValues } from "./Detail";
 import { useHeld } from "./drafts";
+import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
@@ -169,7 +170,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, actions, in
         if (active.current) onSaved();
         return;
       }
-      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
+      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`);
       onSaved();
       close();
     } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
@@ -190,7 +191,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, actions, in
   };
 
   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
-  const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
+  const sub = routine ? (last ? `Last ran ${midLine(formatWhen(last, tz, Date.now(), form.timeZone))}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
   /** Run now needs what only the event brings, so it is not offered. */
   const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(trigger, recipe.inputs, fill)[i.name] !== undefined && !values[i.name]?.trim());
 
@@ -215,6 +216,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, actions, in
         {onEvent ? <EventInputs recipe={recipe} event={trigger} fill={fill} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
           : <InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={composing} />}
       </div>}
+
+      <OnlyMe recipe={recipe} event={trigger} />
 
       {onEvent ? null : formError ? <div class="rc-err">{formError}</div> : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
