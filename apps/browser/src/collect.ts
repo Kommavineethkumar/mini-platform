@@ -32,6 +32,8 @@ const SHEET_WAIT_MS = 450;
 
 /** What is on its way to a collection. The picture may still be on its way too: the sheet shows it when it comes. */
 export interface Collecting {
+  /** The tab it is from: the sheet goes when another tab is in front. */
+  tabId: string;
   card: NewCard;
   picture: Promise<SmallPicture | null>;
   price: Promise<CollectionCard["price"]>;
@@ -86,7 +88,7 @@ async function lookAt(t: Tab): Promise<Look> {
 async function ask(what: Collecting): Promise<void> {
   // The page is hidden behind its still while a sheet is up, so the look goes first; the sheet does not wait long for it.
   await Promise.all([within(what.picture.then(() => {}), SHEET_WAIT_MS, undefined), needCollections()]);
-  collecting.value = what;
+  if (tabs.peek().activeId === what.tabId) collecting.value = what;
 }
 
 /** One press at a time: a double press is one sheet. */
@@ -102,7 +104,7 @@ export const collectPage = (id: string | null | undefined): Promise<void> => onc
   const t = mine(id);
   if (!t) return;
   const look = within(lookAt(t).catch(() => NOTHING), LOOK_MS, NOTHING);
-  await ask({ card: { kind: "page", ...baseOf(t) }, picture: look.then((l) => l.picture), price: look.then((l) => l.price), selected: look.then((l) => l.words) });
+  await ask({ tabId: t.id, card: { kind: "page", ...baseOf(t) }, picture: look.then((l) => l.picture), price: look.then((l) => l.price), selected: look.then((l) => l.words) });
 });
 
 /** The words selected on tab `id`'s page. */
@@ -111,7 +113,7 @@ export const collectWords = (id: string, selected: string): Promise<void> => onc
   if (!t) return;
   if (!words) { say("Select some words on the page first."); return; }
   if (selected.trim().length > WORDS_MAX) say(`Only the first ${WORDS_MAX.toLocaleString()} characters go on the card.`);
-  await ask({ card: { kind: "words", ...baseOf(t), words }, picture: Promise.resolve(null), price: Promise.resolve(undefined) });
+  await ask({ tabId: t.id, card: { kind: "words", ...baseOf(t), words }, picture: Promise.resolve(null), price: Promise.resolve(undefined) });
 });
 
 /** The picture the person right-clicked on tab `id`'s page. Without a picture there is no card, so this one waits for it. */
@@ -123,7 +125,7 @@ export const collectPicture = (id: string, src: string, at: { x: number; y: numb
   if (!got.read.ok) { mini.ui.toastError(imageFailure(got.read.reason, "copy")); return; }
   const small = await smallPicture(`data:${got.read.picture.mediaType};base64,${got.read.picture.data}`);
   if (!small) { mini.ui.toastError(imageFailure("unreadable", "copy")); return; }
-  await ask({ card: { kind: "picture", ...baseOf(t) }, picture: Promise.resolve(small), price: Promise.resolve(undefined) });
+  await ask({ tabId: t.id, card: { kind: "picture", ...baseOf(t) }, picture: Promise.resolve(small), price: Promise.resolve(undefined) });
 });
 
 const UNDO = (page?: string) => (page ? `Take back “${page}”` : "Undo adding");

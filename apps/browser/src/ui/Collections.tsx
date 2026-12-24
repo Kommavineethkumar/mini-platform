@@ -55,6 +55,8 @@ export function CollectionsPage(props: CollectionsPageProps) {
   const drop = () => { now.current?.gone?.(); now.current = null; setSaid(null); setProblem(""); };
   useEffect(() => { drop(); return drop; }, [viewerId]);
   useEffect(() => mini.on?.("context", () => { now.current = null; setSaid(null); setProblem(""); }), []);
+  // Another collection, or all of them: a line that only told what was done there has had its time. One with an Undo stays.
+  useEffect(() => { if (!now.current?.undo) drop(); }, [open?.id]);
   const fail = (e: unknown, words?: string) => setProblem(whyNot(e, words));
 
   const heading = useRef<HTMLSpanElement>(null);
@@ -240,7 +242,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     let at = -1;
     try {
       await editCollection(c.id, (x) => { const next = fn(x); at = next.cards.findIndex((y) => y.id === card.id); return next; });
-      tell({ text: `“${cardWords(card)}” is now ${at + 1} of ${c.cards.length}.` });
+      setMoved(`“${cardWords(card)}” is now ${at + 1} of ${c.cards.length}.`);
     } catch (e) { follow.current = undefined; fail(e); }
   };
   const canPlace = order === "own" && !words.length && c.cards.length > 1;
@@ -248,6 +250,8 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     const at = c.cards.findIndex((x) => x.id === card.id);
     if (canPlace && at + by >= 0 && at + by < c.cards.length) void place(card, (x) => stepCard(x, card.id, by));
   };
+  // Where a moved card stands now is plain to see, so it is said to screen readers alone, and the last Undo stays.
+  const [moved, setMoved] = useState("");
   // Dragging: the line shows where the card would stand.
   const [drag, setDrag] = useState<string | null>(null), [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
   const endDrag = () => { setDrag(null); setOver(null); };
@@ -284,6 +288,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     {!cards.length && (words.length
       ? <Empty icon="search" title="No matching cards" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all cards</Button>} />
       : <Empty icon="layers" title="No cards yet" sub="Open a page you want to keep here and choose “Add to collection…” in More. For a picture or a passage, right-click it on the page." />)}
+    <span class="sr-only co-moved" role="status">{moved}</span>
     {canPlace && <p class="sr-only" id={`co-keys-${c.id}`}>{`Press ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")} to move a card.`}</p>}
     {shown.length > 0 && (
       <ul {...grid.props} ref={(el) => { list.current = el; grid.props.ref.current = el; }} class="co-grid co-cards" aria-label={`Cards in ${c.name}`} data-dragging={drag ? "" : undefined}
@@ -336,7 +341,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
         <MenuItem icon="copy" onClick={() => { menu.close(); void copyAddress(menuCard.url); }}>Copy address</MenuItem>
         <MenuSep />
         <MenuItem icon="edit" onClick={() => { menu.close(); setNoting(menuCard.id); }}>{menuCard.note ? "Change note" : "Add a note"}</MenuItem>
-        <MenuItem icon="layers" onClick={() => { menu.close(); setMoving(menuCard); }}>Move to another collection…</MenuItem>
+        <MenuItem icon="layers" onClick={() => { menu.close(); setMoving(menuCard); }}>Move to collection…</MenuItem>
         {canPlace && c.cards[0]?.id !== menuCard.id && <MenuItem icon="left" shortcut={formatShortcut("Alt+ArrowLeft")} onClick={() => { menu.close(); step(menuCard, -1); }}>Move earlier</MenuItem>}
         {canPlace && c.cards.at(-1)?.id !== menuCard.id && <MenuItem icon="right" shortcut={formatShortcut("Alt+ArrowRight")} onClick={() => { menu.close(); step(menuCard, 1); }}>Move later</MenuItem>}
         <MenuSep />
@@ -392,7 +397,7 @@ function Card({ card, words, tabIndex, menuOpen, noting, describedBy, title, mid
   return <>
     <button ref={main} type="button" class="co-open" data-grid-focus tabIndex={tabIndex} title={title} aria-label={`${kind}${name}, ${site}${price ? `, ${price} when added` : ""}`} aria-describedby={describedBy} {...middle}
       onClick={onOpen} onKeyDown={onKeys} onContextMenu={onContext}>
-      {card.words ? <span class="co-words" dir="auto"><Found text={card.words} words={words} /></span>
+      {card.words ? <span class="co-words" dir="auto"><span><Found text={card.words} words={words} /></span></span>
         : card.pic ? <StoredPicture pic={card.pic} class="co-pic" /> : <span class="co-pic co-nopic" aria-hidden="true"><SiteTile url={card.url} title={card.title} size={28} /></span>}
       <span class="co-name" dir="auto"><Found text={name} words={words} /></span>
       {price && <span class="co-price" title={`What the page said when you added it, ${added}`}>{price}</span>}

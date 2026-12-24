@@ -141,6 +141,15 @@ describe("adding the page in front", () => {
     expect((await stored())[0]?.cards[0]).not.toHaveProperty("pic");
   });
 
+  it("goes when another tab comes to the front", async () => {
+    await onto(() => collectPage("a"));
+    expect(sheet()).not.toBeNull();
+    await act(async () => { await dispatch({ type: "open", id: "b", url: "https://pan.example/", title: "Pan", now: Date.now() } as never); await wait(); });
+    await settle();
+    expect(sheet()).toBeNull();
+    expect(await stored()).toEqual([]);
+  });
+
   it("uses nothing of a page that went to another address while it was looked at", async () => {
     evalIn.mockResolvedValue(JSON.stringify({ ok: true, url: "https://oak.example/other", picture: { data: JPEG }, price: { amount: 9, currency: "EUR" } }));
     await onto(() => collectPage("a")); await type("Trip"); await key("Enter");
@@ -155,6 +164,7 @@ describe("a picture and selected words", () => {
   it("offers the words selected on the page in place of the page, without its picture and price", async () => {
     evalIn.mockResolvedValue(JSON.stringify({ ok: true, url: "https://oak.example/table", words: "Oiled by hand", picture: { data: JPEG }, price: { amount: 249, currency: "EUR" } }));
     await onto(() => collectPage("a"));
+    expect(document.activeElement).toBe(field());
     await tap("Selected words"); await type("Kitchen"); await tap("Create and add");
     const card = need((await stored())[0]?.cards[0]);
     expect(card).toMatchObject({ kind: "words", words: "Oiled by hand", url: "https://oak.example/table" });
@@ -270,7 +280,7 @@ describe("the Collections page", () => {
     await key("ArrowRight", card("One"), { altKey: true });
     expect(cards()).toEqual(["Two", "One", "Three"]);
     expect(document.activeElement).toBe(card("One"));
-    expect(board().querySelector('.co-line [role="status"]')?.textContent).toBe("“One” is now 2 of 3.");
+    expect(board().querySelector('.co-moved[role="status"]')?.textContent).toBe("“One” is now 2 of 3.");
     const order = need(board().querySelector("select"));
     await act(async () => { order.value = "newest"; order.dispatchEvent(new Event("change", { bubbles: true })); await wait(90); });
     expect(cards()).toEqual(["One", "Two", "Three"]);
@@ -293,7 +303,7 @@ describe("the Collections page", () => {
   it("moves a card to another collection and back", async () => {
     await seed("Kitchen"); await seed("Trip", ["One", "Two"]);
     await showPage(); await tap("Trip, 2 cards");
-    await tap("More for One"); await tap("Move to another collection…");
+    await tap("More for One"); await tap("Move to collection…");
     expect(button("Kitchen, No cards yet").getAttribute("aria-selected")).toBe("true");
     await tap("Move");
     expect(cards()).toEqual(["Two"]);

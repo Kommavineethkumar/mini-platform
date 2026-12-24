@@ -39,7 +39,8 @@
 .co-card.picture .co-pic { object-fit: contain; object-position: center; }
 .co-card .co-pic { box-shadow: inset 0 -1px 0 var(--hair); }
 .co-nopic { display: flex; align-items: center; justify-content: center; }
-.co-words { box-sizing: border-box; aspect-ratio: 4 / 3; min-height: 0; padding: var(--sp-3) var(--sp-3) 0; font-size: var(--fs-title); line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow-wrap: anywhere; white-space: pre-line; }
+.co-words { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 4 / 3; padding: var(--sp-3) var(--sp-3) 0; font-size: var(--fs-title); line-height: 1.5; }
+.co-words > span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow-wrap: anywhere; white-space: pre-line; }
 .co-card.words .co-name { color: var(--muted); font-weight: var(--fw-regular); font-size: var(--fs-sm); -webkit-line-clamp: 1; line-clamp: 1; }
 .co-price { font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
 .co-note { display: block; margin: var(--sp-1) var(--sp-15) 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: 1.45; text-align: start; white-space: pre-line; overflow-wrap: anywhere; cursor: text; }
@@ -82,7 +83,7 @@
 .cp-row { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, 7px); cursor: pointer; }
 .cp-row:hover { background: var(--hover); }
 .cp-row[aria-selected="true"] { background: var(--sel); }
-.cp-pic { flex: none; width: 40px; height: 30px; border-radius: var(--r-sm); object-fit: cover; object-position: top center; background: var(--fill); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.cp-pic { flex: none; width: 40px; height: 30px; box-shadow: 0 0 0 1px var(--hair); border-radius: var(--r-sm); object-fit: cover; object-position: top center; background: var(--fill); color: var(--muted); display: flex; align-items: center; justify-content: center; }
 .cp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-sub { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .cp-check { flex: none; width: 14px; display: inline-flex; }

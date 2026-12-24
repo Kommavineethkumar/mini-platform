@@ -7,6 +7,7 @@ import { addCollecting, collecting, type Collecting } from "../collect";
 import { collections, collectionsStatus, loadCollections, whyNot } from "../collections";
 import type { SmallPicture } from "../smallPicture";
 import { mini } from "../mini";
+import { activeTab } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { CollectionPicker, useCollectionChoice } from "./CollectionPicker";
@@ -36,10 +37,21 @@ function Sheet({ what }: { what: Collecting }) {
   }, [what]);
   // What was looked at belongs to the workspace it was looked at in.
   useEffect(() => mini.on?.("context", close), []);
+  const front = activeTab.value?.id === what.tabId;
+  useEffect(() => { if (!front) close(); }, [front]);
   const blockedFor = (c: Collection) => (card.kind === "page" && pageCardOf(c, card.url) ? "Has this page" : "");
   const choice = useCollectionChoice(all, blockedFor);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+  // The collection is the question, whatever stands above it: Enter adds, typing finds or names one.
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const go = () => body.current?.querySelector("input")?.focus({ preventScroll: true });
+    go();
+    // The menu this came from is the shell's, and the page behind is a window of its own: either can take the keyboard back a moment later.
+    const again = [80, 300].map((ms) => setTimeout(() => { if (!document.hasFocus()) go(); }, ms));
+    return () => again.forEach(clearTimeout);
+  }, []);
   const open = useRef(true);
   useEffect(() => () => { open.current = false; }, []);
   const add = async () => {
@@ -56,7 +68,7 @@ function Sheet({ what }: { what: Collecting }) {
     <Dialog title={TITLES[card.kind]} width={440} onClose={close} class="collect-dialog"
       footer={<><span class="collect-why" role="status">{choice.blocked && choice.at ? `This page is already in “${choice.at.name}”.` : ""}</span><Button onClick={close}>Cancel</Button>
         <Button kind="primary" onClick={() => void add()} disabled={busy || !ready || !choice.target || !!choice.blocked}>{busy ? "Adding…" : none ? "Create and add" : "Add"}</Button></>}>
-      {selected && <Segmented label="What to add" value={part} onChange={setPart} items={[{ value: "page", label: "The page" }, { value: "words", label: "Selected words" }]} />}
+      {selected && <Segmented kind="choice" label="What to add" value={part} onChange={setPart} items={[{ value: "page", label: "The page" }, { value: "words", label: "Selected words" }]} />}
       <div class={`collect-what ${card.kind}`}>
         {card.words
           ? <blockquote class="collect-words" dir="auto">{card.words}</blockquote>
@@ -67,7 +79,7 @@ function Sheet({ what }: { what: Collecting }) {
         </span>
       </div>
       {ready
-        ? <CollectionPicker choice={choice} none={none} onEnter={() => void add()} disabled={busy} blockedFor={blockedFor} />
+        ? <div ref={body}><CollectionPicker choice={choice} none={none} onEnter={() => void add()} disabled={busy} blockedFor={blockedFor} /></div>
         : <div><p role="alert">Couldn’t load your collections.</p><Button size="sm" onClick={() => void loadCollections()}>Try again</Button></div>}
       <Field label="Your note (optional)" value={note} onInput={(v) => setNote(v.slice(0, NOTE_MAX))} onEnter={() => void add()} disabled={busy} />
       {problem && <ErrorNote error={problem} />}
