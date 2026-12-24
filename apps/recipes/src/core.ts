@@ -1405,6 +1405,7 @@ export type RecipesActions = {
   "recipes.text.join.v1": { input: TextJoinInput; output: TextJoinOutput };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
+  "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
   "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };

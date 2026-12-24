@@ -48,7 +48,7 @@ to use them on.
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
 `Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
 the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
-it; words you typed keep it open. Press the number of versions for the chat, with every version in it, beside the app, and `Hide the
+it; words you typed keep it open. Press `Chat and versions` for the chat, with every version in it, beside the app, and `Hide the
 chat` to give the app the window again. Drag the line between the chat and the app to give the chat another width; Builder keeps
 it, and a double-click brings back the usual one. Up in an empty box brings back the last thing you asked, and Up again older ones,
 to send again or change.
@@ -114,7 +114,7 @@ An app that keeps lists starts with a line that says `Only you can see these rec
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
 stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
 also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
-you were last there. Press one to open the record; **Put it back** beside a removed one brings it back for everyone. Design and limits:
+you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
 
 ## Several apps at once

@@ -93,7 +93,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       {/* What needs a decision sits above the list, and only while something does. */}
       {!res.loading && (res.error || waiting.length > 0) && (
         <section aria-label="Waiting for approval" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>Waiting for approval</h3>
+          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)" }}>Waiting for approval</h3>
             {res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
                 <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
               </div>

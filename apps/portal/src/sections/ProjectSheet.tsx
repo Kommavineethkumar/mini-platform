@@ -29,7 +29,7 @@ import { ProjectSearch } from "./ProjectSearch";
 import { useLinkOnce } from "./linkOnce";
 import { Progress, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
-import { StartLike } from "./StartLike";
+import { StartProject } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
@@ -115,7 +115,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
-      {starting && row.projectId && <StartLike row={row} projectId={row.projectId} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
+      {starting && <StartProject like={row} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );

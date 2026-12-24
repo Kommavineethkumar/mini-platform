@@ -9,6 +9,7 @@ html, body, #app { height: 100%; }
 .ts-loading { align-items: flex-start; justify-content: flex-start; max-width: 720px; }
 /* Lists and headings start bare, in the view and in the sheets and menus drawn outside it. No weight, so any class wins. */
 :where([class^="ts"]) :where(h1, h2, h3) { margin: 0; font-family: inherit; }
+:where([class^="ts"], .mini-dialog, .mini-sheet) :where(b, strong) { font-weight: var(--fw-semibold); }
 :where([class^="ts"]):where(ul, ol), :where([class^="ts"]) :where(ul, ol) { list-style: none; margin: 0; padding: 0; }
 :where([class^="ts"]):where(p), :where([class^="ts"]) :where(p) { margin: 0; }
 :where(fieldset[class^="ts"]) { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -38,7 +39,7 @@ html, body, #app { height: 100%; }
 .ts-set-name:hover { background: var(--hover); }
 .ts-set-said { display: block; margin: 0 0 var(--sp-1) var(--sp-6); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-meta); color: var(--muted); text-align: left; }
 .ts-set-said[data-tone="bad"] { color: var(--danger-ink); }
-.ts-set-said:hover, .ts-set-said[aria-current] { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ts-set-said:hover, .ts-set-said[aria-current] { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .ts-set-empty { padding: var(--sp-1) var(--sp-6); }
 .ts-req { display: flex; align-items: center; gap: var(--sp-05); border-radius: var(--r-md); }
 .ts-req[data-over] { background: var(--a-drop); outline: var(--bw) dashed var(--a-drop-edge); outline-offset: -1px; }
@@ -179,7 +180,7 @@ button.ts-status:not(:disabled):hover, button.ts-fact:not(:disabled):hover { bac
 .ts-hops li { display: flex; gap: var(--sp-25); }
 .ts-hops b { font-family: var(--mono); font-weight: var(--fw-regular, 400); overflow-wrap: anywhere; }
 .ts-stop { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-6) var(--sp-5); max-width: 60ch; overflow: auto; }
-.ts-stop h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.ts-stop h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .ts-stop > p { color: var(--ink2); line-height: var(--lh); }
 .ts-stop .btn { margin-top: var(--sp-2); }
 .ts-stop details { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
@@ -191,7 +192,7 @@ button.ts-status:not(:disabled):hover, button.ts-fact:not(:disabled):hover { bac
 /* ---- checks, as sentences */
 .ts-checks { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4) var(--sp-4); }
 .ts-checks > header { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
-.ts-checks h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.ts-checks h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .ts-checks h3, .ts-carried h3, .ts-left h3, .ts-past h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .ts-checks > header .btn { margin-left: auto; }
 .ts-tally { font-size: var(--fs-sm); }
@@ -299,14 +300,14 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 .ts-grid, .ts-peek { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); text-align: left; }
 .ts-grid :is(th, td), .ts-peek :is(th, td) { padding: 0 var(--sp-3); border-bottom: var(--bw) solid var(--hair); font-weight: var(--fw-regular, 400); }
 .ts-grid tbody tr:last-child > *, .ts-peek tbody tr:last-child > * { border-bottom: 0; }
-.ts-grid thead th, .ts-peek thead th { height: var(--hit-lg); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+.ts-grid thead th, .ts-peek thead th { height: var(--hit-lg); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); white-space: nowrap; }
 .ts-grid thead th { position: sticky; top: 0; z-index: 1; /* style-ok: the fixed heading over the rows, inside the table */ background: var(--raised); }
 .ts-grid thead th > .ell { display: block; max-width: 22ch; }
 .ts-grid tr > :first-child { position: sticky; left: 0; z-index: 1; /* style-ok: the fixed first column over the cells */ background: var(--raised); border-right: var(--bw) solid var(--hair); }
 .ts-grid thead tr > :first-child { z-index: 2; /* style-ok: the corner over both */ }
 .ts-grid tbody th { width: 30%; min-width: 150px; max-width: 320px; }
 .ts-grid tbody th > * { display: inline-flex; vertical-align: middle; }
-.ts-grid-n { width: 3ch; justify-content: flex-end; margin-right: var(--sp-3); color: var(--faint); font-size: var(--fs-sm); }
+.ts-grid-n { width: 3ch; justify-content: flex-end; margin-right: var(--sp-3); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .ts-grid-who { flex-direction: column; max-width: calc(100% - 3ch - var(--sp-4)); padding: var(--sp-15) 0; line-height: var(--lh-tight); }
 .ts-grid-who > .ell { display: block; max-width: 100%; }
 .ts-grid-who > .ell + .ell { margin-top: var(--sp-05); color: var(--ink2); font-size: var(--fs-sm); }
@@ -329,7 +330,7 @@ button.ts-cell:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .ts-two > :not(svg) { flex: 0 1 240px; min-width: 0; }
 .ts-open > .ts-two > * { flex: 1 1 180px; }
 .ts-two > svg { flex: none; margin-bottom: var(--sp-25); color: var(--faint); }
-.ts-mark-differs { width: 20px; height: 20px; background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1; }
+.ts-mark-differs { width: 20px; height: 20px; background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
 .ts-cmp[data-state="differs"] .ts-step-word { color: var(--warn-ink); font-weight: var(--fw-medium); }
 .ts-cmp .ts-step-facts > :first-child { font-family: var(--mono); font-size: var(--fs-micro); align-self: center; }
 .ts-steps[data-dim] { opacity: var(--op-dim); }
