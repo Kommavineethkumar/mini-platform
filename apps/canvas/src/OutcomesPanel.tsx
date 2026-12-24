@@ -217,7 +217,7 @@ export function OutcomesPanel(p: OutcomesProps) {
         {!reading && !empty && (
           <div class="oc-acts">
             <Button size="sm" icon={copied ? "check" : "copy"} onClick={() => void copy()}>{copied ? "Copied" : "Copy as text"}</Button>
-            {p.share && <Button size="sm" icon="send" onClick={() => { setShared(false); setSharing(true); }}>Share with the {p.share.kind}…</Button>}
+            {p.share && <Button size="sm" icon="share" onClick={() => { setShared(false); setSharing(true); }}>Share with the {p.share.kind}…</Button>}
           </div>
         )}
         <span class="sr-only" role="status">{copied ? "The list was copied." : ""}</span>

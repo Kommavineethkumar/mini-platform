@@ -331,6 +331,7 @@ body { overflow: hidden; }
 .mark-color:hover { background: var(--hover); }
 .mark-color[aria-checked="true"] { background: var(--sel); }
 .mark-color[aria-checked="true"] .mark-ink { outline: 2px solid var(--ink2); outline-offset: 1px; }
+@media (forced-colors: active) { .mark-chip { border: 1px solid CanvasText; } .mark-pen, .mark-ink { forced-color-adjust: none; border: 1px solid CanvasText; box-sizing: border-box; box-shadow: none; } .mark-color[aria-checked="true"] .mark-ink { outline-color: Highlight; } }
 .mark-note { display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-25) var(--sp-15); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; }
 .mark-note > svg { flex: none; height: 1lh; color: var(--muted); }
 .mark-note-edit { display: flex; flex-direction: column; gap: var(--sp-4); }

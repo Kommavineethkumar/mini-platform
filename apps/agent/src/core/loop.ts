@@ -109,6 +109,7 @@ import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
+import { limitsNote } from "./apps-used";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
@@ -1919,6 +1920,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     project: [projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)), isSub ? "" : instructionsCustomsNote(instructionsWall.stops)].filter(Boolean).join("\n\n"),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
+    limits: limitsNote(actions),
     // An agent that Mini starts has its own way to Mini's tools: it is told all of it at once.
     later: progressive && !activeProvider?.startsWith("acp_"),
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");
@@ -3618,6 +3620,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
     }
+    // The look at the days ahead takes the zone by name as well, as the distance from UTC changes with the clocks.
+    if (action.id === COMING_UP && opts.timeZone && isPlain(scoped)) scoped = { ...(scoped as Record<string, unknown>), timeZone: opts.timeZone };
     // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
     // one to routines; People: a contact only when the person asks). Which it is, is never the model's to say (asked.ts).
     if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
@@ -4157,6 +4161,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       step.status = "error";
       step.error = errMessage(e);
+      if (code === "invalid_input" || code === "invalid_argument") step.malformed = true;
       step.endedAt = now();
       await saveRun();
       const failure = readFailure(e);
@@ -4296,7 +4301,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       // Did it hold? The app's answer says so for nothing; only a file is read back, by Mini, and no text of it goes to the model.
-      if (!simulated && !blocked && !step.unsettled) {
+      if (!simulated && !blocked && !failedInside && !step.unsettled) {
         const answer = withoutEnvelope(res.output);
         if (action.sideEffect !== "none") {
           const sent = before?.kind === "path" && afterText !== undefined ? afterText : undefined;
@@ -4448,6 +4453,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (res.status === "denied") {
       step.status = "denied";
       step.error = res.error?.message || "Not allowed.";
+      if (["invalid_input", "invalid_argument"].includes(errorCode(res.error) ?? "")) step.malformed = true;
       await afterResult(action.id, input, res, step);
       await saveRun();
       const code = errorCode(res.error);
@@ -5626,7 +5632,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // that came out other than asked, is written once more; what it still leaves out, the notice at the end says.
         if (!claimNudged && specs.length > 0 && !lastWords && !activeProvider?.startsWith("acp_") && (turn.stopReason ?? "end_turn") === "end_turn") {
           const off = openChangeSteps().filter((s) => s.check && s.check.state !== "silent");
-          const note = off.length && !ownsUp(turn.text) ? overclaimNote(unresolvedLabels(off))
+          const note = off.length && !ownsUp(turn.text) ? overclaimNote(off)
             : madeNothing() && claimsChange(turn.text, offered.map((a) => a.appName ?? "")) ? claimNote() : "";
           if (note) {
             claimNudged = true;

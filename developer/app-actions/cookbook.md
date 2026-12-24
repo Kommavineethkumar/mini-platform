@@ -35,6 +35,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [Change the foods to leave out](#change-the-foods-to-leave-out) | Keeps foods to leave out of planned dinners from now on, or takes some off that list. | Changes |
 | [Set what is always at home](#set-what-is-always-at-home) | Replaces the list of basics the person always has. | Changes |
 | [Undo a change](#undo-a-change) | Takes back one change by the id its answer gave under undo. | Changes |
+| [Turn the morning reminder for dinner on or off](#turn-the-morning-reminder-for-dinner-on-or-off) | Turns Cookbook's own morning reminder on or off, and sets its time. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.url` (Save as a dish) and `share.text` (Save as a dish).
 
@@ -1057,3 +1058,31 @@ const out = await ctx.invoke("cookbook.undo.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `message` | string |  |
+
+## Turn the morning reminder for dinner on or off
+
+`cookbook.reminder.set.v1`
+
+Turns Cookbook's own morning reminder on or off, and sets its time. It says what is planned for tonight, when they cook a shared dinner and when nobody cooks it yet. Use this when the person asks to be told about tonight's dinner each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("cookbook.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 09:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Cookbook's own actions and its input, with what it does. Null when it was so already. |
