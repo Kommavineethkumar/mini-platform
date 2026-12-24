@@ -10,6 +10,10 @@ Async scenarios use explicit release promises. The scheduler scenario advances a
 
 Add scenarios to the topic files and register new topic files in `harness-eval.test.ts`. If a scenario reveals a harness bug, register it with `it.fails`, retain assertions for the desired behavior, and describe the bug beside the scenario. Do not repair production code as part of eval work.
 
+## Long work
+
+`long-work.ts` holds jobs that go wrong halfway: the connection is gone for a minute, one job fills the model's window, Mini closes while the model answers, an answer is cut at its length limit, and so on. Storage has the host's own 1 MiB limit on one value and time is simulated (`inTime`), so a ten-minute outage runs in moments. A job passes only when the run ends with the whole answer. `open` in that file lists the ones Mini does not manage yet; they run as `it.fails`, so the change that mends one has to take it off the list.
+
 ## Provider-neutral gate
 
 `shared-gate.ts` holds one set of scenarios and assertions that run unchanged against both supported backends, Anthropic and Codex: goal completion, denied write, approved write, person-denied write, stall recovery and plan approval. Each assertion reads persisted state (goal status and criteria evidence, run steps, plan step statuses), host invocations and tool results. The model's final text is never evidence: a scripted "done" cannot pass a scenario whose write was denied, whose goal is unresolved or whose plan was not approved.
