@@ -83,6 +83,7 @@
   border: var(--bw) solid var(--line);
   transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }
+.grow-tile:hover { border-color: var(--hair3); }
 .grow-tile[data-size="3"] { grid-column: span 2; }
 .grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
 .grow-open {
@@ -160,7 +161,7 @@
   background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: default;
   transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
-.st-shop:hover { border-color: var(--sel-strong); }
+.st-shop:hover { border-color: var(--hair3); }
 .st-shop[aria-expanded="true"] { border-color: var(--accent); background: var(--sel); }
 .st-shop:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .st-aw {
