@@ -18,7 +18,7 @@ export const DINNERS_MAX = 180;
 export const DISH_BYTES = 18_000;
 const NAME_MAX = 200;
 
-export interface DinnerValue { date: string; at: number; name: string; /** For how many: only with a dish. */ serves?: number; minutes?: number }
+export interface DinnerValue { date: string; at: number; name: string; /** For how many: only with a dish. */ serves?: number; minutes?: number; /** Which of the team's dishes it is (teamDishes.ts). */ from?: string }
 export type SharedDish = Pick<Dish, "name" | "serves" | "ingredients" | "steps"> & Partial<Pick<Dish, "minutes" | "source">> & { /** The steps were too long to go along. */ short?: true };
 export interface CookValue { name: string }
 export interface ShoppedValue { serves: number }
@@ -47,12 +47,16 @@ export function dinnerProblem(id: string, v: unknown): string | null {
   if (!key) return "id";
   if (!isObj(v)) return "value";
   if (key.kind === "s") return whole(v.serves, LIMITS.serves) ? null : "serves";
-  if (typeof v.name !== "string" || v.name.length > NAME_MAX) return "name";
-  if (key.kind === "c") return null;
-  if (!v.name.trim() || v.name.length > MEAL_NAME_MAX) return "name";
-  if (v.minutes !== undefined && !whole(v.minutes, LIMITS.minutes)) return "minutes";
-  if (key.kind === "d") return !isDay(v.date) ? "date" : typeof v.at !== "number" ? "at" : v.serves !== undefined && !whole(v.serves, LIMITS.serves) ? "serves" : null;
-  return !whole(v.serves, LIMITS.serves) ? "serves" : !lines(v.ingredients, LIMITS.ingredients, 2000) ? "ingredients" : !lines(v.steps, LIMITS.steps, LIMITS.step) ? "steps" : null;
+  if (key.kind === "c") return typeof v.name === "string" && v.name.length <= NAME_MAX ? null : "name";
+  if (key.kind === "r") return dishProblem(v);
+  return about(v) ?? (!isDay(v.date) ? "date" : typeof v.at !== "number" ? "at" : v.serves !== undefined && !whole(v.serves, LIMITS.serves) ? "serves" : v.from !== undefined && typeof v.from !== "string" ? "from" : null);
+}
+const about = (v: Record<string, unknown>): string | null =>
+  typeof v.name !== "string" || !v.name.trim() || v.name.length > MEAL_NAME_MAX ? "name" : v.minutes !== undefined && !whole(v.minutes, LIMITS.minutes) ? "minutes" : null;
+/** Why a dish of the team is not one, or null. */
+export function dishProblem(v: object): string | null {
+  const d = v as Record<string, unknown>, bad = about(d);
+  return bad ?? (!whole(d.serves, LIMITS.serves) ? "serves" : !lines(d.ingredients, LIMITS.ingredients, 2000) ? "ingredients" : !lines(d.steps, LIMITS.steps, LIMITS.step) ? "steps" : null);
 }
 
 export interface Dinner extends DinnerValue { id: string; dish?: SharedDish; cooks: Person[]; shopped?: number }
@@ -110,7 +114,7 @@ export function toShare({ name, serves, minutes, ingredients, steps, source }: D
   return bytes(all) <= DISH_BYTES ? all : bytes(short) <= DISH_BYTES ? short : null;
 }
 
-export interface NewDinner { date: string; at: number; name: string; serves?: number; dish?: SharedDish }
+export interface NewDinner { date: string; at: number; name: string; serves?: number; from?: string; dish?: SharedDish }
 export const planOps = (id: string, { dish, ...d }: NewDinner): DinnersOp[] => [
   { op: "set", id: dinnerKey(id), value: { ...d, ...(dish?.minutes ? { minutes: dish.minutes } : {}) } }, ...(dish ? [{ op: "set" as const, id: dishKey(id), value: dish }] : []),
 ];

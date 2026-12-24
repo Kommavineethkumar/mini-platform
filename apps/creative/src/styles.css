@@ -492,7 +492,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
 .creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
 /* The buttons stay in sight at the foot of a long recap, which scrolls under them. */
-.creative-app .recap-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: local stacking, the buttons over the recap that scrolls past */ display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); border-radius: 0 0 var(--c-card-r, var(--r-md)) var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
+.creative-app .recap-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: local stacking, the buttons over the recap that scrolls past */ display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); border-bottom-left-radius: var(--c-card-r, var(--r-md)); border-bottom-right-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
 .creative-app .recap-said.bad { color: var(--danger-ink); }
 .creative-app .recap-said:not(:empty) { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }

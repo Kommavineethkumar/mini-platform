@@ -62,6 +62,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       expect(document.body.textContent).not.toContain("Keep this to myself");
       expect(all(".tc-stood").map((e) => e.textContent).join()).toContain("Blocked: Waits for Finance");
       expect(all("button").some((b) => /Stop sharing|Update…|Hand over…/.test(b.textContent ?? "")), String(may)).toBe(false);
+      expect(all("button").some((b) => b.textContent === "Suggest a message…")).toBe(may);
+      if (may) {
+        await press("Suggest a message…");
+        const area = await until("the box", () => document.querySelector<HTMLTextAreaElement>(".mini-dialog textarea"));
+        area.value = "Is Wednesday cheaper?";
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+        await press("Suggest");
+        await until("his suggestion", () => all(".tc-tip").some((e) => e.textContent?.includes("Is Wednesday cheaper?")));
+      }
       // Going on with it is a chat of their own: a chip there, and nothing sent.
       await press("Continue in my own chat");
       expect(page.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
@@ -72,7 +81,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
     }
 
+    // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
     asha = await openAgent(ma, "c1");
+    await until("the suggestion", () => all(".tc-tipline").some((e) => e.textContent?.includes("Ben suggests: Is Wednesday cheaper?")));
+    await press("Use");
+    await until("it in her box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Is Wednesday cheaper?");
+    await until("nothing waiting", () => !all(".tc-tipline").length);
+    expect((await asha.c.store.getConversation("c1"))?.items).toEqual(conv.items);
     await asha.pick("Shared chats");
     (await until("the row", () => all(".tc-row")[0])).click();
     await press("Update…");
