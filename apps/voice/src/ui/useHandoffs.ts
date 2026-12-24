@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { frameHidden, onFrameHidden } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { HandoffContent, TeamHandoff } from "../core/teamHandoff";
-import type { HandoffTeam, TeamStatus } from "../session/handoffTeam";
+import type { HandoffTeam } from "../session/handoffTeam";
 import { teamOf } from "../session/teamOf";
+import type { TeamStatus } from "../session/teamRoom";
 
 export interface HandoffsView {
   /** none: a person's own workspace, where none of this is shown. */
@@ -52,13 +53,13 @@ export function useHandoffs(): HandoffsView {
   /** Counts the room's changes: `list` is read again for each. */
   const [turn, setTurn] = useState(0);
   const [answers] = useState<HandoffsView["answers"]>(() => new Map());
-  const returned = useRef<HandoffContent[]>([]);
+  /** By workspace: one that has to wait for the person's other draft is still there when they come back to its workspace. */
+  const [returned] = useState(() => new Map<string, HandoffContent[]>());
 
   useEffect(() => {
     if (!where) return;
     let live = true, open: HandoffTeam | null = null;
     const offs: (() => void)[] = [];
-    returned.current = [];
     setFailed(false);
     void import("../session/handoffTeam").then((m) => m.openHandoffTeam(mini.collab)).then(async (t) => {
       if (!live || !t) { t?.close(); if (live) setFailed(true); return; }
@@ -67,7 +68,7 @@ export function useHandoffs(): HandoffsView {
       const was = await mini.kv.get<unknown>(seenKey(t.key)).catch(() => undefined);
       if (!live) return;
       offs.push(t.onReturned((r) => {
-        if ("content" in r) returned.current.push(r.content);
+        if ("content" in r) returned.set(t.key, [...(returned.get(t.key) ?? []), r.content]);
         // Not over what was typed there since.
         else if (!answers.get(r.place)?.text.trim()) answers.set(r.place, { text: r.text, refused: true });
         setTurn((n) => n + 1);
@@ -89,7 +90,7 @@ export function useHandoffs(): HandoffsView {
     setSeen(n.newest);
     void mini.kv.set(seenKey(n.team.key), n.newest).catch(() => { /* the mark comes back next time */ });
   }, []);
-  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), seen, fresh, look, retry, answers, returned: returned.current };
+  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), seen, fresh, look, retry, answers, returned: (team && returned.get(team.key)) ?? [] };
 }
 
 /** Tells Mini which handoff or message is open, so that it can show who else has it open, its discussion and handing it on. Only one that everyone there has. */

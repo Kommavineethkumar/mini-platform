@@ -89,6 +89,13 @@ export function linkParts(text: string): ({ text: string } | { url: string })[] 
   return out;
 }
 
+/** What is being written, with this person mentioned at its end; as it was when they are in it already. */
+export function withMention<D extends { text: string; picked: Person[] }>(d: D, p: Person): D {
+  const there = d.picked.some((x) => x.address === p.address);
+  if (there && d.text.includes(`@${p.name}`)) return d;
+  return { ...d, text: `${d.text}${!d.text || /\s$/.test(d.text) ? "" : " "}@${p.name} `, picked: there ? d.picked : [...d.picked, p] };
+}
+
 /** What is sent for what was typed. Two people picked under one name stay as text: better no notice than one to the wrong person. */
 export function wireBody(text: string, picked: readonly Person[]): string {
   const by = new Map<string, Set<Address>>();

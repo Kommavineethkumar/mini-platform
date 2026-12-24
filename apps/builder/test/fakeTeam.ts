@@ -11,7 +11,8 @@ export function fakeTeam() {
   const rooms = new Map<string, Map<string, CollabEntry<unknown>>>(), hear = new Map<string, Set<() => void>>();
   const here = new Map<string, Map<object, Peer>>(), hearHere = new Map<string, Set<() => void>>();
   const tell = (room: string) => { for (const f of [...hearHere.get(room) ?? []]) f(); };
-  let at = 1000;
+  // A little while ago, one second for each change.
+  let at = Date.now() - 30 * 60_000;
   const of = (name: string) => { const r = rooms.get(name) ?? new Map<string, CollabEntry<unknown>>(); rooms.set(name, r); return r; };
   const state = { status: "live", refuse: undefined as string | undefined };
   /** An entry written past Builder, as a changed copy of it could. */

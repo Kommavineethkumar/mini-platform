@@ -19,6 +19,7 @@ export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type S
 export interface MiniShared {
   /**
    * This view shows `item` now, or no shared item (`null`). Safe to call on every render: it is sent only when it changed.
+   * Mini shows the faces of who else has it open in the view's header; add `ownPresence: true` while the app draws them itself.
    * With `discussion: false` teammates see who has it open and can go there, and Mini offers no discussion or hand-over of its
    * own: for an app that already has one place to talk about the whole item.
    */
@@ -51,7 +52,7 @@ export interface MiniShared {
   did(words?: string, item?: SharedItem): void;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
-  /** `cb(info)` now and whenever it changes, for a count beside the app's own button. Returns the stop function. */
+  /** `cb(info)` now and whenever it changes, for a count beside the app's own button, or how many others are `here`. Returns the stop function. */
   onInfo(cb: (info: SharedInfo) => void): () => void;
 }
 

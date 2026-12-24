@@ -64,8 +64,8 @@ export interface CapabilityMapProps {
    */
   compact?: boolean;
   /**
-   * What the app can reach comes first, alone: the parts out of its reach are one line that names a few, with a button that
-   * lights the whole map. For the moment before installing, where a long list of what it cannot do hid what it can.
+   * What the app can reach comes first, alone and in one row without the areas' headings: the parts out of its reach are one
+   * line that names a few, with a button that lights the whole map. A review says over the row that a press switches one off. For the moment before installing, where a long list of what it cannot do hid what it can.
    */
   brief?: boolean;
   /**
@@ -91,12 +91,21 @@ export function awayText(names: readonly string[], reachesSome: boolean): string
   return `It can't reach ${reachesSome ? "anything else" : "anything outside itself"}, such as ${more > 0 ? `${few.join(", ")} and ${more} more` : andList(few)}.`;
 }
 
+/** Over a review's row: that a press switches a part off, and which ones it can't. Nothing when there is nothing to switch. */
+export function switchHint(tiles: readonly Pick<TouchTile, "asked" | "autoGranted">[]): string | undefined {
+  const asked = tiles.filter((t) => t.asked);
+  if (!asked.some((t) => !t.autoGranted)) return undefined;
+  return `Press one to switch it off or on.${asked.some((t) => t.autoGranted) ? " Those marked Automatic stay on." : ""}`;
+}
+
 export function CapabilityMap(props: CapabilityMapProps) {
   const all = touchAreas(props.lines);
   const [whole, setWhole] = useState(false);
   // Something this version stopped asking for is news, so it stays in sight with what the app can reach.
   const away = props.brief ? all.flatMap((a) => a.tiles).filter((t) => t.state === "dim" && !t.dropped) : [];
-  const areas = away.length > 0 && !whole ? all.map((a) => ({ ...a, tiles: a.tiles.filter((t) => !away.includes(t)) })).filter((a) => a.tiles.length > 0) : all;
+  const row = Boolean(props.brief) && !whole;
+  // One row for the few that are lit: a heading over each single tile left more gaps than map.
+  const areas = row ? [{ id: "reach", name: "", tiles: all.flatMap((a) => a.tiles).filter((t) => !away.includes(t)) }].filter((a) => a.tiles.length > 0) : all;
   const tiles = areas.flatMap((a) => a.tiles);
   const grid = useRovingGrid<HTMLDivElement>(tiles.length);
   const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
@@ -107,6 +116,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const takenOf = (t: TouchTile): string | undefined =>
     mode === "across" || (mode === "installed" && t.state !== "lit") ? props.taken?.[t.id] : undefined;
   const anyTakenDim = mode === "across" && tiles.some((t) => t.state === "dim" && takenOf(t));
+  const hint = props.brief && mode === "review" && props.onToggle ? switchHint(tiles) : undefined;
   const anyNew = tiles.some((t) => t.isNew && !t.wider);
   const anyWider = tiles.some((t) => t.wider);
   // Round sixty-one: on an installed app's page, the access its recent update added (library/trialTouch.ts).
@@ -128,7 +138,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const usage = use ? useSummary(areas, use, since, props.appName) : undefined;
   let i = -1;
   return (
-    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-testid="capability-map">
+    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-row={row ? "" : undefined} data-testid="capability-map">
       <div class="cmap-head">
         <span class="cmap-title" id={`${uid}-h`}>{props.title ?? "What it can touch"}</span>
         <span class="cmap-legend" aria-hidden="true">
@@ -141,6 +151,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           {(away.length === 0 || whole) && <span><i class="cmap-key" data-k="dim" />Out of reach</span>}
         </span>
       </div>
+      {hint && <p class="cmap-hint" data-testid="cmap-hint">{hint}</p>}
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only follows which tile has the keyboard; every action is on the tiles */}
         <div class="cmap-mapcol"
@@ -157,8 +168,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <div class="cmap-areas" {...grid.props} {...OWN_FOCUS}>
             {areas.map((a) => (
               // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
-              <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
-                <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>
+              <div class="cmap-area" role="group" aria-labelledby={a.name ? `${uid}-${a.id}` : `${uid}-h`}>
+                {a.name && <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>}
                 {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
                 <ul class="cmap-tiles" role="list">
                   {a.tiles.map((t) => {
@@ -263,7 +274,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
     "data-current": current ? "" : undefined,
     "data-use": used?.state,
     "data-picked": picked ? "" : undefined,
-    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.actions?.join(", ") ?? "", t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
