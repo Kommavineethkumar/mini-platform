@@ -92,6 +92,7 @@ body { overflow: hidden; background: var(--ground); }
 /* The Board tasks this note is on (ui/OnTasks.tsx): as quiet as the words beside it, and it is cut before the count is. */
 .notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
+.notes .foot .on-tasks { display: inline-flex; align-items: center; }
 .notes .foot .btn.on-tasks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 /* The empty library (ui/FirstNote.tsx): a new note, and three to begin with: rows, or side by side where all three fit. */
