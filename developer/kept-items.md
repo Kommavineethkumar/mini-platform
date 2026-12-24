@@ -102,6 +102,8 @@ Text is cleaned of control characters and of invisible direction marks (bidi ove
 
 Every row is labelled with the app Notes **asked**, never an app named in the answer, and opens with `openView({ app: <the app asked>, view, params })`.
 
+**Your sources, beside a note.** Notes also lists your rows next to the text a person is writing, and a press quotes one there. A row can be quoted when its `open.params` name a place: `{ url, quote? }` for a page or `{ path, page?, quote? }` for a PDF, with the words themselves as its `title` or its `snippet`. A row without `quote` is added as a link to the page or PDF. A row that names no place is offered only from a `private` source that answers `<ns>.kept.item.v1`. Notes asks that action for the full words when the row shows them cut with "…", so answer it if your passages can be longer than a row.
+
 ## How Notes finds you, and what the person allows
 
 * **Discovery.** Notes reads Mini's action catalogue (`actions.invoke` op `list`), which holds only the enabled apps that apply in the current workspace, and keeps the apps that have a `*.kept.list.v1` action as above (`findKeptProviders`). It names no app in its code. An app that is not installed, is switched off or does not apply here is simply not in the list. Your app's name and icon in Notes come from Mini's app list, never from your answer.

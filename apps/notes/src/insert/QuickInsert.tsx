@@ -27,9 +27,11 @@ export interface QuickInsertProps {
   noteId: string | null;
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   blocked: boolean;
+  /** Open "Your sources" at the caret (gather/). Absent: "Quote from a source" is not offered. */
+  onSource?: () => void;
 }
 
-export function QuickInsert({ taRef, notes, noteId, blocked }: QuickInsertProps) {
+export function QuickInsert({ taRef, notes, noteId, blocked, onSource }: QuickInsertProps) {
   const [open, setOpen] = useState<Asked | null>(null);
   const [index, setIndex] = useState(0);
   const [place, setPlace] = useState<Place | null>(null);
@@ -45,8 +47,8 @@ export function QuickInsert({ taRef, notes, noteId, blocked }: QuickInsertProps)
   const rows = useMemo((): Row[] => {
     if (!open) return [];
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
-    return matchChoices(open.query, notes?.some((n) => n.id !== noteId) ? ADD_CHOICES : ADD_CHOICES.filter((c) => c.id !== "note")).map((c) => ({ key: c.id, label: c.label, choice: c }));
-  }, [open, titles, notes, noteId]);
+    return matchChoices(open.query, ADD_CHOICES.filter((c) => (c.id === "note" ? notes?.some((n) => n.id !== noteId) : c.id !== "source" || onSource))).map((c) => ({ key: c.id, label: c.label, choice: c }));
+  }, [open, titles, notes, noteId, !!onSource]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
 
@@ -61,6 +63,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked }: QuickInsertProps)
     const added = editFor(row.choice.id, ta.value, now.at, caret, todayWords());
     applyEdit(ta, added);
     reveal(ta);
+    if (row.choice.id === "source") { onSource?.(); return; }
     if (row.choice.id === "note") { setIndex(0); setOpen(asked(ta.value, ta.selectionStart)); }
     else setSaid(`${row.choice.label} added.`);
   };

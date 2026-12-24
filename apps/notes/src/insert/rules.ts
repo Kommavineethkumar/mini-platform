@@ -2,7 +2,7 @@
 // the edit a choice makes; and what a paste becomes (spreadsheet cells as a table, a web address over words as a link).
 // Every edit is one stretch of the text replaced by another, so one Undo takes it back.
 
-export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note";
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source";
 export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string }
 
 export const ADD_CHOICES: readonly AddChoice[] = [
@@ -17,6 +17,7 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator" },
   { id: "date", label: "Today's date", icon: "cal", words: "date day calendar" },
   { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
+  { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
 ];
 
 /** `at`: where the "/" or "[[" starts. The token runs from there to the caret. */
@@ -137,6 +138,8 @@ const BLOCKS = {
 export function editFor(id: AddId, text: string, at: number, caret: number, today: string): Edit {
   if (id === "date") return edit(at, caret, today);
   if (id === "note") return edit(at, caret, "[[");
+  // Only the "/" goes: the list of sources (gather/) puts the quote in.
+  if (id === "source") return edit(at, caret, "");
   const ls = lineFrom(text, at), le = lineTo(text, caret);
   const head = text.slice(ls, at), tail = text.slice(caret, le);
   const indent = /^[ \t]*/.exec(head)?.[0] ?? "";
