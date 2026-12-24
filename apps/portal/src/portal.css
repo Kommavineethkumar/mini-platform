@@ -147,6 +147,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 
 /* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
 .portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
+.portal-sentence > .portal-quiet:first-child { margin-left: calc(-1 * var(--sp-1)); max-width: calc(100% + var(--sp-1)); }
 .portal-sentence > span { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-sentence > button { margin-left: var(--sp-1); }
 /* The sentence, and beside it how many it leaves. */
