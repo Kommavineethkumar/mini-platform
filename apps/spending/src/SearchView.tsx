@@ -1,0 +1,42 @@
+// Search over all months: the same list as a month's, with how many entries were found and what they add up to.
+import { EmptyPanel, Field, IconButton } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { EntryList } from "./EntryList";
+import { entriesWord } from "./importPlan";
+import { type Desk, messageOf, minorOf, spending } from "./shared";
+import type { Actions } from "./worker";
+
+const WAIT_MS = 160;
+const MOST = 300;
+
+/** `version` changes when the entries did, so what was found is looked up again. */
+export function SearchView({ desk, version, onClose }: { desk: Desk; version: number; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Actions["spending.search.v1"]["output"] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const q = query.trim();
+  useEffect(() => { field.current?.querySelector("input")?.focus(); }, []);
+  useEffect(() => {
+    if (!q) { setFound(null); return; }
+    let on = true;
+    const t = setTimeout(() => {
+      spending.call("spending.search.v1", { query: q, limit: MOST }).then((r) => { if (on) { setFound(r); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
+    }, WAIT_MS);
+    return () => { on = false; clearTimeout(t); };
+  }, [q, version]);
+
+  const sum = found && desk.money.say(minorOf(found.total, desk.money));
+  return (
+    <search class="search" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
+      <div ref={field} class="search-bar">
+        <Field icon="search" ariaLabel="Search all months" placeholder="Search all months" value={query} onInput={setQuery} />
+        <IconButton icon="x" label="Close search" onClick={onClose} />
+      </div>
+      <p class="found-line muted" role="status">{error ?? (q && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : "")}</p>
+      {q && found && (found.count > 0
+        ? <EntryList desk={desk} entries={found.entries} />
+        : <EmptyPanel size="compact" icon="search" title={`Nothing found for “${q}”`} body="Try fewer words, a category or an exact amount." announce />)}
+    </search>
+  );
+}
