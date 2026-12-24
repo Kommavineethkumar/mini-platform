@@ -1,13 +1,12 @@
 // A log's life: set up by the person's press, given a row by the watcher after a check, and sent to Tables or Notes. The row is kept in
 // one write before it is sent and leaves only once the other app said that it has it, so a crash, a file that is open elsewhere or an
 // app that is missing costs no row. A row that is sent again carries `once`: the other app leaves out what is there already.
-import { quietUntil, readPrefs } from "../../core/updateSummary";
 import { type StoreCtx, get, readMemory } from "../store";
 import type { TellCtx } from "../tell";
 import type { Check, Watch } from "../core/types";
 import { BATCH, cellsOf, COLUMNS, emptyState, held, heldWords, isValue, lineOf, logName, type LogPlace, type LogRow, type LogState, type LogWhen, noteStart, type PageLog, placeName, rowValue, withCheck, wrote, zoneNow } from "./core";
 
-export type LogCtx = TellCtx & StoreCtx & { settings?: Record<string, unknown> };
+export type LogCtx = TellCtx & StoreCtx;
 export const LOG_KV = { log: (id: string) => `browser.watch.log.${id}`, state: (id: string) => `browser.watch.logged.${id}`, states: "browser.watch.logged." } as const;
 const TRIES = 8, SEND_MS = 15_000;
 
@@ -69,8 +68,7 @@ export async function sendWaiting(ctx: LogCtx, watch: Pick<Watch, "id" | "url" |
     const rows = s.waiting.slice(0, BATCH), r = await send(ctx, watch, log, rows);
     if (r.ok) { s = await change(ctx, watch.id, (now) => wrote(now, rows)); continue; }
     s = await change(ctx, watch.id, (now) => held(now, r.words, r.wait, Date.now()));
-    // Not in quiet hours: the next check says it.
-    if (!r.wait && s.problem && !s.problem.told && quietUntil(Date.now(), readPrefs(ctx.settings).quiet) === null) {
+    if (!r.wait && s.problem && !s.problem.told) {
       const shown = await ctx.cap("notify", "toast", { text: `The log of ${logName(watch)} waits. ${heldWords(log, s)}`, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { url: watch.url } }, deliver: true }).then(() => true, () => false);
       if (shown) s = await change(ctx, watch.id, (now) => (now.problem ? { ...now, problem: { ...now.problem, told: true } } : now));
     }

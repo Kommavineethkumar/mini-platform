@@ -1,5 +1,6 @@
 // Several people's Minis over one team: what sharing a trip does to each one's storage, and what happens when two of them change
 // something at once, lose the connection, or lose the trip.
+import { handOver } from "../src/leaving";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -492,6 +493,25 @@ describe("what to do before going", () => {
     expect(await one(asha, "Get euros")).toMatchObject({ day: "2030-08-20" });
     if (last.undo) await asha.undo(last.undo);
     expect(await one(asha, "Change money")).toMatchObject({ day: "2030-08-20" });
+  });
+  it("can be left to the others, but not what a teammate took over meanwhile", async () => {
+    await change(ben, money, { who: "me" });
+    await fresh();
+    const pack = await add(ben, "Pack early", { who: "me" });
+    await fresh();
+    await change(asha, money, { who: "me", instead: true });
+    await fresh();
+    const leave = () => ben.trips.run((ctx) => handOver(ctx, lisbon, [money, pack]));
+    const r = await leave();
+    expect(r?.left).toBe(1);
+    await fresh();
+    expect(await one(asha, "Change money")).toMatchObject({ who: "u1" });
+    expect((await one(asha, "Pack early")).who).toBeUndefined();
+    expect(await leave()).toBeNull();
+    if (r) await ben.undo(r.undo);
+    await fresh();
+    expect(await one(asha, "Pack early")).toMatchObject({ who: "u2" });
+    expect(await one(asha, "Change money")).toMatchObject({ who: "u1" });
   });
   it("leaves alone what a newer Trips wrote and this one does not know", async () => {
     const put = (id: string, more: object): void => { const r = room().get(id); if (r) r.value = { ...r.value, ...more }; };

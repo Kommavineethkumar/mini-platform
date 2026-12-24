@@ -4,6 +4,7 @@
 // `browser.watch.events.v1` still finds it. To make something else happen on a match (a recipe, a row in a table, a tab that comes
 // back), add a sink here, in a file of its own. A sink gets the page's own words as data and must treat them so.
 import { cut, hostName } from "./core/page";
+import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
 
 export interface TellCtx {
@@ -13,7 +14,7 @@ export interface TellCtx {
 }
 export type Sink = (ctx: TellCtx, event: WatchEvent, watch: Watch) => Promise<void>;
 
-const SINK_MS = 5000;
+const BROWSER = "dev.mini.browser", SINK_MS = 5000;
 
 /** "Tickets now says “On sale”." The page's words stand in quotes, short, so they never read as Mini's own. */
 export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
@@ -21,6 +22,13 @@ export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
   if (w.rule.kind === "says") return w.rule.not ? `${name} no longer says “${w.rule.words}”.` : `${name} now says ${quote || `“${w.rule.words}”`}.`;
   if (w.rule.kind === "change") return quote ? `${name} changed: ${quote}` : `${name} changed.`;
   return quote ? `${name}: ${quote}` : `${name} has what you were waiting for.`;
+}
+
+/** One notice for every page that cannot be checked. It opens the page when it is about one. */
+export async function notifyTrouble(ctx: TellCtx, watches: readonly Watch[]): Promise<void> {
+  const first = watches[0];
+  if (!first) return;
+  await ctx.cap("notify", "toast", { text: troubleNotice(watches), action: "Open", view: { appId: BROWSER, viewId: "main", params: watches.length === 1 ? { url: first.url } : {} }, deliver: true });
 }
 
 /**

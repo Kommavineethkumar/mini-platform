@@ -92,8 +92,8 @@ export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boo
   throw Object.assign(new Error("What you looked at kept changing. Try again."), { code: "conflict" });
 }
 
-/** Tells the person what is due and asks to be woken for the next. What was told is kept before it is sent: twice is worse than a notice lost to a crash. */
-export async function tellPerson(ctx: UpdatesCtx): Promise<{ sent: number; wakeAt: number | null }> {
+/** Tells the person what is due and asks to be woken for the next. What was told is kept before it is sent: twice is worse than a notice lost to a crash. `also`: another time to be woken at. */
+export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): Promise<{ sent: number; wakeAt: number | null }> {
   // A host without `notify/dnd` still holds native notices back itself.
   const dnd: Dnd = await ctx.cap("notify", "dnd", {}).then((d) => ({ on: d?.on === true, until: typeof d?.until === "number" ? d.until : null }), () => ({ on: false, until: null }));
   for (let i = 0; i < TRIES; i++) {
@@ -106,8 +106,9 @@ export async function tellPerson(ctx: UpdatesCtx): Promise<{ sent: number; wakeA
       const params = one ? { url: one.watch.url, ...(quote ? { quote } : {}) } : { updates: true };
       await ctx.cap("notify", "toast", { text: summaryText(p.send), action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params }, deliver: true });
     }
-    await wakeAt(ctx, p.wakeAt);
-    return { sent: p.send?.pages.length ?? 0, wakeAt: p.wakeAt };
+    const at = also !== null && (p.wakeAt === null || also < p.wakeAt) ? also : p.wakeAt;
+    await wakeAt(ctx, at);
+    return { sent: p.send?.pages.length ?? 0, wakeAt: at };
   }
   return { sent: 0, wakeAt: null }; // others kept telling meanwhile, and set the time
 }
