@@ -79,8 +79,10 @@ it("goes through the changed files one by one, ticks them, and a later edit take
   await showing("a.txt", "line 12");
   expect(pane()?.textContent).toContain("File 1 of 3");
   expect(pane()?.textContent).toContain("Change 1 of 2");
+  (named("Looks fine", pane() as HTMLElement) as HTMLElement | undefined)?.focus();
   await fine();
   await showing("b.txt", "line 31");
+  expect(document.activeElement).toBe(pane()?.querySelector(".rv-body")); // the keys go on working after a press
   await fine();
   await showing("gone.txt", "was here");
   expect(named("Edit here", pane() as HTMLElement)).toBeUndefined();
@@ -168,10 +170,10 @@ it("leads on to the commit once all is looked at, only where the Editor can comm
   expect(pane()).toBeNull();
   await soon(() => expect(root.querySelector(".ed-commit")).not.toBeNull());
   // The review takes its place again when it is asked for.
-  await chord();
-  await soon(() => expect(panel()?.textContent).toContain("All looked at"));
+  await soon(() => expect(named("Look again", root.querySelector(".ed-commit") as HTMLElement)).toBeTruthy());
+  await press(named("Look again", root.querySelector(".ed-commit") as HTMLElement));
+  await showing("a.txt", "more");
   expect(root.querySelector(".ed-commit")).toBeNull();
-  expect(named("Go on to commit", panel() as HTMLElement)).toBeTruthy();
 });
 
 it("never offers a note on a file that may hold keys", async () => {

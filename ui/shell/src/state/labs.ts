@@ -1732,7 +1732,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "commitfiles",
     name: "Review and commit",
-    sentence: "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it to read each change, tick what goes in, write a message and commit. You can put a file back as it was, with Undo. Commits go to GitHub only when you press Send.",
+    sentence: "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it to read each change, tick what goes in, write a message and commit. You can put a file back as it was, with Undo. Commits go to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at.",
     where: "Editor status bar: \"main, 3 changed\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCommit" },
   },
