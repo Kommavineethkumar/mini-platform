@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { canHelpBody, finishedBody, giveBackBody, handoverBody, movedBody, stuckBody, takeBody, trackBody, type HandoverComment } from "@mini/briefs/handover";
 import { commentsWanted, movedLines, movedSince, notSaid, putMoved, READS, withoutSaid, type MovedInput, type MovedTask } from "../src/moved";
 
@@ -122,5 +122,19 @@ describe("where I said that I am stuck", () => {
     const moved = says("me", movedBody("ben", "2027-01-04", "2027-01-08"));
     expect(words([moved])).toEqual(["next: Print the poster, moved to Friday 8 January"]);
     expect(words([moved], { ...poster, due: "2027-01-12" })).toEqual([]);
+  });
+});
+
+describe("the day it goes by when it is not told one", () => {
+  const zone = process.env.TZ;
+  afterEach(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  const took = (due: string, now: string) => movedLines({ tasks: [task("1", { title: "Pick images", assignedBy: "user:ben", due })], doneColumn: "done", people, me: "me", since: LAST, now: Date.parse(now),
+    comments: new Map([["1", [says("ben", handoverBody("me", {}), LAST - 500), says("me", takeBody("ben"))]]]) }).map(l => l.box);
+  it("is the person's own, not the one in London", () => {
+    process.env.TZ = "America/New_York"; // Thursday evening here, Friday there: what is due on Thursday is not late yet
+    expect(took("2026-12-10", "2026-12-10T21:00-05:00")).toEqual(["next"]);
+    expect(took("2026-12-09", "2026-12-10T21:00-05:00")).toEqual(["blockers"]);
+    process.env.TZ = "Asia/Kolkata"; // early on Friday here, Thursday there: what was due on Thursday is late
+    expect(took("2026-12-10", "2026-12-11T01:00+05:30")).toEqual(["blockers"]);
   });
 });

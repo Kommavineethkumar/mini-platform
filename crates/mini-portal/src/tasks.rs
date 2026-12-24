@@ -3289,7 +3289,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
-        assigned(tx, user, None, &t, a)?;
+        assigned(tx, user, via.as_deref(), &t, a)?;
     }
     // Nobody is asked to do what somebody else has now, or what is done.
     let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());

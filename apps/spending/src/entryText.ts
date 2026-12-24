@@ -56,15 +56,25 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   return lastYear && lastYear >= addDays(today, -LAST_YEAR_DAYS) ? found(m.index, lastYear) : null;
 }
 
-/** Where a day stands at the end of `text` that ends in a number: "dec 30", "dec 30 2026", "3 dec 25". Its numbers are no amount while there is another one. */
+const ORD = "(?:st|nd|rd|th)?";
+/** Ways a day or a month ends a text: "3 dec 25", "30 feb", "dec 30 2026", "jan 2025". Its day and its month are caught. */
+const DAY_ENDS: readonly RegExp[] = [
+  `(?<d>\\d{1,2})${ORD}\\s+(?<m>\\p{L}+)\\.?,?\\s+(?:\\d\\d|20\\d\\d)`, `(?<d>\\d{1,2})${ORD}\\s+(?<m>\\p{L}+)\\.?`, `(?<m>\\p{L}+)\\.?\\s+(?<d>\\d{1,2})${ORD}(?:,?\\s+20\\d\\d)?`, "(?<m>\\p{L}+)\\.?\\s+20\\d\\d",
+].map((day) => new RegExp(`(?:^|\\s)${day}$`, "iu"));
+/** Where a day that is not used stands at the end of `text`. Its numbers are no amount while there is another one. */
 function dayFrom(text: string): number {
-  const m = /(?:^|\s)(?:(\d{1,2})(?:st|nd|rd|th)?\s+(\p{L}+)\.?,?\s+(?:\d\d|20\d\d)|(\p{L}+)\.?\s+(\d{1,2})(?:,?\s+20\d\d)?)$/iu.exec(text), day = Number(m?.[1] ?? m?.[4]);
-  if (!m || !monthFromWord(m[2] ?? m[3] ?? "") || day < 1 || day > 31) return text.length;
-  const words = text.slice(0, m.index).trimEnd().split(" ");
-  while (DOUBT.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
-  const rest = words.join(" ");
-  return /\d/.test(rest) ? rest.length : text.length;
+  for (const re of DAY_ENDS) {
+    const m = re.exec(text), day = Number(m?.groups?.d ?? 1);
+    if (!m || !monthFromWord(m.groups?.m ?? "") || day < 1 || day > 31) continue;
+    const words = text.slice(0, m.index).trimEnd().split(" ");
+    while (DOUBT.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
+    const rest = words.join(" ");
+    if (/\d/.test(rest)) return rest.length;
+  }
+  return text.length;
 }
+/** "3 dec coffee 4": the 3 is a day, or the amount for something of December. Either way a number at the end is another. */
+const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text); return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31; };
 
 // ------------------------------------------------------------------ the amount
 
@@ -133,6 +143,8 @@ function candidates(text: string, cash: Cash, until: number): Found[] {
     const before = markBefore(text.slice(0, start), cash), after = markAfter(text.slice(end), cash);
     if (before) start = before.from;
     if (after) end += after.to;
+    // "3 pm lunch 40": a time.
+    if (!before && !after && /^ ?[ap]\.?m(?![\p{L}\d])/iu.test(text.slice(end))) continue;
     const signed = /(^|\s)[+\-−]$/.test(text.slice(0, start));
     if (signed) start -= 1;
     const left = text.slice(0, start), right = text.slice(end);
@@ -178,15 +190,16 @@ const tidy = (text: string): string => oneLine(text.replace(/(\d)[\u00a0\u202f](
 
 /** "2 lakh" is not 2, and "1.500 lakh" or a "4k screen" would be read wrong: the whole amount is asked for. */
 const LARGE = "(?:lakhs?|lacs?|crores?|cr|thousand|million)(?![\\p{L}\\d])";
-const IN_WORDS = new RegExp(`^\\s?${LARGE}`, "iu"), SHORT = new RegExp(`\\d(?:k(?![\\p{L}\\d])|\\s?${LARGE})`, "iu");
+const IN_WORDS = new RegExp(`^\\s?(?:${LARGE}|k(?=\\s|$))`, "iu"), SHORT = new RegExp(`\\d(?:k(?![\\p{L}\\d])|\\s?${LARGE})`, "iu");
 const IN_FULL = "Write the whole amount in figures, like 150000.";
 const CAME_BACK = /\b(?:refund(?:s|ed)?|cash ?back|money back)\b/i;
 
 function amountIn(text: string, cash: Cash): { minor: number; what: string } | { help: string; missing?: true } {
   const { name, symbol } = currencyOf(cash.code);
-  if (/(^|\s)\d{1,3}( \d{3})+[.,]\d{1,2}(\s|$)/.test(text)) return { help: "Write the amount without spaces, like 1234.50." };
+  if (/(^|\s|\p{Sc})\d{1,3}( \d{3})+[.,]\d{1,2}(\s|$)|(^|\p{Sc} ?)\d{1,3}( \d{3})+(\s|$)/u.test(text)) return { help: "Write the amount without spaces, like 1234.50." };
   const f = pick(candidates(text, cash, dayFrom(text)), cash);
   if ((!f || f.foreign) && SHORT.test(text)) return { help: IN_FULL };
+  if (f && !f.marked && !f.foreign && f.start === 0 && dayFirst(text)) return { help: `Put the day at the end, like ${example(cash)} lunch 3 dec.` };
   if (!f) return { missing: true, help: `Start with the amount, like ${example(cash)} lunch.` };
   if (f.foreign) return { help: `Amounts here are in ${name}. Type it in ${symbol}, without ${f.foreign}.` };
   if (f.signed) return { help: `Leave out the plus or minus. For money back, write refund, like ${f.digits} refund shoes.` };

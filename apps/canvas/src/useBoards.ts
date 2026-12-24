@@ -82,6 +82,10 @@ export interface BoardsApi {
   note(board: string, title: string): void;
   /** A copy was deleted again (duplicate.ts emptied it): off the list. */
   drop(board: string): void;
+  /** Delete one of the person's own boards, as its row in the sidebar does, with Undo. */
+  remove(board: string): Promise<void>;
+  /** Say what was done, with Undo for a moment. */
+  offerUndo(words: string, back: () => Promise<unknown>): void;
 }
 
 export function useBoards(host: BoardsHost): BoardsApi {
@@ -288,6 +292,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
     removed: theirs?.gone ? { text: goneWords(theirs.gone, team.me), ...(team.canWrite ? { putBack: () => quietly(putBack(theirs.id)) } : {}) } : null,
     create: () => createHere().catch((e) => h.current.setToast(h.current.explain(e))),
     rename: (t) => { if (isTeamBoard(copyBoard)) quietly(team.rename(copyBoard, t)); else if (copyBoard) quietly(change((b) => renamed(b, copyBoard, t))); },
+    remove: removeBoard, offerUndo: (words, back) => offerUndo(words, back),
     drop: (board) => quietly(change((b) => forgotten(deleted(b, board, Date.now()), [board]))),
     note: (board, t) => quietly(change((b) => withBoard(b, { id: board, title: t, at: Date.now() }))),
   };

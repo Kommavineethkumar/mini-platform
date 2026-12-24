@@ -258,6 +258,10 @@ function ruleFrom(value: string, start: number, written: Line): Rule | null {
     const clamped = dom > 28 && lastOf(Array.from({ length: dom - 27 }, (_, i) => 28 + i).join(","));
     const plain = r.BYSETPOS === undefined && (monthDays === undefined || monthDays === String(dom) || (monthDays === "-1" && dom === 31));
     if (!clamped && !plain) return null;
+    // Around the end of a month the days there and here do not stay the same number of days apart: 28 February there can be
+    // 1 March here, and 28 March is not 1 April.
+    const away = awayOf(start, written), there = new Date(addDays(startOfDay(start), -away));
+    if (away !== 0 && (Math.max(dom, there.getDate()) > 28 || there.getMonth() !== first.getMonth())) return null;
     repeat = "monthly";
   } else if (r.FREQ === "YEARLY") {
     if (r.BYDAY !== undefined || (r.BYMONTH !== undefined && r.BYMONTH !== String(month))) return null;
@@ -291,16 +295,46 @@ function personFrom(line: Line): Person | null {
 }
 
 /**
+ * The day a time names for an event of whole days. Some calendars write a day there as its midnight or its last second, often in
+ * UTC, which is another day here: then the day is the one that is written.
+ */
+const wholeDay = (value: string, at: Moment): string => {
+  const day = /T(?:000000|235959)Z?$/.test(value.trim()) ? momentOf(value.trim().slice(0, 8), {}) : null;
+  return dayKey((day ?? at).ts);
+};
+
+/** How many days on from the day a DTSTART names the event starts here: 0, or one more or less for a time from another zone. */
+const awayOf = (start: number, written: Line): number => {
+  const first = momentOf(written.value.trim().slice(0, 8), {});
+  return first ? daysBetween(first.ts, start) : 0;
+};
+
+/**
+ * The local day of the one time of a series that an EXDATE or a RECURRENCE-ID names. As with an UNTIL below, the days are counted
+ * on the clock the event was written on: when that one is changed, the same time of the series can be past midnight here.
+ */
+function dayOfTime(value: string, params: Record<string, string>, start: number, written: Line): string | null {
+  const at = momentOf(value, params), time = written.value.trim().slice(8);
+  if (!at) return null;
+  if (!time) return wholeDay(value, at);
+  const away = awayOf(start, written);
+  if (at.date) return dayKey(addDays(at.ts, away));
+  const guess = addDays(startOfDay(at.ts), -away);
+  const off = (day: number) => Math.abs((momentOf(`${dateOf(day)}${time}`, written.params)?.ts ?? Infinity) - at.ts);
+  const day = [guess, addDays(guess, 1), addDays(guess, -1)].find((d) => off(d) <= 43_200_000) ?? guess;
+  return dayKey(addDays(day, away));
+}
+
+/**
  * The local day of the last time an UNTIL leaves. With a time it is an instant, and a series often ends a second before the first
  * time it no longer has ("this and all future events"), or at a midnight that is the next day here: so the days are counted on
  * the clock the event was written on, and a day whose time comes after the UNTIL is not one of them.
  */
 function untilDay(value: string, start: number, written: Line): string | null {
   const end = momentOf(value, written.params);
-  const [digits, time] = [written.value.trim().slice(0, 8), written.value.trim().slice(8)];
-  if (!end || !time) return end && dayKey(end.ts);
-  const first = momentOf(digits, {});
-  const away = first ? daysBetween(first.ts, start) : 0;
+  const time = written.value.trim().slice(8);
+  if (!end || !time) return end && wholeDay(value, end);
+  const away = awayOf(start, written);
   if (end.date) return dayKey(addDays(end.ts, away));
   // The date there is at most two away from the one here.
   let day = addDays(startOfDay(end.ts), 2);
@@ -387,8 +421,8 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     if (rule.repeat === "weekdays" && isWeekend(start.ts)) return { reason: "It repeats in a way Schedule cannot show." };
     const skipped = new Set<string>();
     if (rule.repeat) for (const ex of lines.filter((l) => l.name === "EXDATE")) for (const v of ex.value.split(",")) {
-      const m = momentOf(v, ex.params);
-      if (m) skipped.add(dayKey(m.ts));
+      const day = dayOfTime(v, ex.params, start.ts, startLine);
+      if (day !== null) skipped.add(day);
     }
 
     let shortened = false;
@@ -437,7 +471,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   const out: IcsRead = { events: [], skipped: [], shortened: 0 };
   const seen = new Set<string>();
   /** The series each UID became, and the VEVENTs that change one of its dates, which may come before it. */
-  const series = new Map<string, ScheduleEvent[]>();
+  const series = new Map<string, { all: ScheduleEvent[]; start: number; written: Line | undefined }>();
   const oneDates: Line[][] = [];
   const titleOf = (lines: Line[]) => unescapeText(lines.find((l) => l.name === "SUMMARY")?.value ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.title) || "Untitled event";
   let current: Line[] | null = null;
@@ -478,7 +512,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
           // A day that would first come round after the last one never happens.
           if (eventProblem(value)) continue;
           out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value });
-          series.set(uid, [...(series.get(uid) ?? []), value]);
+          series.set(uid, { all: [...(series.get(uid)?.all ?? []), value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
         }
         continue;
       }
@@ -488,16 +522,16 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     if (seen.has(read.id)) { found--; out.skipped.push({ title: read.value.title, reason: "The file lists it more than once." }); continue; }
     seen.add(read.id);
     out.events.push({ id: read.id, value: read.value });
-    if (read.value.repeat) series.set(unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim(), [read.value]);
+    if (read.value.repeat) series.set(unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim(), { all: [read.value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
     if (read.shortened) out.shortened++;
   }
   // A date of a series that was moved or changed by itself becomes an event of its own, and the series leaves that date out.
   for (const lines of oneDates) {
     const uid = unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim();
     const at = lines.find((l) => l.name === "RECURRENCE-ID");
-    const whole = series.get(uid) ?? [];
+    const of = series.get(uid), whole = of?.all ?? [];
     let day: string | null = null;
-    try { const m = at && momentOf(at.value, at.params); if (m) day = dayKey(m.ts); } catch { /* a zone nobody here knows: said below, by the event itself */ }
+    try { if (at && of?.written) day = dayOfTime(at.value, at.params, of.start, of.written); } catch { /* a zone nobody here knows: said below, by the event itself */ }
     const cancelled = lines.some((l) => l.name === "STATUS" && l.value.trim().toUpperCase() === "CANCELLED");
     const read = cancelled ? null : eventFrom(lines, o.host);
     if (read && "reason" in read) { out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }

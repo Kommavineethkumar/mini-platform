@@ -57,7 +57,7 @@ function read(): Unsent[] {
 export const sendingScope = (s: ReturnType<typeof frameCollabScopes>) => s?.teamScope ?? s?.scope;
 
 /** A view's room reported (`collab.status`), in the scope its frame works in. */
-export function noteUnsent(appId: string, scopeKey: string, report: CollabStatusReport): void {
+export function noteUnsent(appId: string, scopeKey: string, report: Pick<CollabStatusReport, "room" | "status" | "waiting">): void {
   const was = read(), next = afterReport(was, appId, scopeKey, report, Date.now());
   if (next === was) return;
   try { if (next.length) localStorage.setItem(KEY, JSON.stringify(next)); else localStorage.removeItem(KEY); } catch { /* storage is full or off: nothing is said later */ }

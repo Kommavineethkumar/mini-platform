@@ -35,6 +35,12 @@ async function fill() {
   await run("chores.update.v1", { id: car?.id ?? "", paused: true });
 }
 
+it("goes by every column of days to see which number is the month", async () => {
+  // Nothing was done yet, so only the days to come say that this file is written month first.
+  await bring("Task,Every,Last done,Next due\nFilter,3 months,,1/2/2027\nGutters,6 months,,12/31/2026\n");
+  expect((await list()).map((c) => [c.name, c.due]).sort()).toEqual([["Filter", "2027-01-02"], ["Gutters", "2026-12-31"]]);
+});
+
 describe("a CSV of its own", () => {
   it("comes back exactly, on another day and in another copy of the app", async () => {
     await fill();
