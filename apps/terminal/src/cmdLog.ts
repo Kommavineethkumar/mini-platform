@@ -1,7 +1,7 @@
-// The commands of one session, for the Labs experiments that need to know them: Commands in this session, Keep the command in
-// sight, Errors you can open. Pure: no DOM, no SDK, no xterm (sessionLog.ts feeds it from the terminal's own marks).
+// The commands of one session, for what needs to know them: the Labs experiments Commands in this session, Keep the command in
+// sight and Errors you can open, and sharing the last command with a workspace. Pure: no DOM, no SDK, no xterm (sessionLog.ts feeds it from the terminal's own marks).
 //
-// The log is in memory only, holds the newest 200 commands, and exists only while one of those experiments is on. A command's
+// The log is in memory only, holds the newest 200 commands, and exists only while one of those is on. A command's
 // text comes from the shell itself (OSC 7771;cmd, docs/terminal-agent-protocol.md); a line the shell kept out of its own
 // history (nokeep) and one that looks like it carries a secret are dropped here at once, so such an entry has no text at all.
 import { elapsed, outputText, took } from "./cmdStatus";

@@ -95,6 +95,8 @@ export interface LiveOptions {
   scheme?: SchemeId;
   /** The folder the session started in, until the shell reports one (OSC 7). */
   cwd?: string;
+  /** Remember what was run, for "Share the last command…" (`keepLog`). */
+  keepLog?: boolean;
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -389,6 +391,7 @@ export class LiveSession {
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
+    this.logKept = !!o.keepLog;
     this.syncCommandLabs();
     this.syncCovers();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
@@ -440,10 +443,18 @@ export class LiveSession {
     this.askPill.render(show && g ? pillPlace(sel, { ...g, cols: this.term.cols, viewportY: this.term.buffer.active.viewportY }) : null);
   }
 
-  /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
+  private logKept = false;
+  /** Keep the command log (in memory, on this device) whatever the Labs settings say: a team workspace can share the last command. */
+  keepLog(on: boolean): void {
+    if (on === this.logKept || this.disposed) return;
+    this.logKept = on;
+    this.syncCommandLabs();
+  }
+
+  /** Make or drop the command log and the pinned line, as the Labs settings and `keepLog` say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
     const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups)) {
+    if (!(this.logKept || labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;

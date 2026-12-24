@@ -1,6 +1,6 @@
-// One session's command log, fed from its terminal (cmdLog.ts holds the rules). Labs only: live.ts makes one while Commands in
-// this session, Keep the command in sight, Errors you can open or another Lab that reads a command's output is on, and disposes it
-// when the last of them goes off.
+// One session's command log, fed from its terminal (cmdLog.ts holds the rules). live.ts makes one while Commands in this session,
+// Keep the command in sight, Errors you can open or another Lab that reads a command's output is on, or where the last command can be
+// shared with a workspace (teamShare.tsx), and disposes it when the last of them goes off. It never leaves this window's memory.
 //
 // The marks come from the output itself: OSC 133 (prompt, start, end) and OSC 7771;cmd and ;nokeep (what the shell is about to
 // run, docs/terminal-agent-protocol.md). That is the same text the host sends as `pty.command`, but in order with the output, so
