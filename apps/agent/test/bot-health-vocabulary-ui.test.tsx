@@ -68,7 +68,7 @@ describe("one health vocabulary", () => {
   });
   it("has a colour for every standing, and only trouble is danger", () => {
     const whys = Object.keys(STANDING_TONES) as BotStandingWhy[];
-    expect(whys).toHaveLength(16);
+    expect(whys).toHaveLength(18);
     expect(whys.filter((w) => STANDING_TONES[w] === "danger").sort()).toEqual(["circuit", "failed", "retry"]);
     expect(STANDING_TONES.ready).toBe("ok");
   });
@@ -87,7 +87,7 @@ describe("Bot Studio and the Inspector say the same words", () => {
     const s = { sessions: {}, runs: {}, deadLetters: [] } as never;
     expect(botHealthTone(s, row({ lastStatus: "running" }) as never)).toEqual({ tone: "warn", label: "Working" });
     expect(botHealthTone(s, row({ lastStatus: "waiting" }) as never)).toEqual({ tone: "warn", label: "Needs you" });
-    expect(botHealthTone(s, row({ lastStatus: undefined, freshAt: undefined }) as never)).toEqual({ tone: "", label: "No runs yet" });
+    expect(botHealthTone(s, row({ lastStatus: undefined, freshAt: undefined }) as never)).toEqual({ tone: "", label: "New" });
   });
   it.each(STATES)("the Inspector's Bot tab pill says $name in the shared words and colour", async (st) => {
     const got = await inspectorPill(st.source, pending(st.dead), ["ok", "warn", "danger", "neutral"]);

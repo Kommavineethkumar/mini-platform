@@ -274,7 +274,7 @@ export function App() {
           : screen.at === "form" ? <DishForm key={screen.id ?? `new${screen.turn ?? ""}`} id={screen.id} paste={screen.paste} sent={screen.sent} tags={data.tags} unsaved={unsaved} onSaved={saved} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
           : tab === "dishes" ? <DishesTab shared={pot} rows={teamRows} side={side} onSide={onSide} own={data.dishes.length} acts={teamActs} onShare={() => setSharing({})}
               yours={<DishesPage dishes={data.dishes} tags={data.tags} desk={desk} onAdd={(paste) => go({ at: "form", paste })} onSamples={() => void addSamples()} />} />
-          : tab === "week" ? <WeekTab week={data.week} shared={dinners} eaters={eaters} side={side} onSide={onSide} dishes={side === "shared" && dinners ? toPlan(data.dishes, teamRows) : data.dishes} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList} reminding={reminding}
+          : tab === "week" ? <WeekTab week={data.week} shared={dinners} eaters={eaters} side={side} onSide={onSide} dishes={side === "shared" && dinners ? toPlan(data.dishes, teamRows) : data.dishes} rows={teamRows} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList} reminding={reminding}
               onDinner={(m, cook) => { const at = cook ? dinners?.dish(m.id) : null; go(at ? { at: "cook shared", id: m.id, dish: at.dish, from: "dinner" } : { at: "dinner", id: m.id }); }} />
           : <ShoppingTab list={data.list} shared={shared} trips={trips} side={side} onSide={onSide} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={!!week?.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
         </div>

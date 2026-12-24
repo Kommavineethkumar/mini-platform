@@ -42,8 +42,8 @@ const points = () => [...(stillOpen()?.querySelectorAll("li") ?? [])].map((li) =
 /** The one that has to be there. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error(`missing in ${root.textContent}`); return v; };
 
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); net = portal(); frame.kv.clear(); });
-afterEach(async () => { await hide(); root.remove(); document.body.textContent = ""; });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: 1_700_000_600_000 }); root = document.createElement("div"); document.body.append(root); net = portal(); frame.kv.clear(); });
+afterEach(async () => { await hide(); root.remove(); document.body.textContent = ""; vi.useRealTimers(); });
 
 describe("handing off to a workspace", () => {
   it("needs no project: the workspace is where it goes, the preview is the whole of it, and a teammate has it after Share", async () => {
