@@ -177,6 +177,37 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });
 
+  await check("bots: one of the person's bots is picked from the name and answers in its own chat", async () => {
+    const made = await call("POST", "/actions/invoke", { action: "agent.bot.create.v1", input: { title: "Invoices", role: "Watches what is overdue", mode: "read" } });
+    const id = made.output?.id ?? made.output?.conversationId ?? made.output?.botId;
+    assert.ok(id, JSON.stringify(made).slice(0, 300));
+    await run(main, "glanceWatch", { open: false });
+    await run(main, "glanceWatch", { open: true });
+    await menu.locator(".mb-who").click({ timeout: 10000 });
+    await menu.getByRole("menuitem", { name: /Invoices/ }).or(menu.getByRole("menuitemcheckbox", { name: /Invoices/ })).first().click();
+    await box().fill("Anything overdue?");
+    await shot("menubar-bot-hello");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === 1, "the bot answers", 30000);
+    assert.equal(latest.chat.with.id, id);
+    await shot("menubar-bot");
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Anything overdue?")));
+    assert.ok(asks.length && asks.every((c) => !c.messages.some((m) => String(m.content).includes("Hello there"))), "it went to the bot's chat, not Mini's");
+  });
+
+  await check("closing: unsent words are still there in a new window", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    await menu.getByRole("radio", { name: "Note" }).click();
+    await box().fill("Half a thought");
+    shown = false; await push();
+    await until(() => latest.keep?.text === "Half a thought", "Mini keeps the words");
+    await menu.reload(); // what the desktop does a minute after the window was hidden, on a Mac
+    shown = true; await push();
+    await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
+    assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
+    await box().fill("");
+  });
+
   await check("size: the window asks to be as tall as each view", async () => {
     assert.ok(new Set(sizes.map(Math.round)).size > 3, `sizes: ${sizes}`);
     assert.ok(sizes.every((s) => s > 100 && Number.isFinite(s)));
