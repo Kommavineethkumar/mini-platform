@@ -78,8 +78,8 @@ describe("AgentHarness", () => {
     const group = need(root.querySelector('[role="radiogroup"][aria-label="Which assistant runs your chats"]'));
     expect([...group.querySelectorAll('[role="radio"]')].map((r) => r.getAttribute("data-name"))).toEqual(["builtin", "acp_1", "acp_2", "acp_3"]);
     expect(radio("builtin").getAttribute("aria-checked")).toBe("true");
-    expect(radio("acp_1").textContent).toContain("asks before each of its tool calls");
-    expect(radio("acp_2").textContent).toContain("runs without tools");
+    expect(radio("acp_1").textContent).toContain("asks before each step it takes");
+    expect(radio("acp_2").textContent).toContain("cannot act");
     expect(radio("acp_2").textContent).toContain("choosing it turns it on");
     expect(radio("acp_3").disabled).toBe(true);
     expect(radio("acp_3").textContent).toContain("Press Refresh");
@@ -105,7 +105,7 @@ describe("AgentHarness", () => {
   it("asks before turning an agent on, as Enable in Agent does, and changes nothing on Cancel", async () => {
     await mount();
     await act(async () => { radio("acp_2").click(); });
-    expect(document.body.textContent).toContain("Mini will send the conversation to this runtime.");
+    expect(document.body.textContent).toContain("Mini will send your chats to Pi, ");
     await act(async () => { need(dialogButton("Cancel")).click(); });
     expect(api.setAcpTurns).not.toHaveBeenCalled();
     expect(api.saveSettings).not.toHaveBeenCalled();
@@ -171,6 +171,6 @@ describe("the Add an assistant dialog opened from Set up another", () => {
     expect(document.body.textContent).not.toContain("Register");
     const inputs = [...dialog.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value);
     expect(inputs).toEqual(expect.arrayContaining(["Pi", "pi", "--mode", "rpc"]));
-    expect(dialog.textContent).toContain("Pi runs without tools");
+    expect(dialog.textContent).toContain("Pi answers and plans in words");
   });
 });

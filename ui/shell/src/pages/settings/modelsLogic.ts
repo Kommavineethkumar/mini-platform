@@ -1,4 +1,5 @@
 // Model providers and routing (V2): validation and options (pure, unit tested).
+import { plainReason } from "./assistantWords";
 import type { AcpRegistration, DetectedAgent, DetectedState, ModelProvider } from "../../api/client";
 
 export type ProviderKind = ModelProvider["kind"];
@@ -93,9 +94,9 @@ export const detectedChip = (a: Pick<DetectedAgent, "state">): DetectedChip => D
 /** One line under the agent's name: why it can't be used, else its models, else where it was found. */
 export function detectedSub(a: DetectedAgent): string {
   if (a.state === "locked") return "Unlock Mini to use it.";
-  if (a.state === "removed") return "You removed it; a rescan won't add it back.";
+  if (a.state === "removed") return "You removed it; looking again won't add it back.";
   if (a.state === "needsSignIn") return "Installed, not signed in.";
-  if (a.state === "unreachable") return a.reason ?? "The last check failed.";
+  if (a.state === "unreachable") return plainReason(a.reason ?? "The last check failed.");
   const n = a.registration?.status?.models.length ?? 0;
   if (a.state === "ready" && n) return `${n} model${n === 1 ? "" : "s"}${a.registration?.allowTurns ? "" : " · off in Agent"}`;
   return a.binaryPath;
@@ -121,7 +122,7 @@ export function assistantSteps(row: Pick<AcpRegistration, "allowTurns" | "canSig
 
 /** One line under an assistant's name: why it could not be read, else its models and when they were. */
 export function assistantSub(row: Pick<AcpRegistration, "status" | "checkError">): string {
-  if (row.checkError) return `The last check failed. ${row.checkError.reason}`;
+  if (row.checkError) return `The last check failed. ${plainReason(row.checkError.reason)}`;
   if (!row.status) return "Press Refresh to read its models.";
   const n = row.status.models.length;
   return `${n} model${n === 1 ? "" : "s"} · refreshed ${new Date(row.status.checkedAt).toLocaleString()}`;

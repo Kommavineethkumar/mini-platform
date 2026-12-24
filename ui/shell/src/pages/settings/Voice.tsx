@@ -207,7 +207,7 @@ export function VoiceSettings(props: PageProps) {
         <Setting id="voice-input" title="Input device" sub="The microphone to record from."
           control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
         <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />
-        <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words (the speech engine)." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
+        <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
           control={<Select ariaLabel="Speech recognition" width={220} value={prefs.provider} options={engineOptions(providers.data, prefs.provider)} onChange={(provider) => save({ provider })} />} />
         <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
