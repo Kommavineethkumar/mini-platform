@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it.",
+  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share and who has it.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -2632,7 +2632,24 @@
           {
             "title": "Cordless drill",
             "subtitle": "Lent to Ana since 3 Nov",
-            "icon": "users"
+            "icon": "users",
+            "action": {
+              "id": "belongings.returned.v1",
+              "label": "It's back",
+              "icon": "check",
+              "input": {
+                "id": "drill"
+              },
+              "done": "Marked as back",
+              "undo": {
+                "id": "belongings.lend.v1",
+                "input": {
+                  "id": "drill",
+                  "to": "Ana",
+                  "since": "2026-11-03"
+                }
+              }
+            }
           }
         ]
       }

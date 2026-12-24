@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
@@ -171,7 +171,7 @@ export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; wi
   const { w: cw, h: ch } = cellsFor(size, 4);
   const W = cw * CELL + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
   const k = Math.min(1, width / W);
-  const data = e.preview as WgData | undefined;
+  const data = e.preview && sampleNow(e.preview as WgData);
   return (
     <div class="cat-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="cat-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>

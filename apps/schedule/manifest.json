@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -29,15 +29,15 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, who is coming, what to talk about and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, who is coming, what to talk about, what came of it and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes, and add a meeting's next step to the Board as a task only when you press Make it a task"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
     },
     {
       "id": "notify",
@@ -67,6 +67,25 @@
         "required": [
           "kind"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.widget.days.v1",
+      "title": "Days until widget",
+      "description": "The next whole days on your schedule with the days left until each, as a widget. To read events, use schedule.events.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -776,6 +795,77 @@
           "placeholder": "Add: lunch tomorrow 1pm"
         }
       }
+    },
+    {
+      "id": "days",
+      "title": "Days until",
+      "description": "How many days are left until your next whole days: a trip, a birthday, a day off. Titles only you can see stay hidden while Mini is locked.",
+      "action": "schedule.widget.days.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 1800,
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Days until",
+        "value": 12,
+        "subtitle": "days to go",
+        "unit": "days",
+        "glance": {
+          "text": "12 days to go",
+          "icon": "cal"
+        },
+        "items": [
+          {
+            "id": "trip-to-goa",
+            "title": "Trip to Goa",
+            "subtitle": "Fri 8 to Thu 14 Jan",
+            "badge": "12 days",
+            "icon": "cal",
+            "private": false,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          },
+          {
+            "id": "mum's-birthday",
+            "title": "Mum's birthday",
+            "subtitle": "Tue 2 Feb",
+            "badge": "37 days",
+            "icon": "cal",
+            "private": true,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          },
+          {
+            "id": "office-closed",
+            "title": "Office closed",
+            "subtitle": "Fri 26 Mar",
+            "badge": "89 days",
+            "icon": "cal",
+            "private": false,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          }
+        ]
+      }
     }
   ],
   "settings": [
@@ -860,7 +950,7 @@
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
-      "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, counting down to the start. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. Works while Mini is open; open Schedule once after you turn it on.",
+      "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, counting down to the start, then the time left while it is on. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. Works while Mini is open; open Schedule once after you turn it on.",
       "default": false
     },
     {

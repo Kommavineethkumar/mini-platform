@@ -186,7 +186,7 @@ export function Dock(p: DockProps) {
             {card.rows.map((a, i) => {
               const pl = pill(a, now);
               const actions = a.endedAt ? [] : a.actions ?? [];
-              // At rest a row shows itself and its first action; the rest (more actions, Dismiss, the details toggle) appear on
+              // At rest a row shows itself and its first two actions; the rest (more actions, Dismiss, the details toggle) appear on
               // hover or keyboard focus (styles.css). Detail is open on the first row; the others open theirs in place.
               const hasDetail = !!(a.expanded?.body || a.expanded?.rows?.length);
               const detail = i === 0 || openDetail.has(a.key);
@@ -198,7 +198,7 @@ export function Dock(p: DockProps) {
                     <span class="row-end">{rowEnd(pl)}</span>
                   </button>
                   {pl.progress !== undefined && <span class="row-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pl.progress * 100)} aria-label="Progress"><i style={{ width: `${Math.round(pl.progress * 100)}%` }} /></span>}
-                  {actions.map((x, j) => <button key={x.id} type="button" class={j === 0 ? "act" : "act act-more"} disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
+                  {actions.map((x, j) => <button key={x.id} type="button" class={j < 2 ? "act" : "act act-more"} disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
                   {hasDetail && i > 0 && (
                     <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} title={detail ? "Hide details" : "Show details"} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
                   )}

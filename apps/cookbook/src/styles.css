@@ -111,6 +111,12 @@ body { background: var(--ground); color: var(--ink); }
 .meal-name { font-size: var(--fs-title); font-weight: var(--fw-medium); }
 .meal-shopped { display: inline-flex; align-items: center; align-self: center; gap: var(--sp-05); font-size: var(--fs-sm); }
 .day-add { color: var(--muted); }
+.hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.day-none { padding: var(--sp-15) var(--sp-2); }
+/* Who cooks, on the shared week. One's own turn stands out in weight, not only in colour. */
+.meal-cooks { display: inline-flex; align-items: center; align-self: center; gap: var(--sp-15); color: var(--ink2); font-size: var(--fs-sm); }
+.meal-cooks[data-mine] { color: var(--ink); font-weight: var(--fw-semibold); }
+.faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
 .options { max-height: min(280px, calc(38 * var(--dvh))); overflow-y: auto; margin-inline: calc(-1 * var(--sp-2)); }
@@ -130,7 +136,10 @@ body { background: var(--ground); color: var(--ink); }
 .item-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-25); font-size: var(--fs-title); line-height: var(--lh-tight); }
 .item-name { font-weight: var(--fw-medium); }
 .item-amount { color: var(--ink2); }
-.items > li[data-ticked] .item-text > * { color: var(--muted); text-decoration: line-through; }
+.item-got { color: var(--muted); font-size: var(--fs-sm); }
+.panel > .mini-seg { align-self: flex-start; }
+.mini-seg .to-buy { margin-inline-start: var(--sp-05); }
+.items > li[data-ticked] .item-text > :not(.item-got) { color: var(--muted); text-decoration: line-through; }
 .item-open { color: var(--muted); }
 .item-more { display: grid; gap: var(--sp-2); padding: 0 0 var(--sp-3) calc(var(--sp-4) + var(--sp-2)); color: var(--ink2); }
 /* What a thing is for fades in once the things under it have made room (useListMotion). */

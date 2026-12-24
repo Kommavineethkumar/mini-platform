@@ -190,6 +190,15 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
+/// The words an action would send, on its card: the start of them, and how many characters are not shown. A character that turns
+/// the direction of the text around it would make the card read as something else than what is sent, so it shows as a mark.
+fn words_preview(text: &str) -> CardPreview {
+    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let head: String = text.chars().take(280).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
+    let more = text.chars().count().saturating_sub(280) as u64;
+    CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) }
+}
+
 /// A name with mixed scripts or a punycode label: shown raw and flagged (spec 5.5 rule 4).
 pub fn is_mixed_script(host: &str) -> bool {
     let lower = host.to_ascii_lowercase();
@@ -387,7 +396,7 @@ fn seen_of(r: &ApprovalRequest, def: Option<&ActionDef>) -> Seen {
     }
     let paths: Vec<String> = input["paths"].as_array().map(|l| l.iter().filter_map(text_of).collect()).unwrap_or_default();
     let count = input["paths"].as_array().map(Vec::len).or_else(|| input["ids"].as_array().map(Vec::len));
-    let text = ["text", "body", "message", "content"].into_iter().find_map(|k| text_of(&input[k]));
+    let text = ["text", "body", "message", "content", "note"].into_iter().find_map(|k| text_of(&input[k]));
     Seen {
         where_,
         where_kind,
@@ -658,11 +667,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             }
             what = known(&w);
             if preview.is_none() {
-                if let Some(t) = &s.text {
-                    let head: String = t.chars().take(280).collect();
-                    let more = t.chars().count().saturating_sub(280) as u64;
-                    preview = Some(CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) });
-                }
+                preview = s.text.as_deref().map(words_preview);
             }
             kind_undo = undo(UndoState::No, "Can't be undone", Some("It leaves your computer"));
         }
@@ -864,7 +869,18 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
             kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
         }
-        ActionKind::Other => {}
+        ActionKind::Other => {
+            // No kind of its own, but someone else will see what it does: the thing it is about, who it is for, and its words.
+            if matches!(side, Some(SideEffect::External | SideEffect::Destructive)) {
+                if let Some(t) = &s.title {
+                    what = known(&format!("{} '{t}'", title_word.as_deref().unwrap_or("Use")));
+                }
+                if let Some(to) = s.to.as_ref().and_then(|t| t.first()) {
+                    where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
+                }
+                preview = s.text.as_deref().map(words_preview);
+            }
+        }
     }
 
     // Cost (spec 5.7): declared, then derived from the input and kind, then the kind's default.
@@ -1479,6 +1495,30 @@ mod tests {
         assert_eq!((c.kind, c.risk), (ActionKind::Other, Risk::Medium));
         assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.unknown), ("Not stated", "Can't be undone", Some(true)));
         assert_eq!(ids(&c), OD);
+    }
+
+    #[test]
+    fn an_action_with_no_kind_of_its_own_shows_what_others_will_see() {
+        let props = json!({ "title": { "type": "string" }, "to": { "type": "string" }, "note": { "type": "string" } });
+        let hint = json!({ "kind": "other", "undo": { "state": "partly", "note": "They have been told" }, "cost": { "free": true } });
+        let mut hand = def("team.handover.v1", SideEffect::External, props.clone(), hint.clone());
+        hand.title = "Hand over".into();
+        let team = app("Platform tools", vec![hand.clone()]);
+        let long = format!("Finish the top row\u{202e} {}", "x".repeat(300));
+        let c = card_for(&team, &hand, json!({ "title": "Launch board", "to": "Ben", "note": long }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk), (ActionKind::Other, Risk::Medium));
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Hand over 'Launch board'", "Platform tools · Ben"));
+        let p = c.preview.as_ref().expect("the words they will read");
+        assert!(p.text.starts_with("Finish the top row\u{fffd} xxx"), "text turned around does not read as other text");
+        assert_eq!(p.more, Some(long.chars().count() as u64 - 280));
+        assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.sub.as_deref()), ("Free", "Partly undoable", Some("They have been told")));
+        assert_eq!(ids(&c), OD);
+
+        // One that stays on this computer keeps its card as it was.
+        let mut local = def("team.handover.v1", SideEffect::Local, props, hint);
+        local.title = "Hand over".into();
+        let c = card_for(&app("Platform tools", vec![local.clone()]), &local, json!({ "title": "Launch board", "note": "hi" }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.what.text.as_str(), c.preview.is_none()), ("Hand over", true));
     }
 
     #[test]

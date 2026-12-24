@@ -8,6 +8,8 @@ import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safe
 import { summaryShown } from "./summaryShown";
 import { chatForGlance, parseAskText, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
 import { parseGlanceFiles, type GlanceFile } from "./glanceFiles";
+import type { GlanceSaid, GlanceTalk } from "./glanceTalk";
+import type { MicRequest, MicSaid } from "./micElsewhere";
 
 export const GLANCE_VERSION = 1 as const;
 export const GLANCE_REQUESTS_MAX = 3;
@@ -70,6 +72,8 @@ export interface GlanceActivity {
   progress?: number | null;
   /** The short text for the island's compact view. */
   compact?: string;
+  /** When what it counts down to comes (ms since 1970): the menu bar says the time left from it. Absent: nothing counts down. */
+  endsAt?: number;
   ended?: boolean;
   actions: { id: string; label: string }[];
 }
@@ -137,6 +141,10 @@ export interface GlanceModel {
   /** The conversation held in the menu bar, and what the box last made (a note, an app draft). Never while presenting or locked. */
   chat?: GlanceChat;
   made?: GlanceMade;
+  /** The person is talking to Mini in the menu bar window. */
+  talk?: GlanceTalk;
+  /** What they were saying when that window closed: it goes in the box, not sent. */
+  said?: GlanceSaid;
   /** Shown while presenting too, so Presenting can be turned off from here. Absent while locked. */
   switches?: GlanceSwitches;
   /**
@@ -169,6 +177,9 @@ export interface GlanceInput {
   bots?: readonly GlanceBot[];
   chat?: GlanceChat | null;
   made?: GlanceMade | null;
+  talk?: GlanceTalk | null;
+  mic?: MicRequest | null;
+  said?: GlanceSaid | null;
   switches?: GlanceSwitches;
   keep?: GlanceKeep;
   /** Something is at work (`atWork`), steadied so the icon does not flicker. */
@@ -182,7 +193,7 @@ export interface GlanceInput {
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
 export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | { appId: string } | { request: string } | { library: string; areas?: string[] }
-  | "chat" | "made" | { work: string } | { recent: string };
+  | "chat" | "made" | /** Where a talk's problem is put right (`GlanceTalk.error.fix`). */ "fix" | { work: string } | { recent: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
@@ -203,6 +214,12 @@ export type GlanceAct =
   | { kind: "stop"; key: string }
   /** A switch of the control panel, set to what the person wants (not flipped, so pressing twice does no harm). */
   | { kind: "switch"; name: GlanceSwitch; on: boolean; /** Do Not Disturb on until then (ms); absent: until it is turned off. */ until?: number }
+  /** Talk in the menu bar window: begin (with a bot, or Mini), its one button, try again, end; `took`: the words left over are in the box. */
+  | { kind: "talk"; op: "start"; bot?: string }
+  | { kind: "talk"; op: "tap" | "retry" | "end" }
+  | { kind: "talk"; op: "took"; id: string }
+  /** The microphone the window was asked to record with (`GlanceTalk.mic`). */
+  | { kind: "mic"; id: string; said: MicSaid }
   /** The window closed with this in it. */
   | { kind: "keep"; keep: GlanceKeep };
 
@@ -294,6 +311,7 @@ function activity(a: PresentedActivity): GlanceActivity {
   const p = (a as { progress?: number | null }).progress;
   if (p === null || (typeof p === "number" && Number.isFinite(p))) out.progress = p === null ? null : Math.min(1, Math.max(0, p));
   if (a.endedAt != null) out.ended = true;
+  else if (typeof a.endsAt === "number" && !a.stale) out.endsAt = a.endsAt;
   return out;
 }
 
@@ -302,7 +320,7 @@ function activity(a: PresentedActivity): GlanceActivity {
  * any other keeps only whose it is and how far it is, so a job's own words are never on a shared screen.
  */
 function unnamed(a: GlanceActivity): GlanceActivity {
-  const { subtitle: _s, compact: _c, ...rest } = a;
+  const { subtitle: _s, compact: _c, endsAt: _e, ...rest } = a;
   return { ...rest, title: a.appName, actions: [] };
 }
 
@@ -359,6 +377,8 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     ...(input.voice ? { voice: true as const } : {}),
     ...(chat ? { chat } : {}),
     ...(input.switches ? { switches: dropUndefined({ dnd: input.switches.dnd, presenting: input.switches.presenting, dndEnds: opt(input.switches.dndEnds, 40) }) } : {}),
+    ...(open && input.talk ? { talk: { ...input.talk, ...(input.mic ? { mic: input.mic } : {}) } } : {}),
+    ...(open && input.said ? { said: input.said } : {}),
     ...keepFor(input.keep, open),
     ...(open && input.made ? { made: { ...input.made, title: cut(input.made.title), ...(input.made.line ? { line: cut(input.made.line) } : {}) } } : {}),
   };
@@ -394,6 +414,8 @@ function dropUndefined<T extends object>(o: T): T {
   return o;
 }
 
+const knowsBot = (model: GlanceModel, bot?: string): boolean => bot === undefined || model.chat?.with?.id === bot || !!model.bots?.some((b) => b.id === bot);
+
 /** Is this press something the model on screen offers? The main shell asks before it acts, so a stale or made-up message does nothing. */
 export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
   if (act.kind === "open") {
@@ -401,6 +423,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     const t = act.target;
     if (t === "chat") return !!model.chat?.canOpen;
     if (t === "made") return !!model.made?.canOpen;
+    if (t === "fix") return !!model.talk?.error?.fix;
     if (typeof t !== "object") return true;
     if ("work" in t) return !!model.work?.some((w) => w.key === t.work);
     if ("recent" in t) return !!model.recent?.some((r) => r.key === t.recent);
@@ -421,8 +444,11 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
     case "widget": return model.audience !== "presenting" && model.widgets.some((w) => w.appId === act.appId && w.widget === act.widget && w.button?.id === act.id && w.button.label === act.label);
     // One question at a time: a new one waits for the answer on screen (or its Stop).
-    case "ask": return !!model.ask?.includes(act.to) && (act.bot === undefined || (act.to === "agent" && (model.chat?.with?.id === act.bot || !!model.bots?.some((b) => b.id === act.bot)))) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
+    case "ask": return !!model.ask?.includes(act.to) && (act.to === "agent" || act.bot === undefined) && knowsBot(model, act.bot) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
     case "steer": return model.chat?.busy === true;
+    case "talk": return act.op === "start" ? !!model.voice && !!model.ask?.includes("agent") && !model.talk && !model.chat?.busy && knowsBot(model, act.bot)
+      : act.op === "took" ? model.said?.id === act.id : !!model.talk;
+    case "mic": return model.talk?.mic?.id === act.id;
     case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
     case "made": return !!model.made && !model.made.busy;
     case "switch": return !!model.switches && (act.until === undefined || (act.until > Date.now() && act.until <= Date.now() + DND_MAX_MS));
@@ -438,6 +464,21 @@ const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 &&
 const validAreas = (v: unknown): string[] | null =>
   Array.isArray(v) && v.length <= GLANCE_AREAS_MAX && v.every(id) ? [...new Set(v as string[])] : null;
 
+/** The longest recording a window may hand over, as base64: two minutes fit in it several times. The desktop takes 2 MB of one message. */
+export const GLANCE_CLIP_B64 = 1_900_000;
+const MIME = /^audio\/[a-z0-9.+-]{1,40}(;\s?codecs=[A-Za-z0-9.,"-]{1,60})?$/;
+function micSaid(raw: unknown): MicSaid | null {
+  if (!isRec(raw)) return null;
+  const mime = typeof raw.mime === "string" && MIME.test(raw.mime) ? raw.mime : "";
+  switch (raw.op) {
+    case "open": return mime ? { op: "open", mime } : null;
+    case "level": return typeof raw.v === "number" && Number.isFinite(raw.v) ? { op: "level", v: Math.min(1, Math.max(0, raw.v)) } : null;
+    case "clip": return mime && typeof raw.audio === "string" && raw.audio.length <= GLANCE_CLIP_B64 && /^[A-Za-z0-9+/]*={0,2}$/.test(raw.audio) ? { op: "clip", mime, audio: raw.audio } : null;
+    case "error": return { op: "error", name: cut(raw.name, 40) || "Error", message: cut(raw.message, 300) };
+    default: return null;
+  }
+}
+
 export function parseGlanceAct(raw: unknown): GlanceAct | null {
   if (!isRec(raw)) return null;
   switch (raw.kind) {
@@ -447,7 +488,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "widget": return id(raw.appId) && id(raw.widget) && id(raw.id) && id(raw.label) ? { kind: "widget", appId: raw.appId, widget: raw.widget, id: raw.id, label: raw.label } : null;
     case "open": {
       const t = raw.target;
-      if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "chat" || t === "made") return { kind: "open", target: t };
+      if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "chat" || t === "made" || t === "fix") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
       if (isRec(t) && id(t.work)) return { kind: "open", target: { work: t.work } };
       if (isRec(t) && id(t.recent)) return { kind: "open", target: { recent: t.recent } };
@@ -475,6 +516,11 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
     case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" && (raw.until === undefined || (raw.name === "dnd" && raw.on && typeof raw.until === "number" && Number.isFinite(raw.until)))
       ? { kind: "switch", name: raw.name, on: raw.on, ...(raw.until === undefined ? {} : { until: raw.until as number }) } : null;
+    case "talk":
+      if (raw.op === "start") return raw.bot === undefined ? { kind: "talk", op: "start" } : id(raw.bot) ? { kind: "talk", op: "start", bot: raw.bot } : null;
+      if (raw.op === "took") return id(raw.id) ? { kind: "talk", op: "took", id: raw.id } : null;
+      return raw.op === "tap" || raw.op === "retry" || raw.op === "end" ? { kind: "talk", op: raw.op } : null;
+    case "mic": { const said = id(raw.id) ? micSaid(raw.said) : null; return said && { kind: "mic", id: raw.id as string, said }; }
     case "keep": {
       if (!isRec(raw.keep)) return null;
       const { text, to, view, files } = raw.keep, words = parseAskText(text);
@@ -495,6 +541,6 @@ export function parseGlance(raw: unknown): GlanceModel | null {
   if (typeof raw.requestsMore !== "number") return null;
   for (const k of ["work", "recent", "ask", "bots"]) if (raw[k] !== undefined && !Array.isArray(raw[k])) return null;
   if (raw.chat !== undefined && (!isRec(raw.chat) || !Array.isArray(raw.chat.turns))) return null;
-  for (const k of ["switches", "keep"]) if (raw[k] !== undefined && !isRec(raw[k])) return null;
+  for (const k of ["switches", "keep", "talk", "said"]) if (raw[k] !== undefined && !isRec(raw[k])) return null;
   return raw as unknown as GlanceModel;
 }

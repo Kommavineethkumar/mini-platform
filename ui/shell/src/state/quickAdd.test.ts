@@ -94,9 +94,9 @@ describe("a reminder", () => {
   it.each([
     ["remind me to call mum at 5pm", "reminder Call mum | 2026-12-24 17:00"],
     ["remind me at 5 to call mum", "reminder Call mum | 2026-12-24 17:00"],
-    ["timer 5 min", "reminder 5-minute timer is up | 2026-12-24 11:26"],
-    ["set a timer for 10 minutes for tea", "reminder Tea | 2026-12-24 11:31"],
-    ["1 hour timer", "reminder 1-hour timer is up | 2026-12-24 12:21"],
+    ["timer 5 min", "reminder 5-minute timer is up | 2026-12-24 11:25"],
+    ["set a timer for 10 minutes for tea", "reminder Tea | 2026-12-24 11:30"],
+    ["1 hour timer", "reminder 1-hour timer is up | 2026-12-24 12:20"],
     ["remind me in 20 minutes to check the oven", "reminder Check the oven | 2026-12-24 11:41"],
     ["remind me in half an hour to stretch", "reminder Stretch | 2026-12-24 11:51"],
     ["remind me in 2 hours to stretch", "reminder Stretch | 2026-12-24 13:21"],

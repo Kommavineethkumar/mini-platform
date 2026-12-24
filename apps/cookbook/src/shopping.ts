@@ -14,6 +14,8 @@ export interface Part {
   text: string;
   /** What asked for it: "meal:<id>" or "dish:<id>". Without it, the person. */
   src?: string; dish?: string; day?: string;
+  /** On a shared list: who put it there. */
+  who?: { id: string; name: string };
 }
 export interface Line { id: string; name: string; group: GroupId; parts: Part[]; at: number; ticked?: number }
 export interface Shopping {
@@ -44,6 +46,7 @@ function readPart(v: unknown): Part[] {
   return [{
     text: v.text, ...(n ? { n } : {}), ...(n && isUnit(v.unit) ? { unit: v.unit } : {}), ...(n && str(v.size) ? { size: v.size } : {}),
     ...(str(v.free) ? { free: v.free } : {}), ...(str(v.src) ? { src: v.src } : {}), ...(str(v.dish) ? { dish: v.dish } : {}), ...(str(v.day) ? { day: v.day } : {}),
+    ...(isObj(v.who) && str(v.who.id) && str(v.who.name) ? { who: { id: v.who.id, name: v.who.name } } : {}),
   }];
 }
 
@@ -78,7 +81,7 @@ function needOf(i: Ingredient, groups: Shopping["groups"]): Need {
 }
 
 /** What a dish needs for some people, and which basics are left out because the person always has them. */
-export function needsOf(d: Dish, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
+export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
   const needs: Need[] = [], leftOut: string[] = [];
   for (const i of ingredientsFor(d, servings)) {
     if (i.head) continue;
@@ -115,7 +118,7 @@ export function put(s: Shopping, needs: readonly Need[], newId: () => string, no
   needs.forEach(({ name, key, group, ...part }, i) => {
     const was = open.get(key);
     // Typed again without an amount: it says nothing new.
-    if (was && !part.src && !part.n) { already.push(was); return; }
+    if (was && !part.src && !part.dish && !part.n && !part.free) { already.push(was); return; }
     const next: Line = was ? { ...was, parts: [...was.parts, part] } : { id: newId(), name, group, parts: [part], at: now + i / 1000 };
     if (!was) fresh++;
     open.set(key, next);
@@ -140,7 +143,7 @@ export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: s
   if (to.group) s.groups[key] = to.group;
   let parts = l.parts;
   if (to.amount !== undefined && to.amount !== lineAmount(l)) {
-    const read = to.amount ? readAmount(to.amount) : null, plain = l.parts.filter((p) => p.src).map(({ n: _n, unit: _u, size: _s, free: _f, ...rest }) => rest);
+    const read = to.amount ? readAmount(to.amount) : null, plain = l.parts.filter((p) => p.src || p.dish).map(({ n: _n, unit: _u, size: _s, free: _f, ...rest }) => rest);
     parts = [...plain, { text: [to.amount, (to.name ?? l.name).toLowerCase()].filter(Boolean).join(" "), ...(read ?? (to.amount ? { free: to.amount } : {})) }];
   }
   const next: Line = { ...l, name: to.name ?? l.name, group, parts };
@@ -171,10 +174,11 @@ export const lineText = (l: Line): string => [l.name, lineAmount(l)].filter(Bool
 
 /** "200 g paneer, cubed: Palak paneer, Thursday" */
 export function partText(p: Part, today: string): string {
-  return p.dish ? `${p.text}, for ${p.dish}${p.day ? ` (${dayInWords(p.day, today)})` : ""}` : `${p.text}, added by you`;
+  const by = p.who?.name ?? "you", dish = p.dish ? `, for ${p.dish}${p.day ? ` (${dayInWords(p.day, today)})` : ""}` : "";
+  return `${p.text}${dish}${p.who || !dish ? `, added by ${by}` : ""}`;
 }
 
-export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[] }
+export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[]; /** On a shared list: "Asha got it". */ got?: string }
 export interface GroupOut { id: GroupId; name: string; items: ItemOut[] }
 
 export const itemOut = (l: Line, today: string): ItemOut => ({ id: l.id, name: l.name, amount: lineAmount(l), ticked: !isLeft(l), group: l.group, for: l.parts.map((p) => partText(p, today)) });

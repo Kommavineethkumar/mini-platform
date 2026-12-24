@@ -14,7 +14,7 @@ import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops, whenKeyboardArrives } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops, whenKeyboardArrives } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -881,8 +881,7 @@ function topEscapeScope() {
 const trapScopes: { el: HTMLElement | null }[] = [];
 
 /** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
-function openedFrom() {
-  const a = document.activeElement;
+function openedFrom(a: Element | null) {
   const el = a?.closest(".mini-menu") ? popups()?.triggerOf(a) : null;
   return focusPlace(el instanceof Element ? el : a);
 }
@@ -892,12 +891,14 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
   const stop = `${row}:not([aria-disabled="true"])`;
+  // A field with `autofocus` takes focus as soon as it is on the page, before the effect below looks: what had it then is this.
+  const [before] = useState(() => document.activeElement);
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
-    const from = o.restore !== false ? openedFrom() : null;
-    const enter = () => {
-      if (!el || el.contains(document.activeElement)) return;
+    const from = o.restore !== false ? openedFrom(el?.contains(document.activeElement) ? before : document.activeElement) : null;
+    const moveIn = () => {
+      if (!el || o.autofocus === false || el.contains(document.activeElement)) return;
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
@@ -907,13 +908,18 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       });
       if (!took) el.focus({ preventScroll: true });
     };
+    moveIn();
+    // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
+    // opens starts with none. The first key moves it in, and goes to what has it then.
+    const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
+    const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     let forget: (() => void) | undefined;
-    if (el && o.autofocus !== false) {
-      enter();
-      // Refused: an app's frame that the shell has not given the keyboard yet. It goes in as soon as it has.
-      if (!el.contains(document.activeElement)) forget = whenKeyboardArrives(enter);
+    if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
+      document.addEventListener("keydown", onFirstKey, true);
+      // Opened by a press in the shell, which gives the frame the keyboard a moment later: it goes in as soon as it has it.
+      forget = whenKeyboardArrives(moveIn);
     }
-    return () => { forget?.(); giveBack(from, el); };
+    return () => { heard(); forget?.(); giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -1077,11 +1083,11 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.

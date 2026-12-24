@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.23.0",
+  "version": "1.26.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2089,6 +2089,26 @@
             "required": true
           }
         ]
+      },
+      {
+        "id": "ask",
+        "title": "Ask your notes",
+        "subtitle": "Labs: opens Notes with your question ready to ask",
+        "icon": "chat",
+        "keywords": [
+          "question",
+          "answer"
+        ],
+        "mode": "open",
+        "view": "main",
+        "arguments": [
+          {
+            "name": "ask",
+            "title": "Question",
+            "required": true
+          }
+        ],
+        "default": false
       }
     ]
   },
@@ -2115,13 +2135,18 @@
         "kinFrom": "$.kinFrom",
         "kinPage": "$.kinPage",
         "kind": "$.kind"
-      }
+      },
+      "result": { "view": "main", "params": { "noteId": "$.id" } }
     }
   ],
   "capabilities": [
     {
       "id": "shell.views",
       "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+    },
+    {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
     },
     {
       "id": "storage.kv",
@@ -2139,7 +2164,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -2158,7 +2183,8 @@
         "portal.page.publish.v1",
         "portal.page.takeDown.v1",
         "files.picture.keep.v1",
-        "files.picture.read.v1"
+        "files.picture.read.v1",
+        "teamboard.work.tasks.v1"
       ]
     }
   ],
@@ -2223,10 +2249,31 @@
       "default": false
     },
     {
+      "key": "labsConnections",
+      "type": "boolean",
+      "title": "Labs: How your notes connect",
+      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNoteTables",
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
       "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAsk",
+      "type": "boolean",
+      "title": "Labs: Ask your notes",
+      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTemplates",
+      "type": "boolean",
+      "title": "Labs: Your own templates",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

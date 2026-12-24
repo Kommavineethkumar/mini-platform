@@ -852,7 +852,7 @@ fn open_view_here(
 
 /// Validate and emit `view.open`.
 /// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
-const CORE_PAGES: [&str; 8] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault", "widgets"];
+const CORE_PAGES: [&str; 9] = ["settings", "library", "requests", "activity", "onboarding", "map", "reminders", "vault", "widgets"];
 
 /// The context a `view.open` targets (`args.context`, CONTRACT § 5 `openView`). Without one it is the caller's context.
 /// With one it must be a workspace the person has: a local workspace, or an account/org/workspace/project from the
@@ -1423,6 +1423,7 @@ mod tests {
         assert_eq!(out["context"]["org"], "org_b");
         let ev = rx.try_recv().unwrap();
         assert_eq!(ev.kind, "view.open");
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "reminders" }), &Actor::User).is_ok());
         let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
         assert!(plain.get("context").is_none());
         assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());
