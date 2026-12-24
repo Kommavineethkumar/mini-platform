@@ -29,7 +29,7 @@ describe("Examples", () => {
   it("says what to do when there are none", async () => {
     current = mount(<Examples {...makeProps().props} />);
     await settle();
-    expect(current.host.textContent).toContain("No examples yet. Add one from a notebook page.");
+    expect(current.host.textContent).toContain("No examples yet");
   });
 
   it("lists examples with status, dependencies and the page they came from", async () => {

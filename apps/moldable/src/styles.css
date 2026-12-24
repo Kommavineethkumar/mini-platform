@@ -55,7 +55,14 @@
 .mo-printed, .mo-text { margin: 0; font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mo-value { all: unset; font: var(--fs-sm) var(--mono); color: var(--link); min-height: 28px; display: flex; align-items: center; cursor: default; }
 .mo-value:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.mo-vars summary { min-height: 28px; display: flex; align-items: center; color: var(--muted); }
+.mo-vars summary { list-style: none; min-height: 28px; display: flex; align-items: center; gap: var(--sp-15); border-radius: var(--r-xs); color: var(--muted); }
+.mo-vars summary::-webkit-details-marker { display: none; }
+.mo-vars summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentcolor; border-bottom: 1.5px solid currentcolor; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.mo-vars[open] summary::before { transform: rotate(45deg); }
+.mo-vars summary:hover { color: var(--ink); }
+.mo-vars summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+:root[data-motion="reduced"] .mo-vars summary::before { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mo-vars summary::before { transition: none; } }
 .mo-debug-cols { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: var(--sp-3); }
 
 /* dock and panes */

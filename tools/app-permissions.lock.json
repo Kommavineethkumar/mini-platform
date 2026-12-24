@@ -61,7 +61,7 @@
     }
   },
   "dev.mini.engine.chromium": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": {
       "shell.views": {}
     }
@@ -189,7 +189,7 @@
     "permissions": {}
   },
   "dev.mini.moldable": {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -324,7 +324,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -366,7 +366,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "host.pty": {},
       "shell.sidebar": {

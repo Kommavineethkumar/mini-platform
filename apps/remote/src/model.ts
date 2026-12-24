@@ -223,11 +223,15 @@ export function hasInputs(schema: unknown): boolean {
 /** One tap runs it: nothing is required. */
 export const isZeroInput = (a: Pick<RemoteActionSchema, "input">) => requiredKeys(a.input).length === 0;
 
-/** Actions Remote does not offer as buttons: widget feeds and status lines are read by the shell, not pressed. */
+/** Actions Remote does not offer as buttons: widget feeds, launcher lists and status lines are read by the shell, not pressed. */
 export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): boolean {
   if (app.widgets.some((w) => w.action === a.id)) return true;
-  return a.sideEffect === "none" && (/\.widget\./i.test(a.id) || /\.status\.v\d+$/i.test(a.id));
+  return a.sideEffect === "none" && (/\.(widget|launcher)\./i.test(a.id) || /\.status\.v\d+$/i.test(a.id));
 }
+
+/** An action an agent reads from ("List notes", "Read terminal output"). Pressed by a person, it would seem to do nothing. */
+export const isReader = (a: Pick<RemoteActionSchema, "sideEffect" | "handler" | "title">) =>
+  a.sideEffect === "none" && (a.handler === "worker" || /^(list|read) /i.test(a.title));
 
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
 
@@ -238,6 +242,8 @@ export interface ActionLayout {
   pinned: RemoteActionSchema[];
   /** Other actions that need nothing: one tap. */
   quick: RemoteActionSchema[];
+  /** One-tap actions that only hand data to whoever asked, like "List notes": nothing changes on screen, so they come last. */
+  readers: RemoteActionSchema[];
   /** Actions that need input: a form first. */
   inputs: RemoteActionSchema[];
   /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
@@ -276,7 +282,7 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
 }
 
 export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
-  if (!app) return { topbar: [], pinned: [], quick: [], inputs: [], all: [] };
+  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], all: [] };
   const byId = new Map(app.actions.map((a) => [a.id, a]));
   const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
   const pinIds = pins[app.id] ?? [];
@@ -285,9 +291,11 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const onBar = new Set(topbar.filter((t) => !t.topbar.input || Object.keys(t.topbar.input).length === 0).map((t) => t.topbar.action));
   const pinnedSet = new Set(pinned.map((a) => a.id));
   const rest = pressable.filter((a) => !pinnedSet.has(a.id));
-  const quick = rest.filter((a) => isZeroInput(a) && !onBar.has(a.id));
+  const oneTap = rest.filter((a) => isZeroInput(a) && !onBar.has(a.id));
+  const quick = oneTap.filter((a) => !isReader(a));
+  const readers = oneTap.filter(isReader);
   const inputs = rest.filter((a) => !isZeroInput(a));
-  return { topbar, pinned, quick, inputs, all: [...pinned, ...rest] };
+  return { topbar, pinned, quick, readers, inputs, all: [...pinned, ...rest] };
 }
 
 /** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */

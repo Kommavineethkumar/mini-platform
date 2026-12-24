@@ -216,7 +216,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
           <div class="mo-fill" hidden={surface !== "play"}>
             <Playground {...props} incoming={incoming} announce={setMessage} onOpenSurface={go} />
           </div>
-          {Other && <div class="mo-fill"><Other {...props} /></div>}
+          {Other && <div class="mo-fill"><Other {...props} onOpenSurface={go} /></div>}
         </main>
         {shown && layout !== "full" && (
           <Splitter layout={layout} pct={pct} body={body} onChange={(p) => setSize((s) => ({ ...s, [layout]: p }))} />

@@ -651,7 +651,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/bots/{bot}", axum::routing::patch(patch_bot).delete(delete_bot))
         .route("/orgs/{org}/access", get(get_access).put(put_access))
         .route("/orgs/{org}/policies", get(list_policies))
-        .route("/orgs/{org}/policies/{area}", put(put_policy))
+        .route("/orgs/{org}/policies/{area}", put(put_policy).patch(patch_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
         .route("/orgs/{org}/policies/{area}/previews", post(create_policy_preview))
         .route("/orgs/{org}/policies/{area}/previews/{id}", get(get_policy_preview))
@@ -1118,7 +1118,8 @@ async fn health() -> Json<Value> {
         json!({"ok": true, "service": "mini-portal", "version": env!("CARGO_PKG_VERSION"), "api": "v1",
             // `listing.people`: a listing can name who it is for. A Mini must see it here before it names anyone, because an older
             // Portal would ignore the names and share with everyone.
-            "features": ["listing.people"]}),
+            // `policy.keys`: one key of a policy can be changed by itself (`PATCH /orgs/{org}/policies/{area}`), which Settings needs.
+            "features": ["listing.people", "policy.keys"]}),
     )
 }
 
@@ -2379,6 +2380,7 @@ tx_handlers! {
     write put_access(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::access::put(tx, u, &org, b);
     read list_policies(Path(org): Path<String>) |tx, u| admin::list_policies(tx, u, &org);
     write put_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
+    write patch_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::set_policy_keys(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
     write publish_policy(Path((org, area)): Path<(String, String)>) |tx, u| admin::publish_policy(tx, u, &org, &area) .map(|p| json!({"policy": p}));
     write create_policy_preview(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>) |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b);
 }

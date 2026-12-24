@@ -35,6 +35,14 @@ export function statusLine(e: Status): string {
   return "Not downloaded";
 }
 
+/** The few words that follow the name in a tab or a header; the page itself has the whole sentence. */
+export function statusShort(e: Status): string {
+  if (e.download?.phase === "error") return "Download failed";
+  if (downloadActive(e.download)) return statusLine(e);
+  if (problemOf(e)) return "Can't start";
+  return e.available ? statusLine(e) : "Not available";
+}
+
 export type Tone = "ok" | "progress" | "danger" | "idle";
 /** The status dot: a tone for its colour and the word in its tooltip (the status line keeps the full sentence). */
 export function statusTone(e: Status & { running?: unknown[] | null }): { tone: Tone; label: string } {
