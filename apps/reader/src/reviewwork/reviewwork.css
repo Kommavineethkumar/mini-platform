@@ -2,23 +2,17 @@
    the colour and the segments repeat it. */
 .rw-head { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); }
 .rw-head p { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.rw-bar { display: flex; gap: 2px; height: 4px; }
+.rw-bar { display: flex; gap: var(--sp-05); height: 4px; }
 .rw-bar i { flex: 1 1 0; min-width: 1px; border-radius: var(--r-pill); background: var(--hair3); }
 .rw-bar i[data-done] { background: var(--ok); }
 
-.rw { margin: var(--sp-1) 0; }
-.rw-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-25); max-width: 100%; min-height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.rw-line:hover b { text-decoration: underline; text-underline-offset: 2px; }
+/* In the line under a comment, where "Task made" stands otherwise (.note-task-made). */
+.rw-life { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-25); min-width: 0; overflow-wrap: anywhere; }
 .rw-state, .rw-fact { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.rw-line svg { flex: none; }
+.rw-life svg { flex: none; }
+.rw-fact { color: var(--muted); }
 .rw-state b { color: var(--info-ink); font-weight: var(--fw-semibold); }
-.rw-line[data-done] :is(.rw-state b, .rw-state > svg) { color: var(--ok-ink); }
-
-.rw-slip { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0; border-block: 1px solid var(--hair); }
-.rw-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.rw-row > label { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-.rw-row > label > .inp { width: auto; min-width: 0; max-width: 150px; }
-.rw-slip > p:empty { display: none; }
+.rw-life[data-done] :is(b, .rw-state > svg) { color: var(--ok-ink); }
 
 /* The marker of a settled passage, on the page and by its comment: filled, with a tick before its number. Mixed with the page's
    own ground, so the number keeps its contrast in every reading mode. */

@@ -1,20 +1,20 @@
-// See a review through (Labs: the Reader's `labsReviewWork`): the small part every Reader loads. The switch, and what App.tsx
-// hands to the review panel and to the markers on the page. The rest (ReviewWork.tsx) is fetched only with the switch on and a
-// review of the project in front open.
+// See a review through (Labs: the Reader's `labsReviewWork`): the small part every Reader loads, which is what App.tsx hands to
+// the review panel, to the tasks under its comments (tasks/) and to the markers on the page. The rest (ReviewWork.tsx) is fetched
+// only with the switch on and a review of the project in front open.
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { lazyPanel } from "../lazyPanel";
-import type { Note, ReviewView } from "../review";
+import type { ReviewView } from "../review";
+import type { TasksApi } from "../tasks/ReviewTasks";
 
-/** The panel's own way to send a reply, with its receipts and its checks. */
-export interface SayInComment {
-  /** A reply can be sent to this comment now: none is half written, saved or waiting there. */
-  can(noteId: string): boolean;
-  /** False when it was not sent, for the same reasons, or because the panel or the comment is gone. */
-  send(noteId: string, body: string): boolean;
+/** How a task made from a comment stands now, for the line under that comment. */
+export interface TaskLife {
+  /** In place of "Task made"; null while Board has not said. */
+  of(task: string): ComponentChildren;
+  /** Changes with what `of` says. */
+  stamp: string;
 }
-
 export interface WorkApi {
   /** The comments whose task is done. */
   settled: ReadonlySet<string>;
@@ -22,27 +22,18 @@ export interface WorkApi {
   head: ComponentChildren;
   /** In the panel's title row. */
   more: ComponentChildren;
-  /** Under a comment: its task, or the way to make one. */
-  note(note: Note, say: SayInComment): ComponentChildren;
+  life: TaskLife;
 }
 
 const Work = lazyPanel(() => import("./ReviewWork").then((m) => m.ReviewWork));
 
-const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
-/** Anything but `true` is off. */
-export const reviewWorkOn = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsReviewWork === true;
-
-/** `view`: the review in front, only while this person may read it and its project is in front. */
-export function useReviewWork(view: ReviewView | undefined): { api: WorkApi | null; element: JSX.Element | null } {
-  const [on, setOn] = useState(() => reviewWorkOn(settingsNow()));
+/** `view`: the review in front, only with the switch on, while this person may read it and its project is in front. */
+export function useReviewWork(view: ReviewView | undefined): { api: WorkApi | null; draw(tasks: TasksApi | null): JSX.Element | null } {
   const [api, setApi] = useState<WorkApi | null>(null);
-  useEffect(() => {
-    let off: unknown;
-    try { off = mini.on("settings", (v) => setOn(reviewWorkOn(v))); } catch { return undefined; }
-    return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
-  }, []);
-  if (!on || !view) return { api: null, element: null };
   const { account, workspace, project } = mini.context ?? {};
-  // Another review, or another place, starts from nothing.
-  return { api, element: <Work key={JSON.stringify([account, workspace, project, view.review.id])} view={view} onApi={setApi} /> };
+  return {
+    api: view ? api : null,
+    // Another review, or another place, starts from nothing.
+    draw: (tasks) => view ? <Work key={JSON.stringify([account, workspace, project, view.review.id])} view={view} marks={tasks?.marks} onApi={setApi} /> : null,
+  };
 }

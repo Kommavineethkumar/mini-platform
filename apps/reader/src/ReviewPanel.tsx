@@ -11,10 +11,11 @@ import { useSeen, useSteady } from "./live/panelHooks";
 import { noteKey, replyKeyOf } from "./live/people";
 import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
-import { type Discussion, discussWords } from "./live/useSharedReview";
+import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
-import type { SayInComment, WorkApi } from "./reviewwork/seam";
+import type { WorkApi } from "./reviewwork/seam";
+import type { TasksApi } from "./tasks/ReviewTasks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 const Looks = lazyPanel(() => import("./looks/Looks").then((m) => m.Looks));
@@ -72,10 +73,14 @@ export interface ReviewPanelProps {
   live?: { review: LiveReview; follow: FollowPerson; pages: number; go(page: number): void };
   /** Review notes on the page (Labs): each comment's mark, and the comment whose mark was chosen. */
   marks?: ReviewMarks | null;
-  /** Comments as tasks on the project's board, and how much is settled (Labs; reviewwork/). */
-  work?: WorkApi | null;
   /** Who has looked at this review (Labs; looks/). Only while the review's project is in front. */
   looks?: boolean;
+  /** Tasks made from comments (Labs; tasks/): what stands under each comment. */
+  tasks?: Pick<TasksApi, "row" | "stamp"> | null;
+  /** How much of the review is settled, and going over the rest together (Labs; reviewwork/). */
+  work?: Pick<WorkApi, "head" | "more"> | null;
+  /** A link led to this comment: its row comes into view and takes the focus, once it is here. */
+  reveal?: { id: string; shown(): void };
   /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
   discussion?: Discussion;
 }
@@ -98,8 +103,6 @@ type ReplyDrafts = {
   keepReply: ((note: Note, body: string) => void) | undefined;
   restoreReply: (note: Note) => void;
   removeReply: (note: Note) => void;
-  /** For a reply the person did not type in the reply field, but was shown and agreed to. */
-  say: SayInComment;
 };
 const NOTHING_NEW: ReadonlySet<string> = new Set();
 /** A number that is another one for another view object, for a dependency written as text. */
@@ -453,6 +456,7 @@ function ReviewPane(p: ReviewPanelProps) {
     live?.written();
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     setReceiptNote(undefined);
+    didReview(kind === "Comment" ? "commented on it" : "replied to a comment");
     const fresh = await readOriginalReview(client, id);
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
@@ -486,7 +490,10 @@ function ReviewPane(p: ReviewPanelProps) {
     confirmedReplyChecks.current.set(pending.requestId, receipt);
     live?.written();
     editReply(pending.commentId, "");
-    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+    if (current()) {
+      setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+      didReview("replied to a comment");
+    }
     await clearConfirmedReply(pending);
     if (!current()) return;
     const fresh = await readOriginalReview(client, pending.reviewId);
@@ -522,18 +529,6 @@ function ReviewPane(p: ReviewPanelProps) {
     editReply(note.id, "");
     await refreshAfterSend(client, reviewId, "Reply");
   });
-  // Asked for after an answer from another app, so it goes by what is here then and not when it was drawn.
-  const sayNow = useRef<SayInComment>({ can: () => false, send: () => false });
-  sayNow.current = {
-    can: (id) => !getReply(id) && mayEditReply(id),
-    send: (id, text) => {
-      const note = active?.view.comments.find(n => n.id === id);
-      if (!note || closed.current || submitting.current || commentsDenied() || !sayNow.current.can(id)) return false;
-      void sendReply(note, text);
-      return true;
-    },
-  };
-  const [say] = useState<SayInComment>(() => ({ can: id => sayNow.current.can(id), send: (id, text) => sayNow.current.send(id, text) }));
   const checkReply = (pending: PendingReply) => run(async () => {
     const client = p.client;
     if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key || confirmedReplyChecks.current.has(pending.requestId)) return;
@@ -616,7 +611,10 @@ function ReviewPane(p: ReviewPanelProps) {
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedCommentChecks.current.add(id);
     live?.written();
-    if (current()) setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+    if (current()) {
+      setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+      didReview("commented on it");
+    }
     await clearConfirmedComment(id);
     if (!current()) return;
     const fresh = await readOriginalReview(client, originalReview);
@@ -728,18 +726,24 @@ function ReviewPane(p: ReviewPanelProps) {
   const people = live && active && !commentsDenied() ? live.people : [];
   const fresh = live?.fresh ?? NOTHING_NEW;
   const showsNew = fresh.size > 0 && !commentsDenied();
-  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}`);
+  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}/${p.tasks?.stamp ?? ""}/${!!p.work?.head}`);
   useSeen(body, fresh, live?.seen);
   // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
   const { marks } = p;
   const revealId = marks?.reveal?.id;
-  useEffect(() => {
-    if (!revealId || !marks) return;
-    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === revealId);
+  const showRow = (id: string) => {
+    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === id);
     row?.scrollIntoView({ block: "center", inline: "nearest" });
     row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+    return !!row;
+  };
+  useEffect(() => {
+    if (!revealId || !marks) return;
+    showRow(revealId);
     marks.revealed();
   }, [marks?.reveal]);
+  // The review a link opened may come after this panel does.
+  useEffect(() => { if (p.reveal && showRow(p.reveal.id)) p.reveal.shown(); }, [p.reveal?.id, active?.view]);
   const showNew = () => {
     const first = [...body.current?.querySelectorAll<HTMLElement>("[data-news]") ?? []].find(el => fresh.has(el.dataset.news ?? ""));
     first?.scrollIntoView({ block: "center", inline: "nearest" });
@@ -812,7 +816,7 @@ function ReviewPane(p: ReviewPanelProps) {
             retryReplyCleanup={pending => void run(async () => {
               if (visibleKey.current === key && pending.reviewId === reviewId) await clearConfirmedReply(pending);
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
-            savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply} say={say}
+            savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
           // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
           : p.local && (!p.local.bytes || p.local.bytes.length > MAX_SHARE_BYTES) ? <TooLarge bytes={p.local.bytes?.length} />
@@ -1024,7 +1028,6 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
             </LinkButton>}
             <p class="note-body" data-news={noteKey(n.id)}>{fresh?.has(noteKey(n.id)) && <NewMark />}<b>{n.author.name}:</b> {n.body}</p>
             {n.replies.map((r) => <p key={r.id} class="note-reply" data-news={replyKeyOf(r.id)}>{fresh?.has(replyKeyOf(r.id)) && <NewMark />}<b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
-            {p.work?.note(n, p.say)}
             <form onSubmit={(e) => {
               e.preventDefault();
               if (p.busy || !p.mayEditReply(n.id) || p.compositionIn(e.currentTarget)) return;
@@ -1054,6 +1057,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
                 if (field?.isConnected && !field.readOnly && !p.compositionIn(row) && field.value.trim()) p.keepReply?.(n, field.value);
               }}>Keep reply draft</button>)}
             {message && !(pending && p.replyCleanup(pending)) && <p class="note-status" role="status">{message}</p>}
+            {p.tasks?.row(n)}
           </li>
         );
       })}

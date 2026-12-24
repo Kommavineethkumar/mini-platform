@@ -17,9 +17,9 @@ import { ACTIONS, APP_NAME, boardHere, KIND_ICON, NEEDS, noteWords, openThere, r
 import { inOrder, KIND_WORD, KINDS, LIMITS, markId, nextMark, pathOf, readMarks, withMark, withoutMark, workspacePrefix, type Kind, type Mark } from "./model";
 import { Note, PagePens, ReadingPens, type OnPen, type Pen } from "./Pens";
 import { blockFor, selectionEnd, takeSelection, type Taken } from "./place";
-import { refusal, type Hooks } from "./sending";
-import { Slip, type Ask } from "./Slip";
+import { Slip, type Ask, type Hooks } from "./Slip";
 import type { PassApi, PassPage } from "./switch";
+import { oneClean } from "./text";
 import { contextNow, keepForLater, useMarks, type Shelf } from "./useMarks";
 import { pdfName } from "./words";
 import "./passon.css";
@@ -295,4 +295,13 @@ function Pill({ kinds, root, stage, onExcerpt, onPick }: { kinds: readonly Kind[
       {kinds.map((k) => <button key={k} type="button" aria-haspopup="dialog" onClick={() => onPick(k)}><Icon name={KIND_ICON[k]} size={13} />{KIND_WORD[k]}</button>)}
     </fieldset>
   );
+}
+
+/** Why nothing was made, for the person. Another app's own sentence is shown as it is, cut and as text. */
+function refusal(e: unknown, kind: Kind): string {
+  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown }, app = APP_NAME[kind];
+  if (code === "denied" || code === "capability_not_granted" || code === "capability_not_declared") return `Reader was not allowed to add this to ${app}. Nothing was added.`;
+  if (code === "timeout") return `${app} has not answered yet. Look there before you add it again.`;
+  const said = oneClean(message).slice(0, 200);
+  return said && /\s/.test(said) ? `${app} did not add it. ${said}` : `${app} did not add it. Try again.`;
 }
