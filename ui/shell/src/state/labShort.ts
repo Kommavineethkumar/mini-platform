@@ -248,6 +248,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
   plannednext: "Starts a focus block from what you planned for now or next, with its length.",
+  focusgoal: "Set hours to focus this week, and see calmly what it takes from here.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
