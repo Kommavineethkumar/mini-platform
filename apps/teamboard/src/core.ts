@@ -418,7 +418,7 @@ function dayNumber(s: string): number {
 }
 
 export type DueTone = "overdue" | "today" | "soon" | "later";
-/** "Due today", "Due tomorrow", "Overdue 2 days" (then weeks, months), "Due Fri", "Due Dec 3". `today` is the local `YYYY-MM-DD`. */
+/** "Due today", "Due tomorrow", "Overdue 2 days" (then weeks, months), "Due Fri", "Due Dec 3", with the year when it is most of one away. `today` is the local `YYYY-MM-DD`. */
 export function dueInfo(due: string | null | undefined, today: string): { label: string; tone: DueTone } | null {
   if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
   const diff = dayNumber(due) - dayNumber(today);
@@ -432,7 +432,7 @@ export function dueInfo(due: string | null | undefined, today: string): { label:
   const [y, m, d] = due.split("-").map(Number);
   const date = new Date(Date.UTC(y!, m! - 1, d!));
   if (diff < 7) return { label: `Due ${date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
-  return { label: `Due ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`, tone: "later" };
+  return { label: `Due ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
 }
 
 // ---------------------------------------------------------------- what agents see
