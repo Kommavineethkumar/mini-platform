@@ -60,6 +60,17 @@ it("goes back to what it held when there is too much for one answer", async () =
   await settle();
   expect(rows()).toBe(200);
   expect(root.querySelector('[role="alert"]')?.textContent).toContain("Search finds the rest");
+  expect(line()).toContain("Showing 200 of 1,200 notes. More could not be listed here. Search finds the rest.");
+  // What one press brought stays when the next brings nothing.
+  lib.tooMany = 600;
+  await act(async () => { button("Show more notes")?.click(); });
+  await settle();
+  expect(rows()).toBe(500);
+  expect(line()).not.toContain("could not be listed");
+  await act(async () => { button("Show more notes")?.click(); });
+  await settle();
+  expect(rows()).toBe(500);
+  expect(line()).toContain("Showing 500 of 1,200 notes. More could not be listed here.");
 });
 
 it("keeps the notes that are as they were as the same objects", () => {
