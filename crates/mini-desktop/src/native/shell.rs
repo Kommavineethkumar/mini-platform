@@ -83,7 +83,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
             None => WebViewBuilder::new_with_web_context(&mut contexts.web),
         }
         .with_profile_name(SHELL_PROFILE)
-        .with_browser_accelerator_keys(false);
+        .with_browser_accelerator_keys(false)
+        // Edge's own list of earlier entries under a text field: a browser's, and Mini's fields have their own suggestions.
+        .with_general_autofill_enabled(false);
         b
     };
     // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
@@ -153,6 +155,12 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         Some(g) => {
             #[cfg(target_os = "macos")]
             crate::macos::set_appearance(window, if g.dark { crate::ipc::Appearance::Dark } else { crate::ipc::Appearance::Light });
+            // The window's thin border and its shadow are right from the first frame too.
+            #[cfg(windows)]
+            crate::win::set_appearance(window, if g.dark { crate::ipc::Appearance::Dark } else { crate::ipc::Appearance::Light }, crate::window_state::Backdrop::None);
+            if !vibrant {
+                crate::platform::Current::window_ground(window, g.rgb);
+            }
             if vibrant { builder } else { builder.with_background_color((g.rgb[0], g.rgb[1], g.rgb[2], 255)) }
         }
         None => builder,
@@ -204,7 +212,14 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
             (step, _) => anyhow::bail!("shell build step {step:?} out of order"),
         }
     }
-    built.ok_or_else(|| anyhow::anyhow!("the shell webview was not built"))
+    let built = built.ok_or_else(|| anyhow::anyhow!("the shell webview was not built"))?;
+    // Mini's windows and the apps in them: text keeps its right-click menu, without the browser's own entries.
+    #[cfg(windows)]
+    if !dev_tools {
+        use wry::WebViewExtWindows as _;
+        crate::win::plain_context_menu(&built.0.webview());
+    }
+    Ok(built)
 }
 
 /// Platform chrome of a freshly built window: macOS autoresizing, no content insets, glass and traffic lights

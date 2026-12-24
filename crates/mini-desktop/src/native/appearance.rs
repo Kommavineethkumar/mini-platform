@@ -45,6 +45,7 @@ impl Native {
         }
         let Some(w) = self.win(id) else { return };
         let [r, g, b] = ground.rgb;
+        Current::window_ground(&w.window, ground.rgb);
         if let Err(error) = w.main.set_background_color((r, g, b, 255)) {
             tracing::debug!("the shell web view kept its ground: {error}");
         }
@@ -196,10 +197,13 @@ impl Native {
         }
         let fs = Current::full_screen(&w.window);
         let prev_logical = w.last_logical_size;
-        if prev_logical.is_some_and(|(pw, ph)| (pw - logical.0).abs() < 0.01 && (ph - logical.1).abs() < 0.01) && fs == w.full_screen {
+        let scale = w.window.scale_factor();
+        if geometry::same_layout(prev_logical.map(|(pw, ph)| (pw, ph, w.last_scale)), (logical.0, logical.1, scale)) && fs == w.full_screen {
+            self.push_maximized(id, false);
             return;
         }
         w.last_logical_size = Some(logical);
+        w.last_scale = scale;
         #[cfg(any(target_os = "macos", windows))]
         {
             let _ = w.main.set_bounds(Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height }.to_rect());
@@ -208,6 +212,7 @@ impl Native {
         crate::macos::place_traffic_lights(&w.window, matches!(w.kind, WinKind::Pop(_)));
         // Entering and leaving full screen both resize the window.
         self.push_full_screen(id, false);
+        self.push_maximized(id, false);
         self.replace_all_resized(id, prev_logical, logical);
     }
 
@@ -224,6 +229,26 @@ impl Native {
         let _ = w.main.evaluate_script(&scripts::full_screen_script(on));
     }
 
+    /// Tell window `id`'s shell whether the window is maximized, when that changed since it was last told (`force`: tell it
+    /// anyway). Windows only: there the shell draws the maximize button, which becomes Restore, and drops the window's edge.
+    pub fn push_maximized(&mut self, id: &str, force: bool) {
+        let Some(w) = self.windows.get_mut(id) else { return };
+        let Some(on) = Current::shell_maximized(&w.window) else { return };
+        if w.maximized == Some(on) && !force {
+            return;
+        }
+        w.maximized = Some(on);
+        let _ = w.main.evaluate_script(&scripts::maximized_script(on));
+    }
+
+    /// Window `id` moved to a display with another scale: its icons are drawn again for it. Its size and its pages follow in
+    /// [`Native::resize_window`], which the resize that comes with the move calls.
+    pub fn scale_changed(&self, id: &str) {
+        if let Some(w) = self.windows.get(id) {
+            Current::scale_changed(&w.window);
+        }
+    }
+
     /// Put window `id` into full screen, or back, when the shell asks (`{type:"window", op:"fullscreen", value}`). The window
     /// then reports the change as it does for the View menu, and the shell follows that report (`push_full_screen`), never the
     /// request, so a refused request leaves the shell telling the truth. Entering is refused for a window that is hidden,
@@ -238,14 +263,14 @@ impl Native {
     }
 
     /// Tell window `id`'s shell whether the window is key (`key`), so it dims its chrome while the window is not. macOS
-    /// only: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
+    /// and Windows: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
     /// their own (palette, menu bar popover, island) are not in the table and are skipped.
     pub fn push_window_key(&self, id: &str, key: bool) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(w) = self.windows.get(id) {
             let _ = w.main.evaluate_script(&scripts::window_key_script(key));
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = (id, key);
     }
 
@@ -255,7 +280,11 @@ impl Native {
         if let Some(w) = self.windows.get(id) {
             self.push_window_key(id, crate::macos::is_key_window(&w.window));
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        if let Some(w) = self.windows.get(id) {
+            self.push_window_key(id, Current::window_active(&w.window));
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = id;
     }
 

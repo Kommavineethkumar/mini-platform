@@ -294,6 +294,9 @@ pub(crate) enum UserEvent {
     NoticeClicked(String, serde_json::Value),
     /// The environment a clicked notice needed opened (no window was on it): `.0` is the notice's `open`.
     NoticeOpened(serde_json::Value, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
+    /// Windows: this window came to the front (`true`) or left it, as its own `WM_ACTIVATE` says (`win_frame.rs`).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    WindowActive(tao::window::WindowId, bool),
     /// macOS: Mini became the active app (`activated`). Looks at the clipboard once.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Screen { activated: bool },
@@ -473,7 +476,13 @@ pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
 
 /// Like [`run`], with a callback that runs on the main thread right before the event loop starts.
 pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
-    run_inner(builder, opts, on_ready, true)
+    let result = run_inner(builder, opts, on_ready, true);
+    // Opened from the Start menu or the taskbar there is no terminal to read the error in.
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        crate::win_start::show_failure(error);
+    }
+    result
 }
 
 /// Opt-in entry for a native smoke fixture. Never takes a caller's Mini profile.
@@ -582,18 +591,15 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // Window: built hidden while the host starts; shown once the shell is loading in it (below).
     let monitors: Vec<MonitorRect> = event_loop
         .available_monitors()
-        .map(|m| {
-            let sf = m.scale_factor();
-            let p = m.position().to_logical::<f64>(sf);
-            let s = m.size().to_logical::<f64>(sf);
-            (p.x, p.y, s.width, s.height)
-        })
+        .map(|m| Current::monitor_rect(&m))
         .collect();
-    let saved = WindowState::load(&profile).sanitized(&monitors);
+    let main_screen = event_loop.primary_monitor().map(|m| Current::monitor_rect(&m)).or_else(|| monitors.first().copied());
+    let min = Current::first_min((MIN_WIDTH, MIN_HEIGHT), main_screen);
+    let saved = Current::first_place(WindowState::load(&profile).sanitized(&monitors), main_screen);
     let mut wb = WindowBuilder::new()
         .with_title(opts.title.clone())
         .with_inner_size(LogicalSize::new(saved.width, saved.height))
-        .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
+        .with_min_inner_size(LogicalSize::new(min.0, min.1))
         .with_maximized(saved.maximized)
         .with_visible(false);
     if !desktop_services {
@@ -604,8 +610,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     }
     wb = crate::platform::configure_window(wb, desktop_services);
     // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
-    // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
-    // controls keep working.
+    // the rest; on Windows none, the shell draws it all; on Linux the window manager's own.
     wb = crate::titlebar::TitleBar::current().apply(wb);
     let (wb, effects) = crate::platform::WindowEffects::prepare(wb, &profile);
     let window = wb.build(&event_loop);
@@ -618,6 +623,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     running.set_cef_presenter(Arc::new(crate::cef_surface::DesktopCefPresenter::start(proxy.clone())));
     let mut cef_views = crate::cef_surface::mac_impl::CefViews::default();
     let window = Rc::new(window.context("opening the window")?);
+    Current::window_built(&window, true);
     let effects = effects.apply(&window);
 
     let host_url = running.url();
@@ -1174,6 +1180,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.push_windows(Some(&win));
                             // A shell that has just loaded (or reloaded in full screen) learns the window's state too.
                             native.push_full_screen(&win, true);
+                            native.push_maximized(&win, true);
                             // ...and whether it is key: it may have loaded in a window shown without focus.
                             native.push_window_key_now(&win);
                         }
@@ -1227,7 +1234,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                             bgrt.set_glance(native.glance_mark(), native.glance_working());
                             if desktop_services {
-                                menu.update_badge(|| native.glance_badge());
+                                menu.update_badge(native.main_window(), || native.glance_badge());
                             }
                             native.sync_island(target);
                         }
@@ -1686,13 +1693,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                menu.update_badge(|| None);
+                menu.update_badge(native.main_window(), || None);
                 last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
             }
+            // On Windows tao's `Focused` follows the keyboard into the web view and calls a window the person types in "not
+            // focused": there `UserEvent::WindowActive`, from the window itself, takes its place in both arms below.
+            Event::WindowEvent { event: WindowEvent::Focused(_), .. } if cfg!(windows) => {}
             // A window lost the keyboard: its shell closes pop-up menus. The hook only evaluates a script; it never moves focus.
-            Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } | Event::UserEvent(UserEvent::WindowActive(window_id, false)) => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, false);
                     native.push_window_key(&id, false);
@@ -1701,7 +1711,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
                 foreground.focus(false);
             }
-            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } | Event::UserEvent(UserEvent::WindowActive(window_id, true)) => {
                 // Coming back from another app: what was copied there shows in the history at once.
                 native.poll_clipboard_now();
                 // The window that had the keyboard last answers a host `view.open`: the shells learn when that changes.
@@ -1721,6 +1731,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
                 foreground.focus(true);
+            }
+            // The window went to a display with another scale, or its display's scale was changed: icons are drawn for the new
+            // one. The size follows as a `Resized`.
+            Event::WindowEvent { window_id, event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    native.scale_changed(&id);
+                }
+                bgrt.scale_changed();
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {

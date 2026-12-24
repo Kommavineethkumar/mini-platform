@@ -3,10 +3,13 @@
 //! macOS: the title bar is transparent and the shell runs under it. The traffic lights sit on the sidebar's first row
 //! (`macos::place_traffic_lights`) and the shell keeps that corner free for them (`.shell.traffic`, `html.mini-macos`).
 //!
-//! Windows and Linux: the operating system draws the title bar and its controls, and Mini never replaces them. The native
-//! frame is what gives Windows 11 its Snap Layouts flyout on the Maximize button, Aero Snap, the system menu and caption
-//! buttons that assistive technology knows, and gives Linux its window manager's title bar and keyboard moves. A custom
-//! bar would have to rebuild each of those, so the shell draws no window controls and reserves no room for them there.
+//! Windows: no native frame, as on macOS: the shell draws the drag strip and the minimize, maximize and close buttons
+//! (`ui/shell/src/frame/WindowCaption.tsx`). Windows keeps the shadow, the rounded corners, the thin border that follows
+//! light and dark, the resize edges and Aero Snap, because tao leaves the window its usual styles and only makes the
+//! frame part of the inside. What tao cannot do under a web view (the top resize edge, knowing which window is in front)
+//! is in `win_frame.rs`.
+//!
+//! Linux: the window manager draws the title bar and its controls, with its own keyboard moves, and Mini never replaces them.
 
 use mini_host::os::Os;
 use tao::window::WindowBuilder;
@@ -53,8 +56,8 @@ impl TitleBar {
         self == Self::Overlay
     }
 
-    /// Give a window being built this title bar. Decorations stay on everywhere: on macOS they are the traffic lights,
-    /// elsewhere the whole native frame.
+    /// Give a window being built this title bar. Decorations are the traffic lights on macOS and the whole native frame on
+    /// Linux; on Windows they are off.
     pub fn apply(self, wb: WindowBuilder) -> WindowBuilder {
         match self {
             Self::Native => wb.with_decorations(true),
@@ -157,6 +160,26 @@ mod tests {
             // The very next statement.
             let next = src[at..].lines().nth(1).unwrap_or("");
             assert!(next.trim() == "crate::macos::place_traffic_lights(window, true);", "set_appearance must be followed by place_traffic_lights");
+        }
+    }
+
+    /// Every window Mini makes is looked after on Windows (`win_frame::attach`): without it its shell never learns that another
+    /// program is in front, a press outside does not close the palette, and Mini tells the host that nobody is looking at it.
+    #[test]
+    fn every_window_is_followed_on_windows() {
+        for (name, src, windows) in [
+            ("app.rs", include_str!("app.rs"), 1),
+            ("platform.rs", include_str!("platform.rs"), 1),
+            ("native/auxiliary.rs", include_str!("native/auxiliary.rs"), 1),
+            ("native/inspector.rs", include_str!("native/inspector.rs"), 1),
+        ] {
+            assert_eq!(src.matches("Current::window_built(&window, ").count(), windows, "{name}");
+        }
+        assert!(include_str!("satellite.rs").contains("win_frame::attach(&window, true,"));
+        // tao's own idea of focus is the web view's there: it is dropped, and never asked for either.
+        assert!(include_str!("app.rs").contains("WindowEvent::Focused(_), .. } if cfg!(windows) => {}"));
+        for (name, src) in [("native.rs", include_str!("native.rs")), ("native/auxiliary.rs", include_str!("native/auxiliary.rs")), ("native/inspector.rs", include_str!("native/inspector.rs"))] {
+            assert!(!src.contains("window.is_focused()"), "{name} asks tao instead of Current::window_active");
         }
     }
 

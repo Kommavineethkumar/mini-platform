@@ -523,6 +523,9 @@ mod imp {
     enum SatEvent {
         Beat(BeatAction),
         Shell(ShellMessage),
+        /// Windows: the window came to the front (`true`) or left it.
+        #[cfg_attr(not(windows), allow(dead_code))]
+        Active(bool),
         /// The engine this window waited for after the one it used went away, or none within [`HOST_WAIT`].
         Reconnected(Option<Host>),
     }
@@ -559,7 +562,7 @@ mod imp {
         set_identity(&slug, &name, &app_id, &profile);
         #[cfg(windows)]
         {
-            crate::win::require_webview2()?;
+            crate::win::require_webview2().inspect_err(crate::win_start::show_failure)?;
             if std::env::var_os("MINI_KEEP_CONSOLE").is_none() {
                 crate::win::detach_console_if_alone();
             }
@@ -581,22 +584,14 @@ mod imp {
         let saved = load_window_state(&profile, &app_id);
         let monitors: Vec<crate::window_state::MonitorRect> = event_loop
             .available_monitors()
-            .map(|m| {
-                let sf = m.scale_factor();
-                let p = m.position().to_logical::<f64>(sf);
-                let s = m.size().to_logical::<f64>(sf);
-                (p.x, p.y, s.width, s.height)
-            })
+            .map(|m| Current::monitor_rect(&m))
             .collect();
         let mut geometry = saved.unwrap_or(WindowState { width: DEFAULT_SIZE.0, height: DEFAULT_SIZE.1, ..WindowState::default() }).sanitized_with(&monitors, MIN_SIZE, DEFAULT_SIZE);
         if geometry.x.is_none() || geometry.y.is_none() {
             // Centred on the primary display.
-            if let Some(m) = event_loop.primary_monitor() {
-                let sf = m.scale_factor();
-                let p = m.position().to_logical::<f64>(sf);
-                let s = m.size().to_logical::<f64>(sf);
-                geometry.x = Some(p.x + ((s.width - geometry.width) / 2.0).max(0.0));
-                geometry.y = Some(p.y + ((s.height - geometry.height) / 2.0).max(0.0));
+            if let Some((x, y, w, h)) = event_loop.primary_monitor().map(|m| Current::monitor_rect(&m)) {
+                geometry.x = Some(x + ((w - geometry.width) / 2.0).max(0.0));
+                geometry.y = Some(y + ((h - geometry.height) / 2.0).max(0.0));
             }
         }
 
@@ -619,12 +614,27 @@ mod imp {
         wb = crate::titlebar::TitleBar::current().apply(wb);
         let (wb, effects) = crate::platform::WindowEffects::prepare(wb, &profile);
         let window = Rc::new(wb.build(&event_loop)?);
+        #[cfg(windows)]
+        {
+            // Whether the window is in front (its shell dims when it is not), its top edge, and the app's icon in the display's sizes.
+            let active = proxy.clone();
+            crate::win_frame::attach(&window, true, move |on| {
+                let _ = active.send_event(SatEvent::Active(on));
+            });
+            match read_icon_rgba(&profile, &app_id) {
+                Some(rgba) => crate::win_frame::set_app_icons(&window, &rgba, ICON_SIDE),
+                None => crate::win_frame::set_mini_icons(&window),
+            }
+        }
         let effects = effects.apply(&window);
         let vibrant = effects.vibrant();
         window_chrome(&window, vibrant);
         #[cfg(target_os = "macos")]
         let lights = crate::macos::watch_traffic_lights(&window, true);
         let ground = crate::window_state::Ground::load(&profile);
+        if let Some(g) = ground.filter(|_| !vibrant) {
+            Current::window_ground(&window, g.rgb);
+        }
 
         #[cfg(any(target_os = "linux", windows))]
         let mut context = {
@@ -650,6 +660,7 @@ mod imp {
         // Whether the shell was last told the window is in full screen (macOS hides the traffic lights there, and the shell
         // gives their corner back), as Mini's own windows tell theirs (native/appearance.rs `push_full_screen`).
         let mut full_screen = false;
+        let mut told_maximized = None;
         let mut same_host = SameHost::default();
         let save_profile = profile.clone();
         let save_app = app_id.clone();
@@ -687,6 +698,12 @@ mod imp {
                             let _ = view.evaluate_script(&crate::scripts::full_screen_script(on));
                         }
                     }
+                    if let Some(on) = Current::shell_maximized(&window).filter(|on| told_maximized != Some(*on)) {
+                        told_maximized = Some(on);
+                        if let Some(view) = webview.as_ref() {
+                            let _ = view.evaluate_script(&crate::scripts::maximized_script(on));
+                        }
+                    }
                     let maximized = window.is_maximized();
                     if !maximized && !window.is_minimized() {
                         let sf = window.scale_factor();
@@ -715,6 +732,11 @@ mod imp {
                         window_now(&window, &other);
                     }
                 },
+                Event::UserEvent(SatEvent::Active(on)) => {
+                    if let Some(view) = webview.as_ref() {
+                        let _ = view.evaluate_script(&crate::scripts::window_key_script(on));
+                    }
+                }
                 Event::UserEvent(SatEvent::Beat(action)) => match action {
                     BeatAction::Nothing => {}
                     BeatAction::Focus => {

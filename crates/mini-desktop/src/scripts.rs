@@ -190,17 +190,18 @@ pub fn html_classes_script(classes: &[String]) -> String {
 }
 
 /// The shell's own `contextmenu` listener for release builds: the engine's default menu never shows over chrome. On
-/// macOS editable text and selected text keep WKWebView's system menu (spelling, Look Up, Cut/Copy/Paste, Services);
-/// elsewhere the menu is suppressed everywhere, as before.
+/// macOS editable text and selected text keep WKWebView's system menu (spelling, Look Up, Cut/Copy/Paste, Services), and
+/// on Windows WebView2's (spelling, Cut, Copy, Paste, Select all; `win::plain_context_menu` takes the browser's own
+/// entries out). On Linux the menu is suppressed everywhere, as before.
 pub fn context_menu_script(platform: &str) -> String {
-    if platform == "macos" {
+    if matches!(platform, "macos" | "windows") {
         format!("\n{}\n", TEXT_CONTEXT_MENU_JS)
     } else {
         "window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);".to_string()
     }
 }
 
-/// The macOS decision of which right-clicks get the system menu (`assets/shell/text-context-menu.js`, tested there).
+/// The decision, on macOS and Windows, of which right-clicks get the system menu (`assets/shell/text-context-menu.js`, tested there).
 const TEXT_CONTEXT_MENU_JS: &str = include_str!("../../../assets/shell/text-context-menu.js");
 
 /// Run `js` only in the top-level document. (Reading `window.top` is allowed from any frame, also a
@@ -995,10 +996,11 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
-        // macOS keeps the system menu for editable and selected text; the other platforms suppress it everywhere
+        // macOS and Windows keep the system menu for editable and selected text; Linux suppresses it everywhere
         assert!(prod.contains("wantsSystemMenu") && !prod.contains("function (e) { e.preventDefault(); }, true);"));
         assert!(context_menu_script("linux").contains("e.preventDefault()") && !context_menu_script("linux").contains("wantsSystemMenu"));
-        assert!(context_menu_script("windows").contains("'contextmenu'"));
+        assert_eq!(context_menu_script("windows"), context_menu_script("macos"), "Cut, Copy, Paste and spelling on Windows too");
+        assert!(shell_init_script("t", "h", "windows", false, "n", false).contains("wantsSystemMenu"));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
         assert!(!dev.contains("contextmenu"));
         assert!(!dev.contains("mini-vibrant") && dev.contains("vibrant: false"));

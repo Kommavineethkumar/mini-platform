@@ -84,6 +84,10 @@ mod gtk_appearance;
 mod auto_win;
 #[cfg(windows)]
 mod win;
+#[cfg(windows)]
+mod win_frame;
+#[cfg(windows)]
+mod win_start;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod icon;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

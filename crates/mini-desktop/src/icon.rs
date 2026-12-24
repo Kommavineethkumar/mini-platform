@@ -15,10 +15,18 @@ pub fn window_icon() -> Option<tao::window::Icon> {
 
 /// The icon of background Mini's menu-bar extra, tray icon or StatusNotifierItem: `(rgba, side, is_template)`. macOS gets the black
 /// template mark (the menu bar tints it for light, dark and highlighted states); Windows and Linux get the coloured Mini icon,
-/// which reads on both light and dark panels and which the OS scales to its own size.
+/// which reads on both light and dark panels. Windows gets it in the exact size its notification area shows (it would drop
+/// pixels from a larger one); a Linux panel scales the large one itself.
 pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
     /// 36 x 36 = 18 pt at 2x, black on transparent (`assets/brand/tray/mini-trayTemplate@2x.png`).
     const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
+    #[cfg(windows)]
+    {
+        let side = crate::win_frame::tray_icon_side();
+        if let Some(rgba) = crate::winlook::ico_rgba(crate::winlook::MINI_ICO, side) {
+            return (rgba, side, false);
+        }
+    }
     if mini_host::os::Os::current().is_mac() {
         (TEMPLATE_RGBA.to_vec(), 36, true)
     } else {
@@ -39,6 +47,8 @@ pub fn tray_rgba_showing(look: crate::glance::TrayLook) -> (Vec<u8>, u32, bool) 
 
 fn draw_mark(rgba: &mut [u8], side: u32, template: bool, mark: crate::glance::TrayMark) {
     use crate::glance::TrayMark;
+    // A small image (Windows) gets a dot with soft edges: at 16 pixels a hard one is a jagged square.
+    let soft = side < 64 && !template;
     let (radius, colour) = match mark {
         TrayMark::None => return,
         TrayMark::Waiting => (side as f32 * 0.17, [10, 132, 255, 255]),
@@ -51,7 +61,18 @@ fn draw_mark(rgba: &mut [u8], side: u32, template: bool, mark: crate::glance::Tr
         for x in 0..side {
             let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
             let px = &mut rgba[((y * side + x) * 4) as usize..][..4];
-            if d <= radius {
+            if soft {
+                // How much of this pixel the ring clears, then how much of it the dot covers.
+                let ringed = f32::from(px[3]) * (1.0 - (ring - d + 0.5).clamp(0.0, 1.0));
+                let dot = (radius - d + 0.5).clamp(0.0, 1.0) * 255.0;
+                let alpha = dot + ringed * (1.0 - dot / 255.0);
+                if alpha > 0.0 {
+                    for c in 0..3 {
+                        px[c] = ((f32::from(colour[c]) * dot + f32::from(px[c]) * (alpha - dot)) / alpha).round() as u8;
+                    }
+                }
+                px[3] = alpha.round() as u8;
+            } else if d <= radius {
                 px.copy_from_slice(&colour);
             } else if d <= ring {
                 px[3] = 0;
@@ -286,6 +307,26 @@ mod tests {
         }
         let dir = std::env::var("MINI_TRAY_LOOKS").expect("a folder in MINI_TRAY_LOOKS");
         std::fs::write(std::path::Path::new(&dir).join("tray-looks.ppm"), [format!("P6 {w} {h} 255\n").into_bytes(), out].concat()).unwrap();
+    }
+
+    /// The sizes Windows shows: the dot is there, in its colour, with a clear ring and soft edges.
+    #[test]
+    fn a_small_tray_icon_carries_a_smooth_dot() {
+        use crate::glance::TrayMark;
+        for side in [16u32, 20, 24, 28, 32] {
+            let plain = crate::winlook::ico_rgba(crate::winlook::MINI_ICO, side).unwrap();
+            let mut m = plain.clone();
+            super::draw_mark(&mut m, side, false, TrayMark::Waiting);
+            assert_eq!(m.len(), plain.len());
+            let r = side as f32 * 0.17;
+            let at = |x: f32, y: f32| &m[((y as u32 * side + x as u32) * 4) as usize..][..4];
+            assert_eq!(at(side as f32 - r - 0.5, r + 0.5), [10, 132, 255, 255], "{side}: the middle of the dot");
+            let blue = |p: &[u8]| p[..3] == [10, 132, 255] && p[3] > 0 && p[3] < 255;
+            assert!(m.chunks(4).any(blue), "{side}: soft edges");
+            let mut none = plain.clone();
+            super::draw_mark(&mut none, side, false, TrayMark::None);
+            assert_eq!(none, plain);
+        }
     }
 
     #[test]

@@ -64,7 +64,7 @@ host report against the actual window, verifies the cookie round trip and tests 
   (`windowId` is `main` here; `windows: true` says the desktop can open pop-outs) and the classes
   `mini-desktop mini-<platform>` (plus `mini-vibrant` on macOS, `mini-pop` in a pop-out) on `<html>` before the first paint.
   The token is never in a URL.
-* The context menu is disabled except with `dev_tools`; the web inspector is only available with `dev_tools`
+* The context menu is disabled except with `dev_tools` and, on macOS and Windows, on editable or selected text; the web inspector is only available with `dev_tools`
   (and, for macOS release builds, wry's `devtools` feature, which uses a private API and is not enabled).
 * The shell can only navigate within the host origin. `target="_blank"` links in the shell open in the system
   browser; plain cross-origin links are blocked (use `openExternal`).
@@ -102,8 +102,8 @@ which a native window refuses, and showed "Your browser blocked the new window."
 * **Geometry.** Size and position are remembered per `app/view` in `<profile>/windows.json` (capped at 200 entries).
   Defaults 980 x 700, minimum 420 x 280, cascaded 28 px from the last window, always clamped onto a monitor.
 * **Chrome.** The title is the app's name (plus the live view title). macOS uses the same glass as the main window
-  (transparent title bar, vibrancy) with the traffic lights centred 19 pt down and 14 pt in; Windows and Linux use the
-  platform title bar.
+  (transparent title bar, vibrancy) with the traffic lights centred 19 pt down and 14 pt in; on Windows the shell draws the
+  caption buttons; Linux uses the window manager's title bar.
 * **Closing.** Closing a pop-out (its close button, Ctrl/Cmd+W, "Close window") closes just that view and its native
   pages. "Move back to main window" closes it and opens the view in the main window (`popBack`). Closing the main window
   quits and the pop-outs close with it.
@@ -286,8 +286,9 @@ and the events `dialog`, `permission`, `authRequest`, `fileChooser` and `console
 ## Windows
 
 Built with `cfg(windows)` in `src/win.rs` and branches in `native.rs`, `scripts.rs`, `ipc.rs`. Needs the WebView2
-runtime (Evergreen; on Windows 11 and updated Windows 10 it is there); without it Mini shows an error with the
-download link instead of failing silently.
+runtime (Evergreen; on Windows 11 and updated Windows 10 it is there); without it Mini says so in a message box and
+offers the download page. What the Windows look decides (icon sizes, menu entries, messages, sizes) is plain code in
+`src/winlook.rs`, tested on every system.
 
 * **Webviews.** The shell webview and every page are WebView2 controls (`build_as_child` HWNDs, `set_bounds`) that
   share one environment and one user data folder, `<profile>/webdata/webview2`. Stores are separated by WebView2
@@ -295,11 +296,30 @@ download link instead of failing silently.
 * **Pop-outs.** Each pop-out has its own `build_as_child` shell control in the shared environment (profile `mini-shell`),
   and its pages are children of its own window. Not run on Windows yet; check that a pop-out opens, its pages follow it
   and closing it closes them.
-* **Window.** Native title bar (dark when the shell theme is dark: `set_theme`). Mica or Acrylic behind the shell is
-  opt-in with `MINI_WINDOWS_BACKDROP=mica|acrylic` (`window-vibrancy`; the window becomes transparent, which is why it
-  is not the default). Without it the window is opaque and the shell paints its own background. Minimum size 960 x 600,
-  state in `window.json` like the other platforms. No native menu bar; the shell's command palette and the usual
-  accelerators cover it.
+* **Window.** No native frame: the shell draws the drag strip and the caption buttons (`titlebar.rs`). Shadow, rounded
+  corners, the thin border (dark when the shell theme is dark: `set_theme`), Aero Snap and the left, right and bottom
+  resize edges stay Windows' own, and tao keeps a maximized window off the taskbar. `src/win_frame.rs` adds what a window
+  whose inside is all web view lacks: the top resize edge (a see-through strip over the web view, gone while maximized),
+  whether the window is in front (from `WM_ACTIVATE`; tao's `Focused` follows the keyboard into the web view, so on Windows
+  it is ignored), a smallest size that never exceeds the screen, and icons in the display's own sizes. The shell hears
+  `__MINI_SHELL__.windowKey(on)` and `__MINI_SHELL__.maximized(on)` (on every change and with `{type:"windows"}`). The first
+  window opens in the middle of the main screen, inside its work area (the screen less the taskbar), which is also what
+  tiling and the menu bar window go by. The window itself has the shell's ground colour, so a resize or a new window never
+  flashes white. Mica or Acrylic behind the shell is opt-in with `MINI_WINDOWS_BACKDROP=mica|acrylic` (`window-vibrancy`;
+  the window becomes transparent, which is why it is not the default). Minimum size 960 x 600, state in `window.json` like
+  the other platforms. No native menu bar; the shell's command palette and the usual accelerators cover it.
+* **Moving between displays.** A window carried to a display with another scale keeps its logical size, so
+  `resize_window` also looks at the scale (`geometry::same_layout`) and lays the web views out again in the new pixels.
+* **Taskbar.** The process takes the name `dev.mini.Mini` (`winlook::AUMID`) before its first window (`src/win_start.rs`), and
+  a background thread puts the same name on the installer's Start menu shortcut and on Mini pinned to the taskbar, so the pin,
+  the window and the notifications are one program. Waiting requests put a blue dot on the main window's button (the
+  Dock badge of macOS) with "3 requests waiting" for screen readers. A Store package is left alone.
+* **Right-click.** Editable and selected text keep WebView2's menu, as on macOS (`assets/shell/text-context-menu.js`).
+  `win::plain_context_menu` takes a browser's entries (Back, Reload, Save as, Print, Share, Inspect) out of it, also in app
+  frames, and shows no menu where nothing else is left. Not with `dev_tools`, and not on Browser pages.
+* **When Mini cannot start** (no WebView2, a profile another Mini holds, a window that will not open) and nobody would see
+  the printed text, a message box says so (`winlook::start_message`); for WebView2, OK opens Microsoft's page. From a
+  terminal, at sign-in and for a standalone app's engine there is no box.
 * **IPC.** `window.chrome.webview.postMessage` is wrapped with the same nonce as on the other platforms.
   WebView2 runs initialization scripts in *every* frame, so the whole shell init script is guarded with
   `window.top === window.self`; the token and the nonce never reach an app iframe.
@@ -317,7 +337,10 @@ download link instead of failing silently.
   (`target/<triple>/<profile>/build/webview2-com-sys-*/out/x64/WebView2Loader.dll`) next to `mini.exe`.
 * **Verified:** `cargo check -p mini --target x86_64-pc-windows-msvc` (with a C compiler stub), a real
   `cargo build -p mini --target x86_64-pc-windows-gnu`, `cargo clippy` for windows-gnu, and the platform-neutral unit
-  tests. Nothing has run on Windows.
+  tests. The crate's unit tests, the Windows ones too, pass under Wine 9 (`cargo test -p mini-desktop --lib --no-run --target
+  x86_64-pc-windows-gnu`, then the exe with `WebView2Loader.dll` beside it under `xvfb-run wine`). `-- --ignored by_hand`
+  drags a real window's top edge, and shows the start messages. WebView2 does not run there: nothing with a
+  web view in it has run on Windows.
 
 Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `MINI_KEEP_CONSOLE`.
 
@@ -381,6 +404,20 @@ Windows
 3. Pop-outs and the IPC nonce as in the macOS list (items 8); `setStorePolicy` may answer `unsupported` on an older WebView2 runtime.
 4. A Chromium pack started from a signed artifact with `publisher` set: the PowerShell Authenticode check passes; a changed binary refuses
    to start with reason `signature`.
+5. The window's frame: drag the very top edge up and the top corners outwards (the pointer turns into a resize arrow); all four edges at
+   100, 150 and 200 %. Maximize: the taskbar stays visible (also when it hides itself), and the top edge no longer resizes.
+6. Click another program: the title bar and side bar of Mini fade; click back: they return. Press Ctrl+Shift+K in another program: the
+   palette opens on the screen with the pointer, takes typing, and closes with a click elsewhere. With Mini in front, no toast appears.
+7. Carry the window between a 100 % and a 150 % display: the shell and an open Browser page fill the window and are sharp at once. On a
+   1366 x 768 screen at 125 %, start with a new profile: the whole window is above the taskbar.
+8. Right-click in the Agent's text field: spelling, Undo, Cut, Copy, Paste, Select all, and nothing of a browser's. Right-click an empty part
+   of Mini and of an app: no menu.
+9. Taskbar and Alt+Tab: the icon is sharp at 100, 125 and 150 %. Pin Mini, quit, start it from the pin (twice, if the pin is from an
+   older Mini): one button, not two. With a request waiting the button has a blue dot; answer it and the dot goes.
+10. Dark theme: open a pop-out and drag the window's edge fast: no white or black shows. The first start of the day too.
+11. Rename the WebView2 Runtime's folder (or use a Windows without it) and double-click `mini.exe`: the message comes, OK opens
+    Microsoft's page. The same from a terminal prints the text and shows no box.
+12. The menu bar window of the notification-area icon opens above the taskbar, on the taskbar's own screen.
 
 ## Background Mini (AK20, D27)
 
@@ -427,7 +464,7 @@ Settings > Notifications (off by default) lets Mini tell the person about a pend
 | Windows | WinRT toasts under the AppUserModelID `dev.mini.Mini`; one thread owns the WinRT objects. Same tag and group replace a toast | `Activated` event (while Mini runs) | `ToastNotifier.Setting`; `SHQueryUserNotificationState` for busy, presentation and Focus assist | compile-checked only (`cargo check -p mini --target x86_64-pc-windows-gnu`) |
 | macOS | `UNUserNotificationCenter` from a `.app` bundle (bundle id `dev.mini.Mini`). A bare binary has no bundle and the framework would raise an exception, so it uses `osascript display notification` (glance text, no click, no update in place, attributed to Script Editor) | delegate `didReceiveNotificationResponse` | `requestAuthorization(alert, sound)` the first time it is turned on; the system holds banners back during a Focus (not readable, so unknown) | compile-checked only (`cargo check -p mini --target aarch64-apple-darwin`) |
 
-**AppUserModelID (Windows).** Windows files a toast under an AppUserModelID: it gives the toast its name and icon and the "Mini" entry in Settings > System > Notifications. The installer (`packaging/windows/mini.nsi`, `AUMID`) writes `HKCU\Software\Classes\AppUserModelId\dev.mini.Mini` (`DisplayName`, `IconUri`, `ShowInSettings`) for the current user and removes it on uninstall; no administrator rights. A portable `mini.exe` that was never installed writes the same key itself the first time notifications are used and calls `SetCurrentProcessExplicitAppUserModelID`. Keep the three in step: the NSIS define, `AUMID` in `notifications/windows.rs`, and the macOS bundle id. A Start menu shortcut that also carries `System.AppUserModel.ID` is stronger but needs a shell-link property store from the installer (not done).
+**AppUserModelID (Windows).** Windows files a toast under an AppUserModelID: it gives the toast its name and icon and the "Mini" entry in Settings > System > Notifications. The installer (`packaging/windows/mini.nsi`, `AUMID`) writes `HKCU\Software\Classes\AppUserModelId\dev.mini.Mini` (`DisplayName`, `IconUri`, `ShowInSettings`) for the current user and removes it on uninstall; no administrator rights. A portable `mini.exe` that was never installed writes the same key itself the first time notifications are used and calls `SetCurrentProcessExplicitAppUserModelID`. Keep the three in step: the NSIS define, `AUMID` in `notifications/windows.rs`, and the macOS bundle id. The Start menu shortcut gets the same id (`System.AppUserModel.ID`) from Mini itself at its next start (`src/win_start.rs`).
 
 **macOS signing.** No `Info.plist` key is needed for notifications. The permission is keyed on the bundle id, which stays stable because the D12 self-signed identity gives a stable designated requirement. An ad-hoc build works but the system may forget the permission when the code hash changes; that is what check 4 below looks at. The state is shown in Settings > Notifications ("Turned off for Mini ... System Settings > Notifications > Mini").
 
@@ -537,6 +574,8 @@ names and counts are printed.
 | `src/window_state.rs` | `window.json` (main) and `windows.json` (pop-outs): placement, cascade, clamping |
 | `src/cookies.rs` | cookie type, validation, JSON and per-engine conversions (platform neutral, unit tested) |
 | `src/gtk_cookies.rs` | Linux cookie export/import (`cfg(target_os = "linux")`) |
-| `src/win.rs` | Windows: backdrop, title bar theme, snapshots, cookies, folders, links, random bytes (`cfg(windows)`) |
+| `src/win.rs` | Windows: backdrop, title bar theme, the right-click menu, snapshots, cookies, folders, links, random bytes (`cfg(windows)`) |
+| `src/winlook.rs` | Windows, decided without Win32 and tested everywhere: icon sizes, the smallest size, menu entries, start-up messages, shortcuts |
+| `src/win_frame.rs`, `src/win_start.rs` | Windows: the frame, activation and icons of Mini's windows; the start-up message and the taskbar name (`cfg(windows)`) |
 | `src/notifications/` | native OS notifications: `mod.rs` (backend trait, wiring to the host), `linux.rs` (+ mock-server tests), `macos.rs`, `windows.rs` |
 | `src/macos.rs` | menu bar, glass (`NSVisualEffectView`), traffic lights, appearance, page frames, snapshots (`cfg(target_os = "macos")`) |

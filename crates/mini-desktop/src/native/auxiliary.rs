@@ -171,6 +171,7 @@ impl Native {
                 return None;
             }
         };
+        Current::window_built(&window, false);
         #[cfg(target_os = "macos")]
         let mut non_activating = false;
         #[cfg(not(target_os = "macos"))]
@@ -434,7 +435,7 @@ impl Native {
     /// The app window (the main window or a pop-out, never the palette or another aux window) that has the keyboard now,
     /// if any: Mini is frontmost and one of its windows is key.
     pub fn key_app_window(&self) -> Option<String> {
-        self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone())
+        self.windows.iter().find(|(_, w)| Current::window_active(&w.window)).map(|(id, _)| id.clone())
     }
 
     pub fn toggle_palette(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
@@ -455,7 +456,12 @@ impl Native {
             {
                 crate::macos::mouse_screen_work_area()
             }
-            #[cfg(not(target_os = "macos"))]
+            // The screen the person is at, not the first one Windows lists.
+            #[cfg(windows)]
+            {
+                target.cursor_position().ok().and_then(|p| crate::win::work_area_at(p.x, p.y)).map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h))
+            }
+            #[cfg(target_os = "linux")]
             {
                 None
             }

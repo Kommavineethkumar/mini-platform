@@ -320,6 +320,13 @@ impl BgRuntime {
         }
     }
 
+    /// A display's scale changed: the icon may need another size (Windows).
+    pub fn scale_changed(&mut self) {
+        if let Some(t) = self.tray.as_mut() {
+            t.refresh_size();
+        }
+    }
+
     /// Is the icon on screen? Without it a hidden Mini would be invisible, so closing the last window quits.
     pub fn icon_shown(&self) -> bool {
         self.tray.is_some()
