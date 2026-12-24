@@ -30,6 +30,12 @@ Each change in the chat ends with one quiet line: `Version 3`, whether it is `On
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`.
 
+**Edit mode.** With the no-code view on (Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
+will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the
+bar has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
+should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
+change runs.
+
 Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
