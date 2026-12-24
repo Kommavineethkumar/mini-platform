@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Settings › Models › Agent harness (flow AGT-57) in a real DOM: the built-in loop and each registered agent as one choice,
 // choosing one turns it on in Agent with the same question as "Enable in Agent" and makes its model the Agent's default
-// model, and Set up another opens the Register dialog with the preset.
+// model, and Set up another opens the Add an assistant dialog with the preset.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -122,7 +122,7 @@ describe("AgentHarness", () => {
     expect(radio("builtin").textContent).toContain("Add a provider above first.");
   });
 
-  it("opens the Register dialog with a preset from Set up another", async () => {
+  it("opens the Add an assistant dialog with a preset from Set up another", async () => {
     await mount();
     const select = need(root.querySelector<HTMLSelectElement>('select[aria-label="Set up another assistant"]'));
     expect([...select.options].map((o) => o.textContent)).toEqual(["Choose an assistant…", "Claude", "ChatGPT (Codex)", "Pi", "Antigravity", "OpenCode", "Hermes"]);
@@ -141,7 +141,7 @@ describe("AgentHarness", () => {
   });
 });
 
-describe("the Register dialog opened from Set up another", () => {
+describe("the Add an assistant dialog opened from Set up another", () => {
   let root: HTMLDivElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
@@ -154,7 +154,9 @@ describe("the Register dialog opened from Set up another", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(opened).toHaveBeenCalledOnce();
     const dialog = need(document.querySelector(".mini-dialog"));
-    expect(dialog.textContent).toContain("Register agent provider");
+    expect(dialog.textContent).toContain("Add an assistant");
+    expect([...dialog.querySelectorAll("button")].some((b) => b.textContent === "Add")).toBe(true);
+    expect(document.body.textContent).not.toContain("Register");
     const inputs = [...dialog.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value);
     expect(inputs).toEqual(expect.arrayContaining(["Pi", "pi", "--mode", "rpc"]));
     expect(dialog.textContent).toContain("Pi runs without tools");

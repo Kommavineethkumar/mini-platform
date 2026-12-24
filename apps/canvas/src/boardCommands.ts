@@ -3,6 +3,7 @@
 import { clipChoice } from "./clip";
 import { needsEditable, needsEditableSelection, needsSelection, type Command, type CommandContext, type Registry } from "./commands";
 import type { ShapeId } from "./model";
+import type { OrderSide } from "./stacking";
 import type { Tool } from "./tools";
 
 /** A panel the toolbar can open. */
@@ -17,7 +18,7 @@ export interface BoardActions {
   canRedo: boolean;
   removeSelection(): void;
   duplicateSelection(): void;
-  reorderSelection(side: "front" | "back"): void;
+  reorderSelection(side: OrderSide): void;
   selectAll(): void;
   zoomBy(factor: number): void;
   fit(): void;
@@ -61,6 +62,8 @@ export function boardCommands(act: () => BoardActions): Command[] {
     { id: "edit.duplicate", label: "Duplicate selection", keywords: ["copy", "clone"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().duplicateSelection() },
     { id: "order.front", label: "Bring to front", shortcut: "]", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("front") },
     { id: "order.back", label: "Send to back", shortcut: "[", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("back") },
+    { id: "order.forward", label: "Bring forward", shortcut: "Shift+]", keywords: ["reorder", "arrange", "up", "one step"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("forward") },
+    { id: "order.backward", label: "Send backward", shortcut: "Shift+[", keywords: ["reorder", "arrange", "down", "one step"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("backward") },
     { id: "edit.selectAll", label: "Select all", shortcut: "Mod+A", enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().selectAll() },
     { id: "view.fit", label: "Zoom to fit", shortcut: "Shift+1", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
     { id: "view.zoomIn", label: "Zoom in", shortcut: "Mod+=", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },

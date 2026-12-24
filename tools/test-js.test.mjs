@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { countTestFiles, packageTimeoutMs, runPackageTests } from "./test-js.mjs";
+import { countTestFiles, failedTests, packageTimeoutMs, runPackageTests } from "./test-js.mjs";
 
 /** A stand-in for vitest: every file fails without isolation, and only the ones in BAD fail with it. */
 function fixture(files, bad = []) {
@@ -48,4 +48,9 @@ test("a large package gets more time, a small one keeps five minutes", () => {
   try { assert.equal(countTestFiles(f.pkg.dir), 3); } finally { f.done(); }
   assert.equal(packageTimeoutMs(3), 300_000);
   assert.equal(packageTimeoutMs(1444), 1_444_000);
+});
+
+test("the failed tests are named, each once, without colour codes", () => {
+  const out = "\x1b[31m FAIL \x1b[39m a.test.ts > one\nAssertionError: x\n FAIL  b.test.ts > two\n FAIL  a.test.ts > one\n Tests 2 failed";
+  assert.deepEqual(failedTests(out), ["a.test.ts > one", "b.test.ts > two"]);
 });

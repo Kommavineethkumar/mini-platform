@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -21,6 +21,8 @@ watchGravity(mini);
 watchStain(mini);
 // Kin (labs): a rename the person made in Files, said by the shell, so makers and Copy links follow the file (kinMoves.ts).
 watchKinMoves(mini);
+// Projects (labs): the project the person is in, for its files first on the welcome screen (@mini/kit projectHere.ts).
+watchProjectHere(mini);
 mini.ready().then(
   () => { render(<App />, root); watchSeams(); watchPointParts(); },
   (e) => { const p = document.createElement("p"); p.className = "boot-error"; p.textContent = (e as Error).message; root.append(p); },

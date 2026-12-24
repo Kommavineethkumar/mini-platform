@@ -122,6 +122,8 @@ export function App() {
   /** The answer to a search, with the exact query and kind filter it answers: it is shown only while the box and the filter still hold them. */
   const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
+  /** The search the open note was opened from, while the box still holds it. */
+  const [openedFrom, setOpenedFrom] = useState<{ id: string; query: string; times: number } | null>(null);
   const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -796,12 +798,15 @@ export function App() {
     return true;
   }, [flush, upsert]);
 
+  const foundOver = useCallback(() => setOpenedFrom(null), []);
   const renderedWorkspace = workspace.current;
   const select = async (n: NoteView) => {
     if (renderedWorkspace !== workspace.current || renderedWorkspace !== mini.context?.workspace) return;
     if (deletingRef.current?.id === n.id && deletingRef.current.ws === renderedWorkspace) return;
-    if (sel.kind === "note" && sel.id === n.id) return;
-    await openNote(n.id);
+    // From a search, a note opens where its words are (find/FoundMarks.tsx); a second press on the row goes back there.
+    const looked = query.trim();
+    if (!(sel.kind === "note" && sel.id === n.id) && !await openNote(n.id)) return;
+    if (looked) setOpenedFrom((f) => ({ id: n.id, query: looked, times: (f?.times ?? 0) + 1 }));
   };
   /** `takeFocus: false` for a note something else starts (a patch cable): the keyboard stays where the person is working. */
   const beginNew = async (takeFocus: boolean) => {
@@ -1381,6 +1386,7 @@ export function App() {
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}
           backlinks={backlinks} openNote={openNote} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
+          found={openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={foundOver}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 

@@ -153,6 +153,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* The list and its "Current tab" chip: the chip sits beside the scroller, because the scroller's fade mask would fade it. */
 .sb-listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sb-curtab { position: absolute; left: 50%; z-index: 2; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: calc(100% - var(--sp-4)); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--sb-label); transform: translateX(-50%); animation: sb-curtab-in var(--dur-fast) var(--ease); } /* style-ok: one step above the list inside its own wrapper; no token is needed for a local stack of two */
+.sb-curtab:hover { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
 .sb-curtab.above { top: var(--sp-1); }
 .sb-curtab.below { bottom: var(--sp-1); }
 .sb-curtab .sb-fw { flex: none; }
@@ -229,6 +230,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
    a step further into the row's left gutter. It stops at the row icon on the right (the icon starts where the triangle
    ends, 8px + level × 16px) and inside the scroller's clip on the left, so it never steals a press from the row. */
 .sb-disc:not(.in)::before { content: ""; position: absolute; inset: calc((100% - var(--hit-sm, 24px)) / 2) 0 calc((100% - var(--hit-sm, 24px)) / 2) calc(-1 * var(--sp-05, 2px)); }
+.sb-disc:hover { color: var(--sb-label); }
 .sb-disc.in { position: static; transform: none; margin-right: -4px; width: 14px; }
 .sb-disc svg { transition: transform var(--dur-base) var(--ease); }
 .sb-dusk svg { margin-top: 1px; }

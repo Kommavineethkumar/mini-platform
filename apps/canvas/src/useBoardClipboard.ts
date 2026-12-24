@@ -8,7 +8,7 @@
 // A paste into a field, a shape's words being edited or a dialog is left alone, and a view-only board can be copied from.
 import { useEffect, useRef } from "preact/hooks";
 import { hintText } from "./CommandMenu";
-import { copiedWords, pasteOps, pastePoint, readShapes, sameWords, SHAPES_TYPE, takeShapes, wordsBox, wordsOf, writeShapes, type CopiedShapes } from "./boardClipboard";
+import { copiedWords, countWords, pasteOps, pastePoint, readShapes, sameWords, SHAPES_TYPE, takeShapes, wordsBox, wordsOf, writeShapes, type CopiedShapes } from "./boardClipboard";
 import { commands, needsEditable, needsEditableSelection, needsSelection, type CommandContext } from "./commands";
 import { MAX_TEXT, type DocOp, type ShapeId } from "./model";
 import { copyText, isTyping } from "./navigation";
@@ -52,6 +52,10 @@ export interface BoardClipboard {
   cut(): void;
   /** Paste what is on the clipboard with its middle at `at` (a board point), else in the middle of the view. */
   paste(at?: Pt): void;
+  /** How many shapes were last copied on this Canvas ("3 shapes"), or null when none were. */
+  copied(): string | null;
+  /** Put those down in the middle of the view, whatever is on the clipboard now. */
+  pasteCopied(): void;
 }
 
 /** The last shapes copied on this Canvas, with the words that went on the clipboard beside them. */
@@ -104,6 +108,13 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
         if (!target() || live.current.selection() !== picked) return;
         if (ok) live.current.remove(); else live.current.say("Could not cut here: the clipboard was refused.", false);
       });
+    },
+    copied: () => (kept ? countWords(kept.shapes) : null),
+    pasteCopied() {
+      const h = live.current;
+      if (!kept || !h.ready || h.readOnly || !h.idle() || !h.pasteTarget()?.()) return;
+      seq.current++;
+      place(kept.shapes, spot(false));
     },
     paste(at) {
       const h = live.current, target = h.pasteTarget();

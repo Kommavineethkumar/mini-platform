@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
@@ -72,17 +72,30 @@ export function Catalog() {
 function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
   const s = useSession();
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
+  // Under 600 px eight columns scroll sideways and hide who must have the app: the version and the place go under its name,
+  // and the rest is one press away in its sheet.
+  const [box, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 600;
+  const app = (l: Listing) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
+    <Tile icon="box" size={26} svg={l.icon ?? undefined} />
+    <span style={{ minWidth: 0 }}>
+      <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b>
+      {narrow && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}><span class="num">{l.version}</span> · {scopeLabel(s, l.scopeKind, l.scopeId)}</span>}
+    </span>
+  </span>;
+  const status = { key: "status", title: "Status", width: narrow ? 104 : 120, render: (l: Listing) => <StatusPill status={l.status} /> };
+  const members = { key: "av", title: "Members", width: narrow ? 104 : 110, render: (l: Listing) => <StatusPill status={l.availability} /> };
   return (
-    <Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={[
-      { key: "app", title: "App", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Tile icon="box" size={26} svg={l.icon ?? undefined} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b></span> },
+    <div ref={box} style={{ minWidth: 0 }}><Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={narrow ? [{ key: "app", title: "App", render: app }, status, members] : [
+      { key: "app", title: "App", render: app },
       { key: "v", title: "Version", width: 80, render: (l) => <span class="num">{l.version}</span> },
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
       { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
-      { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
-      { key: "av", title: "Members", width: 110, render: (l) => <StatusPill status={l.availability} /> },
+      status,
+      members,
       { key: "by", title: "Requested by", width: 150, render: (l) => l.requestedByName ?? s.nameOf(l.requestedBy) },
       { key: "at", title: "Asked", width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-    ]} />
+    ]} /></div>
   );
 }
 
