@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Icon } from "@mini/kit";
 import { asDashError, type SentIntent } from "../client";
-import { DEST, DESTS, dataFor, firstLine, isDest, suggest, tooLong, whenIn, type Dest, type When } from "../core/capture";
+import { DEST, DESTS, dataFor, firstLine, isDest, isLong, suggest, tooLong, whenIn, type Dest, type When } from "../core/capture";
 import type { Instance } from "../core/types";
 import type { Store } from "../store";
 import { useStore } from "./ctx";
@@ -68,6 +68,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
   const [text, setText] = useState(preview ? sample : "");
   const [last, setLast] = useState<Dest>(first);
   const [picked, setPicked] = useState<Dest | null>(null);
+  const [pasted, setPasted] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null), form = useRef<HTMLFormElement>(null);
@@ -99,7 +100,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
   useLayoutEffect(() => { const el = box.current; if (!el) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; }, [text]);
 
   const out = outFor(store), blank = !text.trim();
-  const guess = suggest(text, store.minute.value, last, out);
+  const guess = suggest(text, store.minute.value, last, out, pasted);
   const to = picked ?? guess.to, when = whenIn(firstLine(text), store.minute.value);
 
   const tell = (s: Said | null, stay = false) => {
@@ -111,7 +112,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
     live.current.edits++;
     setText(value); keep(value);
     if (said) tell(null);
-    if (!value.trim()) setPicked(null);
+    if (!value.trim()) { setPicked(null); setPasted(false); }
   };
   const clear = () => { change(""); box.current?.focus(); };
 
@@ -133,7 +134,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
     if (!live.current.on) return;
     setBusy(false);
     if (!r.keep && typed) {
-      setLast(dest); setPicked(null);
+      setLast(dest); setPicked(null); setPasted(false);
       if (same) { if (form.current?.contains(document.activeElement)) box.current?.focus(); live.current.edits++; setText(""); }
     }
     tell(r.said ?? null, r.keep);
@@ -161,9 +162,9 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
 
   return (
     <form class={`composer${cls ? ` ${cls}` : ""}`} ref={form} data-blank={blank ? "" : undefined} inert={preview || undefined}
-      onSubmit={(e) => { e.preventDefault(); const words = now(); void send(picked ?? suggest(words, store.minute.value, live.current.last, outFor(store)).to, words, true); }}>
+      onSubmit={(e) => { e.preventDefault(); const words = now(); void send(picked ?? suggest(words, store.minute.value, live.current.last, outFor(store), pasted).to, words, true); }}>
       <textarea ref={box} name="question" rows={1} class="c-in cap-in" value={text} placeholder={placeholder} aria-label={label} aria-describedby={blank ? undefined : hintId}
-        onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} />
+        onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} onPaste={(e) => { if (!now().trim() && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }} />
       <div class="c-bar">
         {blank ? idle((t) => void send("ask", t, false), busy) : (
           <fieldset class="cap-to" aria-label="Where it goes">

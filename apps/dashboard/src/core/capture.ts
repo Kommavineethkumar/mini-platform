@@ -1,7 +1,8 @@
 // Write it down: one field, four places a line can go. Pure: which place Enter picks, the date a line names, and the data
 // each place gets.
 //
-// The rule is three lines long on purpose, reads the first line only, and is always shown beside the field:
+// The rule is short on purpose, reads the first line only, and is always shown beside the field:
+//   0. a long text pasted into the empty field: Note
 //   1. it ends with a question mark or starts with a question word: Ask
 //   2. it names a day or a time: Event (where no app takes events, a Task due that day)
 //   3. anything else: where the last one went from this field (at first: Ask in the greeting, Note in the tile)
@@ -18,8 +19,12 @@ export const isDest = (v: unknown): v is Dest => typeof v === "string" && (DESTS
 const QUESTION = /^(?:who|what|when|where|why|how|which|can|could|should|is|are|was|does|did)\b(?!\s*:)/i;
 export const firstLine = (text: string): string => text.trim().split("\n")[0].trim();
 
-/** Where Enter sends this. `out`: places no app here took, which are never suggested. */
-export function suggest(text: string, now: number, last: Dest, out: ReadonlySet<Dest> = new Set()): { to: Dest } {
+/** A paste that is something to keep, not a line to act on: several lines, or more than a title holds. */
+export const isLong = (text: string): boolean => /\n\s*\S/.test(text.trim()) || text.trim().length > TITLE_MAX;
+
+/** Where Enter sends this. `pasted`: a long text put into the empty field in one go. `out`: places no app here took, which are never suggested. */
+export function suggest(text: string, now: number, last: Dest, out: ReadonlySet<Dest> = new Set(), pasted = false): { to: Dest } {
+  if (pasted && !out.has("note")) return { to: "note" };
   const first = firstLine(text);
   if (!out.has("ask") && (/\?\s*$/.test(first) || QUESTION.test(first))) return { to: "ask" };
   if (whenIn(first, now)) { const to = (["event", "task"] as const).find((d) => !out.has(d)); if (to) return { to }; }

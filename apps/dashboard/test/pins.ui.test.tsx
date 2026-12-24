@@ -97,6 +97,22 @@ describe("what lands", () => {
     store.dispose();
   });
 
+  it("keeps what another view of the Dashboard added meanwhile", async () => {
+    const { store, mem } = await mountLab(root, { host: host(), items: [CLOCK] });
+    const there = structuredClone(store.doc.value);
+    there?.items.push({ id: "p1", ref: { t: "builtin", id: "page" }, size: "m", input: { url: "https://www.example.com/a", title: "A page" } });
+    mem.set(DOC_KEY, there);
+    await receive(store, NOTE);
+    expect(found("page")).not.toBeNull();
+    await act(async () => { await store.flush(); });
+    expect(items({ doc: { value: mem.get(DOC_KEY) as never } }).length).toBe(3);
+    // Undo takes off what was added here, not what came from there.
+    await press("Undo");
+    expect(found("note")).toBeNull();
+    expect(found("page")).not.toBeNull();
+    store.dispose();
+  });
+
   it("shows the tile that is there instead of a second one", async () => {
     const { store } = await mountLab(root, { host: host(), items: [] });
     await receive(store, PAGE);

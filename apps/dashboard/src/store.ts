@@ -363,6 +363,26 @@ export class Store {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.flush(); }, this.saveDelay);
   }
+  /** Another view wrote the dashboard while this one was off screen: read it on show. */
+  docOwed = false;
+  /**
+   * The dashboard as another view of it left it (a second pane, a popped-out window): read again when it changed there, when this one
+   * comes back in sight and before something sent here is added, so a view that was open all along never writes its old copy over what
+   * the other one added. Not while a change made here still waits to be written.
+   */
+  async adopt(): Promise<void> {
+    this.docOwed = false;
+    const ws = this.loadedWorkspace, epoch = this.epoch, mine = this.doc.peek();
+    const busy = () => this.fixed.peek() || this.workspace() !== ws || this.epoch !== epoch || this.pending.has(ws) || this.saveTimer !== null || this.doc.peek() !== mine;
+    if (!mine || busy()) return;
+    const there = sanitizeDoc(await this.kv.get(DOC_KEY, ws).catch(() => null));
+    if (!there || busy()) return;
+    if (this.fromTeam) { await this.load(); return; } // made their own in the other view
+    if (JSON.stringify(there) === JSON.stringify(sanitizeDoc(structuredClone(mine)))) return;
+    this.history.value = carry(this.history.peek(), mine, there) ?? NO_HISTORY;
+    this.doc.value = there;
+    this.sync();
+  }
   /** Write now (also on hide), one write at a time, last one wins. */
   flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
@@ -960,7 +980,7 @@ export class Store {
       this.lastResumeAt = this.now();
       this.dayParts.follow(); // before the catch-up, so it reads the tiles of this part of the day
       this.scheduler.resume();
-      void this.pullInbox();
+      if (this.docOwed) void this.adopt().then(() => this.pullInbox()); else void this.pullInbox();
       void this.refreshDecls(true, false);
       void this.portalChanged(true);
     }

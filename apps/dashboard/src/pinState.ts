@@ -32,6 +32,7 @@ export class Pins {
     const ws = this.store.workspace(), mark = arrivalMark(a, this.pane);
     if (opened && (await this.store.kv.get(PIN_MARK_KEY, ws).catch(() => null)) === mark) return;
     void this.store.kv.set(PIN_MARK_KEY, mark, ws).catch(() => { /* at worst it is offered once more */ });
+    if (this.store.doc.peek()) await this.store.adopt();
     this.whenLoaded(() => (a.intent === "tile" ? this.reveal((a.data as { id: string }).id) : this.take(pinFromIntent(a))));
   }
   /** This page's pane, set once by main.tsx. */

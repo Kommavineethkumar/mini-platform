@@ -141,3 +141,14 @@ it("a text too long for a task stays, with the way out", async () => {
   expect(said()).toBe("That is too long for a task. Save it as a note instead.");
   m.store.dispose();
 });
+
+it("a long text pasted into the empty box is a note, whatever its first line names; a pasted line goes by the usual rule", async () => {
+  const m = await mount("t.eight", () => ok("x/y"), new Map(), [{ ...TILE, ref: { t: "builtin" as const, id: "greeting" } }]);
+  const paste = async (v: string) => { await act(async () => { box().dispatchEvent(Object.assign(new Event("paste", { bubbles: true }), { clipboardData: { getData: () => v } })); }); await type(v); };
+  await paste("Handover on 7 January\n- [ ] Clear the wall");
+  expect(places()).toContain("Note, what Enter does");
+  await type("");
+  await paste("Paint the fence");
+  expect(places()).toContain("Ask, what Enter does");
+  m.store.dispose();
+});
