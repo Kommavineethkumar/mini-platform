@@ -118,6 +118,13 @@ describe("telling the team", () => {
     expect(room().get(activityId(CANVAS, "budget", "u_me"))?.value).not.toHaveProperty("did");
   });
 
+  it("a row that is named is told of, whatever is on show, and never in a personal place", async () => {
+    await start(); showing();
+    const row = (bound: object) => act(() => sharedDid("p", "took it", { appId: NOTES, viewId: "main", key: "camera", title: "Camera", bound: bound as never }));
+    row({ workspace: "local:me" }); row(team);
+    await pass(SETTLE_MS);
+    expect(wrote().map((o) => (o as { value?: unknown }).value)).toEqual([{ v: 1, app: NOTES, view: "main", key: "camera", title: "Camera", by: "u_me", byName: "Sara", did: ["took it"] }]);
+  });
   it("another window of the same person: both are kept", async () => {
     await start(); showing(); did("renamed it");
     portal.race = () => { mate("launch", "u_me", ["added a task"]); };

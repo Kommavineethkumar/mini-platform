@@ -41,6 +41,8 @@ export interface InstalledHost {
    * paths of a workspace only, and only the messages about them: the token stays here, and the Portal checks the person.
    */
   bridge(): Promise<PageBridge | null>;
+  /** Calls `fn` with the record Mini opened the view at (core/app/openRecord.ts): names from outside, for the page to check. */
+  opens(fn: (at: { table: string; record: string }) => void): void;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
   commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
 }
@@ -69,8 +71,20 @@ export function installedHost(): InstalledHost {
     sharePressed = at;
     onSharePressed?.();
   };
+  // Which record the view was opened at: from the launcher, a widget or a link. The newest one waits until the page asks.
+  let openedAt: { table: string; record: string } | null = null;
+  let onOpened: ((at: { table: string; record: string }) => void) | null = null;
+  const opened = (params: unknown) => {
+    const p = params && typeof params === "object" ? (params as { table?: unknown; record?: unknown }) : {};
+    if (typeof p.table !== "string" || typeof p.record !== "string") return;
+    openedAt = { table: p.table, record: p.record };
+    onOpened?.(openedAt);
+  };
   const command = (m: Record<string, unknown>) => {
-    if (m.name === "view.params") pressed(m.args);
+    if (m.name === "view.params") {
+      pressed(m.args);
+      opened(m.args);
+    }
     if (typeof m.id !== "string" || typeof m.name !== "string" || !m.name.endsWith("-shared.v1")) return;
     const { id, name, args } = m;
     const say = (answer: object) => parent.postMessage({ ...answer, mini: 1, type: "commandResult", re: id }, "*");
@@ -201,7 +215,11 @@ export function installedHost(): InstalledHost {
         };
         applyTheme("theme" in data && data.theme === "dark");
         applyLook(data as Record<string, unknown>);
-        if ("view" in data && data.view && typeof data.view === "object" && "params" in data.view) pressed(data.view.params);
+        if ("view" in data && data.view && typeof data.view === "object" && "params" in data.view) {
+          pressed(data.view.params);
+          // `resume`: this page took the place of one that showed the record already, as after moving the view to a window.
+          if (!("resume" in data.view && data.view.resume === true)) opened(data.view.params);
+        }
         if ("visible" in data && data.visible === false)
           document.documentElement.setAttribute("data-frame-hidden", "");
         clearInterval(retry);
@@ -346,6 +364,10 @@ export function installedHost(): InstalledHost {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
     },
+    opens: (fn) => {
+      onOpened = fn;
+      if (openedAt) fn(openedAt);
+    },
     commands: (fn) => resolveAnswerer(fn),
     bridge: async () => {
       await ready;
@@ -408,10 +430,11 @@ export function installedRuntime(
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
  * `caps.jobsOf` is the app's id when it has scheduled jobs, whose times the person may move. `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
  * for a use the manifest declares, and the host checks the declaration, the grant and the constraints on every call.
+ * `caps.records`: the app keeps records, so Mini may open it at one of them (app/openRecord.ts).
  * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address, and `caps.send` lets `mini.send`
  * (app/sends.ts) ask it to hand a task, a note or an event to another app.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; open?: boolean; send?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; records?: boolean; open?: boolean; send?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -461,6 +484,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
           }
         : {}),
       ...(caps.watch ? { watch } : {}),
+      ...(caps.records ? { onOpen: host.opens } : {}),
       ...(caps.jobsOf ? { moveTime: (trigger: string, at: string | null) => fence().then(() => host.moveTime(caps.jobsOf ?? "", trigger, at)) } : {}),
       ...(caps.open ? { open: (url: string) => host.open(url) } : {}),
       ...(caps.send ? { send: (intent: string, data: Record<string, unknown>) => host.send(intent, data) } : {}),

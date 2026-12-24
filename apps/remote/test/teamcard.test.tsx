@@ -5,11 +5,12 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { normalizeSnapshot } from "../src/model";
 import type { RemoteCommandResult } from "../src/protocol";
-import { TEAM_STATUS, lockedSays, parseTeamDigest, parseTeamWire, teamCommand, teamItem, type TeamDigest, type TeamEntry, type TeamWire } from "../src/teamcard";
+import { TEAM_REPLY_MAX, TEAM_STATUS, lockedSays, parseTeamDigest, parseTeamWire, teamCommand, teamItem, type TeamDigest, type TeamEntry, type TeamWire } from "../src/teamcard";
 import { TeamCards } from "../src/ui/TeamCards";
 
 const plan: TeamEntry = { id: "t-1", kind: "handed", who: "Priya", title: "Launch plan", app: "Canvas", at: Date.now() - 120_000, reply: true };
 const map: TeamEntry = { id: "t-2", kind: "join", who: "Ben", title: "The map", app: "Canvas", at: 0 };
+const ask: TeamEntry = { id: "t-3", kind: "said", who: "Ben", did: "mentioned you in", title: "general", app: "Acme", at: Date.now() - 60_000, words: "Is 3 PM fine?", reply: true, read: true };
 const digest = (items: TeamEntry[] = [plan], over: Partial<TeamDigest> = {}): TeamDigest => ({ v: 1, items, count: items.length, last: null, ...over });
 
 describe("the wire", () => {
@@ -19,12 +20,22 @@ describe("the wire", () => {
     expect(parseTeamWire({ ...w, text: "my own words" })).toEqual(w);
     for (const bad of [null, {}, { ...w, team: 2 }, { ...w, item: "a b" }, { ...w, press: "delete" }, { ...w, cmd: "" }]) expect(parseTeamWire(bad)).toBeNull();
   });
+  it("carries a reply with its lines, cut to its length, and never an empty one", () => {
+    const w: TeamWire = { team: 1, item: "t-3", press: "answer", text: "Yes.\nRoom 2\u202e", cmd: "c1" };
+    expect(parseTeamWire(w)).toEqual({ ...w, text: "Yes.\nRoom 2" });
+    expect(parseTeamWire({ ...w, text: "x".repeat(TEAM_REPLY_MAX + 5) })?.text).toHaveLength(TEAM_REPLY_MAX);
+    for (const text of [undefined, "", " \n ", 4]) expect(parseTeamWire({ ...w, text })).toBeNull();
+  });
   it("is taken out of the status items, so the top bar never shows it", () => {
     const other = { appId: "dev.mini.mail", appName: "Mail", text: "3" };
     const snap = normalizeSnapshot({ shell: { statusItems: [other, teamItem(digest())] } });
     expect(snap.team).toEqual(digest());
     expect(snap.shell.statusItems).toEqual([other]);
     expect(normalizeSnapshot({ shell: { statusItems: [{ appId: TEAM_STATUS, team: { v: 2 } }] } }).team).toBeNull();
+  });
+  it("keeps what was said, and who would read a reply", () => {
+    const read = { ...ask, take: true as const, reads: "Ben is told." };
+    expect(parseTeamDigest(digest([read]))).toEqual(digest([read]));
   });
   it("drops what is not an entry, and every word while Mini is locked", () => {
     expect(parseTeamDigest({ v: 1, items: [plan, { ...plan, id: "no id" }, { ...plan, kind: "x" }, { ...plan, title: "\u202e" }, 4], count: 9 })).toEqual(digest([plan], { count: 9 }));
@@ -81,5 +92,40 @@ describe("the cards", () => {
     expect(root.querySelector("button")).toBeNull();
     await show(digest([plan], { count: 3 }));
     expect(root.textContent).toContain("2 more on your computer.");
+  });
+  const type = (words: string) => act(async () => { const box = root.querySelector("textarea") as HTMLTextAreaElement; box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  it("shows what was said, asks who reads a reply when one is begun, and sends the words", async () => {
+    await show(digest([ask]));
+    expect(root.querySelector("article")?.getAttribute("aria-label")).toBe("Ben mentioned you in: general");
+    expect(root.querySelector(".tm-words")?.textContent).toBe("Is 3 PM fine?");
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Reply", "Mark read"]);
+    await act(async () => { button("Reply").click(); });
+    expect(sent).toEqual([{ team: 1, item: "t-3", press: "look", cmd: "c1" }]);
+    expect(document.activeElement).toBe(root.querySelector("textarea"));
+    expect([root.textContent?.includes("Checking who can read it"), button("Send").disabled]).toEqual([true, true]);
+    await show(digest([{ ...ask, reads: "Ben is told. Everyone in general can read it." }]));
+    expect(root.textContent).toContain("Everyone in general can read it.");
+    await type(" Yes ");
+    await act(async () => { button("Send").click(); });
+    expect(sent[1]).toEqual({ team: 1, item: "t-3", press: "answer", text: "Yes", cmd: "c2" });
+  });
+  it("keeps the words while the reply is on its way, when it failed and when the row went, and lets go once it is there", async () => {
+    await show(digest([ask]));
+    await act(async () => { button("Reply").click(); });
+    await type("Yes");
+    await act(async () => { button("Send").click(); });
+    await show(digest([ask], { last: { cmd: "c2", ok: false, say: "Not sent." } }));
+    expect([root.querySelector("textarea")?.value, said(), button("Send").disabled]).toEqual(["Yes", "Not sent.", false]);
+    await show(digest([]));
+    expect(root.querySelector("textarea")?.value).toBe("Yes");
+    await act(async () => { button("Send").click(); });
+    await show(digest([], { last: { cmd: "c3", ok: true, say: "Ben has your reply." } }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Ben has your reply."]);
+  });
+  it("offers I have this for a task, without Mark read where it is the person's to do, and no Send where nobody may write", async () => {
+    await show(digest([{ ...ask, read: undefined, take: true, closed: "This conversation is closed." } as TeamEntry]));
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["I have this", "Reply"]);
+    await act(async () => { button("Reply").click(); });
+    expect([root.textContent?.includes("This conversation is closed."), root.querySelector("textarea")?.disabled]).toEqual([true, true]);
   });
 });

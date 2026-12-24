@@ -125,7 +125,7 @@ describe("the panel", () => {
     expect(saveMock).not.toHaveBeenCalled();
     const sel = must(panel.querySelector<HTMLSelectElement>('[data-point-setting="notify"] select'));
     expect(sel.value).toBe("toast");
-    expect([...sel.options].map((o) => o.value)).toEqual(["toast", "island", "none"]);
+    expect([...sel.options].map((o) => o.value)).toEqual(["toast", "island", "when-needed", "none"]);
     sel.value = "island";
     act(() => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();

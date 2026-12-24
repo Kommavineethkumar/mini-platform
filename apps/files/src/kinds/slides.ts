@@ -1,6 +1,6 @@
 // The words of PowerPoint slides, in the order of the show: a title, the lines under it, tables and the speaker's notes. A slide
 // that is left out of the show is named as hidden. Reads through pack.ts; makes no HTML.
-import { attr, clean, first, kids, PackError, type Pack, relId } from "./pack";
+import { attr, clean, first, kids, optional, PackError, type Pack, relId } from "./pack";
 
 export type SlidePart = { t: "lines"; lines: { text: string; level: number }[] } | { t: "table"; rows: string[][]; /** The first row holds headings. */ head: boolean };
 export interface Slide { n: number; title: string; parts: SlidePart[]; notes: string[]; hidden: boolean; /** Pictures, charts and drawings that are not shown. */ pictures: number; damaged?: true }
@@ -69,7 +69,7 @@ export async function readDeck(pack: Pack): Promise<Deck> {
     try {
       const slide = await pack.xml(part);
       if (!slide) continue;
-      const notesPart = [...(await pack.rels(part)).values()].find((rel) => rel.type === "notesSlide")?.part, notesRoot = notesPart ? await pack.xml(notesPart).catch(() => undefined) : undefined;
+      const notesPart = [...(await pack.rels(part)).values()].find((rel) => rel.type === "notesSlide")?.part, notesRoot = notesPart ? await optional(pack.xml(notesPart)) : undefined;
       const notes = kids(first(notesRoot, "cSld", "spTree"), "sp").filter((sp) => role(sp) === "body" && !unseen(sp)).flatMap((sp) => kids(first(sp, "txBody"), "p").map(said)).filter(Boolean);
       slides.push({ n: i + 1, ...readSlide(slide), notes, hidden: /^(0|false)$/i.test(attr(slide, "show") ?? "") });
     } catch (e) {

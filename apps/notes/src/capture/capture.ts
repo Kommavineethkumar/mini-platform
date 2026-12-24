@@ -5,8 +5,8 @@
 //   Intent (CONTRACT § 3.8, the host fills in `from`):
 //     { intent: "share.url",  data: { url, title?, excerpt? }, from }
 //     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page?, back? }, from }
-//   (`back`, the way to open it again in the app that sent it: the text is then that app's own thing, a task or an answer, and is
-//   kept as the text it is, not as a quote.)
+//   (Words from a page or a PDF are a passage and kept as a quote. Any other text is the sender's own thing, a task, an answer or
+//   the person's words, and is kept as the text it is. `back` is the way to open that thing again in the app that sent it.)
 //   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
 //     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, into?, path?, page?, picture? }, kinFrom?, kinPage? }
 //   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page; `quoted: true` says
@@ -92,6 +92,26 @@ const appId = (v: unknown): string | undefined => (typeof v === "string" && /^[A
 
 export const hostOf = (url: string | undefined): string => (url ? (url.replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0] ?? "").replace(/^www\./i, "") : "");
 
+/** The apps whose words are always a part of something they show: a page, a PDF. */
+const READERS: ReadonlySet<string> = new Set([CAPTURE_SOURCE_APP, "dev.mini.reader", "dev.mini.articles"]);
+/** Whether a shared text is a passage of a page or a PDF, which is kept as a quote. Any other is kept as the text it is. */
+const isPassage = (data: Record<string, unknown>, from: string | undefined, url: string | undefined): boolean =>
+  !!url || (!!from && READERS.has(from)) || (typeof data.path === "string" && /\.pdf$/i.test(data.path.trim()));
+
+const CODE = /\.([a-z0-9]{1,10})$/i;
+const PROSE: ReadonlySet<string> = new Set(["md", "markdown", "mdx", "txt", "text"]);
+/**
+ * A text as a note reads it: what a terminal printed, and code out of a file, keep their lines and columns in a code block. Markdown
+ * (an answer, a list, a task) is left as it is, and so is a text that brings its own code block. `file`: the path or name it is out of.
+ */
+export function readable(words: string, from: string | undefined, file: unknown): string {
+  const body = words.replace(/^(?:[ \t]*\n)+|\s+$/g, "");
+  if (!body || /^\s*(?:`{3}|~{3})/m.test(body)) return words;
+  const ext = typeof file === "string" ? CODE.exec(file.trim())?.[1]?.toLowerCase() : undefined;
+  if (from !== "dev.mini.terminal" && !(from === "dev.mini.editor" && ext && !PROSE.has(ext))) return words;
+  return `\`\`\`${from === "dev.mini.editor" && ext ? ext : ""}\n${body}\n\`\`\``;
+}
+
 /**
  * Read a capture from view params (or a later `view.params` command). Null when there is nothing to save. Never throws.
  * `readBack` is the SDK's `parseIntentBack`, handed in because the worker shares this file.
@@ -115,8 +135,11 @@ export function parseCapture(params: unknown, readBack?: (value: unknown) => Cap
       // `share.text` (and anything else that carries `text`): the text is what the person chose.
       title = oneLine(data.sourceTitle, MAX_TITLE) || oneLine(data.title, MAX_TITLE);
       back = fromApp && !url ? readBack?.(data.back) ?? null : null;
-      if (back) { pageText = text(data.text, MAX_PAGE_TEXT); pageCut = typeof data.text === "string" && data.text.length > MAX_PAGE_TEXT; }
-      else selection = text(data.text, MAX_SELECTION);
+      if (isPassage(data, fromApp, url)) selection = text(data.text, MAX_SELECTION);
+      else {
+        pageText = readable(text(data.text, MAX_PAGE_TEXT), fromApp, data.path ?? data.sourceTitle ?? data.title);
+        pageCut = typeof data.text === "string" && data.text.length > MAX_PAGE_TEXT;
+      }
     }
   } else if (flat) {
     url = webUrl(flat.url);
@@ -215,9 +238,16 @@ function keptText(c: Capture, mode: CaptureMode): string {
   return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
 }
 
-/** The first line of a new note: the page's title, else its site, else the document, else the start of the text kept. */
+/** The first line of a new note: the page's title, else its site, else the document, else what the text is or starts with. */
 export const captureTitle = (c: Capture): string =>
-  c.title || hostOf(c.url) || (c.doc ? docWhere(c.doc) : "") || startOf(c.selection || c.pageText) || c.picture?.label || "Capture";
+  c.title || hostOf(c.url) || (c.doc ? docWhere(c.doc) : "") || listOrCode(c) || startOf(c.selection || c.pageText) || c.picture?.label || "Capture";
+/** A list's first item, or a line of code, is no name for the whole. */
+const listOrCode = (c: Capture): string => {
+  const first = c.selection ? "" : c.pageText.trimStart().split("\n")[0] ?? "";
+  if (/^(?:`{3}|~{3})/.test(first)) return c.fromApp === "dev.mini.terminal" ? "Terminal output" : "Code";
+  return /^(?:[-*+]|\d{1,3}[.)])\s+\[[ xX]\]\s/.test(first) ? "Checklist" : /^(?:[-*+]|\d{1,3}[.)])\s/.test(first) ? "List" : "";
+};
+const plainLine = (l: string): string => l.replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ").trim();
 /** The first words of a text with no title (a selection from an app that names none): one line, at most 60 characters. */
 const startOf = (s: string): string => {
   const line = s.replace(/^[>\s]+/, "").split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
@@ -229,7 +259,10 @@ const startOf = (s: string): string => {
  * citation under it from `url`, `sourceTitle` and `app` (`captureText`), so the source is written by one rule.
  */
 export function createInput(c: Capture, mode: CaptureMode, line: string, expectedWorkspace?: string) {
-  const body = [captureTitle(c), cleanLine(line), kept(c, mode)].filter(Boolean).join("\n\n");
+  const title = captureTitle(c), own = cleanLine(line), text = kept(c, mode);
+  // A text that starts with its own name is not named twice.
+  const named = mode === "page" && !own && plainLine(text.split("\n")[0] ?? "") === plainLine(title);
+  const body = [named ? "" : title, own, text].filter(Boolean).join("\n\n");
   // A document has no web address for the worker to cite: its citation, path and page included, is written here.
   if (c.doc) return { text: `${body}\n\n${docCitation(c)}`, kind: kindFor(c, mode), ...(expectedWorkspace ? { expectedWorkspace } : {}) };
   const app = appLabel(c);
