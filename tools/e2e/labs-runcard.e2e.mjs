@@ -47,10 +47,13 @@ const pill = (f) => f.locator(".cmdpill"), card = (f) => f.getByRole("dialog", {
 const run = async (o, line, ends = /Done|Failed|Stopped/) => {
   const prompts = (sc) => sc.split("\n").filter((l) => l.startsWith("shop $")).length, before = prompts(await screen(o.frame));
   await until("the terminal has the keyboard", () => o.frame.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea")));
+  // A window that has only just come up can miss the first letters: read them back before Enter, and type once more if one is gone.
   await o.page.keyboard.type(line);
+  await o.page.waitForTimeout(150);
+  if (!(await screen(o.frame)).trimEnd().endsWith(`$ ${line}`)) { await o.page.keyboard.press("Control+u"); await o.page.keyboard.type(line); await o.page.waitForTimeout(150); }
   await o.page.keyboard.press("Enter");
   await until(`“${line}” began`, async () => { const sc = await screen(o.frame); return prompts(sc) > before || !sc.trimEnd().endsWith(`$ ${line}`) || sc; });
-  await until(`“${line}” ended`, async () => { const s = await pill(o.frame).textContent().catch(() => ""), sc = await screen(o.frame); return (ends.test(s) && sc.trimEnd().split("\n").at(-1).endsWith("$")) || `${s} ${sc}`; });
+  await until(`“${line}” ended`, async () => { const s = await pill(o.frame).textContent().catch(() => ""), sc = await screen(o.frame); return (ends.test(s) && sc.trimEnd().split("\n").at(-1).trimEnd().endsWith("$")) || `${s} ${sc}`; });
 };
 /** Pressed once more when a slow machine gave the keyboard back to the pane, which closes the card, after the first press. */
 const opened = async (o) => { await pill(o.frame).click(); await card(o.frame).waitFor({ timeout: 3000 }).catch(async () => { await pill(o.frame).click(); await card(o.frame).waitFor(); }); };
@@ -65,7 +68,7 @@ const finish = async () => {
   now = null;
   const panes = o.frame.locator(".srow, .pane-term");
   await o.page.keyboard.press("Escape");
-  for (let i = 0; i < 12 && ((await panes.count()) || (await sessions()).length); i++) { await o.frame.locator(".pane-term:visible").first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await o.page.keyboard.press("Control+Shift+W"); await o.page.waitForTimeout(250); }
+  for (let i = 0; i < 12 && ((await panes.count()) || (await sessions()).length); i++) { await o.frame.locator(".pane-term:visible").first().click({ position: { x: 5, y: 5 }, timeout: 500 }).catch(() => {}); await o.page.keyboard.press("Control+Shift+W"); await o.page.waitForTimeout(250); }
   await o.page.close();
 };
 const check = (name, fn) => plain(name, async () => { try { await fn(); } finally { await finish(); } });
