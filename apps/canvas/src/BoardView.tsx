@@ -35,7 +35,7 @@ import { cardName, cardOf } from "./cards";
 import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  descendants, isBox, isConnector, isDrawn, isKnown, type End, type Rect, type Shape, type ShapeId, type Tree,
+  descendants, isBox, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
