@@ -270,7 +270,7 @@ describe("the pages a team watches", () => {
     });
 
     it("is found again when only the answer was lost", async () => {
-      const { on, s, a, b } = await setUp();
+      const { on, a, b } = await setUp();
       on.lose = true;
       await a.round();
       later(10 * MIN); await b.round();
