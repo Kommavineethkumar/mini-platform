@@ -9,6 +9,7 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | --- | --- | --- | --- |
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
 | The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
+| Today across your workspaces | Only with its lab on. What is left of today in each workspace, a lane each on one line of hours, the one in front first; events of two workspaces that are on at the same time, marked and said in words; how many Board tasks are due today or late. Six workspaces, then "And 2 more workspaces" | Schedule's and Board's own lists, read in each workspace as the person | The lab is off, there is one workspace, someone else may be looking, or no other workspace has an event left today or a task due |
 | Right now | Requests waiting for an answer, rows that wait on the person, runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more" | Who is here, the discussions' index, the inbox and the team layout, which Mini keeps already | A personal workspace, or no news |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
@@ -25,7 +26,20 @@ suggestion waits for it.
 ## Rules
 
 * **Nothing is made up and nothing is fetched for it.** Every row is something Mini already lists; a section with nothing in it
-  is not drawn, so first use is the greeting, the question and the apps.
+  is not drawn, so first use is the greeting, the question and the apps. There is one exception, the next rule.
+* **Today across your workspaces reads, and only with its lab on** (`labs.acrossDay`). It asks Schedule for today's events and Board
+  for the person's tasks, through their own read-only actions, as the person, in each workspace they have. It asks when the page
+  comes up, when the window comes back to the front and on a workspace switch, and otherwise at most every five minutes while the
+  page is in sight. What it read is kept in memory until Mini closes and is never written down. Each read is a line in the activity log, under the
+  person's name, where Activity folds look-ups away.
+* **A workspace that did not answer is never shown as free.** Each app has 2.5 seconds. After that the lane keeps what it last said
+  today and says "Couldn't be read just now".
+* **A clash is between two workspaces, for five minutes or more,** and is shown with a sign, an edge and words. A private event Schedule gives
+  as busy is "Busy". An event that Schedule says is not the person's is left out, and so is a task whose column Board does not name.
+* **An event opens in its own workspace:** in this pane for the one in front, else in a pane beside, or by going there when there
+  is no room for one. A lane's name goes to that workspace, and its tasks open Board there.
+* **In a narrow pane the lanes are one list,** six rows and then "Show 3 more". Larger text gets the list sooner, so this section
+  measures its own width instead of using a container query.
 * **One thing, one row.** A request stands for its run, a run for its chat, and what is in Right now is not in Pick up. One app
   takes at most three places in Pick up while another has something to show. What is in Right now is not in With your team, and
   what is in With your team is not in Pick up. There an item is one row too: its discussion says who is
@@ -72,6 +86,8 @@ one press away). The ideas are theirs to share; the layout, drawing and words ar
 
 `ui/shell/src/state/home.ts` (what is on it, pure), `frame/Home.tsx`, `frame/HomeSection.tsx`, `frame/home.css`; With your
 team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and `frame/HomeTeam.tsx`; the shelf's rows are
-`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; the pane itself is
+`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; Today across your workspaces is `state/acrossDay.ts` (pure),
+`state/acrossDayStore.ts` (reading, opening) and `frame/HomeAcross.tsx`; the pane itself is
 `EmptySlot` in `frame/Panes.tsx`. Tests: `state/home.test.ts`, `frame/home.ui.test.ts`,
-`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`.
+`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`,
+`state/acrossDay.test.ts`, `frame/homeAcross.ui.test.ts`.

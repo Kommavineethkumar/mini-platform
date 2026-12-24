@@ -30,6 +30,7 @@ import { shelfRows } from "../state/teamShelf";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
+import { HomeAcross } from "./HomeAcross";
 import { HomeSection } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
@@ -235,7 +236,7 @@ function Apps({ column }: { column: number }) {
 function onPageKey(ev: KeyboardEvent): void {
   if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing || !ev.key.startsWith("Arrow")) return;
   const page = ev.currentTarget as HTMLElement;
-  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .home-row, .home-app")];
+  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .ha-stop, .home-row, .home-app")];
   const at = stops.indexOf(ev.target as HTMLElement);
   if (at < 0) return;
   // In the question the arrows are the caret's, until it is at the end it is going to.
@@ -313,6 +314,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <MiseCard />
         <NextThingCard />
         <StarterCard />
+        <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />
         {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
         <div class="home-main">
           <div class="home-side">
