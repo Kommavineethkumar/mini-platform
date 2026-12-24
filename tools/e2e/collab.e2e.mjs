@@ -4254,7 +4254,7 @@ console.error = origError;
 metrics.meta.finishedAt = new Date().toISOString();
 metrics.sdkConsole = sdkLog.slice(0, 50);
 // what each host's events socket delivered to the app token, by type (diagnosis when a feed check fails)
-const byType = (rec) => rec?.frames.reduce((m, f) => ({ ...m, [f.ev.type]: (m[f.ev.type] ?? 0) + 1 }), {}) ?? null;
+const byType = (rec) => rec?.frames.reduce((m, f) => { m[f.ev.type] = (m[f.ev.type] ?? 0) + 1; return m; }, {}) ?? null;
 metrics.eventFrames = Object.fromEntries([A, B, C, D, E, G, RITA, SAM].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
 writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)));
 writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));

@@ -42,6 +42,14 @@ Free cancellation until 12 May 2027`)).toEqual({ type: "stay", title: "Hotel Gio
     expect(readBooking("Florence S.M. Novella → Pisa Centrale\n16.05.2027 08:28 - 09:28\nTrain 3101 PNR: B4TK9Z")).toMatchObject({ type: "train", title: "Train, Florence S.M. Novella to Pisa Centrale", from: "2027-05-16", fromTime: "08:28", toTime: "09:28", code: "B4TK9Z" });
     expect(readBooking("Hello, Your tickets for the Uffizi Gallery are ready. Entry on 15/05/2027 at 9:30 am. Order number 88231. Payment received 3 May 2027.")).toEqual({ type: "ticket", title: "Uffizi Gallery", from: "2027-05-15", fromTime: "09:30", code: "88231", notes: [] });
   });
+  it("reads a train ticket as Indian Railways prints it", () => {
+    const ticket = (day: string) => `IRCTC e-Ticket\nPNR: 4521897630\nTrain: 10103 / MANDOVI EXPRESS\nFrom: MUMBAI CSMT (CSMT)  To: MADGAON (MAO)\nDate of Journey: ${day}  Departure: 07:10  Arrival: 19:20\nCoach: B2  Seat: 23, 24`;
+    for (const day of ["15-May-2027", "15-MAY-27", "15/May/2027"]) expect(readBooking(ticket(day), TRIP), day).toEqual({ type: "train", title: "Train, Mumbai CSMT to Madgaon", from: "2027-05-15", fromTime: "07:10", toTime: "19:20", code: "4521897630", notes: [] });
+  });
+  it("takes the sender and receiver of a mail for no route, and leaves a place as it is written otherwise", () => {
+    expect(readBooking("From: Example Rail\nTo: Asha Rao\nYour train on 15 May 2027 at 09:10").title).toBeUndefined();
+    expect(readBooking("From: Florence S.M. Novella To: Pisa Centrale\nTrain 3101 on 15 May 2027 at 09:10").title).toBe("Train, Florence S.M. Novella to Pisa Centrale");
+  });
   it("reads American dates and a night flight, and asks to check the day it ends", () => {
     const s = readBooking("Flight BA 23 departs May 14, 2027 11:30 PM from Rome to London, arrives 1:10 AM. Duration 2:40, GMT+01:00.");
     expect(s).toMatchObject({ title: "Flight BA 23, Rome to London", from: "2027-05-14", fromTime: "23:30", toTime: "01:10" });

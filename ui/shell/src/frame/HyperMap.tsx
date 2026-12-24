@@ -44,7 +44,7 @@ export function HyperMap() {
     if (!lit || catalog) return;
     let live = true;
     void loadCommands().then((m) => {
-      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.prototype.hasOwnProperty.call(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
+      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.hasOwn(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
     }, () => {});
     return () => { live = false; };
   }, [lit, catalog]);

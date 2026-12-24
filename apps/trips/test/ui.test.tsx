@@ -56,6 +56,13 @@ async function type(label: string, value: string) {
   await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
   return el;
 }
+/** Whether the box took the paste itself, and not the browser. */
+const paste = async (label: string, words: string): Promise<boolean> => {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.assign(e, { clipboardData: { getData: () => words } });
+  await act(async () => { field(label).dispatchEvent(e); });
+  return e.defaultPrevented;
+};
 const key = async (el: Element | null, k: string, more: KeyboardEventInit = {}) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await settle(20); };
 const text = () => root.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ") ?? "";
 const part = (title: string) => root.querySelector(`section[aria-label="${title}"]`)?.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ") ?? "";
@@ -341,7 +348,7 @@ describe("what is still to book", () => {
     expect(part("Still to book")).toContain("so nothing is forgotten");
     await press("Add something to book");
     const line = await type("Add something to book", "Hotel in Pisa"); await key(line, "Enter");
-    await type("Add something to book", "Train to Rome"); await key(line, "Enter");
+    await type("Add something to book", "train to Rome"); await key(line, "Enter");
     expect(document.activeElement).toBe(line);
     expect(part("Still to book")).toContain("Train to Rome");
     // On a trip of one's own there is nobody else to do it.
@@ -478,6 +485,28 @@ describe("packing", () => {
     await type("Name of the group", "Snorkelling"); await key(document.activeElement, "Enter");
     await type("Add to Snorkelling", "Fins"); await key(document.activeElement, "Enter");
     expect(part("Snorkelling")).toContain("Fins");
+  });
+  it("adds each line of a pasted list as a thing of its own, and keeps what is there already in the box", async () => {
+    await mount({ trip: await tuscany(), tab: "packing" });
+    await press("Write my own");
+    await type("Add to Clothes", "3 socks"); await key(document.activeElement, "Enter");
+    await paste("Add to Clothes", "- Hat\n\n2. socks\r\n[ ] 2 power banks");
+    const box = field("Add to Clothes, one on each line");
+    expect(box.tagName).toBe("TEXTAREA"); expect(document.activeElement).toBe(box); expect(box.value).toBe("- Hat\n2. socks\n[ ] 2 power banks");
+    await press("Add 3");
+    expect(part("Clothes")).toContain("Hat"); expect(part("Clothes")).toContain("Power banks, 2× 2");
+    expect(part("Clothes")).toContain("“Socks” is on the list already.");
+    expect(field("Add to Clothes").value).toBe("socks"); expect(document.activeElement).toBe(field("Add to Clothes"));
+  });
+  it("pastes a list of ideas, times and all, and one line as ever", async () => {
+    await mount({ trip: await tuscany() });
+    await press("Add an idea");
+    expect(await paste("Add an idea", "Boboli gardens")).toBe(false);
+    await paste("Add an idea", "• Uffizi\n• 20:00 dinner by the river");
+    await key(document.activeElement, "Enter", { ctrlKey: true });
+    expect(part("Ideas")).toMatch(/Uffizi.*20:00Dinner by the river/s);
+    await paste("Add an idea", Array.from({ length: 61 }, (_, i) => `Idea ${i}`).join("\n"));
+    expect(part("Ideas")).toContain("That is 61 lines. Paste at most 60 at a time.");
   });
   it("keeps a list of one's own and starts the next trip from it", async () => {
     const id = await tuscany();

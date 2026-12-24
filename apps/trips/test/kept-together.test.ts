@@ -142,7 +142,7 @@ describe("at the same moment", () => {
   it("an undo of something added leaves it once a teammate changed it", async () => {
     const { undo } = await ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" });
     await has(asha, "Fado");
-    const fado = await asha.id("Fado"), [, second] = await crossing(() => asha.here("trips.plan.update.v1", { trip: lisbon, item: fado, note: "Booked for 21:00" }), () => ben.undo(undo));
+    const fado = await asha.id("Fado"), [, second] = await crossing(() => asha.here("trips.plan.update.v1", { trip: lisbon, item: fado, note: "Booked for 21:00" }), () => ben.undo(undo!));
     expect(second).toContain("changed this at the same moment");
     expect(held(`p.${fado}`)).toMatchObject({ note: "Booked for 21:00" });
   });
