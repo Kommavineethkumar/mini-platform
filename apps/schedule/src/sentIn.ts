@@ -21,6 +21,8 @@ export interface Sent {
   when: When | null;
   /** It came as words (`share.text`): its title may be that of the whole note they stand in, and not of what happens then. */
   words: boolean;
+  /** The way back leads to one card of a session (Creative, `cardShare`): what happens is what the card says, and the title is only the session's. */
+  card: boolean;
   /** A day and a time may be read from `text`: not from the notes of an event (`create.event`). */
   reads: boolean;
   origin: Origin | null;
@@ -64,7 +66,7 @@ export function readSent(params: unknown): Sent | null {
   const app = appId(params.from), back = readBack(data.back);
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
-    title, text, url, words, reads: !event, when: event ? whenOf(data.start, data.end) : null,
+    title, text, url, words, card: words && !!text && typeof back?.params.card === "string", reads: !event, when: event ? whenOf(data.start, data.end) : null,
     origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
   };
 }
@@ -194,8 +196,8 @@ export interface SentDraft { draft: Draft; /** What was read from the words, or 
 export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart }): SentDraft {
   // The notes of an event another app named itself are about it, and may speak of other days: there only the name is read.
   const read = s.reads ? s.text : "";
-  const found = s.when ? null : findWhen(s.title ? `${s.title}\n${read}` : read, o.now, o.weekStart);
-  let title = s.title, notes = s.text;
+  const sent = s.card ? "" : s.title, found = s.when ? null : findWhen(sent ? `${sent}\n${read}` : read, o.now, o.weekStart);
+  let title = sent, notes = s.text;
   if (title) {
     if (s.words) title = saidThen(found, !s.text.includes("\n")) ?? title;
     // A note often begins with its own title, which the form shows already.

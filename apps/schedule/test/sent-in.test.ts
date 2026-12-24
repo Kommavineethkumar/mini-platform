@@ -89,6 +89,12 @@ describe("the form that opens", () => {
     expect(send("create.event", { title: "Launch review", notes: "Call with Priya Tue 10am" }).draft.title).toBe("Launch review");
   });
 
+  it("one card of a session is named by what it says, not by the session", () => {
+    const card = (text: string) => send("share.text", { title: "Offsite ideas · Decided", text, back: { view: "main", params: { session: "s1", card: "c1" } } }).draft;
+    expect(card("Book the boat")).toMatchObject({ title: "Book the boat", notes: "", from: { title: "Offsite ideas · Decided" } });
+    expect(card("Lunch with Sam tomorrow at 1pm\nSomewhere new")).toMatchObject({ title: "Lunch with Sam", notes: "Somewhere new", date: "2026-12-25", start: "13:00" });
+  });
+
   it("one line with a time in it gives a title without the time", () => {
     const { draft } = send("share.text", { text: "Lunch with Sam tomorrow at 1pm" });
     expect(draft).toMatchObject({ title: "Lunch with Sam", notes: "", date: "2026-12-25", start: "13:00", end: "14:00" });

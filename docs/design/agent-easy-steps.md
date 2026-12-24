@@ -30,7 +30,7 @@ step stays where it was. Prices come from `core/pricing.ts` and "Model prices"; 
 
 ## Where a person sees it
 
-The run's details have a line "Easy steps: 3 steps on claude-sonnet-5-6, about $0.15 less". The summary step and the helper
+The run's details have a line "Easy steps: 3 steps on claude-sonnet-5-6, about $0.08 less". The summary step and the helper
 name their model. The saving is an **estimate**: the step's own tokens at the chat model's price, less what it cost. The other
 model would have used other tokens. The day's tidy starts after the run is over, so it is not in the line.
 
@@ -43,14 +43,14 @@ for each model. Prices are [Anthropic's list prices](https://platform.claude.com
 
 | The run | Look-ups | Its own steps | Total |
 | --- | --- | --- | --- |
-| All on Opus 5.6 | $0.339 | $0.199 | $0.539 |
-| Look-ups on Sonnet 5.6 (this change) | $0.170 | $0.199 | $0.369 |
-| No easy steps, its own steps move to Sonnet after 7 of 16 | $0.339 | $0.146 | $0.485 |
-| No easy steps, its own steps move to Sonnet after 14 of 16 | $0.339 | $0.221 | $0.560 |
+| All on Opus 5.6 | $0.160 | $0.099 | $0.259 |
+| Look-ups on Sonnet 5.6 | $0.080 | $0.099 | $0.179 |
+| No easy steps, its own steps move to Sonnet after 7 of 16 | $0.160 | $0.082 | $0.242 |
+| No easy steps, its own steps move to Sonnet after 14 of 16 | $0.160 | $0.099 | $0.259 |
 
-A run with no look-up and no summary costs what it did. The last two rows are why the run's own model stays put: a move throws
-away the cache, so a late one costs more, and nobody knows how many steps are left. An early one would save, but it would
-answer with a model the person did not choose.
+A run with no look-up and no summary costs what it did. The last two rows are why the run's own model stays put. A move throws
+away the cache, so it has to earn that back first: an early one saves a little, a late one nothing, and nobody knows how many
+steps are left. It would also answer with a model the person did not choose.
 
 These are figures of a script. Nothing here was run on a real model, so how good a cheaper model's summaries and look-ups
 are has not been measured.

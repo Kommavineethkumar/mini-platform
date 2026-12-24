@@ -105,6 +105,7 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, an app the person installed for themselves, or an app working in a personal copy.
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
+- On the phone: a phone paired with this Mini lists "Your team" on its Controls: who is here with what they say or show, and, once it is opened, everybody else in the place. A press on a name writes them a direct message, sent by the computer with the person's own rights, once. Nothing is there while Mini is locked, and a phone that may only read sends nothing. `ui/shell/src/state/phoneMates.ts`, `apps/remote/src/mates.ts`.
 
 ### On the item itself
 
@@ -260,6 +261,10 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### What the bell counts
+
+The bell counts every unread row. **Settings › Notifications › Count only what waits on you** (off as Mini comes, `state/inboxBell.ts`, the core setting `inbox.bellWaiting`) makes it count the rows under "Waiting on you" alone. The rest still arrives in the inbox under New, but is not counted, read out or part of the catch-up (`counted` in `state/inbox.ts`). A row that is back from a snooze counts either way, and so does what an agent asks.
 
 ### Snoozing a row
 

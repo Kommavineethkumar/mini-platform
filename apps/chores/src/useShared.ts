@@ -17,6 +17,8 @@ export interface Shared {
   me: Person;
   /** Null until the Portal, or what this device kept, has answered. */
   list: SharedChore[] | null;
+  /** What the list is read from, to look further ahead than today. */
+  entries: readonly SharedEntry[];
   /** Taken off the list in the last 30 days. */
   gone: { id: string; name: string; on: string }[];
   mayWrite: boolean;
@@ -111,7 +113,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
   const noteOf = (c: SharedChore, day: string) => c.history.find((h) => h.mine && h.day === day)?.note ?? "";
 
   return {
-    place: placeName(team), me, list, gone,
+    place: placeName(team), me, list, entries, gone,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),

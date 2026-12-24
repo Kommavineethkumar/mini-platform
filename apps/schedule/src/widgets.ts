@@ -36,6 +36,21 @@ export interface ScheduleWidget {
   actions?: { id: string; label: string; icon: string; input: { id: string } }[];
   add: { id: string; label: string; field: string; placeholder: string };
   glance: { text: string; icon: string };
+  /** What the person chose it to show ("Only me"). */
+  chosen?: { text: string };
+}
+
+/** What a person chose Up next to show: whose events, and whether whole days (a trip, a day off) are among them. */
+export interface NextChosen { calendar?: string; wholeDays?: boolean }
+const CALENDARS = [{ value: "mine", label: "Only me" }, { value: "shared", label: "Shared with the team" }];
+/** A team's workspace has two schedules, the shared one and Only me. A personal one is all this person's, so there is nothing to choose. */
+export const calendarChoices = (c: WidgetContext) => (isPersonalContext(c) ? [] : CALENDARS);
+const wholeDay = ({ value: e }: Stored): boolean => startOfDay(e.start) === e.start && startOfDay(e.end) === e.end;
+/** The events of what was chosen. Another workspace may have no second schedule: then the choice waits, and everything shows. */
+export function chosenEvents(events: Stored[], input: NextChosen | undefined, c: WidgetContext): { events: Stored[]; chosen?: { text: string } } {
+  const cal = calendarChoices(c).find((x) => x.value === input?.calendar);
+  const out = events.filter((e) => (!cal || e.private === (cal.value === "mine")) && (input?.wholeDays !== false || !wholeDay(e)));
+  return cal ? { events: out, chosen: { text: cal.label } } : { events: out };
 }
 
 /** A personal workspace (or none): its schedule is only this person's. */
