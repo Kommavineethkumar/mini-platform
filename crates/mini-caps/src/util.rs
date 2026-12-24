@@ -146,9 +146,23 @@ pub(crate) fn home_or_root() -> PathBuf {
     })
 }
 
+/// What a person can do about the refusals they meet on Windows and nowhere else; the system's own sentence ends in
+/// "(os error 32)" and names no step.
+fn windows_io_words(code: i32) -> Option<&'static str> {
+    Some(match code {
+        32 | 33 => "another program has this file open. Close it there, then try again.",
+        123 => r#"Windows does not allow this name. Leave out < > : " / \ | ? and *."#,
+        206 => "the path is too long for Windows. Use a shorter name or a folder nearer the drive.",
+        _ => return None,
+    })
+}
+
 /// Map an I/O error to a typed error in plain words.
 pub(crate) fn io_err(e: std::io::Error, what: &str) -> MiniError {
     use std::io::ErrorKind::*;
+    if let Some(words) = e.raw_os_error().filter(|_| cfg!(windows)).and_then(windows_io_words) {
+        return MiniError::invalid(format!("{what}: {words}"));
+    }
     match e.kind() {
         NotFound => MiniError::not_found(format!("{what}: not found")),
         PermissionDenied => {
@@ -209,6 +223,15 @@ mod windows_path_tests {
         assert_eq!(plain_windows_path(&format!(r"\\?\C:\{}", "a".repeat(300))), None);
         #[cfg(not(windows))]
         assert_eq!(start_folder(PathBuf::from("/home/pat")), PathBuf::from("/home/pat"));
+    }
+
+    #[test]
+    fn a_file_in_use_and_a_refused_name_say_what_to_do() {
+        assert!(windows_io_words(32).unwrap().contains("Close it there"));
+        assert!(windows_io_words(123).unwrap().contains("does not allow this name"));
+        assert_eq!(windows_io_words(2), None);
+        #[cfg(not(windows))]
+        assert!(!io_err(std::io::Error::from_raw_os_error(32), "write").message.contains("another program"));
     }
 
     #[test]
