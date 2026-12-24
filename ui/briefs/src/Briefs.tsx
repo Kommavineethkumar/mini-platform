@@ -48,7 +48,7 @@ export function turnWords(turn: Turn, c: Pick<Conversation, "members">, names: N
   return rest.length === 1 && rest[0] ? `Waiting for ${firstName(rest[0], names, me)}` : "Waiting for a reply";
 }
 export function TurnChip({ turn, children }: { turn: ChipKind; children: ComponentChildren }) {
-  return <span class="brief-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={11} /><span class="ell">{children}</span></span>;
+  return <span class="brief-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={12} /><span class="ell">{children}</span></span>;
 }
 
 /** A mail shows who wrote last, with a small envelope; a channel and a direct message keep their marks. */
@@ -108,7 +108,7 @@ export function LaterButton({ days, aside, onPick, onBack }: { days: Brief["days
     <IconButton icon="clock" label={away ? "Comes back later" : "Come back later"} shortcut="L" active={away} haspopup="menu" expanded={!!at}
       onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 280, y: r.bottom + 4 }); }} />
     {at && <Popover x={at.x} y={at.y} width={280} label="Come back later" onClose={() => setAt(null)}>
-      {away && <><MenuItem icon="left" onClick={() => { setAt(null); onBack(); }}>Put it back now</MenuItem><MenuSep /></>}
+      {away && <><MenuItem icon="undo" onClick={() => { setAt(null); onBack(); }}>Put it back now</MenuItem><MenuSep /></>}
       {momentsOf(Date.now(), days).map((m) => <MenuItem key={m.id} icon={m.id === "reply" ? "mail" : m.id.startsWith("day:") ? "cal" : "clock"} sub={m.sub && short(m.sub, 70)} onClick={() => { setAt(null); onPick(m.until); }}>{m.label}</MenuItem>)}
     </Popover>}
   </span>;
@@ -277,7 +277,7 @@ export function Facts({ b, turn, conv, names, me }: { b: BriefThread; turn: Turn
   if (!turn && !open.length && !days.length && !agreed.length) return null;
   const fact = (id: "open" | "days" | "agreed", label: string, value: ComponentChildren) => (
     <button type="button" class="brief-fact" aria-expanded={shown === id} aria-controls="brief-list" onClick={() => { follow(true); setShown(shown === id ? null : id); }}>
-      <span class="brief-label">{label}</span><span class="brief-value">{value}<Icon name="down" size={11} /></span>
+      <span class="brief-label">{label}</span><span class="brief-value">{value}<Icon name="down" size={12} /></span>
     </button>
   );
   return (
@@ -483,7 +483,7 @@ function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, o
         {stored?.via && via(stored.via) && <span class="brief-via">via {via(stored.via)}</span>}
         {m.pending ? <SendState failed={failed[m.clientId]} held={isHeld(m)} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
-      {quote && <button type="button" class="brief-quote" onClick={quote.go}><Icon name="up" size={11} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
+      {quote && <button type="button" class="brief-quote" onClick={quote.go}><Icon name="up" size={12} /><span class="ell"><span class="sr-only">Answers: </span>{quote.text}</span></button>}
       {stored && !quote ? <Noted b={b} m={stored} keep={keep} bots={bots} could={could} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
         : <p class="brief-body"><Words text={quote?.words ?? m.body} names={names} me={me} onDm={onDm} /></p>}
       {stored && extra?.(stored)}
