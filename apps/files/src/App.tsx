@@ -485,8 +485,8 @@ export function App() {
     setSelection(null); setPreview(null);
     return loading;
   };
-  // Edits that were not saved when Mini let this view go wait on this device and come back with their file (draftKeep.ts).
-  const drafts = useDraftKeep(dirty, () => dirtyRef.current && selectionRef.current && openedWorkspace.current
+  // Edits that were not saved when this view went away wait on this device and come back with their file (draftKeep.ts).
+  const drafts = useDraftKeep(dirty, draft, () => dirtyRef.current && selectionRef.current && openedWorkspace.current
     ? { workspace: openedWorkspace.current, path: selectionRef.current, text: currentDraft.current, base: rawText(preview), revision: openedRevision } : null);
   const bringBackDraft = async (file: string, value: { preview: Preview; revision?: string }, current: () => boolean) => {
     const disk = rawText(value.preview), typed = draftRevision.current;
