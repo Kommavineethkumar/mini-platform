@@ -58,6 +58,7 @@
 .mini-sheet .df:has(> .copies-freed) > .copies-freed { flex-basis: 240px; }
 
 @media (forced-colors: active) { .copies-keep[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
-@media (pointer: coarse) { .copies-keep { min-height: var(--hit); } }
+/* The pill keeps its height and the finger gets the room round it: stretched, the mark became a balloon. */
+@media (pointer: coarse) { .copies-keep { position: relative; } .copies-keep::after { content: ""; position: absolute; inset: calc((24px - var(--hit)) / 2) 0; } }
 /* Where there is little room the reason has a line of its own, so no line starts with a dot. */
 @container (max-width: 420px) { .copies-where > b { display: block; } .copies-where > i:has(+ b) { display: none; } }
