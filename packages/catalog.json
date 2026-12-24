@@ -100640,14 +100640,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.22.1",
-    "sha256": "bcc310314f9a6f365ceffb5ad618babdff4c4de87a00e54d1ca3bdd288d40602",
-    "size": 410299,
+    "version": "0.23.0",
+    "sha256": "1ca968b8266d5e74084fe6d57d703e5f9c88fc382c8dffc8ed3cf80f09868e67",
+    "size": 335299,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.22.1",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102476,6 +102476,10 @@
                   "type": "string"
                 },
                 "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
+              },
+              "onSchedule": {
+                "type": "boolean",
+                "description": "For an undo: its days go back on their Schedule, which the change took them off"
               }
             },
             "required": [

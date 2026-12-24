@@ -737,7 +737,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.22.2",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
