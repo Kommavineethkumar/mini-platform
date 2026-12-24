@@ -7,6 +7,7 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { gotoSlot } from "./goto/gotoField";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
@@ -107,6 +108,8 @@ export interface EditorCallbacks {
   onTabOut?(leaves: boolean): void;
   /** Format document (Alt+Shift+F). */
   onFormat?(): void;
+  /** The caret was put on another line by a jump (Go to line, a part, a problem), not by the arrows, the mouse or an edit. */
+  onJump?(from: { line: number; column: number }): void;
 }
 
 /**
@@ -187,6 +190,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    gotoSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
@@ -205,6 +209,10 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
         cb.onEdits(u.view, edits, u.startState.doc, u.state.doc);
       }
       if (u.docChanged) cb.onChange(u.view);
+      if (cb.onJump && u.selectionSet && !u.docChanged && u.transactions.some((tr) => tr.selection && !tr.isUserEvent("select"))) {
+        const at = u.startState.selection.main.head, line = u.startState.doc.lineAt(at);
+        if (line.number !== u.state.doc.lineAt(u.state.selection.main.head).number) cb.onJump({ line: line.number, column: at - line.from + 1 });
+      }
       if (u.selectionSet || u.docChanged) cb.onSelection(u.view);
     }),
   ];

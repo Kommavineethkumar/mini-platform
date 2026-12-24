@@ -671,3 +671,32 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
 .ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+
+/* Go to where a name is defined (Labs, goto/): the name under the pointer, the card beside it, and the list of several places. */
+.ed .cm-goto { color: var(--link); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ed .cm-goto * { color: inherit; }
+.ed .cm-tooltip.ed-peek { margin-top: var(--sp-1); }
+.ed .ed-peek { width: max-content; max-width: min(620px, calc(100vw - 48px)); box-sizing: border-box; padding: var(--sp-2) var(--sp-25); font-family: var(--font); font-size: var(--fs-sm); color: var(--ink); }
+.ed .ed-peek-h { display: flex; align-items: baseline; gap: var(--sp-3); color: var(--muted); }
+.ed .ed-peek-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .ed-peek-g { flex: none; margin-left: auto; color: var(--warn-ink); }
+.ed .ed-peek-t { margin: var(--sp-15) 0 var(--sp-2); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); line-height: 1.6; overflow: hidden; }
+.ed .ed-peek-t .l { display: flex; gap: var(--sp-25); }
+.ed .ed-peek-t .n { flex: none; min-width: 3ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed .ed-peek-t .x { min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.ed .ed-peek-t .more { padding-left: calc(3ch + var(--sp-25)); color: var(--muted); }
+.ed .ed-peek-go .kbd { margin-left: var(--sp-05); }
+.ed .goto h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ed .goto .fif-status { padding-bottom: var(--sp-1); }
+.ed .goto .qo-list { outline: none; }
+.ed .goto .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .goto-row { padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-sm)); cursor: pointer; }
+.ed .goto-row .tx { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; }
+.ed .goto-row .at { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.ed .goto-row .at svg { flex: none; }
+.ed .goto-row .n { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .goto-row .d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .goto-row .num { flex: none; }
+.ed .fif-scope { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3) 0 var(--sp-35); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+@media (max-width: 560px) { .ed .status:has(.lines-said) .sb:is(.lines, .lang) { display: none; } }
+@media (forced-colors: active) { .ed .cm-goto { color: LinkText; } .ed .goto [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }

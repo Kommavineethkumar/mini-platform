@@ -720,6 +720,13 @@
       "default": false
     },
     {
+      "key": "labsGoTo",
+      "type": "boolean",
+      "title": "Labs: Go to where a name is defined",
+      "description": "Press F12 on a name, or hold ⌘ or Ctrl and press it, to go to the place that defines it; the same key on its definition shows where it is used. Alt+F12, or resting on the name with the key held, shows its first lines beside it. A name followed through its import is certain; one found by searching your files is marked as a best guess. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsProblems",
       "type": "boolean",
       "title": "Labs: Say what is wrong in this file",

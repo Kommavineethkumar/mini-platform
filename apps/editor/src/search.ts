@@ -5,7 +5,7 @@
 
 export interface LineHit { /** 1-based. */ line: number; /** 1-based column of the first match. */ col: number; /** The line, trimmed and shortened around the match. */ text: string; /** Matches inside `text`, as [start, end). */ ranges: [number, number][] }
 export interface FileGroup { path: string; hits: LineHit[]; /** The file's name matches but no line does. */ nameOnly: boolean; /** The file has more matches than are listed. */ more: boolean }
-export interface SearchOptions { caseSensitive?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean }
+export interface SearchOptions { caseSensitive?: boolean; /** Only where the text stands by itself, not inside a longer name. */ word?: boolean; /** Only files with these endings. */ ends?: readonly string[]; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean }
 export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan"; /** With `keepTexts`: each listed file as it was searched. */ texts?: Map<string, string> }
 
 export const MIN_QUERY = 2;
@@ -45,6 +45,11 @@ export function matchesInLine(line: string, needle: string, opts: SearchOptions 
   const starts: number[] = [];
   for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
   const matches: [number, number][] = starts.map(at => [at, at + needle.length]);
+  if (opts.word) {
+    // A dash belongs to a name that has one (a class of a style sheet).
+    const part = needle.includes("-") ? /[\p{L}\p{N}_$-]/u : /[\p{L}\p{N}_$]/u;
+    return matches.filter(([s, e]) => !part.test(line[s - 1] ?? "") && !part.test(line[e] ?? ""));
+  }
   if (starts.length && hay.length !== line.length) {
     // Search offsets refer to the lowercased string; an expanding character (İ → i + dot) still occupies one original span.
     const offsets: number[] = [], ends: number[] = [];
@@ -75,6 +80,7 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
   return { hits, more: false };
 }
 
+const inKind = (path: string, opts: SearchOptions): boolean => !opts.ends?.length || opts.ends.some((e) => path.toLowerCase().endsWith(`.${e}`));
 const nameMatches = (path: string, query: string, caseSensitive: boolean): boolean => {
   const name = path.slice(path.lastIndexOf("/") + 1);
   return caseSensitive ? name.includes(query) : foldCase(name).includes(foldCase(query));
@@ -92,7 +98,7 @@ export function groupResults(files: { path: string; text: string | null }[], que
     const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : findInText(f.text, query, opts, Math.min(MAX_HITS_PER_FILE, Math.max(0, room)));
     if (r.more && room <= MAX_HITS_PER_FILE) truncated = true;
     if (r.hits.length) { groups.push({ path: f.path, hits: r.hits, nameOnly: false, more: r.more }); total += r.hits.length; }
-    else if (!r.more && nameMatches(f.path, query, opts.caseSensitive === true)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
+    else if (!r.more && !opts.word && nameMatches(f.path, query, opts.caseSensitive === true)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
   }
   return { groups, total, truncated };
 }
@@ -125,16 +131,16 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
   if (remote) { paths = remote.paths; truncated = remote.truncated; }
   else {
     source = "scan";
-    const w = await deps.walk();
+    const w = await deps.walk(), kind = w.files.filter((f) => inKind(f.path, opts));
     truncated = w.truncated;
-    const ok = w.files.filter((f) => f.size <= MAX_SCAN_FILE_BYTES);
-    if (ok.length > MAX_SCAN_FILES || w.files.some(f => f.size > MAX_SCAN_FILE_BYTES && !deps.buffers.has(f.path))) truncated = true;
+    const ok = kind.filter((f) => f.size <= MAX_SCAN_FILE_BYTES);
+    if (ok.length > MAX_SCAN_FILES || kind.some(f => f.size > MAX_SCAN_FILE_BYTES && !deps.buffers.has(f.path))) truncated = true;
     let bytes = 0;
     paths = [];
     for (const f of ok.slice(0, MAX_SCAN_FILES)) { if (bytes + f.size > MAX_SCAN_BYTES) { truncated = true; break; } bytes += f.size; paths.push(f.path); }
   }
   if (cancelled()) return null;
-  const todo = [...new Set([...paths, ...deps.buffers.keys()])];
+  const todo = [...new Set([...paths, ...deps.buffers.keys()])].filter((p) => inKind(p, opts));
   const files: { path: string; text: string | null }[] = [];
   for (let i = 0; i < todo.length; i += 8) {
     const batch = await Promise.all(todo.slice(i, i + 8).map(async (path) => ({ path, text: deps.buffers.get(path) ?? await deps.read(path).catch(() => null) })));
