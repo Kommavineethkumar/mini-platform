@@ -179,13 +179,17 @@ describe("what teammates changed", () => {
   it("says what a new record belongs to, by its name, where that is there", async () => {
     const w = { notes: { one: "note", title: "text", fields: [{ name: "text", type: "long" }, { name: "dealId", type: "link", table: "deals" }] }, deals: { one: "deal", title: "name" } };
     const note = change({ table: "notes", id: "n1", value: { text: "Called them", dealId: "d1" } });
-    const { team } = fakeTeam({ ...on, news: 1 });
+    const { team } = fakeTeam({ ...on, news: 1, talk: true });
     let there = [{ table: "deals", id: "d1", value: { name: "Acme" }, at: 1 }];
-    Object.assign(team, { news: () => [note], records: () => there });
+    Object.assign(team, { news: () => [note], records: () => there, comments: () => [] });
     off = mountTeamBar(team, document, undefined, { words: w }); await tick();
     await press("1 new change");
     expect(bar()?.querySelector("li")?.textContent).toContain("Asha added Called them");
     expect(bar()?.querySelector("li")?.textContent).toMatch(/Deal( id)?: Acme/);
+    // Choosing what to comment on, a note is told by what it belongs to as well.
+    await press("Close"); there = [...there, { table: "notes", id: "n1", value: note.value, at: 2 }] as typeof there;
+    await press("Comment");
+    expect([...(bar()?.querySelectorAll("li") ?? [])].map((x) => x.textContent)).toEqual([expect.stringMatching(/^Called them.*Deal( id)?: Acme/), expect.stringMatching(/^Acme$/)]);
     // Gone since: nothing is said rather than its id.
     await press("Close"); there = [];
     await press("1 new change");

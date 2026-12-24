@@ -161,11 +161,11 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   if (s.removed) return { icon: "mine", text: `You can no longer see the records shared in ${s.workspace}.`, more: "You are using your own records on this device.", choices: [] };
   if (!s.available) return null;
   if (s.using === "team") {
+    const linked: Linked = (table, id) => { const r = team.records().find((x) => x.table === table && x.id === id); return r ? titleOf(table, r.value, app.words) : ""; };
     if (panel === "news" && s.news) {
       // What has one's own name in it stands first; the rest stays newest first.
       const { open } = app, me = team.me().name, news = team.news(), names = othersOf(team), yours = news.filter((c) => namesMe(c, app.words, me, names));
       const all = [...yours, ...news.filter((c) => !yours.includes(c))];
-      const linked: Linked = (table, id) => { const r = team.records().find((x) => x.table === table && x.id === id); return r ? titleOf(table, r.value, app.words) : ""; };
       return {
         icon: "team", text: "New since you were last here",
         rows: all.slice(0, most).map((c) => {
@@ -188,9 +188,10 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       return {
         icon: "team", text: "Comments", more: all.length ? everyone : find ? "Nothing here has that in its name." : "There is nothing to comment on yet.",
         box: { kind: "find", key: "find", label: "Find by name", most: 80 },
-        rows: all.slice(0, most).map((r) => ({
+        // A note goes by what it belongs to as well: several can start with the same words.
+        rows: all.slice(0, most).map((r) => ({ r, of: fieldsOf({ ...r, by: "", added: true }, app.words?.[r.table], "", linked) })).map(({ r, of }) => ({
           key: `${r.table}/${r.id}`, text: titleOf(r.table, r.value, app.words), on: { table: r.table, id: r.id },
-          when: r.said ? whenOf(r.said.at, now) : "", ...(r.said ? { more: `${r.said.mine ? "You" : r.said.by || "Someone"}: ${short(r.said.text, 120)}` } : {}),
+          when: r.said ? whenOf(r.said.at, now) : "", ...(r.said ? { more: `${r.said.mine ? "You" : r.said.by || "Someone"}: ${short(r.said.text, 120)}` } : of ? { more: of } : {}),
         })),
         ...(all.length > most ? { rest: Math.min(all.length - most, MORE_ROWS) } : {}),
         choices: [{ label: "Close", go: "none" }],
