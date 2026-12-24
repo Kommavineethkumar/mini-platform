@@ -47,7 +47,7 @@ it("keeps a pinned tab in sight in every layout that leaves it out of its list, 
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   sidebarEntries.value = [entry("Kept", { pinned: true, order: 0 }), entry("Other", { order: 1 })];
   act(() => render(h(Sidebar, { sheet: true }), root));
-  for (const variant of ["thread", "browser", "day", "stacks"] as const) {
+  for (const variant of ["thread", "browser", "day", "stacks", "rooms"] as const) {
     act(() => { sidebarLayout.value = variant; });
     expect([...root.querySelectorAll('.sb-pin[aria-label="Kept"], .sb-r[aria-label="Kept"]')], variant).toHaveLength(1);
   }
@@ -118,7 +118,7 @@ it("shows loose tabs and returns to the selected stack", () => {
   sidebarEntries.value = [entry("Grouped", { group: { id: "g", title: "Project" }, state: { active: true } }), entry("Loose")];
   act(() => render(h(StacksList, { onMenu: vi.fn() }), root));
   expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Project");
-  act(() => root.querySelector<HTMLButtonElement>('[title="Show the loose tabs"]')!.click());
+  act(() => root.querySelector<HTMLButtonElement>('[title="Show the ungrouped tabs"]')!.click());
   expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Tabs");
   expect(root.querySelector(".sb-onscreen")?.textContent).toContain("Loose");
   act(() => root.querySelector<HTMLButtonElement>(".sb-pilerow")!.click());

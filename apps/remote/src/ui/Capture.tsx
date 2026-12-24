@@ -4,7 +4,8 @@
 // waits on this phone and says so. The pure part is ../sayland.ts; the queue is ./sayLandQueue.ts.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { landing, openChips, queueLine, settle, understand, whyLine, type SaySettled } from "../sayland";
+import { SAY_TEXT_MAX, landing, openChips, queueLine, settle, understand, whyLine, type SaySettled } from "../sayland";
+import { URL_MAX, checkLink } from "../tophone";
 import type { SayLand } from "./sayLandQueue";
 import { listen, recognizer, speechKind, type SpeechKind } from "./speech";
 
@@ -42,7 +43,15 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
   const active = picking ?? open[0] ?? null;
   const chip = active === null ? null : u.chips[active];
 
-  const edit = (v: string) => { setText(v); setAlts([]); setSettled((s) => ({ ...s, heard: undefined })); setPicking(null); };
+  // A pasted address may be longer than a thought, and is no address once it is cut.
+  const edit = (raw: string) => {
+    const l = checkLink(raw);
+    const tooLong = !l.ok && l.why === "too-long";
+    if (tooLong) say("That link is too long to send.", "info");
+    const v = l.ok ? raw : tooLong ? "" : raw.slice(0, SAY_TEXT_MAX);
+    setText(v); setAlts([]); setSettled((s) => ({ ...s, heard: undefined })); setPicking(null);
+    return v;
+  };
   const mic = () => {
     haptic?.();
     if (listening) { stop.current?.(); return; }
@@ -68,7 +77,8 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
     if (!l) return;
     haptic?.();
     const x = land.add(l);
-    say(land.online && land.on ? `Sending to ${MAC}: it lands in ${x.roomName}.` : `Saved on this phone. It lands in ${x.roomName} when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
+    if (l.to === "browser") say(land.online && land.on ? `Opening it on ${MAC}.` : `Saved on this phone. It opens when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
+    else say(land.online && land.on ? `Sending to ${MAC}: it lands in ${x.roomName}.` : `Saved on this phone. It lands in ${x.roomName} when ${MAC} is reachable.`, land.online && land.on ? "ok" : "info");
     setText(""); setAlts([]); setSettled({}); setPicking(null);
   };
 
@@ -81,9 +91,9 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
       )}
       <label class="sl-heard">
         <span class="sl-lbl">{kind === "device" ? "Heard" : "Your thought"}</span>
-        <textarea rows={3} maxLength={400} value={text} placeholder="Add to the weekly plan: review the contrast on Friday" aria-describedby={kind === "device" ? undefined : "sl-hint"} onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
+        <textarea rows={3} maxLength={URL_MAX + 1} value={text} placeholder="Add to the weekly plan: review the contrast on Friday" aria-describedby={kind === "device" ? undefined : "sl-hint"} onInput={(e) => { const box = e.currentTarget as HTMLTextAreaElement, kept = edit(box.value); if (kept !== box.value) box.value = kept; }} />
       </label>
-      {kind !== "device" && <p id="sl-hint" class="sl-note">Your keyboard's mic works too.</p>}
+      {kind !== "device" && <p id="sl-hint" class="sl-note">Your keyboard's mic works too.{land.digest?.can?.includes("open") ? " Paste a link to open it on your computer." : ""}</p>}
       {kind === "device" && (
         <button type="button" class={`tb-btn sl-mic${listening ? " on" : ""}`} aria-pressed={listening} aria-label={listening ? "Stop listening and review" : "Start listening"} onClick={mic}>
           <Icon name="mic" size={16} />{listening ? "Done" : "Speak"}
@@ -111,7 +121,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
         </fieldset>
       )}
       <p class="sl-why" aria-live="polite">{whyLine(u)}</p>
-      <button type="button" class="tb-btn on sl-send" disabled={!l} onClick={send}>Send to your computer</button>
+      <button type="button" class="tb-btn on sl-send" disabled={!l} onClick={send}>{l?.to === "browser" ? "Open on your computer" : "Send to your computer"}</button>
       {shown.length > 0 && (
         <>
           <h2 class="m-h">Captured</h2>
@@ -123,7 +133,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
                   <span class="sl-line">“{x.line}”</span>
                   <span class="sl-state">{queueLine(x, MAC)}{x.state === "waiting" && x.reason ? ` ${x.reason}` : ""}</span>
                   <span class="sl-acts">
-                    {(x.state === "waiting" || x.state === "sent" || x.state === "parked" || x.state === "landed") && (
+                    {(x.state === "waiting" || x.state === "parked" || (x.to !== "browser" && (x.state === "sent" || x.state === "landed"))) && (
                       <button type="button" class="tb-btn sm" onClick={() => void land.undo(x.id)} aria-label={`Undo “${x.line}”`}>Undo</button>
                     )}
                     {settledRow && <button type="button" class="tb-btn sm" onClick={() => land.clear(x.id)} aria-label={`Clear “${x.line}” from this list`}>Clear</button>}

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherProblem, readLauncherScreen,
+  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherProblem, launcherSearchOf, readLauncherScreen,
   type LauncherAction, type LauncherAnswer, type LauncherListScreen,
 } from "@mini/types/launcher";
 import { check } from "./jsonSchema";
@@ -24,6 +24,14 @@ describe("the launcher block", () => {
     expect(launcherProblem(many(LAUNCHER_COMMANDS_MAX))).toBeNull();
     expect(launcherProblem(many(LAUNCHER_COMMANDS_MAX + 1))).toMatch(/at most 20 commands/);
     expect(launcherProblem({ ...base, launcher: { commands: [command(0, { t: "x".repeat(LAUNCHER_INPUT_MAX_BYTES) })] } })).toMatch(/at most 4096 bytes/);
+  });
+
+  it("says how the package's own things are found, unless the block would not install", () => {
+    const search = { action: "launch.find.v1", title: "Things" };
+    expect(launcherSearchOf({ ...base, launcher: { search } })).toEqual(search);
+    expect(launcherSearchOf(full)).toBeNull();
+    expect(launcherSearchOf({ ...base, launcher: { search: { action: "launch.add.v1" } } })).toBeNull();
+    expect(launcherSearchOf({ ...base, launcher: { search, commands: [{ id: "x" }] } })).toBeNull();
   });
 
   it("lists the commands of a good manifest, and none of a bad one", () => {
@@ -117,6 +125,102 @@ describe("reading a screen", () => {
     const loop: Record<string, unknown> = { screen: "list" };
     loop.items = [loop];
     expect(readLauncherScreen(loop).screen).toBeNull();
+  });
+});
+
+/** A picture as it starts: enough of a PNG to say its size, and padding up to `bytes`. */
+const png = (width = 32, height = 32, bytes = 40) => {
+  const b = Buffer.alloc(bytes);
+  b.write("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "latin1");
+  b.writeUInt32BE(width, 16); b.writeUInt32BE(height, 20);
+  return `data:image/png;base64,${b.toString("base64")}`;
+};
+const pad = (bytes: number[], type: string) => `data:image/${type};base64,${Buffer.from([...bytes, ...Array(40).fill(0)]).toString("base64")}`;
+const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+
+describe("the parts a screen may add", () => {
+  it("keeps formatted text, pictures, a filter, a refresh and a full empty state as they are", () => {
+    const list: LauncherAnswer = {
+      screen: "list", refreshEvery: 5,
+      filter: { title: "Shelf", options: [{ value: "all", title: "All shelves" }, { value: "read", title: "Read" }], value: "read" },
+      sections: [{ items: [{ id: "1", title: "Dune", image: png(), detail: { image: png(1024, 1024), alt: "The cover of Dune", text: "Sand", markdown: "# Dune\n\n- **sand**" } }] }],
+      empty: { title: "No books yet", text: "Your shelf is empty.", icon: "book", action: { do: "form", title: "Add your first book", action: "launch.add.v1" } },
+    };
+    expect(readLauncherScreen(list)).toEqual({ screen: list, problems: [] });
+    const detail: LauncherAnswer = { screen: "detail", heading: "Dune", markdown: "*Sand*", image: png(), alt: "The cover of Dune", refreshEvery: 300 };
+    expect(readLauncherScreen(detail)).toEqual({ screen: detail, problems: [] });
+  });
+
+  const base1 = { screen: "list", items: [{ id: "a", title: "A" }] };
+  it.each([
+    ["a long markdown", { screen: "detail", markdown: "x".repeat(LAUNCHER_SCREEN.text + 1) }, /screen\.markdown must be text of at most 20000/, "markdown"],
+    ["markdown that is no text", { screen: "detail", markdown: ["x"] }, /screen\.markdown must be text/, "markdown"],
+    ["a refresh too often", { ...base1, refreshEvery: 4 }, /refreshEvery must be 5 to 300 seconds/, "refreshEvery"],
+    ["a refresh that is no number", { ...base1, refreshEvery: "5" }, /refreshEvery must be/, "refreshEvery"],
+    ["a refresh of a detail too seldom", { screen: "detail", refreshEvery: 301 }, /refreshEvery must be/, "refreshEvery"],
+    ["a filter that is no object", { ...base1, filter: "all" }, /^filter must be an object/, "filter"],
+    ["a filter without a name", { ...base1, filter: { options: [{ value: "a", title: "A" }], value: "a" } }, /^filter\.title must be/, "filter"],
+    ["a filter whose choice is not offered", { ...base1, filter: { title: "Shelf", options: [{ value: "a", title: "A" }], value: "b" } }, /^filter\.value must be the value of one of its options/, "filter"],
+    ["an empty state without a title", { ...base1, empty: { icon: "book" } }, /^empty needs a title/, "empty"],
+    ["a picture without words for it", { screen: "detail", image: png() }, /screen\.image needs alt/, "image"],
+  ])("leaves out %s, and says so", (_name, v, said, key) => {
+    const { screen, problems } = readLauncherScreen(v);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(said);
+    expect(screen).not.toBeNull();
+    expect(screen).not.toHaveProperty(key);
+  });
+
+  it("keeps the good choices of a filter, up to 20, and each value once", () => {
+    const options = (n: number) => Array.from({ length: n }, (_, i) => ({ value: `v${i}`, title: `V ${i}` }));
+    const of = (o: unknown[]) => readLauncherScreen({ ...base1, filter: { title: "Shelf", options: o, value: "v0" } });
+    expect((of(options(21)).screen as LauncherListScreen).filter!.options).toHaveLength(LAUNCHER_SCREEN.filterOptions);
+    expect(of(options(21)).problems).toEqual(["filter.options may have at most 20 entries"]);
+    const { screen, problems } = of([...options(2), { value: "v0", title: "Again" }, { value: "x" }, 3]);
+    expect((screen as LauncherListScreen).filter!.options.map((o) => o.value)).toEqual(["v0", "v1"]);
+    expect(problems.map((p) => p.split(" ")[0])).toEqual(["filter.options[2]", "filter.options[3]", "filter.options[4]"]);
+  });
+
+  it("keeps the filter's key for the filter, on a list that has one", () => {
+    const keyed = (filter: unknown) => readLauncherScreen({ screen: "list", filter, items: [{ id: "a", title: "A", actions: [{ do: "copy", title: "C", text: "t", key: "Mod+P" }] }] });
+    expect(keyed(undefined).problems).toEqual([]);
+    const r = keyed({ title: "Shelf", options: [{ value: "a", title: "A" }], value: "a" });
+    expect(r.problems).toEqual(["items[0].actions[0].key: Mod+P opens the filter of this list"]);
+    expect((r.screen as LauncherListScreen).sections[0]!.items[0]!.actions![0]!.key).toBeUndefined();
+  });
+
+  it("leaves a malformed action or icon out of an empty state, and keeps its words", () => {
+    const r = readLauncherScreen({ screen: "list", items: [], empty: { title: "Nothing", icon: "<b>", action: { do: "eval", title: "Go" } } });
+    expect((r.screen as LauncherListScreen).empty).toEqual({ title: "Nothing" });
+    expect(r.problems).toHaveLength(2);
+  });
+
+  const row = (image: unknown) => readLauncherScreen({ screen: "list", items: [{ id: "a", title: "A", image }] });
+  it.each([
+    ["an address", "https://example.com/a.png"], ["an SVG", `data:image/svg+xml;base64,${btoa("<svg/>")}`], ["an SVG said to be a PNG", `data:image/png;base64,${btoa("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>")}`],
+    ["text", "data:image/png,abc"], ["a second address", `${png()} https://example.com`], ["half of one", "data:image/png;base64,AAAA"], ["a heavy one", png(32, 32, LAUNCHER_SCREEN.picture + 3)],
+    ["one that unpacks to a wall", png(30_000, 30_000)], ["a wide one", png(1025, 8)], ["an empty one", png(0, 8)], ["a number", 7],
+  ])("draws no picture from %s, and keeps the row", (_name, image) => {
+    const { screen, problems } = row(image);
+    expect((screen as LauncherListScreen).sections[0]!.items).toEqual([{ id: "a", title: "A" }]);
+    expect(problems).toEqual(["items[0].image must be a PNG, JPEG, WebP or GIF as data:image/…;base64, of at most 100 KB and 1024 pixels a side"]);
+  });
+
+  it("reads the size of every kind of picture it takes", () => {
+    const le = (n: number) => [n & 255, n >> 8];
+    const webp = (kind: string, rest: number[]) => pad([...ascii("RIFF"), 0, 0, 0, 0, ...ascii(`WEBP${kind}`), 0, 0, 0, 0, ...rest], "webp");
+    const jpeg = (w: number) => pad([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc2, 0, 17, 8, 0, 9, w >> 8, w & 255], "jpeg");
+    const of = {
+      gif: (w: number) => pad([...ascii("GIF89a"), ...le(w), ...le(9)], "gif"), jpeg,
+      lossy: (w: number) => webp("VP8 ", [0, 0, 0, 0, 0, 0, ...le(w), ...le(9)]),
+      lossless: (w: number) => { const bits = (w - 1) | (8 << 14); return webp("VP8L", [0x2f, bits & 255, (bits >> 8) & 255, (bits >> 16) & 255, (bits >>> 24) & 255]); },
+      extended: (w: number) => webp("VP8X", [0, 0, 0, 0, ...le(w - 1), 0, 8, 0, 0]),
+    };
+    for (const [kind, make] of Object.entries(of)) {
+      expect(row(make(1024)).problems, kind).toEqual([]);
+      expect(row(make(1025)).problems, kind).toHaveLength(1);
+    }
+    expect(row(png(8, 8, LAUNCHER_SCREEN.picture)).problems).toEqual([]);
   });
 });
 

@@ -61,9 +61,11 @@ export function laterUrl(url: string): string | null {
 // Control characters and the marks that turn text around: a title is one plain line.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: taking them out is the point.
 const UNPLAIN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g;
+/** Any text as one plain line. */
+export const plainLine = (s: string): string => s.replace(UNPLAIN, " ").replace(/\s+/g, " ").trim();
 /** A page's title as one plain line; empty when it only repeats the address. */
 export function laterTitle(title: string, url: string): string {
-  const t = title.replace(UNPLAIN, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+  const t = plainLine(title).slice(0, TITLE_MAX);
   return t === url || t === displayUrl(url) || t === hostOf(url) ? "" : t;
 }
 

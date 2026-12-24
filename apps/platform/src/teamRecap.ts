@@ -28,7 +28,7 @@ export interface RecapDiscussion {
   /** The person never opened it, so only who wrote last is known. */
   notOpened?: true;
   handedOver?: { to: string; from: string; via?: string; at: string; toYou: boolean };
-  resolved?: { by: string; at: string };
+  resolved?: { by: string; via?: string; at: string };
 }
 export interface RecapKept { app: string; key: string; title: string; link?: string; keptBy: string; via?: string; at: string; note?: string }
 export interface RecapTask { id: string; title: string; column?: string; assignee?: string; isNew?: true; removed?: true; at: string; did: { who: string; what: string; at: string }[] }
@@ -80,7 +80,7 @@ async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: r
   const row: RecapDiscussion = {
     app: e.app, key: e.key, title: e.title, ...linkTo(at, e), lastBy: who(e.last), lastAt: iso(e.lastAt),
     ...(e.with && e.with.at > since && e.with.by.id !== me ? { handedOver: { to: who(e.with.to), from: e.with.by.name, ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), toYou: e.with.to.id === me } } : {}),
-    ...(e.resolved && e.resolved.at > since && e.resolved.by.id !== me ? { resolved: { by: e.resolved.by.name, at: iso(e.resolved.at) } } : {}),
+    ...(e.resolved && e.resolved.at > since && e.resolved.by.id !== me ? { resolved: { by: e.resolved.by.name, ...(e.resolved.via ? { via: e.resolved.via } : {}), at: iso(e.resolved.at) } } : {}),
   };
   const title = discussionTitle(e.app, e.key), channel = mine.find((c) => c.open && c.title === title && c.scope.kind === at.kind && c.scope.id === at.id);
   if (!channel) return { ...row, notOpened: true };

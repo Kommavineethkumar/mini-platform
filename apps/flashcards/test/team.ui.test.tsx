@@ -145,6 +145,59 @@ describe("a deck that somebody else shares", () => {
     await change(() => team.put(ROOM, "deck", { name: "Spanish A1", from: "asha", who: "Asha" }));
     expect(title()).toBe("Spanish A1");
   });
+  it("says what others added and changed since the person last looked, once, and lists only that on wish", async () => {
+    ashas(); await open(); await press("Add Spanish to my decks"); await heard();
+    expect(text()).not.toContain("since you");
+    await press("All decks"); await change(() => { team.put(ROOM, "c:card00", { front: "uno, una", back: "one", who: "Cy" }, "cy"); for (const w of ["tres", "cuatro"]) team.put(ROOM, `c:card${w}`, { front: w, back: `${w} back`, who: "Asha" }); });
+    expect(text()).toContain("4 cards · With Studio · 2 added, 1 changed since you looked");
+    await press("Spanish"); await heard();
+    expect(text()).toMatch(/(Asha and Cy|Cy and Asha) added 2 cards and changed 1 since you last looked\./);
+    await press("Show them"); expect(document.querySelectorAll(".cards > li")).toHaveLength(3); expect(text()).toContain("3 cards of 4"); expect(text()).toContain("Changed by Cy"); expect(text()).toContain("Added by Asha");
+    await press("Show all cards"); expect(document.querySelectorAll(".cards > li")).toHaveLength(4);
+    // One that comes in while the person is there joins them.
+    await change(() => team.put(ROOM, "c:cardnew", { front: "cinco", back: "five", who: "Asha" })); expect(text()).toContain("added 3 cards and changed 1");
+    await press("All decks"); await heard(); expect(text()).not.toContain("since you looked");
+    await press("Spanish"); await heard(); expect(text()).not.toContain("since you last looked");
+    // Nobody hears that they looked: only the list was told how many cards there are.
+    expect(team.state.writes.filter((w) => !JSON.stringify(w).includes(`"d:${S}"`))).toEqual([]);
+  });
+  it("does not take a page that nobody sees for a look", async () => {
+    ashas(); await open(); await press("Add Spanish to my decks"); await heard(); await emit("visibility", false);
+    await change(() => team.put(ROOM, "c:cardnew", { front: "tres", back: "three", who: "Asha" }));
+    expect((await run<{ decks: { team?: object }[] }>("flashcards.decks.list.v1", {})).decks[0]?.team).toMatchObject({ news: { added: 1, changed: 0 } });
+    await emit("visibility", true); await heard(); expect(text()).toContain("Asha added 1 card since you last looked.");
+    expect((await run<{ decks: { team?: object }[] }>("flashcards.decks.list.v1", {})).decks[0]?.team).not.toHaveProperty("news");
+  });
+  it("can have a day to know it by: each sees what it takes them, and gets more cards only when they say so", async () => {
+    const words = Array.from({ length: 28 }, (_, i) => `w${String(i).padStart(2, "0")}`);
+    ashas(words); const today = Math.round(Date.UTC(2026, 11, 24) / 86_400_000);
+    team.put("decks", `b:${S}`, { name: "Spanish", from: "asha", who: "Asha", day: today + 1 });
+    await open(); expect(text()).toContain("28 cards · Shared by Asha · Know it by tomorrow");
+    await press("Add Spanish to my decks"); await heard();
+    expect(text()).toContain("Know it by tomorrow, set by Asha. 28 cards left to begin: that takes 14 a day."); expect(has("Review 10 cards")).toBe(true);
+    const row = async () => (await run<{ decks: { ready: number; team?: { by?: number; fresh: number; begun: number } }[] }>("flashcards.decks.list.v1", {})).decks[0];
+    await press("Learn 14 a day"); await heard();
+    expect(text()).toContain("28 cards left to begin, 14 a day."); expect(text()).toContain("You get 14 new cards a day until tomorrow."); expect(has("Review 14 cards")).toBe(true);
+    await press("Undo"); await heard(); expect(has("Review 10 cards")).toBe(true); await press("Learn 14 a day"); await heard();
+    // Halfway through today's, it is still 14 a day.
+    const { deck: { id: own }, cards: [first] } = await run<{ deck: { id: string }; cards: { id: string }[] }>("flashcards.deck.get.v1", { deck: "Spanish" }); await run("flashcards.review.answer.v1", { deck: own, card: first?.id, answer: "good", reps: 0 }); await heard();
+    expect(await row()).toMatchObject({ team: { fresh: 27, begun: 1, by: today + 1 } }); expect(text()).toContain("27 cards left to begin, 14 a day.");
+    expect(team.state.writes).toEqual([]);
+    // Asha moves the day: what the person said yes to was the other one.
+    await change(() => team.put("decks", `b:${S}`, { name: "Spanish", from: "asha", who: "Asha", day: today + 3 })); await heard();
+    expect((await row())?.team).not.toHaveProperty("by"); expect(text()).toContain("Know it by Sunday, set by Asha. 27 cards left to begin: your 10 a day get you there.");
+    await press("More for this day"); await press("Take the day back"); await heard(); expect(text()).not.toContain("Know it by"); expect(team.entries("decks").some((e) => e.id.startsWith("b:"))).toBe(false);
+    await press("Undo"); await heard(); expect(text()).toContain("Know it by Sunday, set by Ben.");
+    await press("All decks"); expect(text()).toContain("28 cards · With Studio · Know it by Sunday");
+  });
+  it("gets its day from anyone who may write there, a week away at first, and none that is over", async () => {
+    ashas(); await open(); await press("Add Spanish to my decks"); await heard();
+    await press("More"); await press("Set a day to know it by"); const day = find("Know it by") as HTMLInputElement; expect(day.value).toBe("2026-12-31");
+    await write("Know it by", "2026-12-20"); await inDialog("Set the day"); expect(text()).toContain("Choose a day that is still to come."); expect(team.entries("decks").some((e) => e.id.startsWith("b:"))).toBe(false);
+    await write("Know it by", "2026-12-26"); await inDialog("Set the day"); await heard();
+    expect(text()).toContain("Know it by Saturday, set by Ben. 2 cards left to begin: your 10 a day get you there."); await press("More"); expect(has("Set a day to know it by")).toBe(false);
+    team.put("decks", `b:${S}`, { name: "Spanish", from: "asha", who: "Asha", day: 20_000 }); await heard(); expect(text()).not.toContain("set by");
+  });
   it("can be kept as a copy, and joined again with Undo", async () => {
     ashas(); await open(); await press("Add Spanish to my decks"); await heard();
     await press("More"); expect(has("Stop sharing")).toBe(false); await press("Keep my own copy"); await heard();
@@ -282,6 +335,24 @@ describe("a live round", () => {
   };
   const entryOf = <T,>(id: string) => team.entries("decks").find((e) => e.id === id)?.value as T;
   const withDeck = async () => { ashas(words); await open(); await press("Add Spanish to my decks"); await heard(); };
+
+  it("ends with how others remember the cards a person missed, and asks for theirs where few had one", async () => {
+    const WAYS = `ways-${S}`, list = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent ?? "";
+    ashasRound({ n: 3 }); for (let n = 0; n < 4; n++) team.put(RR, `q:${n}`, { ...entry<object>(`q:${n}`), card: `card0${n}` });
+    team.put(WAYS, "w:card00:asha", { text: "One finger up.", who: "Asha" });
+    for (const [n, who, pick] of [[0, "me1", 1], [1, "me1", 1], [1, "asha", 0], [1, "cy", 0], [2, "me1", 2], [2, "asha", 2], [2, "cy", 0]] as const) team.put(RR, `a:${n}:${who}`, { tag: "tag000001", pick }, who);
+    await open(); await press("Join the live round of Spanish"); await act(async () => team.put(RR, "round", { ...round(), over: true })); await settle();
+    // uno was missed: Asha's way is with it. dos was had by nobody else, and tres by most.
+    expect(list("Cards to look at again")).toContain("One finger up. Asha"); expect(list("Cards few others had")).toContain("dos"); expect(list("Cards few others had")).not.toContain("tres");
+    expect(names()).toContain("Add yours to remember uno"); await press("Add yours to remember dos"); await inDialog("Cancel"); expect(team.entries(WAYS)).toHaveLength(1);
+    await press("Add yours to remember dos"); await write("Yours", "Two eyes."); await inDialog("Save");
+    expect(team.entries(WAYS).find((e) => e.id === "w:card01:me1")?.value).toEqual({ text: "Two eyes.", who: "Ben" }); expect(list("Cards few others had")).toContain("Two eyes. You"); expect(names()).toContain("Change yours to remember dos");
+  });
+  it("shows who may only look what others left, and offers nothing to write", async () => {
+    team.state.scope = team.team({ role: "viewer" }); ashasRound({ n: 3, over: true }); team.put(RR, "q:0", { ...entry<object>("q:0"), card: "card00" }); team.put(RR, "a:0:me1", { tag: "tag000001", pick: 1 }, "me1");
+    team.put(`ways-${S}`, "w:card00:asha", { text: "One finger up.", who: "Asha" }); await open(); await press("Watch the live round of Spanish");
+    expect(text()).toContain("One finger up."); expect(names().filter((n) => n.includes("to remember"))).toEqual([]);
+  });
 
   it("is started from a shared deck, goes card by card, and leaves everyone's reviews as they were", async () => {
     await withDeck(); const plans = JSON.stringify(await deck("Spanish"));

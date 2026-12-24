@@ -17,8 +17,8 @@ describe("To-dos in notes, the widget", () => {
     const w = todosWidget(todosIn([{ id: "n_a", text }], TODAY), TODAY);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items?.map((i) => [i.title, i.subtitle, i.tint])).toEqual([
-      ["Call Ana", "Today · Launch", "warn"], ["Ship", "Overdue since 20 Dec · Launch", "danger"], ["Old", "Overdue since 1 Dec · Launch", "danger"],
-      ["Pack", "Tomorrow · Launch", undefined], ["Book it", "29 Dec · Launch", undefined], ["No day", "Launch", undefined],
+      ["Call Ana", "Due today · Launch", "warn"], ["Ship", "Overdue 4 days · Launch", "danger"], ["Old", "Overdue 3 weeks · Launch", "danger"],
+      ["Pack", "Due tomorrow · Launch", undefined], ["Book it", "Due 29 Dec · Launch", undefined], ["No day", "Launch", undefined],
     ]);
     expect(w).toMatchObject({ value: 6, subtitle: "to-dos, 3 due", glance: { text: "3 due, 6 open", tint: "warn" } });
     expect(w.items?.every((i) => i.private)).toBe(true);
