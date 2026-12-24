@@ -4,7 +4,7 @@ import type { OsKind } from "./settings";
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
   | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "commands" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
+  | "prevPrompt" | "nextPrompt" | "commands" | "runAgain" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -18,6 +18,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
     commands: ["⌘⇧O", "Ctrl+Shift+O"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
+    runAgain: ["⌘⇧↩", "Ctrl+Shift+Enter"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
@@ -55,6 +56,8 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.
   const shift = os === "mac" ? e.shiftKey : false;
   if (commandList && k === "o" && e.shiftKey) return "commands";
+  // Run the last command again. Shells and full-screen programs cannot tell this chord from a plain Enter, so none of them uses it.
+  if (k === "enter" && e.shiftKey) return "runAgain";
   if (os === "mac" && shift) {
     if (k === "a") return "askAgent";
     if (k === "g") return "findPrev";

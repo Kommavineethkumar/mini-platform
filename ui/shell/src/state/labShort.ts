@@ -291,6 +291,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
+  afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
