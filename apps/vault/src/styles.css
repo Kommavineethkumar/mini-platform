@@ -115,6 +115,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* A deleted item that can still be kept: one quiet line where the list begins. */
 .held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.form-ask { flex-wrap: wrap; margin-top: var(--sp-3); }
 .held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh); }
 .held-text strong { color: var(--ink); font-weight: var(--fw-medium); }
 
