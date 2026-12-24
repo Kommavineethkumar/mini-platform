@@ -1696,6 +1696,13 @@
       "title": "Labs: Tables that are easy to fill in",
       "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTemplates",
+      "type": "boolean",
+      "title": "Labs: Your own templates",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
