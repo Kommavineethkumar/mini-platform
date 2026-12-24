@@ -165,6 +165,20 @@
 .sf-share .sf-script .mo-code { max-height: 40vh; }
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }
+/* A view people use together: what can be pressed, one under the other, each with who chose it. */
+.sf-together { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-3); overflow-wrap: anywhere; }
+.sf-together > * { max-width: 100%; }
+.sf-together > :is(ul, form, .mini-banner) { align-self: stretch; }
+.sf-preview > .sf-together { padding: 0; }
+.sf-picks { display: flex; flex-direction: column; gap: var(--sp-05); max-width: 560px; margin: 0; padding: 0; list-style: none; }
+.sf-picks li { display: flex; align-items: center; gap: var(--sp-1); }
+.sf-pick { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; min-height: max(32px, var(--hit-sm)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
+.sf-pick:is([aria-pressed="true"], [data-on]) { background: var(--c-row-sel-c, var(--sel)); }
+.sf-pick-mark { display: inline-flex; flex: none; width: 14px; }
+.sf-pick-label { min-width: 0; font-weight: var(--fw-medium); }
+.sf-pick-detail { min-width: 0; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-meta); }
+.sf-pick-ask { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); max-width: 560px; }
 .sf-preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); }
 /* Moldable by talking (Labs): the request, the proposed changes with their before and after, and the kept changes. */
 .sf-talk, .sf-talked { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 0; border-top: 1px solid var(--hair); }
@@ -232,6 +246,6 @@
 
 /* Forced colours drop the wash every chosen page, example, tool, file and Spotter option is marked with, and the badge's fill. */
 @media (forced-colors: active) {
-  :is(.sf-opt, .sf-spot-opt, .sf-node)[aria-selected="true"], .sf-tool-title[aria-current="true"], .sf-table tr[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is(.sf-opt, .sf-spot-opt, .sf-node)[aria-selected="true"], .sf-tool-title[aria-current="true"], .sf-pick:is([aria-pressed="true"], [data-on]), .sf-table tr[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .sf-new { border: 1px solid CanvasText; }
 }
