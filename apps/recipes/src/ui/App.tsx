@@ -12,6 +12,10 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
+import { hasDetail } from "../runDiff";
+import { RunRow } from "./RunDetail";
+import { useLab } from "./useLab";
+import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { isNewRecipe, lastRunLine } from "./fresh";
 
@@ -73,6 +77,9 @@ export function App() {
   const [open, paintOpen] = useState<string | null>(params.routineId ?? null);
   const historyVersion = useRef(0);
   const setOpen = (id: string | null) => { historyVersion.current++; paintOpen(id); };
+  // Labs, "Your week of routines": the Routines tab as a list or as a week.
+  const week = useRoutineWeek(open, setOpen, tabPanel);
+  const runDetail = useLab("labsRunDetail");
   const [compact, setCompact] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   // The routine deleted last from its row, for the toast's Undo (flow AGT-64). Only the latest delete can be undone, once.
@@ -286,16 +293,19 @@ export function App() {
                 </div>
               )}
             </>
-          ) : (
-            <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine}
+          ) : (<>
+            {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
+            {week.view === "week" && d.routines?.length ? (
+              <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
+            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
                 else setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id });
               }}
               onNew={() => setTab("recipes")}
-              onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />
-          )}
+              onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />}
+          </>)}
           </div>
         </div>
       </div>
@@ -362,8 +372,8 @@ const HEAD_MENU_WIDTH = 240;
 /** Category filters: the core list with "Other" before "Yours", so a recipe saved as "Other" can be found too. */
 const FILTERS: typeof CATEGORIES = CATEGORIES.flatMap((c) => (c.value === "mine" ? [{ value: "other", label: "Other" }, c] : [c]));
 
-function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, onEdit, onNew, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, onEdit, onNew, onDeleted }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -491,13 +501,14 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
             {expanded && (
               <div class="rc-hist mini-settle-sm" aria-label={`History of ${r.label}`}>
                 {(runs > 0 || createdBy) && <div class="rc-sub">{[runs > 0 ? plural(runs, "run") : "", createdBy].filter(Boolean).join(" · ")}</div>}
-                {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => (
-                  <div class="h" key={h.id}>
+                {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => {
+                  const line = <>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
                     <StatusPill status={h.status} />
                     <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.via === "schedule" ? "" : " · run by hand"}</span>
-                  </div>
-                ))}
+                  </>;
+                  return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz}>{line}</RunRow> : <div class="h" key={h.id}>{line}</div>;
+                })}
               </div>
             )}
           </Card>
