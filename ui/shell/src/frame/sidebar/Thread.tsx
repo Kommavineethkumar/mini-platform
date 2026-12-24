@@ -125,7 +125,7 @@ function LensControl({ appId }: { appId: string | null }) {
           </button>
         );
       })}
-      {!auto && appId && <button type="button" class="th-reset" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
+      {!auto && appId && <button type="button" class="th-reset" data-rest="hover" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
     </div>
   );
 }
