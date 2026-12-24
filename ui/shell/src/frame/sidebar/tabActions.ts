@@ -93,7 +93,7 @@ export function newest(text: string, max = MAX_CONTEXT): string {
 }
 
 /** Hand the Agent one attachment, in the Agent pane on screen or a new one beside what is open. Never sent. */
-function handToAgent(attachment: { kind: "terminal" | "text"; title: string; text: string }): boolean {
+export function handToAgent(attachment: { kind: "terminal" | "text"; title: string; text: string }): boolean {
   const params = { attachments: [attachment], source: "pair" };
   const shown = onScreen().find((i) => i.appId === AGENT_APP);
   const views = appById.peek().get(AGENT_APP)?.manifest.views ?? [];
