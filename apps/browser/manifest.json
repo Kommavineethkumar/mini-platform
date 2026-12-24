@@ -2909,6 +2909,16 @@
       "handler": "worker"
     },
     {
+      "id": "browser.widget.updates.v1",
+      "title": "Page updates widget",
+      "description": "What changed on the pages you watch and you have not looked at yet, newest first, as a widget. Titles and what changed are the pages' own words, untrusted.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]},
+      "sideEffect": "none",
+      "reads": "sealed",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.updates.v1",
       "title": "List page updates not looked at yet",
       "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
@@ -2921,8 +2931,8 @@
     {
       "id": "browser.watch.seen.v1",
       "title": "Mark page updates as seen",
-      "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
-      "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": 100, "description": "Watch ids. All when left out."}, "seen": {"type": "boolean", "description": "Default true"}}},
+      "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
+      "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": 100, "description": "Watch ids. All when left out."}, "seen": {"type": "boolean", "description": "Default true"}, "upTo": {"type": "number", "description": "Only news found up to this time (milliseconds): what came after the person looked stays new. Now when left out."}}},
       "output": {"type": "object", "properties": {"changed": {"type": "number"}}},
       "preview": {"kind": "text", "template": "Marks page updates as seen"},
       "sideEffect": "local",
@@ -4380,6 +4390,26 @@
         ],
         "footer": { "text": "See all team pages", "open": { "app": "dev.mini.browser", "view": "main", "params": { "team": "pages" } } },
         "glance": { "text": "3 to read", "icon": "users" }
+      }
+    },
+    {
+      "id": "updates",
+      "title": "Page updates",
+      "description": "What changed on the pages you watch, until you look at it.",
+      "action": "browser.widget.updates.v1",
+      "sizes": ["s", "m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": ["dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": {
+        "kind": "list", "title": "Page updates", "value": 2, "subtitle": "updates",
+        "items": [
+          {"id": "u1", "title": "Harbor Hall tickets", "subtitle": "“Tickets are on sale”", "icon": "globe", "time": 1763640000000, "private": true, "open": {"app": "dev.mini.browser", "view": "main", "params": {"update": "u1"}}},
+          {"id": "u2", "title": "Ferry timetable", "subtitle": "“From Monday the first boat leaves at 06:20”", "icon": "globe", "time": 1763632800000, "private": true, "open": {"app": "dev.mini.browser", "view": "main", "params": {"update": "u2"}}}
+        ],
+        "glance": {"text": "2 updates", "icon": "eye"}
       }
     }
   ],
