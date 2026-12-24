@@ -69,5 +69,5 @@ export function madeNotice(q: QuickMade, output: unknown): Notice {
   // What else Schedule has to say: a reminder there needs its setting on, and an event may still be waiting to be saved.
   const said = str(out.message).replace(/^Added\.\s*/, "").split(/(?<=\.)\s+/).filter((s) => s && (q.kind === "reminder" || !/^Turn on\b/.test(s))).join(" ");
   const params = madeParams(q.appId, output);
-  return { text: said && out.created ? `${q.made} ${said}` : q.made, line: q.made.replace(/^(Added “.+” to your calendar): .*$/, "$1"), more: { icon: "check", private: true, action: "Open", onAction: () => { openView({ appId: q.appId, ...(params ? { params } : {}) }); focusFrontView(); } } };
+  return { text: said && out.created ? `${q.made} ${said}` : q.made, line: q.made.replace(/^(Added “.+” to your calendar) for .*$/, "$1"), more: { icon: "check", private: true, action: "Open", onAction: () => { openView({ appId: q.appId, ...(params ? { params } : {}) }); focusFrontView(); } } };
 }
