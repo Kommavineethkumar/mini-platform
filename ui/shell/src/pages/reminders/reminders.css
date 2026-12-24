@@ -24,6 +24,12 @@
 .rem-edit-when > .inp { flex: 0 1 164px; width: 164px; }
 .rem-edit-when > .inp[type="time"] { flex-basis: 124px; width: 124px; }
 .rem-edit-when > .inp.rem-many { flex-basis: 76px; width: 76px; }
+/* One round button a day; the chosen ones are filled and heavier, so they are not told by their colour alone. */
+.rem-days { display: flex; gap: var(--sp-1); }
+.rem-days button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+.rem-days button:hover { background: var(--fill3, var(--hover)); }
+.rem-days button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); }
+.rem-days button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rem-edit-acts { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .rem-wrong { font-size: var(--fs-sm); color: var(--danger-ink); }
 .rem-count { margin: 0; font-size: var(--fs-sm); }
