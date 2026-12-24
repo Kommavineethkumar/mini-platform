@@ -162,7 +162,7 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
     }));
     if (!alive.current || roomNow() !== room) return;
     if (twice) { setNote("Some of this was planned in another window a moment ago. This is what is left."); return; }
-    const ops = wanted.map((b) => ({ b, id: blockId(key, b.parts[0]!.thing.key, has), value: planEvent(b, me) }));
+    const ops = wanted.map((b) => ({ b, id: blockId(key, b.parts[0].thing.key, has), value: planEvent(b, me) }));
     const problem = ops.map((o) => eventProblem(o.value)).find((x) => x !== null);
     if (problem) { setNote(problem); return; }
     const seqs = new Map<string, number>();
@@ -197,11 +197,12 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
     await plan.change((b) => withoutEvents(b, new Set(mine.map((e) => e.id))));
     if (!alive.current) return;
     setAdded(null);
-    setSaid(`${mine.length === 0 ? "Those blocks are already gone." : `Took ${blocks(mine.length)} back.`}${changed > 0 ? ` ${changed} changed since and ${changed === 1 ? "was" : "were"} left as ${changed === 1 ? "it is" : "they are"}.` : ""}`);
+const rest = changed === 1 ? "1 block changed since and was left as it is." : `${changed} blocks changed since and were left as they are.`;
+    setSaid([mine.length > 0 ? `Took ${blocks(mine.length)} back.` : changed === 0 ? "Those blocks are already gone." : "", changed > 0 ? rest : ""].filter(Boolean).join(" "));
   });
 
   const name = dayName(target, now);
-  const shown = open && open.read && settled ? onDay(open.day) : null;
+  const shown = open?.read && settled ? onDay(open.day) : null;
   return <>
     {(receipt || offer) && (
       <section ref={line} class="hold-line plan-line" aria-label="Plan" tabIndex={-1}>

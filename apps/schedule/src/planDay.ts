@@ -204,8 +204,8 @@ export function layOut(things: readonly Thing[], l: Layout, rooms: readonly Room
     const minutes = lengthIn(l, thing);
     const last = placed[placed.length - 1];
     let done = false;
-    for (let i = at; i < rooms.length && !done; i++) {
-      const room = rooms[i]!;
+    for (const [i, room] of rooms.entries()) {
+      if (i < at || done) continue;
       const joins = i === at && last && last.minutes <= QUICK && minutes <= QUICK && sharing(placed) < BUNDLE;
       const start = Math.max(i === at && last ? (joins ? last.end : next) : room.first, l.from[key] ?? 0);
       const end = start + minutes * MINUTE;
@@ -220,7 +220,11 @@ export function layOut(things: readonly Thing[], l: Layout, rooms: readonly Room
 /** How many quick things in a row end the list. */
 function sharing(placed: readonly Placed[]): number {
   let n = 0;
-  for (let i = placed.length - 1; i >= 0 && placed[i]!.minutes <= QUICK && (n === 0 || placed[i]!.end === placed[i + 1]!.start); i--) n++;
+  for (const p of [...placed].reverse()) {
+    const after = placed[placed.length - n];
+    if (p.minutes > QUICK || (after && p.end !== after.start)) break;
+    n++;
+  }
   return n;
 }
 
@@ -234,51 +238,65 @@ const keptOpen = (free: number): number => (free < 60 ? 0 : Math.max(free < 120 
  * would eat into the time kept open is left for the person to tick.
  */
 export function suggest(things: readonly Thing[], rooms: readonly Room[]): Layout {
-  const budget = Math.min(MOST, freeIn(rooms) / MINUTE - keptOpen(freeIn(rooms) / MINUTE));
+  const free = freeIn(rooms) / MINUTE;
+  const budget = Math.min(MOST, free - keptOpen(free));
   const rank = new Map(things.map((t, i) => [t.key, i]));
+  // What is placed as one: a thing, or up to a block of quick ones.
   const units: Thing[][] = [];
-  let bundle: Thing[] | null = null;
+  let bundle: Thing[] = [];
   for (const t of things) {
     if (t.minutes > QUICK || t.why === "timed") { units.push([t]); continue; }
-    if (!bundle || bundle.length >= BUNDLE) units.push(bundle = []);
+    if (bundle.length === 0 || bundle.length >= BUNDLE) { bundle = []; units.push(bundle); }
     bundle.push(t);
   }
   const cut: Record<string, number> = {};
-  const long = (t: Thing): number => cut[t.key] ?? t.minutes;
-  const bare = (list: readonly Thing[]): Layout => ({ order: list.map((t) => t.key), minutes: cut, from: {} });
-  const slots: Thing[][][] = rooms.map(() => []);
-  const inOrder = (slot: Thing[][]): Thing[] => [...slot].sort((a, b) => rank.get(a[0]!.key)! - rank.get(b[0]!.key)!).flat();
+  const slots = rooms.map((room) => ({ room, units: [] as Thing[][] }));
+  type Slot = (typeof slots)[number];
+  const inOrder = (list: Thing[][]): Thing[] => {
+    const first = (u: Thing[]) => rank.get(u[0]?.key ?? "") ?? 0;
+    return [...list].sort((a, b) => first(a) - first(b)).flat();
+  };
+  /** The time a slot has left behind its last thing with these in it too; null when it cannot hold them. */
+  const leftWith = (slot: Slot, unit: Thing[], inTime: boolean): number | null => {
+    const list = inOrder([...slot.units, unit]);
+    const { placed, over } = layOut(list, { order: list.map((t) => t.key), minutes: cut, from: {} }, [slot.room]);
+    if (over.length > 0 || (inTime && placed.some((p) => unit.includes(p.thing) && isLate(p)))) return null;
+    return slot.room.end - (placed[placed.length - 1]?.end ?? slot.room.first);
+  };
+  const holding = (unit: Thing[], inTime: boolean) => slots.flatMap((slot) => { const left = leftWith(slot, unit, inTime); return left === null ? [] : [{ slot, left }]; });
   let used = 0;
+  const put = (unit: Thing[], minutes: number): boolean => {
+    if (used + minutes > budget) return false;
+    const timed = unit[0]?.why === "timed";
+    const inTime = holding(unit, timed);
+    const fits = inTime.length > 0 || !timed ? inTime : holding(unit, false);
+    const first = fits[0];
+    if (!first) return false;
+    const best = timed || (minutes > 30 && minutes < 60) ? first
+      : fits.reduce((a, b) => ((minutes >= 60 ? b.left > a.left : b.left < a.left) ? b : a), first);
+    best.slot.units.push(unit);
+    used += minutes;
+    return true;
+  };
   for (const unit of units) {
-    const timed = unit[0]!.why === "timed";
-    const lands = (i: number, inTime: boolean): number | null => {
-      const list = inOrder([...slots[i]!, unit]);
-      const laid = layOut(list, bare(list), [rooms[i]!]);
-      if (laid.over.length > 0 || (inTime && laid.placed.some((p) => unit.includes(p.thing) && isLate(p)))) return null;
-      return rooms[i]!.end - laid.placed[laid.placed.length - 1]!.end;
-    };
-    const whole = used === 0 || !rooms.some((_, i) => lands(i, false) !== null);
-    const shorter = unit.length === 1 && whole ? LENGTHS.filter((m) => m >= 30 && m < unit[0]!.minutes) : [];
-    const next = (): void => { const m = shorter.pop(); if (m === undefined) { if (unit[0]) delete cut[unit[0].key]; unit.pop(); } else cut[unit[0]!.key] = m; };
-    for (; unit.length > 0; next()) {
-      const minutes = unit.reduce((sum, t) => sum + long(t), 0);
-      if (used + minutes > budget) continue;
-      const where = (inTime: boolean) => rooms.flatMap((_, i) => { const left = lands(i, inTime); return left === null ? [] : [{ i, left }]; });
-      let fits = where(timed);
-      if (timed && fits.length === 0) fits = where(false);
-      const first = fits[0];
-      if (!first) continue;
-      const best = timed || (minutes > 30 && minutes < 60) ? first
-        : fits.reduce((a, b) => ((minutes >= 60 ? b.left > a.left : b.left < a.left) ? b : a), first);
-      slots[best.i]!.push([...unit]);
-      used += minutes;
-      break;
+    const only = unit.length === 1 ? unit[0] : undefined;
+    if (!only) {
+      // As many of the quick ones as go in.
+      for (let n = unit.length; n > 0 && !put(unit.slice(0, n), unit.slice(0, n).reduce((sum, t) => sum + t.minutes, 0)); n--);
+      continue;
+    }
+    if (put(unit, only.minutes) || (used > 0 && holding(unit, false).length > 0)) continue;
+    for (const m of [...LENGTHS].reverse()) {
+      if (m < 30 || m >= only.minutes) continue;
+      cut[only.key] = m;
+      if (put(unit, m)) break;
+      delete cut[only.key];
     }
   }
   // The first thing of a later part of the day stays there, although there may be room for it before.
   const from: Record<string, number> = {};
-  slots.forEach((slot, i) => { const head = inOrder(slot)[0]; if (head && i > 0) from[head.key] = rooms[i]!.first; });
-  return { order: slots.flatMap(inOrder).map((t) => t.key), minutes: cut, from };
+  for (const slot of slots.slice(1)) { const head = inOrder(slot.units)[0]; if (head) from[head.key] = slot.room.first; }
+  return { order: slots.flatMap((slot) => inOrder(slot.units)).map((t) => t.key), minutes: cut, from };
 }
 
 // ------------------------------------------------------------------ what the person changes
@@ -340,7 +358,7 @@ export function shifted(things: readonly Thing[], l: Layout, rooms: readonly Roo
   // Past its neighbour, or past a few of them when the place beyond the first is too short for it.
   const rest = order.filter((k) => k !== key);
   for (let to = way === "earlier" ? at - 1 : at + 1; to >= 0 && to < order.length; to += way === "earlier" ? -1 : 1) {
-    const next: Layout = { ...l, order: [...rest.slice(0, to), key, ...rest.slice(to)], from: withFrom(l, key, way === "earlier" ? was.placed[to]!.start : undefined) };
+    const next: Layout = { ...l, order: [...rest.slice(0, to), key, ...rest.slice(to)], from: withFrom(l, key, way === "earlier" ? was.placed[to]?.start : undefined) };
     if (moves(layOut(things, next, rooms))) return next;
   }
   return null;
@@ -348,25 +366,27 @@ export function shifted(things: readonly Thing[], l: Layout, rooms: readonly Roo
 
 // ------------------------------------------------------------------ the blocks a plan becomes
 
-export interface PlanBlock extends Span { title: string; parts: Placed[] }
+export interface PlanBlock extends Span { title: string; parts: [Placed, ...Placed[]] }
 
 /** The events to write: one for each thing, and one for quick things that follow each other. */
 export function blocksOf(placed: readonly Placed[]): PlanBlock[] {
-  const out: Placed[][] = [];
+  const out: PlanBlock[] = [];
   for (const p of placed) {
-    const last = out[out.length - 1], before = last?.[last.length - 1];
-    if (last && before && before.end === p.start && before.minutes <= QUICK && p.minutes <= QUICK) last.push(p);
-    else out.push([p]);
+    const last = out[out.length - 1];
+    if (last && last.end === p.start && last.parts[0].minutes <= QUICK && p.minutes <= QUICK) {
+      last.parts.push(p);
+      last.end = p.end;
+      last.title = `${last.parts.length} quick things`;
+    } else out.push({ start: p.start, end: p.end, title: p.thing.title, parts: [p] });
   }
-  return out.map((parts) => ({ start: parts[0]!.start, end: parts[parts.length - 1]!.end, parts,
-    title: parts.length === 1 ? parts[0]!.thing.title : `${parts.length} quick things` }));
+  return out;
 }
 
 const FROM: Record<ThingSource, string> = { board: "a Board task", notes: "a to-do in Notes" };
 
 /** The ordinary event a block becomes: build time, like the River's planned tasks, with nobody else on it. */
 export function planEvent(b: PlanBlock, me: Person): ScheduleEvent {
-  const only = b.parts.length === 1 ? b.parts[0]!.thing : null;
+  const only = b.parts.length === 1 ? b.parts[0].thing : null;
   return { title: b.title, kind: "build", start: b.start, end: b.end, host: me, attendees: [],
     notes: only ? `Planned from ${FROM[only.source]}.` : b.parts.map((p) => `- ${p.thing.title}`).join("\n") };
 }

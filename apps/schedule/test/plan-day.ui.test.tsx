@@ -109,7 +109,7 @@ it("leaves a block that was changed since, and says so", async () => {
   await press("Undo");
   await settle();
   expect(mine().map((e) => e.title)).toEqual(["Choose photos"]);
-  expect(line()?.textContent).toContain("Took 3 blocks back. 1 changed since and was left as it is.");
+  expect(line()?.textContent).toContain("Took 3 blocks back. 1 block changed since and was left as it is.");
   expect(book()?.plans[0]?.items.map((i) => i.id)).toEqual(["t2"]);
 });
 
@@ -298,7 +298,7 @@ it("starts Focus for the block that is on, with what is left of it and its task,
 
 it("says so when a Focus block is running, or when it was not allowed", async () => {
   await planned();
-  const answers = lab.call.getMockImplementation()!;
+  const answers = need(lab.call.getMockImplementation(), "the answers");
   let code: "conflict" | "request_denied" = "request_denied";
   lab.call.mockImplementation(async (action, input) => { if (action === FOCUS) throw new MiniApiError(code, "no", 409); return answers(action, input); });
   await press("Start focus");

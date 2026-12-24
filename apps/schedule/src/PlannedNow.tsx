@@ -56,7 +56,8 @@ export function PlannedNow({ items, value, now, focusHere, list, onError }: {
   const only = items.length === 1 ? items[0] : undefined;
   const start = async () => {
     if (waiting.current) return;
-    const stop = waiting.current = new AbortController();
+    const stop = new AbortController();
+    waiting.current = stop;
     const minutes = focusMinutes(value, Date.now());
     setSaid({ text: "Starting…", waiting: true });
     let after: Said;

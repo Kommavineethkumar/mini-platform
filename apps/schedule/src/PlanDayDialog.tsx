@@ -116,7 +116,6 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
               const t = x.thing;
               const [up, down] = [shifted(have, layout, rooms, t.key, "earlier"), shifted(have, layout, rooms, t.key, "later")];
               return (
-                // biome-ignore lint/a11y/noStaticElementInteractions: pointing at a row only lights its place in the picture; nothing is said or done by it.
                 <li key={t.key} data-key={t.key} data-flip-key={t.key} class="plan-row" onMouseEnter={() => setHot(t.key)} onMouseLeave={() => setHot(null)} onFocusIn={() => setHot(t.key)} onFocusOut={() => setHot(null)}>
                   <span class="plan-tick" data-act="tick">
                     <Checkbox checked onChange={() => tick(t, false)} label={<span class="plan-t" title={t.title}>{t.title}</span>}
@@ -191,7 +190,7 @@ function DayPicture({ day, now, hour12, events, plan, hot }: Pick<PlanDayDialogP
   const part = (minute: number) => (100 * (Math.min(win.to, Math.max(win.from, minute)) - win.from)) / (win.to - win.from);
   const place = (from: number, to: number, lane = 0, lanes = 1) => ({ "--a": part(from), "--b": part(to), "--lane": lane, "--lanes": lanes });
   const minuteOf = (ts: number) => { const d = new Date(ts); return d.getHours() * HOUR + d.getMinutes(); };
-  useListMotion(track, plan.map((b) => b.parts[0]!.thing.key), { layout: plan.map((b) => `${b.start}/${b.end}`).join() });
+  useListMotion(track, plan.map((b) => b.parts[0].thing.key), { layout: plan.map((b) => `${b.start}/${b.end}`).join() });
   const hours = Array.from({ length: (win.to - win.from) / HOUR + 1 }, (_, i) => win.from + i * HOUR);
   return (
     <div class="plan-side" aria-hidden="true">
@@ -204,7 +203,7 @@ function DayPicture({ day, now, hour12, events, plan, hot }: Pick<PlanDayDialogP
             <span key={b.id} class={`plan-ev ${b.value.kind}${sizeOf(b.to - b.from)}`} style={place(b.from, b.to, b.column, b.columns)}><b>{b.value.title}</b></span>
           ))}
           {plan.map((b) => (
-            <span key={b.parts[0]!.thing.key} data-flip-key={b.parts[0]!.thing.key} style={place(minuteOf(b.start), minuteOf(b.end))}
+            <span key={b.parts[0].thing.key} data-flip-key={b.parts[0].thing.key} style={place(minuteOf(b.start), minuteOf(b.end))}
               class={`plan-ev new${sizeOf((b.end - b.start) / MINUTE)}${b.parts.some((x) => x.thing.key === hot) ? " hot" : ""}`}><b>{b.title}</b></span>
           ))}
           {at !== null && at >= win.from && at < win.to && <span class="plan-now" style={place(at, at)} />}

@@ -4,6 +4,7 @@ import { NO_PLANS, PLAN_KEY, itemNow, parseBook, planAnswer, readsPlan, withItem
 import type { ScheduleEvent } from "../src/model";
 
 const on = (h: number, m = 0) => new Date(2024, 1, 7, h, m).getTime();
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 const DAY = "2024-02-07";
 const item = (id: string, o: Partial<PlanItem> = {}): PlanItem => ({ event: `e-${id}`, room: "private", source: "board", id, title: `Secret ${id}`, start: on(9), end: on(10), open: { app: "dev.mini.teamboard", view: "main", params: { task: id } }, ...o });
 const note = (id: string, from: number, o: Partial<PlanItem> = {}) => item(id, { source: "notes", event: "e-quick", start: on(11, from), end: on(11, from + 15), open: { app: "dev.mini.notes", view: "main", params: { noteId: "n", todo: `1:Secret ${id}` } }, ...o });
@@ -24,7 +25,7 @@ describe("the book", () => {
   });
   it("moves each quick thing along with the block they share", () => {
     const all = [note("a", 0), note("b", 15)];
-    expect(itemNow(all, all[1]!, { start: on(15), end: on(15, 30) })).toEqual({ start: on(15, 15), end: on(15, 30) });
+    expect(itemNow(all, must(all[1]), { start: on(15), end: on(15, 30) })).toEqual({ start: on(15, 15), end: on(15, 30) });
     expect(itemNow([item("x")], item("x"), { start: on(15), end: on(17) })).toEqual({ start: on(15), end: on(17) });
   });
 });

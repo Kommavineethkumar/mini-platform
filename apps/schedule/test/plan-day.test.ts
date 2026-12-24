@@ -8,6 +8,7 @@ import { freeLeft } from "../src/lengths";
 
 // Wednesday 7 February 2024.
 const on = (h: number, m = 0, d = 7) => new Date(2024, 1, d, h, m).getTime();
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 const DAY = on(0), KEY = "2024-02-07";
 const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" };
 const span = (a: number, b: number): Span => ({ start: a, end: b });
@@ -65,8 +66,8 @@ describe("what there is to plan", () => {
       { key: "board:gone", day: "2024-02-06", minutes: 30, block: span(on(9, 0, 6), on(9, 30, 6)) },
     ] });
     expect(passed.map((t) => [t.id, t.minutes, t.carried])).toEqual([["a", 90, KEY], ["moved", 30, "2024-02-06"]]);
-    expect(whySaid(passed[0]!, on(13), true)).toBe("Planned earlier today, still open");
-    expect(whySaid(passed[1]!, on(13), true)).toBe("Planned yesterday, still open");
+    expect(whySaid(must(passed[0]), on(13), true)).toBe("Planned earlier today, still open");
+    expect(whySaid(must(passed[1]), on(13), true)).toBe("Planned yesterday, still open");
   });
   it("offers a thing again when its block was deleted", () => {
     expect(thingsFor({ ...answers, before: [{ key: "board:a", day: KEY, minutes: 45 }] }).map((t) => [t.id, t.carried])).toEqual([["a", undefined]]);
@@ -132,7 +133,7 @@ describe("the plan it starts from", () => {
     const rooms = roomsOf([span(on(10), on(12))], DAY, on(8));
     const list = [thing("t", { why: "timed", at: 9 * 60 + 30 }), thing("x", { why: "going", minutes: 120 })];
     const laid = layOut(list, suggest(list, rooms), rooms);
-    expect(clockOf(laid.placed[0]!.start)).toBe("8:00");
+    expect(clockOf(must(laid.placed[0]).start)).toBe("8:00");
     expect(laid.placed.some(isLate)).toBe(false);
   });
   it("still plans something whose time has passed, and says so", () => {
@@ -140,7 +141,7 @@ describe("the plan it starts from", () => {
     const list = [thing("t", { why: "timed", at: 13 * 60 })];
     const laid = layOut(list, suggest(list, rooms), rooms);
     expect(laid.placed).toHaveLength(1);
-    expect(isLate(laid.placed[0]!)).toBe(true);
+    expect(isLate(must(laid.placed[0]))).toBe(true);
   });
   it("gives a long thing the time there is when no part of the day holds it whole", () => {
     const rooms = roomsOf([span(on(8), on(12, 45)), span(on(13, 45), on(17))], DAY, on(8));
@@ -150,7 +151,7 @@ describe("the plan it starts from", () => {
     const three = [...list, thing("last", { minutes: 90 })];
     expect(withThing(three, l, rooms, "last")).toBeNull();
     const less = without(l, "next");
-    expect(lands(three, withThing(three, less, rooms, "last")!, rooms)).toEqual(["big 13:00-13:45", "last 17:15-18:00"]);
+    expect(lands(three, must(withThing(three, less, rooms, "last")), rooms)).toEqual(["big 13:00-13:45", "last 17:15-18:00"]);
   });
   it("puts quick to-dos into one block, in the short part of the day", () => {
     const rooms = roomsOf([span(on(9), on(10))], DAY, on(8));
@@ -159,7 +160,7 @@ describe("the plan it starts from", () => {
     const placed = layOut(list, suggest(list, rooms), rooms).placed;
     const blocks = blocksOf(placed);
     expect(blocks.map((b) => `${b.title} ${clockOf(b.start)}-${clockOf(b.end)}`)).toEqual(["3 quick things 8:00-8:45", "big 10:15-11:45"]);
-    expect(planEvent(blocks[0]!, me)).toMatchObject({ attendees: [], host: me, notes: "- one\n- two\n- three" });
+    expect(planEvent(must(blocks[0]), me)).toMatchObject({ attendees: [], host: me, notes: "- one\n- two\n- three" });
   });
   it("lands where it says, and never on a meeting, for many days", () => {
     let seed = 7;
@@ -169,10 +170,10 @@ describe("the plan it starts from", () => {
       const taken = Array.from({ length: rand(6) }, () => { const a = new Date(day).setHours(7 + rand(11), rand(12) * 5, 0, 0); return span(a, a + (10 + rand(150)) * MINUTE); });
       const now = new Date(day).setHours(6 + rand(12), rand(60), 0, 0);
       const rooms = roomsOf(taken, day, now);
-      const list = Array.from({ length: rand(9) }, (_, i) => thing(`t${i}`, { minutes: [15, 30, 45, 60, 90, 120][rand(6)]!, ...(rand(4) === 0 ? { why: "timed" as const, at: 60 * (9 + rand(8)) } : {}) }));
+      const list = Array.from({ length: rand(9) }, (_, i) => thing(`t${i}`, { minutes: must([15, 30, 45, 60, 90, 120][rand(6)]), ...(rand(4) === 0 ? { why: "timed" as const, at: 60 * (9 + rand(8)) } : {}) }));
       let l = suggest(list, rooms);
       for (let step = 0; step < 4 && l.order.length > 0; step++) {
-        const key = l.order[rand(l.order.length)]!;
+        const key = must(l.order[rand(l.order.length)]);
         l = [shifted(list, l, rooms, key, "earlier"), shifted(list, l, rooms, key, "later"), withLength(l, key, 30), without(l, key)][rand(4)] ?? l;
       }
       const placed = layOut(list, l, rooms).placed;
@@ -182,7 +183,7 @@ describe("the plan it starts from", () => {
         expect(p.end).toBeLessThanOrEqual(new Date(day).setHours(18, 0, 0, 0));
         expect(new Date(p.start).getMinutes() % 15).toBe(0);
         for (const t of taken) expect(p.start < t.end && p.end > t.start).toBe(false);
-        if (i > 0) expect(p.start).toBeGreaterThanOrEqual(placed[i - 1]!.end);
+        if (i > 0) expect(p.start).toBeGreaterThanOrEqual(must(placed[i - 1]).end);
       });
     }
   });
@@ -190,8 +191,8 @@ describe("the plan it starts from", () => {
     for (let d = 0; d < 366; d++) {
       const day = addDays(new Date(2024, 0, 1).getTime(), d);
       const list = [thing("a")], rooms = roomsOf([], day, day);
-      expect(clockOf(layOut(list, suggest(list, rooms), rooms).placed[0]!.start)).toBe("8:00");
-      expect(startOfDay(rooms[0]!.end)).toBe(day);
+      expect(clockOf(must(layOut(list, suggest(list, rooms), rooms).placed[0]).start)).toBe("8:00");
+      expect(startOfDay(must(rooms[0]).end)).toBe(day);
     }
   });
 });
@@ -204,7 +205,7 @@ describe("what the person changes", () => {
     expect(lands(list, l, rooms)).toEqual(["a 8:00-8:45", "b 9:00-9:45", "c 13:15-14:00"]);
     const less = without(l, "a");
     expect(lands(list, less, rooms)).toEqual(["b 8:00-8:45", "c 9:00-9:45"]);
-    expect(lands(list, withThing(list, less, rooms, "a")!, rooms)).toEqual(["b 8:00-8:45", "c 9:00-9:45", "a 13:15-14:00"]);
+    expect(lands(list, must(withThing(list, less, rooms, "a")), rooms)).toEqual(["b 8:00-8:45", "c 9:00-9:45", "a 13:15-14:00"]);
   });
   it("says there is no room when there is none, and changes nothing", () => {
     const small = roomsOf([span(on(9), on(18))], DAY, on(8));
@@ -217,20 +218,20 @@ describe("what the person changes", () => {
     expect(layOut(list, withLength(long, "a", 45), small).over).toEqual([]);
   });
   it("moves a thing by half an hour through open time, then past its neighbour", () => {
-    const late = shifted(list, l, rooms, "c", "later")!;
+    const late = must(shifted(list, l, rooms, "c", "later"));
     expect(lands(list, late, rooms)[2]).toBe("c 13:45-14:30");
-    expect(lands(list, shifted(list, late, rooms, "c", "earlier")!, rooms)[2]).toBe("c 13:15-14:00");
-    expect(lands(list, shifted(list, l, rooms, "b", "earlier")!, rooms)).toEqual(["b 8:00-8:45", "a 9:00-9:45", "c 13:15-14:00"]);
-    expect(lands(list, shifted(list, l, rooms, "c", "earlier")!, rooms)).toEqual(["a 8:00-8:45", "c 9:00-9:45", "b 13:15-14:00"]);
+    expect(lands(list, must(shifted(list, late, rooms, "c", "earlier")), rooms)[2]).toBe("c 13:15-14:00");
+    expect(lands(list, must(shifted(list, l, rooms, "b", "earlier")), rooms)).toEqual(["b 8:00-8:45", "a 9:00-9:45", "c 13:15-14:00"]);
+    expect(lands(list, must(shifted(list, l, rooms, "c", "earlier")), rooms)).toEqual(["a 8:00-8:45", "c 9:00-9:45", "b 13:15-14:00"]);
     expect(shifted(list, l, rooms, "a", "earlier")).toBeNull();
   });
   it("comes to an end both ways: every press moves it, until it cannot go further", () => {
     for (const way of ["earlier", "later"] as const) for (const key of ["a", "b", "c"]) {
-      let at: Layout | null = l, start = layOut(list, l, rooms).placed.find((p) => p.thing.key === key)!.start, presses = 0;
-      while ((at = shifted(list, at, rooms, key, way))) {
-        const next = layOut(list, at, rooms);
-        expect(next.over).toEqual([]);
-        const s = next.placed.find((p) => p.thing.key === key)!.start;
+      const startIn = (x: Layout) => must(layOut(list, x, rooms).placed.find((p) => p.thing.key === key)).start;
+      let start = startIn(l), presses = 0;
+      for (let at = shifted(list, l, rooms, key, way); at; at = shifted(list, at, rooms, key, way)) {
+        expect(layOut(list, at, rooms).over).toEqual([]);
+        const s = startIn(at);
         expect(way === "later" ? s > start : s < start).toBe(true);
         start = s;
         expect(++presses).toBeLessThan(40);
