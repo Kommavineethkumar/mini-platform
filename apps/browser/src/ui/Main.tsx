@@ -83,6 +83,7 @@ const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
+const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
@@ -150,6 +151,7 @@ import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
+import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
@@ -449,6 +451,8 @@ export function Main() {
   // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
   const canPractice = settings.value.labsPractice === true && web && !!tab && !tab.private && !tab.agent;
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
+  // Translate a page (Labs): the page itself, so not while Reader is over it; never a private tab or an agent's.
+  const canTranslate = translateOn.value && mayTranslate(tab) && !rd;
   const blockedInfo = activeBlocked.value;
   const warnedInfo = activeWarned.value;
   const stopped = !!blockedInfo || !!warnedInfo;
@@ -1321,6 +1325,7 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
+    translate: canTranslate,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     tables: canTables,
@@ -1443,6 +1448,7 @@ export function Main() {
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
+        case "menu:translate": if (tab && canTranslate) void translateTab(tab.id); break;
         case "menu:findInTabs": openFindInTabs(); break;
         case "menu:print": runCommand("browser.savePdf"); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
@@ -1653,6 +1659,10 @@ export function Main() {
         else void openAtChange(tab.id, u, () => navigate(tab.id, u)).catch(toastErr);
       }} />}
 
+      {/* Translate a page (Labs): the bar while a page is translated, or one quiet line offering it. Nothing with the switch off. */}
+      {translateOn.value && tab && web && !covered && !stopped && <LazyTranslateBar tab={tab} hush={!!(askAccess[0] || perm || fileAsk || visibleNote || showFind)}
+        onOpen={(u) => void openTab(u, { after: tab.id, profile: tab.profile ?? null }).catch(toastErr)} />}
+
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
       {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
@@ -1815,6 +1825,7 @@ export function Main() {
             </div>
           )}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
+          {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
           <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
             setMenu(null);
             const source = menu.pageSource;
@@ -1885,7 +1896,8 @@ export function Main() {
           {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem>}
         </Popup>
       )}
-      {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")} />}
+      {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
+        onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined} />}
       {findTabs.value && <FindInTabs text={findTabs.value.text} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (

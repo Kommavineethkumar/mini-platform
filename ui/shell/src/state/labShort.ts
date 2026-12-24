@@ -37,6 +37,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   practice: "Build and test an action for a website on a safe copy of the page.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
+  translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
   // Canvas
   tagbots: "Mention a bot in a frame's comment and it answers there.",

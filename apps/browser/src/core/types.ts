@@ -164,6 +164,10 @@ export interface Settings {
   labsFrameRefused: boolean;
   /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
   labsPlayer: boolean;
+  /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
+  labsTranslate: boolean;
+  /** The language pages were last translated into (a code such as `fr`). Empty: this device's language. */
+  translateTo: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -197,6 +201,8 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPractice: false,
   labsFrameRefused: false,
   labsPlayer: false,
+  labsTranslate: false,
+  translateTo: "",
 };
 
 export const KV = {
@@ -263,6 +269,8 @@ export const KV = {
   siteEnginesAlways: "browser.siteEnginesAlways",
   /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
   siteZoom: "browser.siteZoom",
+  /** Labs, Translate a page: languages not to offer, the last few translated into, and that the tip was shown. Never a page. */
+  translate: "browser.translate",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */

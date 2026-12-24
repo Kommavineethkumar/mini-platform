@@ -27,7 +27,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "net.fetch", name: "Network", icon: "globe" },
     { id: "host.webview", name: "Web pages", icon: "window" },
     { id: "model", name: "AI models", icon: "wand" },
-    { id: "condense", name: "Shorten text", icon: "wand" },
+    { id: "condense", name: "Shorten or translate text", icon: "wand" },
     { id: "portal.api", name: "Portal", icon: "org" },
   ] },
   { id: "people", name: "People and messages", tiles: [
