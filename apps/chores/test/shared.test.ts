@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsId, goneOps, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
+import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
 
 const TODAY = "2026-12-24", C = "bins1";
 const facts = (more: Partial<FactsValue> = {}): FactsValue => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: [], ...more });
@@ -11,6 +11,8 @@ const one = (more: SharedEntry[], f = facts(), me = "Ben") => { const c = readSh
 describe("what is in the room", () => {
   it("takes only the entries it writes itself", () => {
     expect(entryProblem(factsId(C), facts())).toBeNull();
+    // What an older Portal makes of "brought back" here and "renamed" there.
+    expect(entryProblem(factsId(C), { ...facts(), gone: null, notes: null, putOff: null })).toBeNull();
     expect(entryProblem(doneId(C, TODAY, "me"), { name: "Ben", note: "New bags" })).toBeNull();
     expect(entryProblem(turnId(C, "me"), { name: "Ben", since: 1, to: { id: "x", name: "Asha", round: "", at: 2 } })).toBeNull();
     for (const [id, value] of [
@@ -154,4 +156,12 @@ describe("the list", () => {
     expect(namesText([p("Ben"), p("Asha")], "Ben")).toBe("Asha and you");
     expect(namesText([p("Asha"), p("Cara"), p("Dev"), p("Eli")], "Ben")).toBe("Asha, Cara and 2 others");
   });
+});
+
+it("takes back one's own change and nothing anyone made since", () => {
+  const was = facts({ place: "Hall", putOff: { to: "2026-12-30", from: null } }), made: FactsValue = { ...was, name: "New name" };
+  delete made.putOff;
+  expect(factsBack(was, made, { ...made, notes: "Theirs" })).toEqual({ ...was, notes: "Theirs" });
+  expect(factsBack(was, made, { ...made, name: "Their name" })).toEqual({ ...was, name: "Their name" });
+  expect(factsBack(made, was, { ...was, putOff: { from: null, to: "2026-12-30" } })).toEqual(made);
 });

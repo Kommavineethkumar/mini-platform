@@ -1,17 +1,19 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
-import { canWrite, mentionToken, outsideHosts, type Names } from "@mini/sdk/conversations";
-import { handoverState, isHandoverNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
+import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
+import { handoverState, isHandoverNote, outcomeNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { withoutItemLinks } from "@mini/types/itemLink";
 
 /** The most that fits in a task's comment, in characters (the Portal's own limit). */
 export const COMMENT_LIMIT = 4000;
 
 const MENTION = /@\{(?:user:)?([^{}\s]+)\}/g;
-/** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you". */
+/** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you", and a task or project sent alone "Shared a task". */
 export function plainWords(body: string, me?: string, nameOf: (id: string) => string | undefined = () => undefined): string {
-  return body.replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
+  const { text, items } = splitItems(body), only = items.length && !text.replace(MENTION, "").trim();
+  return withoutItemLinks(only ? `${text} ${itemsWords(items)}` : text).replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
 }
 
 /** The words that hand an item over in its discussion (`handoverBody` in itemThreadLogic.ts), and the note after them. */
@@ -30,11 +32,21 @@ export function handedOver(n: OrgNotification, me: string | undefined): Handed |
   return first.includes(`{${me}}`) || first.includes(`{user:${me}}`) ? { note: more.join(" ") } : null;
 }
 
-/** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review). */
+/** An item's "I have this" in its discussion, as `haveBody` writes it. */
+const HAVE = /^@\{user:([^{}\s]+)\} I have this\.$/;
+export interface Outcome { came: "taken" | "returned" | "finished"; /** What they wrote with it, for the row. */ note: string }
+/** The answer to something `me` handed to somebody: they have it, gave it back or finished it. Null for any other notification. */
+export function outcomeOf(n: OrgNotification, me: string | undefined): Outcome | null {
+  if (!me) return null;
+  if (n.kind === "message") return parseDiscussionTitle(n.title) && HAVE.exec(n.body)?.[1] === me ? { came: "taken", note: "" } : null;
+  return n.kind === "task" ? (outcomeNote(n.body, me) ?? null) : null;
+}
+
+/** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
   // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords(handedOver(n, me)?.note ?? n.body, me, nameOf);
+  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me))?.note ?? n.body, me, nameOf);
   return words.replace(/^@you\b[,:]?\s*/, "") || words || undefined;
 }
 

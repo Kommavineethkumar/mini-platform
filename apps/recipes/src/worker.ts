@@ -99,7 +99,7 @@ import {
 import { inputsShape, type LastAnswers } from "./lastAnswers";
 import { findAnswer } from "./find";
 import { offerRecipe } from "./offer";
-import { recipesScreen, routinesScreen } from "./launcherScreen";
+import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
@@ -1702,8 +1702,11 @@ export default defineWorker<RecipesActions>({
     return nextRoutinesWidget(routines, (id) => titles.get(id), input);
   },
 
-  async "recipes.launcher.recipes.v1"(_input, ctx) {
-    return recipesScreen(await allRecipes(ctx));
+  async "recipes.launcher.recipes.v1"(input, ctx) {
+    // Labs, "Recipes for the app you're in": the launcher names the app that is in front. Off, `app` is not looked at.
+    if (typeof input?.app !== "string" || !input.app || !labOn(ctx.settings, "labsRecipesHere")) return recipesScreen(await allRecipes(ctx));
+    const [recipes, actions, recent] = await Promise.all([allRecipes(ctx), hostActions(ctx), kv.get<unknown>(ctx, KEY.recent)]);
+    return hereScreen({ recipes, actions, recent }, input.app, { all: input.all === true, query: typeof input.query === "string" ? input.query : "" });
   },
 
   async "recipes.launcher.routines.v1"(_input, ctx) {

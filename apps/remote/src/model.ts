@@ -13,10 +13,13 @@ import {
 import { takeDigest } from "./sayland";
 import { takeHandDigest } from "./remotehand";
 import { takeRunCardDigest } from "./runcard";
+import { takeToPhone } from "./tophone";
 import { takePadDigest } from "./phonepad";
+import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
+export const FILES_APP_ID = "dev.mini.files";
 
 export const PREFS_KEY = "remote.prefs";
 export const RELAY_PREFS_KEY = "remote.prefs.relay";
@@ -109,7 +112,9 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const hand = takeHandDigest(said.rest);
   const cards = takeRunCardDigest(hand.rest);
   const pad = takePadDigest(cards.rest);
-  const status = { rest: pad.rest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest };
+  const team = takeTeamDigest(pad.rest);
+  const held = takeToPhone(team.rest);
+  const status = { rest: held.rest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -145,7 +150,9 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     sayland: status.sayland,
     remotehand: status.digest,
     runcard: status.runcard,
+    tophone: status.tophone,
     phonepad: status.phonepad,
+    team: status.team,
   };
 }
 

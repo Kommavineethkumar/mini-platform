@@ -94,6 +94,15 @@ describe("reading ideas from the app", () => {
     expect(ideas.every((i) => i.why === "")).toBe(true);
   });
 
+  it("leaves out a plain follow-up for what the app already does", () => {
+    const does = (body: string, script: string) => ideasFor(`<input type="search" aria-label="Find">${body}<script>${script}</script>`, [], 20).filter((i) => i.id === "follow-up").map((i) => i.ask);
+    expect(does("<p>Hi</p>", "go();")).toEqual(FOLLOW_UPS.filter((a) => !/search/i.test(a)));
+    expect(does("<button>Edit all</button>", "go();")).not.toContain("Let me edit something after I add it");
+    expect(does("<p>Hi</p>", 'b.textContent = "Edit"; b.onclick = () => { d.showModal(); };')).not.toContain("Let me edit something after I add it");
+    expect(does("<p>Hi</p>", 'a.download = "list.csv"; a.click();')).not.toContain("Let me save the list as a file");
+    expect(does('<button role="tab">Overview</button>', "go();")).not.toContain("Add a short summary at the top");
+  });
+
   it("leaves out an idea the person already asked for, by its words", () => {
     const ideas = ideasFor(ROUGH, ["give every icon button a name a screen-reader can say!"]);
     expect(ideas.map((i) => i.id)).toEqual(["field-labels", "empty-state", "remember"]);

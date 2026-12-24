@@ -1,8 +1,10 @@
 /* Portal layout helpers. Tokens only (developer/ui-guidelines.md): no raw colours or fonts. `main` is an inline-size
    container, so these respond to the pane's width, not the window's. */
 
+/* One edge for every page: Approvals and Messages draw their own lists but start where the other pages do. */
+.portal-page, .adm-queue, .msg-root { --pt-page-y: 22px; --pt-page-x: 26px; }
 .portal-page {
-  padding: 22px 26px var(--sp-10);
+  padding: var(--pt-page-y) var(--pt-page-x) var(--sp-10);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -132,13 +134,12 @@
   flex-direction: column;
 }
 
-.portal-since { margin: 0; font-size: var(--pt-fs-sm); }
 .portal-list.gap { gap: var(--sp-15); }
 /* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
 .portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
-.portal-list .decide-row .mini-lr-actions { opacity: 1; }
+.pt-queue-list .decide-row .mini-lr-actions, .portal-list .decide-row .mini-lr-actions { opacity: 1; }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {
@@ -490,7 +491,8 @@
 }
 @container (max-width: 520px) {
   .pt-queue-keys { display: none; }
-  .portal-page { padding: var(--sp-4) var(--sp-4) var(--sp-8); gap: var(--sp-35); }
+  .portal-page, .adm-queue, .msg-root { --pt-page-y: var(--sp-4); --pt-page-x: var(--sp-4); }
+  .portal-page { padding-bottom: var(--sp-8); gap: var(--sp-35); }
   .portal-hide-narrow { display: none; }
   .portal-provider { grid-template-columns: minmax(0, 1fr); }
 }
@@ -767,8 +769,10 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-agent-id { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .pt-agent-id[data-outside] { color: var(--warn-ink); }
 .pt-queue-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3); margin: 0; list-style: none; }
-.pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); margin: 0; list-style: none; }
+.pt-queue-list > li { border-radius: var(--r-md); }
+.pt-queue-list > li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pt-queue-detail { padding: var(--pt-page-y) var(--pt-page-x); display: flex; flex-direction: column; gap: var(--sp-4); }
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
 .pt-queue-keys { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
@@ -879,7 +883,11 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-policy { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
 .portal-policy-nav { display: flex; flex-direction: column; gap: var(--sp-4); }
 .portal-policy-nav .cap { padding: 0 var(--sp-2) var(--sp-1); }
-.portal-policy-area { display: block; width: 100%; box-sizing: border-box; min-height: var(--row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-body); text-align: left; }
+.portal-policy-area { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; min-height: var(--row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-body); text-align: left; }
+.portal-policy-name { flex: 1; min-width: 0; }
+/* Said as a word, with a dot in the colour the editor uses for the same draft. */
+.portal-policy-draft { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--pt-fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
+.portal-policy-draft::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--warn); }
 .portal-policy-area:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .portal-policy-area[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .portal-policy-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -913,7 +921,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-mi-desc { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 
 /* The kit insets a fold by --sp-2 for its row's hover wash. Pulled back out, its chevron and everything in it line up with the page. */
-.portal-page .portal-fold { margin-inline: calc(-1 * var(--sp-2)); }
+.portal-page .portal-fold, .adm-queue-list .portal-fold { margin-inline: calc(-1 * var(--sp-2)); }
 
 /* An app's own picture (PackageIcon.tsx). */
 .pt-appicon { flex: none; display: inline-flex; align-items: center; justify-content: center; object-fit: contain; }
@@ -1065,6 +1073,22 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-gave-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-1) var(--sp-15); }
 .pt-gave-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 .pt-gave-acts .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* What a team is working from (sections/TeamItems.tsx): an app's icon, two lines, and when on the right. */
+.pt-team-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pt-team-main > .ell { font-size: var(--fs-body); }
+.pt-team-main > .ell + .ell { font-size: var(--fs-meta); }
+.pt-team-end { flex: none; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); }
+.pt-team-off { cursor: default; }
+.pt-team-off:hover { background: transparent; }
+.pt-team-off > .pt-appicon { opacity: .6; }
+.pt-team-off > .pt-team-main { color: var(--muted); }
+.pt-team-note { margin: 0; font-size: var(--pt-fs-sm); }
+/* It holds no place on the page (the margin takes back the gap), and its thin child reaches up to where the list is nearly in view. */
+.pt-team-near { position: relative; height: 0; margin-block-start: calc(-1 * (var(--sp-4) + var(--sp-05))); }
+.pt-team-near > i { position: absolute; inset-block-end: 0; inset-inline-start: 0; width: 1px; height: 320px; pointer-events: none; }
+@container (max-width: 520px) { .pt-team-near { margin-block-start: calc(-1 * var(--sp-35)); } }
+@media (max-width: 520px) { .pt-team-end { flex-direction: column; align-items: flex-end; gap: var(--sp-05); } }
 
 /* Since you last looked (sections/SinceLooked.tsx): one line that opens to what changed. It wraps on a narrow pane. */
 .pt-since > .btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
