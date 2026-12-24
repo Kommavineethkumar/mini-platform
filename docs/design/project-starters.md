@@ -173,6 +173,9 @@ answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command ba
   who is looking may take it on too. Mini says it only when it could read everybody in the place, and never of an owner or admin of
   the organisation, who is in every place of it without being named there. There is no way back, as nothing can be given to somebody who is
   not here.
+* **Home says it** (`frame/WorkLeftCard.tsx`) to those who are told that somebody joined: "Cal left, and 3 things in Atlas are still
+  theirs". It opens the dialog on that person's work. The place is read for it every six hours at most, and "Not now" holds on that
+  computer until somebody else leaves.
 * **What is kept.** One entry `over-<them>~<who handed it>` in the place's `starters` room, until "Got it": the note and the names of the
   things. Everybody in the place can read it, and the dialog says so.
 

@@ -13723,8 +13723,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.37.0",
-    "sha256": "d5dde32c3c757ecd493e036bd93a304b17d2688991ac68adb18829b1995ae46b",
-    "size": 1092089,
+    "sha256": "c31221054f3da50e04ba1d90d4320a89f16960c6e3aea2ddfc2251e9aecee962",
+    "size": 1115121,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -17928,7 +17928,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, and ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -19161,14 +19161,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.15.0",
+    "version": "0.17.1",
     "sha256": "c20277de15a9987a565d6ac252016a472e075d2b00c06091a83cc66390232ef9",
     "size": 744071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.15.0",
+      "version": "0.17.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19228,7 +19228,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -20558,14 +20558,14 @@
         {
           "key": "labsDoorway",
           "type": "boolean",
-          "title": "Labs: Show people arriving and leaving",
+          "title": "Labs: People arriving and leaving",
           "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         },
         {
           "key": "labsPour",
           "type": "boolean",
-          "title": "Labs: Pour in from the top",
+          "title": "Labs: Quick Add on a board",
           "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -20719,7 +20719,7 @@
         {
           "key": "labsSprout",
           "type": "boolean",
-          "title": "Labs: Sprout",
+          "title": "Labs: Add the next shape",
           "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -20740,21 +20740,21 @@
         {
           "key": "labsLoops",
           "type": "boolean",
-          "title": "Labs: Loops",
+          "title": "Labs: Lines that go back",
           "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsPorts",
           "type": "boolean",
-          "title": "Labs: Side dots",
+          "title": "Labs: Attach a line to a side",
           "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsLantern",
           "type": "boolean",
-          "title": "Labs: Lit grid",
+          "title": "Labs: See where everyone points",
           "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -27275,14 +27275,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.21.0",
-    "sha256": "8479749f4a6ecc1ad9b9f6fcd388ccc71ebf70f79833abf49fdcc965e02288b4",
-    "size": 428796,
+    "version": "0.23.0",
+    "sha256": "a32de1f659ee71f586d04c4b0b3b85e894e18d801ed494af4d79cadcb9161873",
+    "size": 430252,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.21.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27347,7 +27347,7 @@
         {
           "key": "labsDoorway",
           "type": "boolean",
-          "title": "Labs: Show people arriving and leaving",
+          "title": "Labs: People arriving and leaving in Creative",
           "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         },
@@ -27382,7 +27382,7 @@
         {
           "key": "labsFanOut",
           "type": "boolean",
-          "title": "Labs: Fan out in Builder",
+          "title": "Labs: Fan out from Creative",
           "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -27396,7 +27396,7 @@
         {
           "key": "labsPour",
           "type": "boolean",
-          "title": "Labs: Pour in from the top",
+          "title": "Labs: Quick Add in Creative",
           "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -27438,7 +27438,7 @@
         {
           "key": "labsOccasions",
           "type": "boolean",
-          "title": "Labs: Occasions",
+          "title": "Labs: Lights on special days",
           "description": "Occasions in a Creative session: on a few days of the year that belong to everyone, a string of lights hangs across the top of the board with one bulb for each person there, in their colour, and the empty sockets as dark glass. The days follow this device's clock and time zone (the southern hemisphere has the longest day in December): the year's last sessions (24 to 31 December), a new year (1 to 3 January), the longest night and the longest day, and the first days of spring and autumn. Someone coming in lights a bulb; whenever the board celebrates, a ripple of light runs along the wire. A tag says the day's occasion once a day, then folds up to a small label. On any day, the board's moment line also marks when every lane has a card, when everyone here picked the same card (not while votes are hidden), the first card of a new year, and Happy new year when you are together as the clock goes past midnight. It adds to Playful sessions' moment line rather than drawing a second one; turned on alone, only these moments show. Nothing is stored or sent. Under reduced motion the bulbs keep still. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -27459,14 +27459,14 @@
         {
           "key": "labsLaneLife",
           "type": "boolean",
-          "title": "Labs: Life on the lane tabs",
+          "title": "Labs: Who is on each lane",
           "description": "Life on the lane tabs, when a narrow window shows one Creative lane at a time: each hidden lane's tab shows small faces in the colours of the people in the live session who are on a card in that lane (two, then +N), and how many cards other people added there since you last had it open (+2, up to 9+). Opening the lane clears its count; your own cards and cards added to the lane you have open never count. A screen reader hears the tab's name, its cards, what is new and who is there, and one line when cards arrive out of sight. Wide windows are unchanged. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsThumbReach",
           "type": "boolean",
-          "title": "Labs: Within thumb reach",
+          "title": "Labs: Buttons at the bottom on a phone",
           "description": "Within thumb reach, when a narrow window shows one Creative lane at a time: a small dock rests at the foot of the screen with the lane before and the lane after (one press each), Add a card for the lane shown (it takes you to that lane's add field), a dot per lane with the shown one drawn long and a lane with new cards lit, and, once the live session has started, Raise hand. It steps out of the way while you write or carry a card. Wide windows are unchanged. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -27480,7 +27480,7 @@
         {
           "key": "labsTrail",
           "type": "boolean",
-          "title": "Labs: Where work has been",
+          "title": "Labs: Where work has been in Creative",
           "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -37550,14 +37550,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "a1d4e3291166109ffeaa4e2395647e53497b2905d1e71b4b77977c6447984e8b",
     "size": 187677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41323,14 +41323,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.33.0",
+    "version": "1.36.1",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.33.0",
+      "version": "1.36.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44100,6 +44100,10 @@
           "privacy": "private"
         },
         {
+          "id": "collab.messages",
+          "reason": "Tell a teammate you name in a comment on a team note's text, or ask to read a team note: one short message to them in your team's messages, with the start of your comment or the note's title, and a link. Only when you post a comment that names them, or press Ask. Notes reads none of your messages"
+        },
+        {
           "id": "actions.invoke",
           "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
           "actions": [
@@ -44267,6 +44271,20 @@
           "type": "boolean",
           "title": "Labs: Format the words you choose",
           "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoteComments",
+          "type": "boolean",
+          "title": "Labs: Comments on the text",
+          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoteReads",
+          "type": "boolean",
+          "title": "Labs: Ask people to read this",
+          "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -51584,14 +51602,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.25.0",
-    "sha256": "6a15d0450445b79a5de2eedee5b13eb22ec0cdc2ac63b76bd557342066f4add7",
-    "size": 386661,
+    "version": "0.26.0",
+    "sha256": "fb2dbad76ca081d22d4d6a5494327323232dee4a9315bbb2f2f03ce323b8d4ed",
+    "size": 397230,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52768,7 +52786,7 @@
         {
           "id": "next",
           "title": "Up next",
-          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
+          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With \"The day at a glance\" on it shows the next two events of today. Titles only you can see stay hidden while Mini is locked.",
           "action": "schedule.widget.next.v1",
           "sizes": [
             "s",
@@ -52914,7 +52932,7 @@
         {
           "key": "labsRiver",
           "type": "boolean",
-          "title": "Labs: The day as a river",
+          "title": "Labs: The day at a glance",
           "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -53014,6 +53032,13 @@
           "type": "boolean",
           "title": "Labs: Dates from your apps",
           "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGetReady",
+          "type": "boolean",
+          "title": "Labs: Get ready for what is next",
+          "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

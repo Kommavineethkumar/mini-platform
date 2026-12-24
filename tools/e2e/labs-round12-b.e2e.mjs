@@ -178,7 +178,7 @@ try {
     await openShell();
     agent = await openAgent();
     const dlg = await palette(agent, "night crew");
-    assert.equal(await dlg.getByRole("option", { name: /Open the night crew/ }).count(), 0, "a command for a lab that is off");
+    assert.equal(await dlg.getByRole("option", { name: /Open overnight tasks/ }).count(), 0, "a command for a lab that is off");
     await agent.locator("body").press("Escape");
     assert.equal((await api("GET", `apps/${AGENT}/settings`)).labsNightCrew ?? false, false);
     assert.equal(model.turns.filter((t) => t.who).length, 0);
@@ -191,11 +191,11 @@ try {
     await until("labsNightCrew stored", async () => (await api("GET", `apps/${AGENT}/settings`)).labsNightCrew === true);
     const dlg = await until("the palette offers the night crew", async () => {
       const d = await palette(agent, "night crew");
-      if (await d.getByRole("option", { name: /Open the night crew/ }).count()) return d;
+      if (await d.getByRole("option", { name: /Open overnight tasks/ }).count()) return d;
       await agent.locator("body").press("Escape");
       return undefined;
     });
-    await dlg.getByRole("option", { name: /Open the night crew/ }).first().click();
+    await dlg.getByRole("option", { name: /Open overnight tasks/ }).first().click();
     crew = await until("the night crew's view", async () => {
       const f = appFrame(AGENT, "nightcrew");
       if (!f) return undefined;
@@ -264,7 +264,7 @@ try {
     await until("the model is asked", async () => model.turns.length > before);
     await snap(page, "r12b-nightcrew-running");
     await setLab("nightcrew", false);
-    await crew.getByText("The night crew is off").waitFor();
+    await crew.getByText("Overnight tasks are off").waitFor();
     assert.equal(await crew.locator(".nc-page").count(), 0, "the board is still drawn with the lab off");
     const asked = model.turns.length;
     model.release();
@@ -276,7 +276,7 @@ try {
     assert.equal(await crew.getByRole("button", { name: "Stop the night" }).count(), 0, "the night came back running by itself");
     assert.equal(await crew.locator(".nc-col.working .nc-card").count(), 0, "a card is still marked working");
     await setLab("nightcrew", false);
-    await crew.getByText("The night crew is off").waitFor();
+    await crew.getByText("Overnight tasks are off").waitFor();
   });
   }
 
@@ -309,7 +309,7 @@ try {
     agent = await openAgent();
     const menu = await viewOptions();
     await menu.waitFor();
-    assert.equal(await page.getByText("Band steps aside…").count(), 0, "the pace row shows with the lab off");
+    assert.equal(await page.getByText("Hide the top bar…").count(), 0, "the pace row shows with the lab off");
     await page.keyboard.press("Escape");
     await typeFor(agent, 10000);
     assert.equal(await shell.getAttribute("data-chrome"), null);
@@ -321,11 +321,11 @@ try {
     await setLab("chromeond", true);
     await until("the pace row appears", async () => {
       await (await viewOptions()).waitFor();
-      if (await page.getByText("Band steps aside…").count()) return true;
+      if (await page.getByText("Hide the top bar…").count()) return true;
       await page.keyboard.press("Escape");
       return false;
     });
-    await page.getByText("Band steps aside…").click();
+    await page.getByText("Hide the top bar…").click();
     const choice = (l) => page.locator('[role^="menuitem"], button').filter({ hasText: new RegExp(`^${l}`) }).first();
     for (const l of ["Never", "After 8 s", "After 20 s", "After 1 min"]) await choice(l).waitFor();
     await choice("After 8 s").click();
@@ -377,7 +377,7 @@ try {
     await page.locator('.sb-foot button[aria-label="Settings"]').waitFor();
     agent = await until("the Agent pane after a reload", async () => { const f = appFrame(AGENT, "main"); return f && (await f.locator("#app > *").count()) ? f : undefined; });
     await (await viewOptions()).waitFor();
-    assert.match(await page.getByText("Band steps aside…").locator("xpath=ancestor::*[self::button or @role='menuitem'][1]").textContent(), /After 8 s/, "the pane's pace is kept on this device");
+    assert.match(await page.getByText("Hide the top bar…").locator("xpath=ancestor::*[self::button or @role='menuitem'][1]").textContent(), /After 8 s/, "the pane's pace is kept on this device");
     assert.equal(await shell.getAttribute("data-chrome"), null, "a reload starts with the whole band");
     await page.keyboard.press("Escape");
     await setLab("chromeond", false);
@@ -454,7 +454,7 @@ try {
 
   await check("remote hand, on: the phone gets a Hand tab; dragging its pad moves a second cursor on your computer, labelled with the phone", async () => {
     await setLab("remotehand", true);
-    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" });
+    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Trackpad" });
     await tab.waitFor({ timeout: 30000 });
     await tab.click();
     await pad().waitFor();
@@ -535,10 +535,10 @@ try {
     assert.equal(await hand.count(), 1, "the cursor left before the lab was turned off");
     await setLab("remotehand", false, page);
     await until("the cursor goes", async () => (await hand.count()) === 0, 5000);
-    await until("the Hand tab goes", async () => !(await phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" }).count()), 30000);
+    await until("the Hand tab goes", async () => !(await phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Trackpad" }).count()), 30000);
     await snap(page, "r12b-remotehand-off-midcursor");
     await setLab("remotehand", true, page);
-    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" });
+    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Trackpad" });
     await tab.waitFor({ timeout: 30000 });
     await tab.click();
     await pad().waitFor();
