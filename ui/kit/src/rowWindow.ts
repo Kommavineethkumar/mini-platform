@@ -73,11 +73,12 @@ export interface RowWindow {
 /**
  * The part of a long list to draw now. `box` is the element that scrolls. `measure` reads the size of the rows drawn (it
  * must not change what it returns between two calls with nothing changed); `guess` is used until there is a row to read.
+ * `over`: draw a part at a time past this many rows, for a list whose rows cost more than most and has no list motion.
  * `onLeave` is called just before other rows are drawn, while the old ones are still there: a row that has the keyboard and
  * is about to be out of sight hands it to the list then, since moving a row on the page drops it.
  */
-export function useRowWindow(box: RefObject<HTMLElement | null>, { count, guess, measure, onLeave }: { count: number; guess: RowSize; measure: (box: HTMLElement) => RowSize | undefined; onLeave?: (from: number, to: number) => void }): RowWindow {
-  const long = count > LONG_LIST;
+export function useRowWindow(box: RefObject<HTMLElement | null>, { count, guess, measure, onLeave, over = LONG_LIST }: { count: number; over?: number; guess: RowSize; measure: (box: HTMLElement) => RowSize | undefined; onLeave?: (from: number, to: number) => void }): RowWindow {
+  const long = count > over;
   const size = useRef(guess);
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const now = useRef({ count, long, range, measure });
