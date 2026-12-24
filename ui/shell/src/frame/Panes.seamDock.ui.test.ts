@@ -75,7 +75,7 @@ describe("the dock's top edge", () => {
     expect(b.getAttribute("aria-controls")).toBe("seam-ledger-dock");
     act(() => b.focus());
     expect(ledger().hidden).toBe(false);
-    expect(ledger().getAttribute("aria-label")).toBe("Seam ledger, Terminal (dock) and Browser");
+    expect(ledger().getAttribute("aria-label")).toBe("What moved between Terminal (dock) and Browser");
     expect(must(ledger().querySelector(".lg-line"), ".lg-line").textContent).toBe(`Browser ↔ Terminal (dock): 1 piece of text, 1 link, last at ${clock(at(42))}`);
     expect([...ledger().querySelectorAll(".lg-what")].map((r) => r.textContent)).toEqual([
       `Link dropped from Terminal (dock), ${clock(at(42))}`,
