@@ -3,7 +3,7 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useScrollEdges } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useScrollEdges } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
 import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
@@ -27,7 +27,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
-import { useRowMotion, useStripRoom } from "./rowMotion";
+import { useStripRoom } from "./rowMotion";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
@@ -277,7 +277,7 @@ export const TabStrip = memo(function TabStrip() {
   // window of the tabs is drawn.
   const rowRef = useRef<HTMLDivElement>(null);
   useStripRoom(stripRef, shown.length);
-  useRowMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
+  useListMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
   // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
   useScrollEdges(stripRef, shown.length, "x");
   const waiting: Record<string, string> = {};
