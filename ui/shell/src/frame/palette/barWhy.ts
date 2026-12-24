@@ -11,6 +11,7 @@ import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
 import { BYTIME_GROUP_KEY } from "./byTime";
+import { GET_GROUP_KEY } from "./getApps";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
@@ -50,7 +51,7 @@ const quote = (w: string) => `"${[...w].length > WORD_MAX ? `${[...w].slice(0, W
 
 /** Rows that come from searching another app's things (tabs, notes, chats …), worded as where Mini looked. */
 const FOUND_IN: Partial<Record<PaletteKind, string>> = {
-  tab: "your open tabs", bookmark: "your bookmarks", history: "your history", recent: "the files open in the Editor",
+  tab: "your open tabs", bookmark: "your bookmarks", teampage: "the pages your team shares", history: "your history", recent: "the files open in the Editor",
   chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots",
   event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines", folder: "your folders", shared: "what your team shares here", live: "your Creative sessions",
 };
@@ -152,6 +153,11 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (query) add(...queryReasons(query, item));
       else if (used) add("You used it lately on this device, so it comes early among them.");
       return out;
+    case GET_GROUP_KEY: {
+      const why = (item.data as { why?: string } | undefined)?.why;
+      add(why ? `${why}.` : "What you typed is in its name or in what it says about itself.", "It is not here yet. This opens it in the Library, and nothing is added until you press Install.");
+      return out;
+    }
     case OPEN_NOW_GROUP_KEY:
       add("It is open already, so going to it comes before opening it again.");
       return out;

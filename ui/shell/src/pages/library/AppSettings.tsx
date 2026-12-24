@@ -1,12 +1,12 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldRequest, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldRequest, heldSince, lastUsedByAgent, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -28,6 +28,8 @@ import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../../state/
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
+import { AllowAccess, accessLabel } from "./AllowAccess";
+import { accessRows, type AccessRow } from "./appAccess";
 import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
@@ -95,18 +97,26 @@ export function AppSettings(props: {
   // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust
   // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
   // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
-  const revokeRow = async (g: Pick<Grant, "id" | "grantedBy">) => {
+  // A row is one access: Revoke takes back every yes the app holds for it, so the row then says what is true, Not allowed.
+  const revokeRow = async (r: AccessRow) => {
     const done = await revoke.run(async () => {
-      if (labTouch.peek()) return { line: await revokeOneGrant(api, g) };
-      await api.revokeGrant(g.id);
-      return { line: undefined };
+      let kept = r.held.length > 0;
+      for (const g of r.held) {
+        if (labTouch.peek()) kept = Boolean(await revokeOneGrant(api, g)) && kept;
+        else { await api.revokeGrant(g.id); kept = false; }
+      }
+      return { kept };
     });
-    if (done === undefined) return;
-    props.toast(done.line ? REVOKED_RESTORABLE : "Permission revoked");
     void app.reload();
+    if (done === undefined) return;
+    // The app's open views hear it at once, as they do when an area is revoked on the map.
+    const told = tellAccess(props.appId, [r.id]);
+    props.toast(withTold(done.kept ? REVOKED_RESTORABLE : "Permission revoked", a?.manifest.name ?? "The app", told ? await told : false));
   };
+  // An access the person declined in a review, or revoked: Allow asks once, with the review's own words (AllowAccess.tsx).
+  const [allowing, setAllowing] = useState<string>();
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
-  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, again: "You can allow it again any time" });
   // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
   // this app, with one Undo for 10 minutes.
   // Each area it took is also that tile's own put-back for 10 minutes ("tick an area again"), keyed as the map's revokes are.
@@ -263,7 +273,8 @@ export function AppSettings(props: {
   const now = Date.now();
   const recent = labTouch.value ? recentUpdate(history, a, probation.value, now) : undefined;
   const trialNote = recent ? updateNote(recent, m.name, held, now, labLibRollBack.value) : undefined;
-  const mapLines = labTouch.value ? withUpdateMarks(held, recent) : [];
+  const access = accessRows(a as typeof a & { firstParty?: boolean }, now);
+  const mapLines = labTouch.value ? withUpdateMarks([...held, ...notAllowedLines(m.capabilities, held, access.filter((r) => r.asked && !r.allowed).map((r) => r.id))], recent) : [];
   // Round one hundred and sixty-nine: an area a stopped widget names that the map does not draw (no fixed tile, and no longer
   // held, so no "Other" tile either) gets one plain line in Granted in place of nothing lit.
   const undrawn = labTouch.value ? undrawnAreas(props.focus?.areas, m.capabilities, new Set(touchAreas(mapLines).flatMap((x) => x.tiles.map((t) => t.id)))) : [];
@@ -336,7 +347,7 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
@@ -368,7 +379,7 @@ export function AppSettings(props: {
         {/* First what a person comes here to change, then what the app can reach. What it looks like and is made of comes last. */}
         {formDefs.length > 0 && settingsSection(formDefs)}
 
-        <div data-app-section="granted"><Section title="Granted" sub="What it can reach now. Taking something back works at once.">
+        <div data-app-section="granted"><Section title="Access" sub="What it asks to use. A change counts at once.">
           {labTouch.value && (
             <div class="card lib-touch" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
@@ -378,7 +389,7 @@ export function AppSettings(props: {
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
               )}
-              <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }} onAllow={setAllowing}
                 recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
@@ -391,17 +402,25 @@ export function AppSettings(props: {
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}
           {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
-          <Table
-            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>No permission decisions to show. Automatic access doesn’t appear in this table.</div>}
-            rows={a.grants}
+          <div class="lib-access"><Table
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: "var(--fs-sm)" }}>It asks for nothing you need to allow.</div>}
+            rows={access}
             columns={[
-              // The plain name leads; the exact id stays under it for whoever needs it.
-              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, heldRequest(g, m.capabilities)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
-              { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, heldRequest(g, m.capabilities)).sentence); return <span title={s}>{s}</span>; } },
-              { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
-              { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
-              { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={() => { void revokeRow(g); }}>Revoke</Button> },
-            ]} />
+              // The plain name leads, with what it is for under it; the exact id is the name's tip, for whoever needs it. The cell
+              // wraps, so in a narrow pane the decision and its button stay in sight.
+              { key: "cap", title: "Permission", render: (r) => {
+                const i = capabilityInfo(r.id, m.capabilities.find((c) => c.id === r.id));
+                return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted">{hereWords(i.sentence)}</span></span>;
+              } },
+              { key: "dec", title: "Decision", render: (r) => <Pill kind={!r.allowed ? "neutral" : r.grant?.decision === "allow" ? "ok" : "warn"}>{!r.allowed ? "Not allowed" : r.grant?.decision === "allow" ? "Allowed" : "Asks"}</Pill> },
+              // Only a yes given on a request ends by itself.
+              ...(access.some((r) => r.allowed && r.grant?.expiresAt) ? [{ key: "until", title: "Until", render: (r: AccessRow) => (r.allowed ? grantUntil(r.grant?.expiresAt) : "") }] : []),
+              { key: "rev", title: "", align: "right", width: 80, render: (r) => (r.allowed
+                ? <Button size="sm" kind="ghost" label={accessLabel("Revoke", r.id)} disabled={revoke.busy} onClick={() => { void revokeRow(r); }}>Revoke</Button>
+                : r.asked && <Button size="sm" label={accessLabel("Allow", r.id)} disabled={revoke.busy} onClick={() => setAllowing(r.id)}>Allow</Button>) },
+            ]} /></div>
+          {allowing && <AllowAccess appId={a.id} appName={m.name} id={allowing} asked={m.capabilities.find((c) => c.id === allowing)} toast={props.toast}
+            onAllowed={() => { void app.reload(); }} onClose={() => setAllowing(undefined)} />}
         </Section></div>
 
         <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
@@ -415,8 +434,8 @@ export function AppSettings(props: {
           {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
           <div data-testid="update-history">
             <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+            {history.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
         </Section></div>
 
@@ -425,11 +444,11 @@ export function AppSettings(props: {
         <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
         {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
-          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
+          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act) => {
                 const acc = agentAccess(act.sideEffect);
@@ -474,7 +493,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></Section>}
+        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 

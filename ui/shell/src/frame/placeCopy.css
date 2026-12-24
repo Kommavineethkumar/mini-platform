@@ -27,6 +27,6 @@
 .plc-words dt { color: var(--muted); }
 .plc-words dd { margin: 0; }
 .plc-note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
-@media (prefers-reduced-motion: reduce) { .plc-paper, .plc-trays[data-to] .plc-paper { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .plc-paper { transition: none; } .plc-trays[data-to] .plc-paper { transition: none; animation: none; } }
 :root[data-motion="reduced"] :is(.plc-paper, .plc-trays[data-to] .plc-paper) { transition: none; animation: none; }
 @media (forced-colors: active) { .plc-row[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

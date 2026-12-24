@@ -25,6 +25,12 @@ describe("what an app is told of the project", () => {
     expect(projectKey({ id: "team:p9", team: "p9" })).toBe("team:p9");
     expect(projectKey({ id: "pj_2", team: "p9" })).toBe("team:p9");
   });
+  it("is, for Board, the tasks in it by the ids of their rows", () => {
+    const T = "dev.mini.teamboard", at = (id: string) => ({ appId: T, id, kind: "item", title: "Book the hall", addedAt: 0 });
+    const word = projectWord({ ...p, items: [...p.items, at("tsk_1"), at("open:tsk_2")] } as unknown as Project, T);
+    expect(word).toEqual({ name: "Trip", color: expect.any(String), ids: ["tsk_1", "open:tsk_2"] });
+    expect(projectWord(p, T)).toEqual({});
+  });
   it("is nothing for an app with nothing in it, for the Agent, for other apps, and with no project", () => {
     expect(projectWord(p, "dev.mini.creative")).toEqual({});
     expect(projectWord(p, "dev.mini.agent")).toEqual({});

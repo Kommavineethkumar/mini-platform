@@ -43,8 +43,8 @@ function Row({ p, s, body }: { p: Project; s: TeamShare; body?: ShareBody }) {
       </button>
       <span class="sb-hov">
         {s.mine
-          ? <button type="button" class="sb-x" data-rest="hover" disabled={busy} aria-label={`Stop sharing ${s.title}`} title="Stop sharing" onClick={() => { setBusy(true); void stopSharing(s).then((ok) => { if (!ok) setBusy(false); }); }}><Icon name="x" size={11} stroke={1.7} /></button>
-          : page && !mineToo && <button type="button" class="sb-x" data-rest="hover" aria-label={`Keep ${s.title} in my side of ${p.name}`} title="Keep in my project" onClick={() => { if (addFound(p.id, [{ appId: BROWSER, id: `shared:${s.id}`, kind: "tab", title: s.title, url: page, addedAt: Date.now() }])) toast(`Added to ${p.name}.`, { icon: "folder" }); }}><Icon name="plus" size={12} stroke={1.7} /></button>}
+          ? <button type="button" class="sb-x" data-rest="hover" disabled={busy} aria-label={`Stop sharing ${s.title}`} title="Stop sharing" onClick={() => { setBusy(true); void stopSharing(s).then((ok) => { if (!ok) setBusy(false); }); }}><Icon name="x" size={12} /></button>
+          : page && !mineToo && <button type="button" class="sb-x" data-rest="hover" aria-label={`Keep ${s.title} in my side of ${p.name}`} title="Keep in my project" onClick={() => { if (addFound(p.id, [{ appId: BROWSER, id: `shared:${s.id}`, kind: "tab", title: s.title, url: page, addedAt: Date.now() }])) toast(`Added to ${p.name}.`, { icon: "folder" }); }}><Icon name="plus" size={12} /></button>}
       </span>
     </div>
   );
@@ -103,7 +103,7 @@ function Sheet({ p, item }: { p: Project; item: Project["items"][number] }) {
         {old && <Button kind="ghost" disabled={busy} onClick={() => { setBusy(true); void stopSharing(old).then((ok) => { if (ok) close(); else setBusy(false); }); }}>Stop sharing</Button>}
         <span class="grow" />
         <Button onClick={close}>{old && kind === "page" ? "Done" : "Cancel"}</Button>
-        {!(old && kind === "page") && <Button kind="primary" icon="users" disabled={!body || busy} onClick={() => void go()}>{old ? "Share it as it is now" : "Share"}</Button>}
+        {!(old && kind === "page") && <Button kind="primary" icon="share" disabled={!body || busy} onClick={() => void go()}>{old ? "Share it as it is now" : "Share"}</Button>}
       </>}>
       <div class="pj-env-form">
         <div class="pj-give">

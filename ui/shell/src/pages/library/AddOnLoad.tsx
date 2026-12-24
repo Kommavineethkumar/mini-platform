@@ -4,7 +4,7 @@
 // add-ons; "Turn off" and the Add-ons switches use the app's usual Enabled switch (`api.enable`), the same path as Library ›
 // Installed, which asks nothing first. Nothing is refused and nothing is sent anywhere.
 import { useEffect } from "preact/hooks";
-import { Banner, Button, ErrorNote, Section, SettingRow, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Section, SettingRow, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { appById, apps } from "../../state";
 import { labAddonPerf } from "../../state/labSignals";
@@ -51,7 +51,7 @@ export function AddOnWarningNote(props: { hostId: string; hostName: string; open
         {props.offButtons !== false && (
           <ul data-testid="addon-warning-list" style={{ margin: "var(--sp-15) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             {load.addOns.map((a) => (
-              <li data-addon={a.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+              <li data-addon={a.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                 <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b><span class="muted"> · {framesText(a.frames)}</span></span>
                 <Button size="sm" kind="ghost" disabled={off.busy || appById.value.get(a.id)?.required === true} onClick={() => { void turnOff(a.id); }}>Turn off</Button>
               </li>

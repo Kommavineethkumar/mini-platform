@@ -21,7 +21,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, and `ran` of a `terminal` one), `send`, `source`, `chat` (of `ask.agent` only); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, `ran` of a `terminal` one, and `reply`, who waits for the answer), `send`, `source`, `chat` (of `ask.agent` only); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Terminal to Agent** (`ask.agent`, "Ask the Agent about it"): one attachment `{ kind: "terminal", title, text, ran? }`. `ran` is exactly `{ command, cwd?, session? }`, sent only for a command that failed by itself, is one line and holds nothing that looks like a secret (`apps/terminal/src/askLast.ts` `ranHere`, `apps/terminal/test/last-command.test.ts`). The Agent checks each field and drops any other (`apps/agent/src/core/launch.ts` `ranOf`, `apps/agent/test/launch.test.ts`), keeps it with the message and leaves it out of the prompt (`apps/agent/test/controller.test.ts`). It is where the command of "Run … again to check the fix" comes from, never a model's words (`apps/agent/src/ui/afterChanges.tsx`, `apps/agent/test/after-changes.ui.test.tsx`).
 
@@ -44,6 +44,17 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `replyTo` of the send itself, not of `data` | Terminal: the app the chat came from | the shell delivers to that app only, and only when it delivered an intent of that app to Terminal in this window (`mayAnswer`, `ui/shell/src/state/intents.ts`). `from` in params an app opens a view with is replaced by that app (`stampSender`) | `ui/shell/src/frame/intentChooser.reply.ui.test.ts` |
 | the link `coding.checks` | Terminal tells the Agent how the commands of its own chats went; the Agent names them (`follow`) and asks for the text on "Add the result" (`result`) | "Passed" or "still fails" under the fix, for that command and folder and a run that began after the last file was written (`apps/agent/src/ui/checks.ts`, `apps/terminal/src/checksLink.ts`) | `sdk/js/test/coding-checks.test.ts`, `ui/shell/src/state/codingChecksMixed.test.ts` |
 
+**A commit message, there and back** ("Write it with the Agent" in the Editor's Review and commit):
+
+| Step | What crosses | Who checks | Test |
+|---|---|---|---|
+| Editor to Agent, `ask.agent` on the press | the question; the change of the ticked files, at most 40,000 characters (`apps/editor/src/commit/messageAsk.ts`); the first lines of the last 10 commits; `chat: "new"`; `reply: { intent: "commit.message", ref }`, `ref` being the workspace id. A file that may hold passwords or keys is only counted, a line that may is left out, and edits that are not saved are not in it and named | never sent by itself | `apps/editor/test/commitmessage.test.ts`, `commitmessage.ui.test.tsx` |
+| kept by the Agent | `{ app, intent, ref? }` beside the attachments of that message, `app` from the sender the host stamped, never from `data`; not part of the prompt (`replyOf`, `apps/agent/src/core/launch.ts`) | only `commit.message` | `apps/agent/test/answer-back.ui.test.tsx` |
+| Agent to Editor, `commit.message` with `replyTo`, on "Use as commit message" | `{ text, ref }`: the one fenced block of the newest finished answer, else its words without a line that only announces them (`apps/agent/src/core/commitMessage.ts`) | the shell (`mayAnswer`). After Mini was opened again it no longer knows the pair, and the same press sends an ordinary `commit.message` | the same |
+| in the Editor | nothing | another workspace, nothing left to commit or the switch off is said; what the person wrote is asked about (Replace, Keep mine); Undo changes the two; never commits (`apps/editor/src/commit/messageBack.ts`) | `apps/editor/test/commitmessage.ui.test.tsx` |
+
+"Describe this branch for a pull request" (nothing left to commit, on a branch with commits `main` does not have) sends the same way, with no `reply`: those commits' messages (at most 50 first lines, the text under the newest 10) and what they changed together (`apps/editor/src/commit/describeAsk.ts`). The answer is copied by the person.
+
 The attachment told again holds this run only: its errors, "(new)" beside one the chat was not told of, and the end of its output, with what looks like a secret covered. A pass sends the command, folder, exit code and time, not the output.
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
@@ -57,6 +68,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | `open.terminal` | `{ cwd?, command?, name?, session?, reply?, steps? }` | Terminal opens a new tab in the folder and puts the command at the prompt, never Enter (`apps/terminal/src/openTerminal.ts`); with `session`, that session takes it instead while it waits at an empty prompt in `cwd` (`apps/terminal/test/open-terminal.ui.test.tsx`); with `steps`, the next command of the same block goes to the terminal the last one went to (the Markdown pages of the Editor and Files, `ui/kit/src/shellBlock.tsx`); a folder that is gone opens nothing and is said. Used once: the shell drops it from the pane (`state/agentHandoff.ts`) |
 | `show.changes` | `{ paths?, title? }` | the Editor opens its list of the files changed since the last commit, the named ones first. Sent by the Agent under a run that changed files (that run's files and the chat's title) and by Terminal after a coding agent's turn (nothing: Terminal does not know which files, and does not say that any did). Used once, like `open.terminal` |
 | `open.places` | `{ text, cwd? }` | the Editor lists the places the text names that are in the workspace folder, file by file, with what the text says of each (`apps/editor/src/pasted/`), the same list as "Paste an error"; what is not there is counted. Sent by Terminal's right-click menu for a selection that names two or more places (`apps/terminal/src/selectedPlaces.ts`), with the session's folder as `cwd`. Used once, like `open.terminal` |
+| `commit.message` | `{ text, ref? }` | the Editor puts it in the message box of Review and commit (above). Used once, like `open.terminal` |
 | `find.text` | `{ text }` | the Editor opens Find in files with the text filled in (`apps/editor/src/commandsout/findAsked.ts`). Sent by Terminal's right-click menu for a selection of one short line that names no place in a file (`apps/terminal/src/findInFiles.ts`). Used once, like `open.terminal` |
 
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
@@ -137,6 +149,8 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
 
+"What links to this page" (Labs, [page links](page-links.md)) has no row because nothing is sent: the Browser asks each app for all the pages its
+things name, with a call that carries no address or title, and compares on this computer.
 ### A how-to guide as a task
 
 "Add as a task…" is in the guide editor's "More ways to keep it" menu. It opens a dialog with all that would go: the title, the page, the
@@ -188,13 +202,35 @@ line. Text is at most 200,000 characters; a cut is said in the text.
 | Reader, a passage: `apps/reader/src/sendTo.ts` `passageRequest` | More, with words selected on the pages | the passage as a quote in whole paragraphs, then `[Title, p. 12]` (both pages for one that runs over two) as Copy citation writes it, at most 20,000 characters | `{ path, page }`; none for a PDF picked from the computer | the rest of the page, other pages, review comments | `apps/reader/test/sendTo.test.ts`, `app-keys.test.tsx` |
 | Reader, kept excerpts: `apps/reader/src/sendTo.ts` `excerptsRequest` | Study's More (Labs), for this PDF or the ones ticked in All PDFs | exactly what "Copy excerpts" writes (`study/share.ts` `excerptsMarkdown`) | `{ path }` when they are from one PDF | the files' paths, ids, boxes, colours, times, recall | `apps/reader/test/sendTo.test.ts` |
 | Terminal: `apps/terminal/src/sendTo.ts` `outputRequest` | More and the right-click menu | the selected output, else what the last finished command printed, as a block; at most its last 300 lines and 40,000 characters, and an exit code other than 0; what was left out is said | `{ sessionId, seam: true }` | values that look like a secret (`secretCover.ts`, with or without the lab, also when only the value was selected) read `[covered]`; the command, the person's and the computer's name, the folder's path | `apps/terminal/test/sendTo.ui.test.ts`, `more-menu.ui.test.tsx` |
-| Files: `apps/files/src/App.tsx` `sendFile` | the open file's More, for a file with text, not while it is edited there | the text: prose, CSV and TSV as written, anything else as a block that names its language | `{ path }` | pictures, PDFs and other files with no text have no row | `apps/files/test/file-ops.ui.test.tsx` |
-| Files, several picked: `apps/files/src/pick/sendNames.ts` `namesRequest` | the bar under the list while rows are picked (Labs: Pick several files), its More | their names as a list, a folder marked "(folder)", a row further in with its place from the open folder | `{ folder }`, the folder they were picked in | what is in the files, their sizes, and where the workspace is on the computer. A picture itself cannot go to a board: Canvas takes words and pages, no files | `apps/files/test/sendNames.test.ts`, `pick.ui.test.tsx` |
+| Files: `apps/files/src/App.tsx` `sendFile` | the open file's More, for a file with text, not while it is edited there | the text: prose, CSV and TSV as written, anything else as a block that names its language | `{ path }` | PDFs and other files with no text have no row; a picture goes as below | `apps/files/test/file-ops.ui.test.tsx` |
+| Files, several picked: `apps/files/src/pick/sendNames.ts` `namesRequest` | the bar under the list while rows are picked (Labs: Pick several files), its More | their names as a list, a folder marked "(folder)", a row further in with its place from the open folder | `{ folder }`, the folder they were picked in | what is in the files, their sizes, and where the workspace is on the computer. A picture that is open goes by itself, below | `apps/files/test/sendNames.test.ts`, `pick.ui.test.tsx` |
 | Editor: `apps/editor/src/sendTo.ts` `fileRequest` | More, with a text file open | the selection, else the whole file as it is in the Editor now, saved or not; prose as written, code as a block | `{ path, line? }`; none for a draft that is no file yet | other files | `apps/editor/test/sendTo.ui.test.tsx` |
 | Browser, a page: `apps/browser/src/ui/Main.tsx` `sharePage` | the "…" menu, "Send to…" (at rest, not behind "More…"; Customize toolbar puts it in the bar), and ⌥⇧⌘S / Ctrl+Alt+Shift+S | `share.url` `{ url, title, excerpt? }` | `{ url }` | a private tab is refused, as in the table above | `core/share.test.ts`, `ui/Main.sharePageReceipt.test.ts` |
 | Browser, a highlight: `ui/Highlights.tsx` `share` | the highlight's send button | `share.text` `{ title, text, url, sourceTitle, app }` | `{ url }` | the thought written beside it; a private tab keeps no highlights | `ui/Highlights.test.tsx` |
 | Browser, selected words: `apps/browser/src/integrations.ts` `sharePageAction("sendSelection")` | the right-click menu on a page or in Reader mode, with words selected | `share.text` `{ title, text, url, sourceTitle, app }`, at most 4,000 characters read from a page | `{ url }` | the rest of the page; not offered in a private tab, and refused there | `integrations.test.ts`, `integrations.private.test.ts`, `ui/PageContextMenu.declutter.test.tsx` |
 | Any app but the Browser's pages, selected words: the shell's selection card, `ui/shell/src/state/lassoActions.ts` `send-to` | "Send to…" beside a selection (it can be turned off in Settings with the card's other shortcuts) | the Agent (an answer), Notes, the Reader and the Editor answer `selection.words` with what their own row would send (`text`, `title`, `back`; `answerSelection`), and the card adds `url?` and `app`; for any other app `share.text` `{ text, title?, sourceTitle?, url?, app }`, the words the app reported | the app's own, checked (`parseSelectionWords`); none for the others | a password field's or a private tab's selection is never reported; nothing is asked of the app before the press | `ui/shell/src/state/lasso.test.ts`, `sdk/js/test/selection-words.test.ts`, each app's `sendTo` test |
+
+### Pictures
+
+A picture goes as `share.file` `{ name, mime, base64, title, url?, back? }`, built and read by `@mini/sdk/picture`. What travels is a
+small copy drawn on this device (at most 1280 pixels a side and 600,000 characters of base64, a PNG, JPEG or WebP), never the file: where a
+photo was taken and the camera's details stay behind, the app that takes it needs no permission to read files, and the picture itself is
+reached by the way back, which the app that has it opens under its own permissions. The chooser shows the copy, its title and, for a page,
+the site. The receiver checks it (`readSentPicture`), draws its own copy again and keeps only that (at most 720 pixels a side and 24,000
+characters, `PICTURE_KEPT`). The shell drops the intent from the pane once the view has it (`agentHandoff.ts`), so no picture stays in a saved layout.
+
+| Exit (file) | Entry point | `url` or `back` | Left out | Tests |
+|---|---|---|---|---|
+| Files: `apps/files/src/App.tsx` `sendPicture` | the open picture's More, "Send to…" | `back { path }` | where the file is on the computer, its size and dates, its camera details | `file-ops.ui.test.tsx`, `sdk/js/test/picture.test.ts` |
+| Browser: `apps/browser/src/pageImage.ts` `sendPageImage` | right-click on a picture, "Send image to…" (under "More…" when words are selected too) | `url`, the page through `sourceUrl`, and `back { url }` | the picture's own address; not offered in a private or an agent's tab, and refused there | `pageImage.test.ts`, `PageContextMenu.image.test.tsx` |
+| Reader: `apps/reader/src/App.tsx` `sendPage` | More, More…, "Send page as a picture…" | `back { path, page }`; none for a PDF picked from the computer | the other pages, review comments | `sdk/js/test/picture.test.ts` |
+
+| Arrival (file) | What it becomes | Where it came from | Tests |
+|---|---|---|---|
+| Canvas, "Put on a board": `apps/canvas/src/pictures.ts`, `sentBoard.ts` `readSentPictureBoard` | one shape, a rectangle with `picture` `{ src, w, h, tone? }` and its caption as the text, one step of Undo; an older Canvas keeps the field and draws the box with the caption. On a team's board it waits for "Put on this board" | the shape's `source`: a page, a PDF's page, or `{ kind: "file", path }`. On a board other people can open only a page's address goes on the shape; the rest stays on this device | `apps/canvas/test/pictures.test.ts` |
+| Creative, "Add to a Creative session": `apps/creative/src/arrivals.ts` `pictureArrival`, `AddToSession.tsx` | a card with the picture in the session the person chooses; its words can be changed first, and nothing is added before Add or Start session | the card's `source`, as for any card ([Into a session](#into-a-session)): in a session other people can open only a page's address is on the card, and a file or a PDF stays on this device | `apps/creative/test/pictureIn.test.ts` |
+
+Pictures pasted or dropped on a board become the same shapes (`useBoardClipboard.ts`, `useBoardDrops.tsx`), with no source.
 
 ### What the Reader sends out
 
@@ -349,6 +385,20 @@ is `{ view, params }`, the view params that open the thing again in the sending 
 | `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line, "Task in To do", with the due date and project when it has them, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
 | `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
 
+**From one board to another:** "Copy to another board…" in an open task's More (`apps/teamboard/src/copyTo.ts` pure, `useCopyTo.ts`, `CopyDialog.tsx`)
+makes the task on another board through the portal, as the person. Nothing is sent before Copy, and the dialog shows what goes and who will see it.
+
+| Question | Answer |
+|---|---|
+| Which boards are offered | From `GET /me` of the account: the boards (a workspace's own, and its projects') where the person's role lets them add. A team's task: only boards of the same account and organisation, as `places.take` has it for words (CONTRACT § 5). A personal task: the boards of every organisation the person is in, the accounts coming from `storage.person` `contexts`. The rule is asked again on the press (`mayCopy`) |
+| Not offered | A personal board, for a team's task: it is kept in a workspace of its own that no other can write, and nothing of an organisation's goes into the store that follows the person. While Mini is locked or presenting there is no row, and an open dialog closes |
+| What goes, exactly | `title`, and `notes`, the steps in them (with their ticks) and `due`, each as ticked; a date that has passed starts unticked. `fields` only for what the other board requires, filled in by the person there |
+| What stays | who has it, the column, comments, labels, milestone, fields, risk, approvals, waits, links, history. The dialog names those the task has |
+| How the two know each other | Links only this person sees (`privateWork.ts`, app `dev.mini.teamboard`, `params` exactly `{ task, account, org, workspace, project? }`): "Copied to Website: …" on the first, and "Copied from Launch: …" on the copy when both boards are in one workspace, whose storage holds them. Never in the room or a request, so teammates are not told of a board they may not be able to open. A link cannot name a personal board, and no other app can send one (`mayLink`) |
+| Two presses, no answer | One copy. A press that got no answer is remembered while the window is open, and the next one reads the board for the copy before it sends again |
+
+Tests: `apps/teamboard/test/copyTo.test.ts`, `copyTo.ui.test.tsx`.
+
 **Into Board** (`share.text` "Add as tasks", `share.url` "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens a form over the
 board, filled in, and makes nothing until the person presses the button that adds. Only `text`, `title`, `url`, `excerpt` and `back` are read, cut to
 the board's limits, and shown as text; a page has to be http or https, loses a name or password in its address, and goes by its site when it has no title.
@@ -374,6 +424,11 @@ file, keep their lines in a code block (`readable`).
 - A capture that was saved or cancelled is remembered by pane and a digest (`panes:over`, `apps/notes/src/dealtWith.ts`), so a restored layout says that
   it is in Notes already instead of offering it as new. The same keeps a new note, a question or a title to type from being repeated.
 
+**Where it went** (Labs, `labs.wentto`): under an open note, in an open task and under a check-in, one quiet line says where the person sent it, "Went to
+Schedule", with Open; several places are behind "Show". It is the kit's `WentTo` with `useWentTo` (`ui/kit/src/parts/wentTo.tsx`) over `mini.links.of`, asked
+with the same `back` the app sends: when the item opens, when the person comes back to the window and right after a send. Check-ins asks for the newest six
+and the one that was opened, since Mini answers a pane at most five times a second. Nothing is kept by the apps.
+
 **From Board back to Notes:** the line under a note that says which tasks it is on (`apps/notes/src/ui/OnTasks.tsx`, "5 tasks on the Board, 2 done")
 counts the tasks it was added to, the ones its own sheet made (Notes names their ids, `board:<note id>`, in `teamboard.work.tasks.v1`'s `tasks`) and, on
 a personal board, the ones made of it through "Send to…", which Board finds in `teamboard.from`. A to-do of the note whose task is finished can be ticked
@@ -389,6 +444,11 @@ team's board only a person there finishes a task, so the task is opened. Tests: 
 
 **Check-ins** (`apps/checkin/src/EntryMore.tsx`, a past check-in's More, "Send to…"): `share.text` with the check-in as it reads, its author and day as
 the title, and `back: { view: "main", params: { update } }`, which opens it again. Replies, who read it and every other id stay.
+
+**Into Files** (`share.text` "Share with your team", `apps/files/src/shelf/sent.ts` `readWords`, Labs' Shared files): opens the share dialog with the
+words as a Markdown file, and shares nothing until the person presses **Share file**. Only `text`, `title` and `back` are read; the words stay whole and are
+shown as text. Which app they came from stays on this device. With the switch off, in a personal workspace, or for someone who may only look, it says why
+and offers to save the words as a file. See [Shared files](shared-files.md), "Words from other apps".
 
 ### Send a contacts file
 
@@ -415,7 +475,7 @@ offer is there only while the other app is installed and on, and each app's `act
 | Bills (`apps/bills/src`, `spending.add.v1`, `spending.linked.v1`, `spending.linked.update.v1`) | "Add to Spending" beside Undo after Paid; "In Spending" in a payment's dialog; the bill's switch "Write each payment into Spending" (off; never days before it was turned on) | the bill's name, amount, currency, day, category "bills", `key` `<bill id>:<date>` so it is written once | Spending | how it is paid, notes, other payments | `apps/bills/test` |
 | Shared costs (`apps/sharedcosts/src`, the same three actions) | "Add my share to Spending" in a cost's menu; the group's switch "My shares in Spending" (off) | what it was for, the person's own share, currency, day, "My share, <group>", the cost's id as `key`. In a group shared with a team it is each person's own choice, kept on their computer: the others neither see it nor change it | Spending | who else is in the group and what they owe | `apps/sharedcosts/test` |
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
-| Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
+| Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time, but not on something the person sits out | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
 | Trips (`apps/trips/src/costs.ts`, `mini.ui.openView` with `forTrip`; reads `sharedcosts.groups.list.v1` and `sharedcosts.costs.list.v1`) | the trip's Costs tab: "Start the costs", "Add a cost", "Open in Shared costs"; "Add its cost…" in a booking's menu | the trip's id and name, the names of the teammates who go; for a booking its title, its day once that has come, who booked it, and whom it is for when that is not everyone. It fills in a form there, which the person saves. The group keeps the trip's id, also when it is shared, so everyone on the trip finds the same costs | Shared costs (`apps/sharedcosts/src/trip.ts`) | the booking's code, phone, place and note, the plan and the packing. On a shared trip, a group that its owner has not shared stays with them, and the tab says so | `apps/trips/test/ui.test.tsx`, `ui-team.test.tsx`, `two-people.integration.test.tsx`; `apps/sharedcosts/test/ui.test.tsx` |
 | any app, words (`share.text`; Shared costs takes them in `apps/sharedcosts/src/fromText.ts`) | "Add a shared cost" in the shell's chooser | what the cost was for, its amount, currency and day, as far as the text says them plainly; a total before other sums, and no amount when there are several. It fills in the form, in the group that is open or the first one in use, and the person can pick another | Shared costs | the rest of the text; nothing is kept until the person presses Add cost | `apps/sharedcosts/test/fromText.test.ts`, `ui.test.tsx`, `ui-team.test.tsx` |
 | Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
@@ -655,13 +715,16 @@ and offers no action for it, which the agent could then use too. A row also carr
 what it decided, and the detail beside the list shows it. Private rows are left out, and nothing is found while Mini is locked.
 A phrase about when ("sessions from yesterday", `state/byTime.ts`) finds them among the same rows.
 
+The pages a workspace shares in the Browser come from its read-only `browser.team.pages.v1` (`teamPageHits.ts`), which answers from the
+copy of the team's list on this device. Teammates wrote those words, so only http(s) addresses become rows. They open like a bookmark.
+
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
 (`ui/shell/src/frame/palette/hitActions.ts` is the table, `hitRun.ts` runs it as the person, on their press only). Most rows
 stay in the thing's own app or on the clipboard. Two hand it to another app:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
-| `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
+| `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark, a page the team shares or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
 | `fileActions.ts` `terminal`, "Open in Terminal here" on a file or folder | `open.terminal` with `{ cwd }`: the folder's path in the workspace and no command | Terminal | what Files hides or blocks (dot names, keys, credentials) is never listed in the launcher (`pathWalk.ts`), so it has no such row | `palette.pathWalk.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
@@ -711,6 +774,7 @@ address or reference, workspace) or holds the words, never what is in the thing;
 |---|---|---|---|---|
 | open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
 | bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab; this action never names one, and a bookmark it does not name is refused | the same |
+| team page | `browser.team.pages.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a page taken off the team's list meanwhile is refused; who shared it and why stay | the same |
 | history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
 | note | `notes.get.v1` | `share.text` `{ title?, text, back }`, as Notes; `back` is its id, so the app it went to can open it again | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
 | file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
@@ -1148,6 +1212,14 @@ link that was sent (`thingIn`), so one that could not open is not offered. Nothi
 Not asked: Reader (its list answers Reader and the person alone) and Creative (it has no action that lists sessions). A session still
 goes on a task from Creative.
 
+**What the Agent is told of it.** "Run with Agent" (`apps/teamboard/src/handoff.ts` `agentHandoff`) opens a new chat with a prompt that
+waits for the person to read and send it. When something is linked to the task, the prompt has a short "Linked to this task" list
+(`apps/teamboard/src/linkedPrompt.ts`), at most 12 with the rest counted.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/linkedPrompt.ts` `linkedLines` | "Run with Agent" on a card and on the task | each link's title, its app's name, and its address in the form that app's own read action takes (`notes.get.v1 { id }`, `files.read.v1 { path }`, a page's URL). Canvas, Creative and apps Board does not know have none, so only where it opens | the message box of the person's own new chat, unsent (`send: false`) | what is in the thing, and words picked on a page. The Agent gets no new action or permission: it reads with what it has. A link "Only you" see is there because the person hands it over, and marked as not for the team; `buildTaskPrompt` leaves it out unless `ownChat` says so. A bot's task (`agent.bot.work.v1`) and "Plan with Agent" for an assigned task carry no links. Titles are quoted as data, and an address over 600 characters is not given | `apps/teamboard/test/linked-prompt.test.ts`, `link-find.ui.test.tsx` |
+
 ## Closing the day
 
 The Dashboard's "Wrap up the day" card (Labs, `labsWrapup`) can deal with what it lists, from its hour until midnight. It asks the host
@@ -1217,6 +1289,22 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | the team shelf: `ui/shell/src/state/teamShelf.ts` `keepForTeam`, `setShelfNote`, `moveOnShelf`, `takeOffShelf` | "Keep for the team" (a pane's View options, the command bar, the shelf's sheet), and the shelf's own controls | the item's app, view, key and title, who kept it and when, and the line the person typed | the people of the item's workspace or project (Portal room `core/shelf`, stored until taken off) | nothing from the item itself; nothing before a button is pressed; nothing is sent later when a change fails | `TeamShelf.ui.test.ts`, `teamShelfLogic.test.ts` |
 | a person's status: `ui/shell/src/state/teamStatus.ts` `sayStatus`, `clearStatus` | a ready one or "Save status" in "Here now"; "Clear" there and in the command bar | the words the person typed, when they said it and when it ends | the people of the workspace in front and of the person's other workspaces in that organisation, 12 at most (Portal room `core/status`, stored until it ends or is cleared) | nothing from a calendar, a focus block or idleness; nothing before a button is pressed; a workspace that could not be reached hears it within a day or not at all | `teamStatus.ui.test.ts`, `teamStatusLogic.test.ts` |
 | what changed: `ui/shell/src/state/teamActivity.ts` `tell`, from `mini.shared.did` and from Keep, Hand over and Resolve | a change the person made to an item on show, once the app has saved it; at most one write a minute for each item | the item's app, view, key and title, the person, and at most two phrases of 60 characters that the app wrote | the people of the item's workspace or project (Portal room `core/activity`, stored until 200 newer ones push it out) | nothing from the item itself; nothing for a viewer, a personal workspace or copy, or with "Show teammates what I have open" off | `teamActivityLogic.test.ts`, `TeamActivity.ui.test.ts`, `sharedItems.ui.test.ts`, `collab.e2e.mjs` `team-activity` |
+
+## Schedule: my working hours (Labs, `labsWorkHours`)
+
+A person sets when they work once, in Schedule (`apps/schedule/src/workHours.ts`). It is kept as Schedule's own setting `workingHours`: on
+this device, the same in every workspace, in no shared room. The apps that offer that person their own time ask for it and go on by the
+common hours (Monday to Friday, 8 AM to 6 PM) when they get no answer, or one with `own: false` (the switch is off, or none are set).
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| `schedule.hours.read.v1` `{ from?, to? }`, at most 31 days | `{ own, days: [{ day, off, hours: [{ start, end }] }] }`, local times, with lunch between two of a day's `hours` | `mayReadHours`: Focus, Capital, Board, the Dashboard and the person; refused with a task behind the call (an assistant's work), and to every other app and guest |
+| Read by `ui/kit/src/workingDays.ts` (Board, Capital, the Dashboard, the launcher) and `apps/focus/src/focusGoal.ts` | days and minutes only | an answer that is not one counts as none; the Dashboard's tiles and pinned buttons cannot name the action (`apps/dashboard/src/host.ts`), since an assistant can choose a tile's action |
+| `schedule.time.open.v1` | the times it always gave | they go by the person's own hours only for the person and for Board (`asksForOwnTimes`); an assistant, a routine, a guest and every other app get the times the common hours give, as before |
+
+Lunch is not an event and is not shared as a busy time (`busy.ts`). Everyone's day and the times suggested for a first hello keep the common hours.
+
+Tests: `apps/schedule/test/work-hours.test.ts`, `work-hours.worker.test.ts`, `work-hours.ui.test.tsx`, `ui/kit/src/workingDays.test.tsx`, and a case in each app.
 
 ## Schedule: things ready for a meeting (Labs, `labsBring`)
 

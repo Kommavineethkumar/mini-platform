@@ -43,6 +43,25 @@ it("says where each task the person gave stands, what is past its date first and
   expect(p.sent).toEqual([]);
 });
 
+it("keeps to the people of a meeting, tells a guest from a teammate, and says what they say of their day", async () => {
+  const status = (text: string) => ({ v: 1, text, at: 1, until: NOW + 5 * H });
+  const p = fakePortal({
+    given: [given("g1", BEN, NOW - H), given("g2", VIC, NOW - H), given("g3", ["u_dee", "Dee"], NOW - H)],
+    mine: [mine("m1", BEN, NOW - H), mine("m2", ASHA, NOW - H), mine("m3", VIC, NOW - H)],
+    items: [handed("in", BEN, ASHA, NOW - H), handed("out", ASHA, VIC, NOW - H)],
+    status: [["u_ben", status("Out from 3 pm")]],
+  });
+  const r = await waiting(p, { people: ["Asha", "Ben", " vic@acme.test ", "Dana Guest", "Ben"] });
+  expect(r.people).toEqual([{ name: "Ben", status: { text: "Out from 3 pm", until: expect.any(String) } }, { name: "Vic" }]);
+  expect([r.notHere, r.gaps]).toEqual([["Dana Guest"], []]);
+  expect([r.onOthers.tasks, r.onOthers.items, r.onYou.tasks, r.onYou.items].map((l) => l.map((x: Out) => x.task ?? x.key))).toEqual([["g1", "g2"], ["out"], ["m1", "m3"], ["in"]]);
+  // Only guests: nothing is between them and the person, rather than everything.
+  const guests = await waiting(p, { people: ["Dana Guest"] });
+  expect(guests).toMatchObject({ people: [], notHere: ["Dana Guest"], onOthers: { tasks: [], items: [], questions: [] }, onYou: { tasks: [], items: [], questions: [] } });
+  for (const bad of [{ people: [] }, { people: "Ben" }, { people: ["Ben", 3] }, { people: Array(13).fill("Ben") }, { person: "Ben", people: ["Vic"] }]) await expect(waiting(p, bad)).rejects.toMatchObject({ code: "invalid_input" });
+  expect(p.sent).toEqual([]);
+});
+
 it("says what is with the person, and keeps to one teammate when asked", async () => {
   const p = fakePortal({
     given: [given("g1", BEN, NOW - H), given("g2", VIC, NOW - H)],
@@ -68,7 +87,7 @@ it("says what could not be read, and fails only when nothing could", async () =>
 
 it("asks whoever has a task the person gave them, and nobody else", async () => {
   const p = fakePortal({ given: [given("t1", BEN, NOW - 30 * H)] }), input = { task: "t1", title: "Task  t1", to: "Ben", text: "How is this going?" };
-  expect(await ask(p, input)).toEqual({ asked: true, to: "Ben" });
+  expect(await ask(p, input)).toEqual({ asked: true, to: "Ben", after: expect.any(Number) });
   expect(p.sent).toEqual([expect.objectContaining({ method: "POST", path: "tasks/t1/comments", body: { body: "@{u_ben} How is this going?" } })]);
   await expect(ask(p, { ...input, title: "Another" })).rejects.toThrow(/called “Task t1”/);
   await expect(ask(p, { ...input, to: "Vic" })).rejects.toThrow("Ben has this task now, not Vic.");

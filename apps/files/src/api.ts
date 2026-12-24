@@ -15,7 +15,7 @@ const all = (as: "wrote" | "gone", paths: readonly string[]): Own[] => paths.map
 export const api = {
   list: (path = "", includeHidden = false, includeGit = false) => files.call("files.list.v1", { path, includeHidden, ...(includeGit ? { includeGit } : {}) }).then((r) =>
     includeHidden || platformKind() !== "windows" || !Array.isArray(r?.entries) ? r : { ...r, entries: r.entries.filter((e) => !isSystemClutter(e?.name ?? "", "windows")) }),
-  search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000 }),
+  search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000, folders: true }),
   read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),
   write: (path: string, content: string, expectedRevision: string) => did(files.call("files.write.v1", { path, content, expectedRevision }), () => ({ did: "wrote", path })),
   create: (path: string, content = "") => did(files.call("files.create.v1", { path, content }), () => ({ did: "wrote", path })),
@@ -24,6 +24,7 @@ export const api = {
   /** With `expectedState` only while nothing in it changed since (layouts/make.ts). */
   trashItem: (path: string, expectedState?: string) => did(files.call("files.trash.v1", { path, ...(expectedState === undefined ? {} : { expectedState }) }), () => ({ did: "gone", path })),
   trash: () => files.call("files.trash.list.v1", undefined),
+  lookInTrash: (id: string) => files.call("files.trash.look.v1", { id }),
   restoreTrash: (id: string) => did(files.call("files.trash.restore.v1", { id }), (out) => ({ did: "wrote", path: out.path })),
   emptyTrash: () => files.call("files.trash.empty.v1", undefined),
   /** Leave `to` out to duplicate beside the original. */

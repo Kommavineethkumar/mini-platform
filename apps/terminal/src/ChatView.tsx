@@ -181,7 +181,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
             }} />
           {working && !draft.trim()
             ? <span class="chat-go" data-stop><IconButton icon="stop" size={10} label="Stop" onClick={(e) => { p.source.type("\x1b"); thenWrite(e); }} /></span>
-            : <span class="chat-go"><IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={(e) => { send(); thenWrite(e); }} /></span>}
+            : <span class="chat-go"><IconButton icon="send" label="Send" disabled={p.ended || !draft.trim()} onClick={(e) => { send(); thenWrite(e); }} /></span>}
         </div>
         {!p.ended && <p class="chat-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</p>}
       </form>

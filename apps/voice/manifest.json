@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.16.0",
+  "version": "2.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -335,7 +335,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and their people, and adds a debrief to the Board project you share it with."
+      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, and adds a debrief to the Board project you share it with."
     },
     {
       "id": "device.microphone",

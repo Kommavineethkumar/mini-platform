@@ -117,7 +117,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
           <input id="st-in" ref={input} class="inp" value={text} maxLength={600} autocomplete="off" disabled={!q || busy || creating}
             placeholder={q ? q.placeholder : "Everything is in. Change anything on the card."} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
           <button type="submit" class="btn" disabled={!q || busy || creating || (q.step === "what" && !text.trim())}>
-            <Icon name="send" size={13} /><span class="sr">Send</span>
+            <Icon name="send" size={14} /><span class="sr">Send</span>
           </button>
         </form>
       </div>
@@ -134,7 +134,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
               <dt>{r.label}</dt>
               <dd>{editing === r.field && plan ? <Editor row={r} talk={talk} plan={plan} onDone={change} onCancel={() => setEditing(null)} /> : ((r.field === "surfaces" ? cap(r.value) : r.value) || <span class="muted">Not yet</span>)}</dd>
               {editing !== r.field && (
-                <button type="button" class="btn sm ghost" disabled={!plan || busy || creating} onClick={() => setEditing(r.field)} aria-label={`Change ${r.label}`}>
+                <button type="button" class="btn sm ghost" disabled={!plan || busy || creating} onClick={() => setEditing(r.field)} aria-label={`Change ${r.label}`} title={`Change ${r.label}`}>
                   <Icon name="edit" size={12} />
                 </button>
               )}
