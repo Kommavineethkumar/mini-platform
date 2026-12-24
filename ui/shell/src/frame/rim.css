@@ -1,51 +1,31 @@
-/* Ambient rim (Labs, labs.rim; frame/Rim.tsx). The ring sits on the pane box under the frame layer, so only the part over the
-   pane's own chrome (its header) shows; it never paints on a page. One colour and one pace per kind: working is the agent's orange,
-   breathing slowly; waiting on you is blue ("blue is you"), steady; listening is green, breathing quickly. Each carries its glyph.
-   Whisper is thin and faint, Clear wider and brighter. The focused pane of several is dimmed: you are already looking at it. */
-.pane-rim, .band-rim { --rim: var(--agent); --rim-w: 2px; --rim-wash: 10%; --rim-pace: calc(var(--dur-loop-slow) * 2); pointer-events: none; }
-.pane-rim[data-rim="needs"], .band-rim[data-rim="needs"], .band-rim-glyph[data-rim="needs"] { --rim: var(--progress); }
-.pane-rim[data-rim="listening"], .band-rim[data-rim="listening"], .band-rim-glyph[data-rim="listening"] { --rim: var(--ok); --rim-pace: var(--dur-loop); }
-.band-rim-glyph { --rim: var(--agent); display: inline-flex; flex: none; position: relative; }
-.pane-rim[data-strength="clear"], .band-rim[data-strength="clear"] { --rim-w: 3px; --rim-wash: 20%; }
+/* Ambient rim (Labs, labs.rim; frame/Rim.tsx): a flat line in the kind's colour along the bottom edge of the busy pane's own header,
+   with the kind's small mark beside it. Working is the agent's orange, waiting on you is blue ("blue is you"), listening is green.
+   It is a line and nothing more: no ring, wash or pulse. The app's frame covers the pane below its header, so a ring round the pane
+   was cut at the header and showed as a glowing half frame, twice side by side in a split. A straight line inside the header is
+   whole at any width and stops at the pane's own edges. Faint is one pixel, Bright two. The focused pane of several is dimmed: you
+   are already looking at it. */
+.pane-rim, .band-rim, .rim-mark { --rim: var(--agent); --rim-w: 1px; pointer-events: none; }
+:is(.pane-rim, .band-rim, .rim-mark)[data-rim="needs"] { --rim: var(--progress); }
+:is(.pane-rim, .band-rim, .rim-mark)[data-rim="listening"] { --rim: var(--ok); }
+:is(.pane-rim, .band-rim)[data-strength="clear"] { --rim-w: 2px; }
 
-.pane-rim {
-  position: absolute; inset: 0; border-radius: inherit;
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--rim) var(--rim-wash), transparent), transparent 30px);
-  /* style-ok: the rim's ring and soft inner glow are this feature's own light, sized by its strength variable */
-  box-shadow: inset 0 0 0 var(--rim-w) color-mix(in srgb, var(--rim) 70%, transparent), inset 0 3px 14px -6px var(--rim);
-  animation: rim-breathe var(--rim-pace) ease-in-out infinite;
-}
-.pane-rim[data-rim="needs"] { animation: none; }
-.pane-rim[data-strength="whisper"] { opacity: .75; }
-.pane-rim[data-here] { opacity: .45; }
+/* Under a pane's head: no height, so nothing moves when it comes or goes, and it takes the place of the head's own hairline. */
+.pane-rim { position: relative; flex: none; height: 0; }
+.pane-rim::before, .band-rim { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--rim-w); background: color-mix(in srgb, var(--rim) 70%, transparent); }
+.pane-rim[data-here]::before { opacity: .6; }
 
-/* The glyph: a small mark at the top edge's middle, so the kind never rests on colour or pace alone. */
+/* The mark, so the kind never rests on colour alone: after the words of the pane's header or the top bar. A frame's own head has no
+   place for it, so there it stands on the line. */
+.rim-mark { display: inline-flex; flex: none; pointer-events: auto; }
 .rim-glyph {
   display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; box-sizing: border-box;
-  border-radius: var(--r-round); background: var(--ground); color: var(--rim); box-shadow: 0 0 0 1px var(--rim);
+  border-radius: var(--r-round); background: var(--ground); color: var(--rim); box-shadow: 0 0 0 1px color-mix(in srgb, var(--rim) 70%, transparent);
 }
-.pane-rim > .rim-glyph { position: absolute; top: var(--sp-05); left: 50%; transform: translateX(-50%); }
-.band-rim-glyph > .rim-glyph { margin-inline-start: var(--sp-1); }
+.pane-rim > .rim-glyph { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
+.topband .rim-mark { margin-inline-start: var(--sp-1); }
 
-/* A view alone on the stage: the top bar's bottom edge, drawn inside the bar so nothing reaches the page below. */
-.band-rim {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
-  background: linear-gradient(to top, color-mix(in srgb, var(--rim) calc(var(--rim-wash) * 3), transparent), transparent);
-  border-bottom: var(--rim-w) solid color-mix(in srgb, var(--rim) 75%, transparent);
-  animation: rim-breathe var(--rim-pace) ease-in-out infinite;
-}
-.band-rim[data-rim="needs"] { animation: none; }
-.band-rim[data-strength="whisper"] { opacity: .75; }
-
-@keyframes rim-breathe { 50% { opacity: .4; } }
-
-/* Reduced motion: a still light. The colour and the glyph still tell the kind. */
-:root[data-motion="reduced"] :is(.pane-rim, .band-rim) { animation: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.pane-rim, .band-rim) { animation: none; } }
-
-/* Forced colours: a solid system-colour ring with the glyph. */
+/* Forced colours: a solid system-colour line with the mark. */
 @media (forced-colors: active) {
-  .pane-rim { background: none; box-shadow: none; border: 2px solid Highlight; forced-color-adjust: none; opacity: 1; animation: none; }
-  .band-rim { background: none; border-bottom: 2px solid Highlight; forced-color-adjust: none; opacity: 1; animation: none; }
+  .pane-rim::before, .band-rim { height: 2px; background: Highlight; forced-color-adjust: none; opacity: 1; }
   .rim-glyph { forced-color-adjust: none; background: Canvas; color: CanvasText; box-shadow: 0 0 0 1px CanvasText; }
 }

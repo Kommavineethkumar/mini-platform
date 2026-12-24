@@ -25,10 +25,12 @@ import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
+import { teamWidget } from "./core/teamWidget";
 import { TEAM_PAGES_ROOM } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { watchChoices } from "./watch/recipes";
 import { watchActions } from "./watch/worker";
 
 interface Ctx {
@@ -220,6 +222,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActions,
+  ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
@@ -423,6 +426,11 @@ export default {
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
+  },
+
+  /** The "Team pages" widget: what the person is still to read of the team's pages, from the copy this device keeps. */
+  async "browser.widget.team.v1"(_input: unknown, ctx: Ctx) {
+    return teamWidget(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */

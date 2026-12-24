@@ -3,16 +3,18 @@
 import { Button, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { type Recipe, appInfo } from "../core";
+import type { PrivateApp } from "../privateReads";
 import { leavesBehind, openAppsOf } from "../needs";
 import type { ActionInfo } from "./api";
+import { SwitchRow } from "./AskToRead";
 import { connectModel } from "./setup";
 
 const withThe = (app: string) => (app === "dev.mini.browser" ? "the Browser" : appInfo(app).name);
 
-/** A model that is missing, and an app that must be open while the recipe runs. (An app that isn't here has its own row, `getApps`.) */
-export function BeforeRun({ recipe, noModel, actions, installed }: { recipe: Recipe; noModel: boolean; actions: readonly ActionInfo[]; installed: ReadonlySet<string> }) {
+/** A model that is missing, a switch that is off in an app it reads (`off`), and an app that must be open while the recipe runs. (An app that isn't here has its own row, `getApps`.) */
+export function BeforeRun({ recipe, noModel, off, actions, installed }: { recipe: Recipe; noModel: boolean; off: readonly PrivateApp[]; actions: readonly ActionInfo[]; installed: ReadonlySet<string> }) {
   const open = openAppsOf(recipe, actions).filter((a) => installed.has(a));
-  if (!noModel && !open.length) return null;
+  if (!noModel && !off.length && !open.length) return null;
   return (
     <div class="rc-apps rc-before">
       {noModel && (
@@ -22,6 +24,7 @@ export function BeforeRun({ recipe, noModel, actions, installed }: { recipe: Rec
           <Button size="sm" kind="primary" onClick={connectModel}>Connect a model</Button>
         </div>
       )}
+      {off.map((a, i) => <SwitchRow key={a.app} a={a} first={i === 0 && !noModel} />)}
       {open.map((a) => (
         <div class="rc-app" key={a}>
           <span class="rc-tile"><Icon name={appInfo(a).icon} size={14} /></span>

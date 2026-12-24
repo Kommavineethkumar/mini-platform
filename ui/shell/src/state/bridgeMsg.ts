@@ -24,6 +24,7 @@ import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
+import { pickTitle } from "@mini/types/sharedPick";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -69,6 +70,8 @@ export type AppMessage =
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
+  /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
+  | { type: "shared.pick"; id: string; title?: string }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
@@ -113,6 +116,8 @@ export type AppMessage =
   | { type: "requestRect"; id?: string }
   | { type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { type: "webview.bounds.clear"; pageId?: string }
+  /** Live pieces (labs.pieces; frame/piecesBrowser.ts): how many the sidebar has and how tall they are, a piece's own height, an address for a tab, or that its window can go. Read from the Browser's frames only. */
+  | { type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
   | { type: "occlude"; on: boolean }
   | { type: "keepClear"; rects: ClearRect[] }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
@@ -436,6 +441,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
       return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
     }
+    case "shared.pick": { // needs an id (the answer is `shared.picked {re}`); words that cannot be shown read as none
+      const title = pickTitle(d.title);
+      return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
+    }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
       const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
@@ -517,6 +526,13 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.pageId === undefined) return { type: "webview.bounds.clear" };
       return typeof d.pageId === "string" && d.pageId.length > 0 && d.pageId.length <= 128
         ? { type: "webview.bounds.clear", pageId: d.pageId } : null;
+    case "pieces": {
+      const n = (v: unknown, most: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(most, Math.ceil(v)) : undefined);
+      const o = isObj(d.open) ? d.open : undefined, url = o ? str(o.url, 8192) : null, side = n(d.side, 4), height = n(d.height, 2000);
+      if (o && (!url || !/^https?:\/\//i.test(url))) return null;
+      const profile = o ? str(o.profile, 80) : null;
+      return { type: "pieces", ...(side !== undefined ? { side } : {}), ...(height !== undefined ? { height } : {}), ...(url ? { open: { url, ...(profile ? { profile } : {}) } } : {}), ...(d.close === true ? { close: true as const } : {}) };
+    }
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
     case "keepClear": { // where the person types: the shell's toasts stay off it (state/keepClear.ts)

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KV } from "../core/types";
 import { WATCH_KV } from "./store";
+import { shopScript } from "../shop/core/shopScript";
 import { READ_SCRIPT } from "./core/page";
 import type { Watch } from "./core/types";
 import { TICK_ACTION, TICK_ID, watchActions, type Ctx } from "./worker";
@@ -12,7 +13,7 @@ let clock = START;
 type Site = { status?: number; body?: string; headers?: Record<string, string>; url?: string } | Error;
 
 /** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
-function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; kv?: Record<string, unknown> } = {}) {
+function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; shop?: unknown; kv?: Record<string, unknown> } = {}) {
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
   const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
@@ -30,7 +31,7 @@ function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean
       }
       case "net.fetch/request": if (state.site instanceof Error) throw state.site; return { status: 200, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, ...state.site };
       case "host.webview/create": if (state.page === undefined) throw Object.assign(new Error("no window"), { code: "unsupported_role" }); return { id: "wv_1" };
-      case "host.webview/eval": expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
+      case "host.webview/eval": if (o.shop && args.script === shopScript()) return { result: o.shop }; expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
       case "host.webview/closeAll": case "host.webview/setMuted": case "host.webview/close": return {};
       case "model/models": return { models: state.models ? [{ id: "m" }] : [] };
       case "model/complete": return { text: JSON.stringify(state.model?.(JSON.parse(args.messages[0].content))) };
@@ -295,5 +296,124 @@ describe("other apps", () => {
     const h = host();
     await expect(watchActions[TICK_ACTION]({}, h.ctx(trips))).rejects.toMatchObject({ code: "forbidden" });
     await expect(watchActions[TICK_ACTION]({}, h.ctx({ kind: "user" }, "run-1"))).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+describe("the prices on a page, for another app", () => {
+  const bills = { kind: "app", appId: "dev.mini.bills" }, read = (h: Host, url: unknown = URL_) => watchActions["browser.prices.read.v1"]({ url }, h.ctx(bills));
+  const plans = html("<h2>Basic</h2><p>₹149 / month</p><h2>Family</h2><p>₹1,790 / year</p>", "Prices");
+  it("answers every plan and how often it is paid, and keeps nothing", async () => {
+    const h = host({ site: { body: plans } });
+    expect(await read(h)).toEqual({ title: "Prices", prices: [{ plan: "Basic", amount: 14900, currency: "INR", every: 1, unit: "month" }, { plan: "Family", amount: 179000, currency: "INR", every: 1, unit: "year" }] });
+    expect([...h.kv.keys()]).toEqual([WATCH_KV.ledger]);
+    expect(h.toasts()).toEqual([]);
+  });
+  it("opens the page when its script draws the prices, and reads what it then shows", async () => {
+    const lines = ["Prices", "Basic", "€4.99 / month", "Family", "€7.99 / month"];
+    const h = host({ site: { body: html("<div id=app></div>", "Prices") }, page: { ready: "complete", url: URL_, title: "Prices", text: `${"Something about the plans and what is in them for you. ".repeat(8)}\n${lines.join("\n")}`, extra: [], data: [], password: false }, shop: { v: 1, lines } });
+    expect((await read(h) as { prices: unknown[] }).prices).toMatchObject([{ plan: "Basic", amount: 499, currency: "EUR" }, { plan: "Family", amount: 799 }]);
+  });
+  it("keeps to the sites the organisation allows, also when a page sends it on", async () => {
+    const policy = { browser: { blockedDomains: ["blocked.example"] } }, blocked = { code: "unavailable", detail: { reason: "blocked" } };
+    const h = host({ site: { body: plans }, page: null }), ask = (url: string) => watchActions["browser.prices.read.v1"]({ url }, { ...h.ctx(bills), policy });
+    await expect(ask("https://www.blocked.example/prices")).rejects.toMatchObject(blocked);
+    expect(h.did("net.fetch", "request")).toEqual([]); // never asked
+    // Sent on there, with prices and without: neither read nor opened.
+    for (const body of [plans, html("<p>Call us.</p>")]) {
+      h.state.site = { body, url: "https://blocked.example/prices" };
+      await expect(ask(URL_)).rejects.toMatchObject(blocked);
+    }
+    expect(h.did("host.webview", "create")).toEqual([]);
+    h.state.site = { body: plans };
+    expect(await ask(URL_)).toMatchObject({ prices: [{ plan: "Basic" }, { plan: "Family" }] });
+  });
+  it("answers an empty list for a page with none, and says why a page can't be read", async () => {
+    const h = host({ site: { body: html("<p>Call us.</p>") } });
+    expect(await read(h)).toMatchObject({ prices: [] });
+    h.state.site = { status: 404 };
+    await expect(read(h)).rejects.toMatchObject({ code: "unavailable", detail: { reason: "gone" } });
+    await expect(read(h, "http://192.168.1.1/prices")).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
+describe("a price and the stock of a shop", () => {
+  const shop = (body: string) => ({ body: html(`<h1>Copper Kettle</h1>${body}`, "Copper Kettle") }), buy = "<button>Add to cart</button>";
+  const results = async (h: Host) => watchActions["browser.watch.results.v1"]({ id: h.watch().id }, h.ctx()) as Promise<{ prices?: { n?: number; out?: true }[]; checks: { result: string }[] }>;
+  it("tells once when the target is met, and keeps how the price moved", async () => {
+    const h = host({ site: shop(`<p>₹1,299</p>${buy}`) });
+    expect(await create(h, { ask: "when it costs ₹1,000 or less" })).toMatchObject({ alreadyTrue: false, check: { result: "first" }, watch: { once: true, means: "Tells you when it costs ₹1,000 or less.", shop: { seen: { n: 1299, u: "INR" }, stock: "in" } } });
+    h.state.site = shop(`<p>₹1,099</p>${buy}`);
+    await later(h); await later(h);
+    h.state.site = shop(`<p>₹949</p>${buy}`);
+    expect(await later(h)).toMatchObject({ matched: 1 });
+    expect(h.toasts()).toMatchObject([{ text: "Copper Kettle costs ₹949 now. You asked for ₹1,000 or less.", action: "Open" }]);
+    expect(h.watch()).toMatchObject({ status: "done", lastMatch: { price: { n: 949, u: "INR", was: 1299 } } });
+    expect((await results(h)).prices?.map((p) => p.n)).toEqual([1299, 1099, 949]);
+    const { events } = await watchActions["browser.watch.events.v1"]({}, h.ctx());
+    expect(events).toMatchObject([{ kind: "match", price: { n: 949 } }]);
+    await watchActions["browser.watch.remove.v1"]({ id: h.watch().id }, h.ctx());
+    expect([...h.kv.keys()].filter((k) => k.includes("prices"))).toEqual([]);
+  });
+  it("counts each drop from the price it last told", async () => {
+    const h = host({ site: shop(`<p>₹1,000</p>${buy}`) });
+    await create(h, { ask: "when the price drops", once: false });
+    for (const n of ["1,500", "1,200", "900", "900", "950", "800"]) { h.state.site = shop(`<p>₹${n}</p>${buy}`); await later(h); }
+    // Up and half way back again is no drop, however large the shop writes it.
+    expect(h.toasts().map((t) => t.text)).toEqual(["Copper Kettle went down from ₹1,000 to ₹900.", "Copper Kettle went down from ₹900 to ₹800."]);
+  });
+  it("waits for a second look at a price that halved", async () => {
+    const h = host({ site: shop(`<p>₹12,999</p>${buy}`) });
+    await create(h, { ask: "when the price drops" });
+    h.state.site = shop(`<p>₹1,299</p>${buy}`);
+    expect(await later(h)).toMatchObject({ checked: 1, matched: 0 });
+    expect(h.watch()).toMatchObject({ confirm: { why: "price" }, shop: { seen: { n: 12999 } } });
+    h.state.site = shop(`<p>₹12,999</p>${buy}`);
+    await later(h, 16);
+    expect(h.watch().confirm).toBeUndefined();
+    h.state.site = shop(`<p>₹5,999</p>${buy}`);
+    await later(h);
+    expect(await later(h, 16)).toMatchObject({ matched: 1 });
+  });
+  it("tells when it is back, in the size that was asked for", async () => {
+    const h = host({ site: shop("<p>₹1,299</p><ul><li>S</li><li>M - Sold out</li></ul><button>Add to cart</button>") });
+    expect(await create(h, { ask: "when size M is back in stock" })).toMatchObject({ alreadyTrue: false, check: { result: "first" } });
+    h.state.site = shop("<p>₹1,299</p><ul><li>S - Sold out</li><li>M - In stock</li></ul><button>Add to cart</button>");
+    expect(await later(h)).toMatchObject({ matched: 1 });
+    expect(h.toasts()).toMatchObject([{ text: "Copper Kettle is back in stock in size M, for ₹1,299." }]);
+  });
+  it("is quiet while it is sold out, also at the price asked for", async () => {
+    const h = host({ site: shop(`<p>₹1,299</p>${buy}`) });
+    await create(h, { ask: "when it costs ₹1,000 or less" });
+    h.state.site = shop("<p>₹899</p><p>Sold out</p>");
+    expect(await later(h)).toMatchObject({ matched: 0 });
+    h.state.site = shop("<p>Sold out</p>");
+    await later(h);
+    h.state.site = shop(`<p>₹899</p>${buy}`);
+    expect(await later(h)).toMatchObject({ matched: 1 });
+    expect((await results(h)).prices).toMatchObject([{ n: 1299 }, { n: 899, out: true }, { out: true }, { n: 899 }]);
+  });
+  it("says so when the price can't be found any more, or is in other money", async () => {
+    const h = host({ site: shop(`<p>₹1,299</p>${buy}`) });
+    await create(h, { ask: "when the price drops" });
+    h.state.site = shop(`<p>€9.99</p>${buy}`);
+    for (let i = 0; i < 3; i++) await later(h, 24 * 60);
+    expect(h.toasts().map((t) => t.text)).toEqual(["Mini can’t check “Copper Kettle”. shop.example shows another currency."]);
+    expect(h.watch()).toMatchObject({ problem: { code: "other_money", told: true }, shop: { seen: { n: 1299, u: "INR" } } });
+    h.state.site = shop(buy);
+    await later(h, 24 * 60);
+    expect(h.watch().problem).toMatchObject({ code: "no_price" });
+  });
+  it("opens the page when its script draws the price", async () => {
+    const h = host({ site: shop("<div id=price></div>"), page: { ready: "complete", url: URL_, title: "Copper Kettle", text: `Copper Kettle\n₹1,299\nAdd to cart\n${"Something of its own about the kettle. ".repeat(8)}`, extra: [], data: [], password: false }, shop: { v: 1, heading: "Copper Kettle", lines: ["Copper Kettle", "₹1,499", "₹1,299", "Add to cart"], struck: ["₹1,499"] } });
+    expect(await create(h, { ask: "when the price drops" })).toMatchObject({ check: { result: "first", via: "page" }, watch: { shop: { seen: { n: 1299 } } } });
+  });
+  it("keeps the size over other words, and starts a drop from today's price again", async () => {
+    const h = host({ site: shop(`<p>₹1,299</p>${buy}`) });
+    await create(h, { ask: "when it costs ₹1,000 or less", shop: { size: "M" }, check: false });
+    await watchActions["browser.watch.edit.v1"]({ id: h.watch().id, ask: "when the price drops" }, h.ctx());
+    expect(h.watch()).toMatchObject({ rule: { kind: "price" }, shop: { size: "M" } });
+    await watchActions["browser.watch.edit.v1"]({ id: h.watch().id, shop: null }, h.ctx());
+    expect(h.watch().shop).toBeUndefined();
+    await expect(create(h, { ask: "when the price drops", shop: { size: 5 } })).rejects.toMatchObject({ code: "invalid_input" });
   });
 });

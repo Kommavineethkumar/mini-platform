@@ -1,0 +1,21 @@
+/* The strip at the foot of a first terminal (useFirstTries.tsx). The shell's own lines start at the top, so nothing is covered. */
+.term .first-tries {
+  position: absolute;
+  inset: auto var(--sp-3) var(--sp-3);
+  z-index: 3; /* style-ok: over the terminal screen, under the lists that open over it (4) */
+  box-sizing: border-box;
+  max-width: 720px; /* style-ok: two columns of short lines */
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--sheet); /* solid: the terminal is behind it */
+  font-family: var(--sans);
+}
+.first-tries-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.first-tries-head p { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.first-tries-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); /* style-ok: the widest label */ gap: var(--sp-2); margin-top: var(--sp-1); }
+.first-tries .btn { height: auto; min-height: var(--hit); padding: var(--sp-15) var(--sp-3); justify-content: flex-start; text-align: start; white-space: normal; }
+.first-try { display: grid; gap: var(--sp-05); min-width: 0; }
+.first-try code { padding: 0; background: transparent; font: var(--fs-meta)/var(--lh) var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+/* No room under the prompt: the terminal comes first. */
+@media (max-height: 380px) { .term .first-tries { display: none; } }

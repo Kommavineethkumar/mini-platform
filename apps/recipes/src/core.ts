@@ -8,6 +8,7 @@ import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import { HOME } from "./ready/home";
+import { READING } from "./ready/reading";
 import { PLAN } from "./ready/plan";
 import { AHEAD } from "./ready/ahead";
 import { EVERYDAY } from "./ready/everyday";
@@ -17,7 +18,9 @@ import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import { type When, waitWords } from "./when";
+import type { WatchRef } from "./pageChange";
 import type { Missed, RunAgain } from "./whenAgain";
+import { checkLength } from "./longList";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
 import { type AfterRef, afterWords } from "./chainWords";
@@ -180,6 +183,8 @@ export interface Routine {
   triggerOnEvent?: string;
   /** With `triggerOnEvent` `recipes.recipe.finished`: which recipe or routine it runs after (chain.ts). */
   after?: AfterRef;
+  /** With `triggerOnEvent` `browser.page.changed`: only this one of the pages the person watches (pageChange.ts). Absent: any of theirs. */
+  watch?: WatchRef;
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
@@ -306,7 +311,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -332,6 +337,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.checkin": { name: "Check-ins", icon: "check" },
   "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
+  "dev.mini.articles": { name: "Articles", icon: "reader" },
   "dev.mini.belongings": { name: "Belongings", icon: "tag" },
   "dev.mini.bills": { name: "Bills", icon: "bell" },
   "dev.mini.chores": { name: "Chores", icon: "check" },
@@ -491,6 +497,7 @@ export const BUILTIN: Recipe[] = [
   ...TIDY,
   ...WORK,
   ...HOME,
+  ...READING,
   ...EVERYDAY,
   ...PLAN,
   ...AHEAD,
@@ -663,6 +670,7 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
     if (!v && i.required) throw new Error(`${i.label} is required.`);
+    if (v && i.multiline && i.type === "path") checkLength(i.label, v);
     if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
     if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
     if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
@@ -1140,7 +1148,7 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
 export const hostOn = (r: Pick<Routine, "enabled" | "schedule">): boolean => r.enabled && r.schedule.kind !== "event";
 
 /** When a routine runs, in words: its times, "Runs when a page is bookmarked", or both. */
-export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when">): string {
+export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch">): string {
   const when = waitWords(r), after = afterWords(r).replace(/^A/, "a");
   if (after) return r.schedule.kind === "event" ? `Runs ${after}` : `${describeSchedule(r.schedule)}, and ${after}`;
   if (r.schedule.kind === "event") return when ? `Runs when ${when}` : "Waits for something to happen";
@@ -1164,12 +1172,17 @@ export function describeSchedule(f: ScheduleForm): string {
   }
 }
 
-/** Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it runs at). */
-export const runsFrom = (r: Pick<Routine, "skipUntil">, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1);
+/**
+ * Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it
+ * runs at) or of the pause of all routines (`held`, pauseAll.ts). Past everything that is planned while nobody knows when that ends.
+ */
+export const runsFrom = (r: Pick<Routine, "skipUntil"> & { held?: { until?: number } }, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1, r.held ? (r.held.until ?? NEVER) - 1 : 0);
+/** Later than any date a routine can have. */
+const NEVER = Date.UTC(9000, 0, 1);
 
 /** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
-  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event") return [];
+  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event" || from >= NEVER - 1) return [];
   const out: number[] = [];
   if (isCalendarKind(f.kind)) {
     const zone = effectiveZone(f);
@@ -1265,8 +1278,8 @@ export interface RunInput {
    * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
    */
   confirmed?: number[];
-  /** The list this run is one of, from Recipes' own view (listRuns.ts). */
-  list?: ListPart;
+  /** The list this run is one of, from Recipes' own view (listRuns.ts). `again`: the person said to run this thing again, though it may have finished (listRest.ts). */
+  list?: ListPart & { again?: true };
   /** Go on from this kept run: what its steps tried of their lists is left out (eachRest.ts). From the person or Recipes' own view. */
   next?: string;
   /** The inputs, by name, that hold what teammates answered (teamAsks.ts): the agent is told that these are data. */
@@ -1354,6 +1367,11 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   };
 }
 
+/** All routines paused: since when, and until when if a day was chosen (unix ms). */
+export interface PausedNow { since: number; until?: number }
+/** `held`: it is on, and waits while all routines are paused. */
+export interface RoutineListOutput { routines: (Routine & { history: RunRecord[]; held?: { until?: number } })[]; paused?: PausedNow }
+
 /** `recipes.routine.create.v1`: a recipe routine (`recipeId` + `inputs`) or a heartbeat (`conversationId` + `prompt`), and when. */
 export interface RoutineCreateInput {
   label?: string;
@@ -1384,6 +1402,8 @@ export interface RoutineCreateInput {
   triggerOnEvent?: string;
   /** For `recipes.recipe.finished`: the recipe (however it is run) or the one routine to run after, only when it worked unless told otherwise. */
   after?: { recipeId?: string; routineId?: string; evenIfFailed?: boolean };
+  /** For `browser.page.changed`: only this one of the pages the person watches. Left out: any they set up themselves. */
+  watch?: { id: string; title?: string };
   /** Answers taken from what happened: input name → the payload's key ("url", "title"…). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
@@ -1411,12 +1431,15 @@ export type RecipesActions = {
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
-  "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
+  "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo } };
+  "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
-  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
-  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
@@ -1429,7 +1452,7 @@ export type RecipesActions = {
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
   "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
-  "recipes.widget.recipes.v1": { input: { recipe?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "recipes.widget.recipes.v1": { input: { recipe?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
