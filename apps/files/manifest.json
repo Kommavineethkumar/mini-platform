@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -97,6 +97,7 @@
   "topbar": { "actions": [{ "id": "find", "title": "Find file", "icon": "search", "action": "files.find.open.v1" }, { "id": "new-checkpoint", "title": "New checkpoint", "icon": "plus", "action": "files.checkpoint.create.open.v1" }, { "id": "checkpoints", "title": "Checkpoints", "icon": "history", "action": "files.checkpoint.open.v1" }] },
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
+    { "id": "host.git", "roots": ["${workspace}"], "mode": "r", "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git" },
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from and which files Files wrote together, on this device" },
     {
       "id": "actions.invoke",
@@ -172,6 +173,13 @@
       "default": false
     },
     {
+      "key": "labsGitMarks",
+      "type": "boolean",
+      "title": "Labs: What changed since your last commit",
+      "description": "For a folder kept in git, the list says which files are new or changed since your last commit and how many a folder holds. “Changed” shows them all together, a file opens at what changed, and its history is in its More menu. It only reads git. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsShelf",
       "type": "boolean",
       "title": "Labs: Shared files",
@@ -186,10 +194,31 @@
       "default": false
     },
     {
+      "key": "labsPapers",
+      "type": "boolean",
+      "title": "Labs: Photos of papers to a PDF",
+      "description": "Adds “Make a PDF from photos…” to picked photos, to a photo's More menu and to a folder that holds photos of papers. Each paper is found, straightened and cleaned on this device: shadows go, the paper is white. You put the pages in order, turn them, set the corners yourself where needed and choose the look. The PDF is saved beside the photos, which stay as they are, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",
       "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSendReady",
+      "type": "boolean",
+      "title": "Labs: Pictures ready to send",
+      "description": "Adds “Get ready to send…” to a picture's menu in Files, and to a folder that holds several. It makes copies that are small enough for a message or a form, takes out what a photo says about you, like where it was taken, on which phone and when, and shows you each copy beside the original. Your originals stay as they are, and one Undo takes the copies away. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsZip",
+      "type": "boolean",
+      "title": "Labs: Look inside a zip",
+      "description": "Press a .zip in Files to see what it holds, look at a file in it without unpacking, and see what you already have from it. Unpack all of it, some files, or only what is new or changed. “Make a zip” packs a folder or the files you picked. Nothing is ever replaced, and one Undo takes it back. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

@@ -44,7 +44,7 @@ function clipped(text: string, max: number): { text: string; lines?: [shown: num
 }
 
 /** In a fence longer than any run of backticks inside, so the text cannot close it early. */
-function fenced(text: string, lang: string): string {
+export function fenced(text: string, lang: string): string {
   const fence = "`".repeat(Math.max(3, 1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))));
   return `${fence}${lang}\n${text.replace(/\n+$/, "")}\n${fence}`;
 }
