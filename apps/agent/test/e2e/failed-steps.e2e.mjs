@@ -11,12 +11,12 @@ const log = (...a) => console.log("[failed-steps]", ...a);
 const APPS = ["agent", "platform", "notes", "files", "bills", "spending"];
 
 let note = "";
-/** What the scripted model does for each message: the calls, one a turn. `then` answers once they are made or no tools are offered. */
+/** What the scripted model does for each message: the calls, one a turn. `says` answers once they are made or no tools are offered. */
 const JOBS = {
-  "Read my passport note": { calls: () => [["notes__get__v1", { id: "n_guessed" }], ["notes__get__v1", { id: "n_guessed" }]], then: "There is no such note." },
-  "Write down the grant letter": { calls: () => [["notes__create__v1", { text: "Grant letter", kind: "paper", pinned: "maybe" }]], then: "It needs another kind." },
-  "Add milk to the reading note": { calls: () => [["notes__append__v1", { id: note, text: "milk" }], ["notes__append__v1", { id: note, text: "milk" }]], then: "You keep that note for reading only, so I did not change it." },
-  "Keep trying the old note": { calls: () => Array.from({ length: 24 }, (_, i) => (i % 2 ? ["notes__search__v1", { query: `old ${i}` }] : ["notes__get__v1", { id: "n_old" }])), then: "I could not open the old note: there is no note with that id. Your other notes are unchanged." },
+  "Read my passport note": { calls: () => [["notes__get__v1", { id: "n_guessed" }], ["notes__get__v1", { id: "n_guessed" }]], says: "There is no such note." },
+  "Write down the grant letter": { calls: () => [["notes__create__v1", { text: "Grant letter", kind: "paper", pinned: "maybe" }]], says: "It needs another kind." },
+  "Add milk to the reading note": { calls: () => [["notes__append__v1", { id: note, text: "milk" }], ["notes__append__v1", { id: note, text: "milk" }]], says: "You keep that note for reading only, so I did not change it." },
+  "Keep trying the old note": { calls: () => Array.from({ length: 24 }, (_, i) => (i % 2 ? ["notes__search__v1", { query: `old ${i}` }] : ["notes__get__v1", { id: "n_old" }])), says: "I could not open the old note: there is no note with that id. Your other notes are unchanged." },
 };
 /** Per message: every tool answer the model read, and whether it was still offered tools. */
 const heard = new Map();
@@ -35,7 +35,7 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { "content-type": "text/event-stream" });
   const send = (o) => res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", model: body.model, ...o })}\n\n`);
   if (call) send({ choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: `c${answers.length}_${Date.now()}`, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } }] });
-  else send({ choices: [{ index: 0, delta: { role: "assistant", content: job?.then ?? "Nothing to do." } }] });
+  else send({ choices: [{ index: 0, delta: { role: "assistant", content: job?.says ?? "Nothing to do." } }] });
   send({ choices: [{ index: 0, delta: {}, finish_reason: call ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
   res.end("data: [DONE]\n\n");
 });

@@ -8,7 +8,7 @@ import { FakePlatform, action, done, opts, text, tool, type OkResponse } from ".
 
 const fail = (code: string, message = "It failed.", detail?: unknown): never => { throw Object.assign(new Error(message), { code, detail }); };
 const results = (p: FakePlatform): Extract<ContentBlock, { type: "tool_result" }>[] =>
-  (p.requests.at(-1)!.messages as ModelMessage[]).flatMap((m) => (typeof m.content === "string" ? [] : m.content)).filter((b): b is Extract<ContentBlock, { type: "tool_result" }> => b.type === "tool_result");
+  (p.requests[p.requests.length - 1].messages as ModelMessage[]).flatMap((m) => (typeof m.content === "string" ? [] : m.content)).filter((b): b is Extract<ContentBlock, { type: "tool_result" }> => b.type === "tool_result");
 const said = (p: FakePlatform) => results(p).map((b) => String(b.content));
 type Call = [name: string, input: unknown];
 const run = async (calls: Call[], invoke: (id: string, input: unknown, n: number) => InvokeResponse | OkResponse, o: Parameters<typeof opts>[0] = {}) => {
@@ -79,7 +79,10 @@ describe("the words", () => {
 describe("a run in which something fails", () => {
   it("does not send a call again that was just refused as wrong, and sends it once something changed", async () => {
     let there = false;
-    const { p } = await run([[GET, { text: "a" }], [GET, { text: "a" }], [SAVE, { text: "a" }], [GET, { text: "a" }]], (id) => (id === "notes.save.v1" ? ((there = true), { status: "ok", output: { saved: true } }) : there ? { status: "ok", output: { text: "a" } } : fail("not_found", "There is no such note.")));
+    const { p } = await run([[GET, { text: "a" }], [GET, { text: "a" }], [SAVE, { text: "a" }], [GET, { text: "a" }]], (id) => {
+      if (id === "notes.save.v1") { there = true; return { status: "ok", output: { saved: true } }; }
+      return there ? { status: "ok", output: { text: "a" } } : fail("not_found", "There is no such note.");
+    });
     expect(p.invocations.map((i) => i.action)).toEqual(["notes.get.v1", "notes.save.v1", "notes.get.v1"]);
     expect(said(p)[0]).toContain("look it up with notes__list__v1 or notes__search__v1");
     expect(said(p)[1]).toContain("not sent again");

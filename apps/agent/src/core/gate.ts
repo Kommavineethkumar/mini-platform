@@ -2,6 +2,7 @@ import { BG_NAMES } from "./bg-tasks";
 import { classifyActionRisk, evaluatePermissionRules } from "./permissions";
 import { minMode } from "./guard";
 import { boundedHook } from "./hooks";
+import { inputProblems } from "./step-failure";
 import { coerceArguments } from "./tool-repair";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
@@ -47,10 +48,11 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
   };
   if (ctx.signal?.aborted) return deny("The task was stopped.");
   // A wrong JSON type whose meaning is plain ("20" for a number) is put right before anything judges the call, so the
-  // rules, the hooks and the person all see the input that will run. Kept only when the whole input then fits.
+  // rules, the hooks and the person all see the input that will run. Kept only when the whole input then fits (a text over
+  // its length is left to the app, which may cut it itself).
   if (!validateArguments(call.input, ctx.schema)) {
     const repaired = coerceArguments(call.input, ctx.schema);
-    if (validateArguments(repaired, ctx.schema)) {
+    if (validateArguments(repaired, ctx.schema) || !inputProblems(repaired, ctx.schema, "", false).length) {
       call.input = repaired;
       call.risk = classifyActionRisk(call.action, ctx.info, call.input);
     }

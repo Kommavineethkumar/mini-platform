@@ -267,7 +267,7 @@ export class NoProgressDetector {
     this.dropOldRepeats();
     const times = (this.repeats.get(key) ?? 0) + 1;
     this.repeats.set(key, times);
-    if (this.repeats.size > MAX_REPEATS_KEPT) this.repeats.delete(this.repeats.keys().next().value!);
+    for (const old of this.repeats.keys()) if (this.repeats.size > MAX_REPEATS_KEPT) this.repeats.delete(old);
     if (times >= this.maxFailures + 1) this.reason ??= `The same call to ${action} failed ${times} times and nothing changed in between.`;
     else if (times >= 3) this.repeatNote = `The same call to ${action} has failed ${times} times and nothing has changed in between. Do not make it again. Find another way, or give your answer and say what did not work.`;
   }
