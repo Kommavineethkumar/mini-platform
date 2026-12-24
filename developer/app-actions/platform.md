@@ -790,6 +790,13 @@ const out = await ctx.invoke("platform.team.discussion.read.v1", { app: "…", k
 | `messages[].question.open` | boolean | It can still be answered. |
 | `messages[].question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `messages[].question.people` | integer | How many people picked something. |
+| `messages[].answers` | object | The message this one answers. Empty when it is further back than this page. |
+| `messages[].answers.seq` | integer |  |
+| `messages[].answers.from` | string |  |
+| `messages[].answers.text` | string | How it starts. |
+| `messages[].marks` | list of objects | What people put on it, with who. A 👍 or ✅ is often somebody's whole answer; say it as that and no more. |
+| `messages[].marks[].mark` | string |  |
+| `messages[].marks[].by` | list of strings |  |
 | `before` | integer | There are older messages: pass this as before. |
 | `resolved` | boolean |  |
 | `with` | string |  |
@@ -916,6 +923,13 @@ const out = await ctx.invoke("platform.team.messages.v1", {});
 | `messages[].question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `messages[].question.people` | integer | How many people picked something. |
 | `messages[].unread` | boolean | The person has not read it yet. |
+| `messages[].answers` | object | The message this one answers. Empty when it is further back than this page. |
+| `messages[].answers.seq` | integer |  |
+| `messages[].answers.from` | string |  |
+| `messages[].answers.text` | string | How it starts. |
+| `messages[].marks` | list of objects | What people put on it, with who. A 👍 or ✅ is often somebody's whole answer; say it as that and no more. |
+| `messages[].marks[].mark` | string |  |
+| `messages[].marks[].by` | list of strings |  |
 | `before` | integer | There are older messages: pass this as before. |
 | `pinned` | list of objects | What the people in it keep at its top, the newest first: often a plan or an address. |
 | `pinned[].seq` | integer |  |
@@ -1870,7 +1884,7 @@ const out = await ctx.invoke("platform.team.question.close.v1", { app: "…", ke
 
 `platform.team.message.send.v1`
 
-Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. The person is asked first and sees who gets it and the words; the message says that it came through you. For something about an item use platform.team.discussion.reply.v1, and about a task the person gave platform.team.task.ask.v1, so that it stands beside it.
+Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. With replyTo it answers one message there, which is clearer than a new message where several things are talked about. The person is asked first and sees who gets it and the words; the message says that it came through you. For something about an item use platform.team.discussion.reply.v1, and about a task the person gave platform.team.task.ask.v1, so that it stands beside it.
 
 **Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
 
@@ -1886,6 +1900,8 @@ const out = await ctx.invoke("platform.team.message.send.v1", { to: "…", text:
 | `text` (needed) | string | The message, in the person's voice. At most 2000 characters. |
 | `conversation` | string | To write in a channel or a group: its id from platform.team.messages.v1. At most 128 characters. |
 | `mention` | list of strings | In a channel: who of the @names in the text is told, by name or email address. At most 10. |
+| `replyTo` | integer | To answer one message of that conversation: its seq. The answer stands under it, and whoever wrote it is told. Give answering with it. At least 1. |
+| `answering` | string | The words of the message that replyTo is, exactly as they were read. The person sees them. At most 8000 characters. |
 
 **What comes back**
 
