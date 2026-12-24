@@ -109,7 +109,7 @@ describe("person sheet", () => {
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
     try {
-      await mount({ ...session("dee", "member"), go } as unknown as Session, { ...people[1]!, email: "bea@acme.test" });
+      await mount({ ...session("dee", "member"), go } as unknown as Session, { ...people[1], userId: "bea", name: "Bea", email: "bea@acme.test" });
       await act(async () => { button(/^Copy email address/).click(); });
       expect(copied).toHaveBeenCalledExactlyOnceWith("bea@acme.test");
       act(() => button(/^Message/).click());
@@ -122,7 +122,7 @@ describe("person sheet", () => {
   });
 
   it("offers no message to yourself, and no copy where the portal gave no address", async () => {
-    await mount(session("bea", "member"), people[1]!);
+    await mount(session("bea", "member"), { userId: "bea", name: "Bea", teams: [] });
     expect(button(/^Message/)).toBeUndefined();
     expect(button(/^Copy email address/)).toBeUndefined();
   });

@@ -122,7 +122,7 @@ describe("projects that are closed", () => {
     expect(totals(rows)).toEqual({ projects: 3, open: 2, done: 0, overdue: 1, mineOpen: 0, attention: 1 });
     expect(filterRows(rows, { scope: "attention" }).map((r) => r.key)).toEqual(["p_desk"]);
     expect(filterRows(rows, { scope: "overdue" }).map((r) => r.key)).toEqual(["p_par"]);
-    expect(sortRows(rows)[0]!.key).toBe("p_desk");
+    expect(sortRows(rows)[0]?.key).toBe("p_desk");
   });
   it("counts what each chip would show under the same search and workspace", () => {
     expect(scopeCounts(rows, {})).toEqual({ all: 3, mine: 2, attention: 1, overdue: 1 });

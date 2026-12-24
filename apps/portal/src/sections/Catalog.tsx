@@ -107,13 +107,13 @@ function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) =
     <>
       {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
-      <div class="portal-toolbar" role="search">
+      <search class="portal-toolbar">
         <SearchBox value={q} onInput={setQ} placeholder="Find an app or requester" />
         {/* One status is no choice: every row already says it. */}
         {(chips.length > 2 || status !== "") && <ChipGroup label="Status">
           {chips.map((c) => <Chip key={c.value} pressed={status === c.value} count={c.n} onClick={() => setStatus(c.value)}>{c.label}</Chip>)}
         </ChipGroup>}
-      </div>
+      </search>
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title="No listings yet" sub="Publish an app, or approve what members request, and it shows up here." />}>
         {() => rows.length === 0
           ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No listing has this status any more."}
