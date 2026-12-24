@@ -5,6 +5,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { addName, Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, PickContact, Pill, useCollabRoom, useListMotion } from "@mini/kit";
 import { useParts } from "./partsMotion";
+import type { Away } from "./away";
+import type { KeptTime } from "./kept";
 import type { SharedBusy } from "./busy";
 import { LOOK_DAYS, clashSaid, slotLabel, timesThatSuit, type Clash } from "./findTime";
 import type { WorkHours } from "./workHours";
@@ -420,6 +422,9 @@ export interface AskTimesProps {
   audience: string;
   stored: Stored[];
   shared: readonly SharedBusy[];
+  away: readonly Away[];
+  /** What the team keeps free of meetings. */
+  kept: readonly KeptTime[];
   now: number;
   hour12: boolean;
   /** The person's own working hours (workHours.ts), for the times it starts out with. */
@@ -430,7 +435,7 @@ export interface AskTimesProps {
   onBack: (typed: Pick<Draft, "title" | "people">) => void;
 }
 
-export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
+export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, away, kept, now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
   const length = chosen.end - chosen.start;
   const [title, setTitle] = useState(draft.title);
   const [names, setNames] = useState(draft.people);
@@ -438,7 +443,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
   /** The next times nobody asked is known to be busy, from a day on. */
   const openFrom = (day: number) => {
     const from = Math.max(startOfDay(now), day);
-    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, people: [me, ...invited], me, length, fromDay: from, now, hours });
+    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, away, kept, people: [me, ...invited], me, length, fromDay: from, now, hours });
   };
   const nextKey = useRef(0);
   const rowOf = (start: number): Row => ({ key: nextKey.current++, date: dateInput(start), start: timeInput(start) });

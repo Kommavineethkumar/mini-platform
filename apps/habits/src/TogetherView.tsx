@@ -8,7 +8,7 @@ import type { HabitView } from "./core";
 import { dateText, longDate, parseDate, shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
 import { capital, type Meet, whenWords } from "./meet";
-import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, rowWords, startedInWeek, startsOn, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
+import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isAwayOn, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, rowWords, startedInWeek, startsOn, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
 import type { Together } from "./useTogether";
 import { explain } from "./useHabits";
 
@@ -56,7 +56,7 @@ function CheerRow({ group, person, today, mayCheer, onCheer }: { group: Group; p
   if (!news) return null;
   return (
     <li>
-      <span class="with-who"><bdi>{person.name}</bdi> did it {news.when}{cheers.length > (mine ? 1 : 0) && <span class="muted"> · {cheers.length === 1 ? "1 cheer" : `${cheers.length} cheers`}</span>}{words && <Said text={words} />}</span>
+      <span class="with-who"><bdi>{person.name}</bdi> did it {news.when}{cheers.length > (mine ? 1 : 0) && <span class="muted"> · {cheers.length === 1 ? "1 cheer" : `${cheers.length} cheers`}</span>}{words && <Said text={words} />}{isAwayOn(person, today) && <span class="with-said">Away, back on {longDate(person.away?.back ?? today, today)}</span>}</span>
       {mayCheer && <Button size="sm" pressed={mine} label={`Cheer ${person.name} on`} onClick={() => onCheer(person)}><span ref={mark}>{mine ? "Cheered" : "Cheer"}</span></Button>}
     </li>
   );
@@ -129,6 +129,8 @@ export function TogetherPart({ together, group, changed, ownStart, today, now, o
   const me = group.people.find((p) => p.me), rest = others(group), news = group.people.filter((p) => !p.me && newsOf(p, today));
   const cheered = me ? cheersFor(group, me, today) : [], mine = me && newsOf(me, today), said = me ? wordsOf(group, me, today) : "";
   const start = startsOn(group, today);
+  /** What it came to is news and asks something, so it comes first. Until then it stands with how far they are. */
+  const over = isOver(group, today), ending = <Ending group={group} today={today} {...(together.mayKeep ? { onEnd: () => onEnd(group), onOn: () => { title.current?.focus({ preventScroll: true }); onOn(group); } } : {})} />;
   const meets = meetsNow(group, now), times = useRef<HTMLUListElement>(null);
   useFlip(news.map((p) => p.id), list);
   useFlip(meets.map((m) => m.from), times);
@@ -145,27 +147,27 @@ export function TogetherPart({ together, group, changed, ownStart, today, now, o
       {start !== undefined && <Starting group={group} day={start} own={ownStart} today={today} onStart={() => { title.current?.focus({ preventScroll: true }); onStart(start); }} />}
       {meets.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-        <ul ref={times} role="list" class="with-news with-times" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)} />)}</ul>
+        <ul ref={times} role="list" class="with-news" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)} />)}</ul>
       )}
-      <Ending group={group} today={today} {...(together.mayKeep ? { onEnd: () => onEnd(group), onOn: () => onOn(group) } : {})} />
-      {awayNow(group, today).map((p) => (
+      {over && ending}
+      {awayNow(group, today).filter((p) => !news.includes(p)).map((p) => (
         <div key={p.id} class="with-mine">
           <p class="with-who">{p.me ? "You are" : <><bdi>{p.name}</bdi> is</>} away, back on {longDate(p.away?.back ?? today, today)}.</p>
           {p.me && together.mayKeep && <Button size="sm" onClick={onBack}>I am back</Button>}
         </div>
       ))}
       {!rest.length && together.mayKeep && <AskSomeone />}
-      {cheered.length > 0 && mine && <p>{names(cheered.map((c) => c.name))} cheered you on for {mine.when}.</p>}
+      {mine && (cheered.length > 0 || (rest.length > 0 && (said || together.mayKeep))) && (
+        <div class="with-mine">
+          <span class="with-who">{said ? <>You wrote about {mine.when}<Said text={said} /></> : `You did it ${mine.when}`}{cheered.length > 0 && <span class="with-said">{names(cheered.map((c) => c.name))} cheered you on.</span>}</span>
+          {together.mayKeep && rest.length > 0 && <Button size="sm" label={said ? "Change what you wrote" : undefined} onClick={() => onSay(group)}>{said ? "Change" : "Say how it went"}</Button>}
+        </div>
+      )}
       {news.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
         <ul ref={list} role="list" class="with-news">{news.map((p) => <CheerRow key={p.id} group={group} person={p} today={today} mayCheer={together.mayKeep} onCheer={(who) => onCheer(group, who)} />)}</ul>
       )}
-      {mine && rest.length > 0 && (said || together.mayKeep) && (
-        <div class="with-mine">
-          <span class="with-who">{said ? <>You wrote about {mine.when}<Said text={said} /></> : `You did it ${mine.when}`}</span>
-          {together.mayKeep && <Button size="sm" label={said ? "Change what you wrote" : undefined} onClick={() => onSay(group)}>{said ? "Change" : "Say how it went"}</Button>}
-        </div>
-      )}
+      {!over && ending}
       <Days group={group} today={today} />
       <Behind together={together} />
     </section>
