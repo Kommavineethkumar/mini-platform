@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel, ModelStatus } from "../src/core/app/model";
 import { parseProjectHere, setProjectHere } from "@mini/kit";
 import { draftOf } from "../src/core/blueprints";
+import { APP_IDEAS } from "../src/core/appIdeas";
 import { HOME_STARTERS, WORK_STARTERS } from "../src/core/examples";
 import { Store } from "../src/core/persist";
 import { rowOf } from "../src/core/sideRows";
@@ -76,6 +77,26 @@ describe("StartScreen", () => {
     expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Change any of it first, or make it as it is");
     expect(document.activeElement).toBe(box());
     expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("ideas made from the apps on this Mini take the place of some starters, say which apps they use, and only fill the box", async () => {
+    let props!: StartScreenProps;
+    const ideas = APP_IDEAS.slice(0, 2).map((i) => ({ ...i, apps: ["Schedule", "Board"] }));
+    await act(async () => { props = start({ appIdeas: ideas }); });
+    const cards = [...root.querySelectorAll<HTMLButtonElement>(".bd-start-card")];
+    expect(cards.map((c) => c.querySelector(".bd-start-card-name")?.textContent)).toEqual([...ideas, ...WORK_STARTERS.slice(0, 4)].map((x) => x.label));
+    const named = (c: Element | undefined, by: string) => document.getElementById(c?.getAttribute(by) ?? "")?.textContent;
+    expect(named(cards[0], "aria-labelledby")).toBe("My day");
+    expect(named(cards[0], "aria-describedby")).toBe("Uses Schedule and Board");
+    expect(cards[0]?.querySelector('[aria-hidden="true"] svg text')?.textContent).toBe("My day");
+    await act(async () => { cards[0]?.click(); });
+    expect(box().value).toBe(ideas[0]?.text);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Change any of it first, or make it as it is");
+    expect(props.onSend).not.toHaveBeenCalled();
+    // Without a model an idea has nothing to make it with: the ready-made apps are offered, all six.
+    act(() => render(null, root));
+    await act(async () => { start({ appIdeas: ideas, model: { access: "none" }, onUseReady: vi.fn() }); });
+    expect([...root.querySelectorAll(".bd-start-card-name")].map((c) => c.textContent)).toEqual(WORK_STARTERS.map((x) => x.label));
   });
 
   it("the starters are briefs for a real app: what it keeps, search or filter, editing, and nothing Mini cannot do", () => {

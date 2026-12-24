@@ -16,7 +16,7 @@
 
 /* The count sits below the pane headers, beside the stretch of divider people grab, never over the whole of it. */
 .seam-badge { position: absolute; top: var(--sp-12); left: 0; translate: -50% 0; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--sp-05);
-  min-width: 22px; height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow);
+  min-width: 22px; height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid transparent; background: var(--raised); box-shadow: var(--pill-shadow);
   color: var(--ink2); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-flat); cursor: default; white-space: nowrap; }
 .seam-badge:hover, .seam-badge[data-open] { color: var(--ink); }
 .seam-badge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
