@@ -28,7 +28,7 @@ describe("the marks in the frame", () => {
   function boot() {
     document.body.innerHTML = '<h1 id="t">Habits</h1><div id="box" style="overflow:auto"><button id="in">In</button><button id="below">Below</button></div><p id="none">Hidden</p>';
     const at: Record<string, DOMRect> = { t: rect(20, 30, 200, 40), box: rect(0, 100, 300, 50), in: rect(10, 110, 80, 30), below: rect(10, 400, 80, 30), none: rect(0, 0, 0, 0) };
-    for (const [id, r] of Object.entries(at)) vi.spyOn(document.getElementById(id) as HTMLElement, "getBoundingClientRect").mockImplementation(() => at[id]);
+    for (const id of Object.keys(at)) vi.spyOn(document.getElementById(id) as HTMLElement, "getBoundingClientRect").mockImplementation(() => at[id]);
     const posted: unknown[] = [], parent = { postMessage: (m: { payload: string }) => posted.push(JSON.parse(m.payload)) }, heard: [string, EventListener, unknown][] = [];
     const win = {
       document, parent, innerWidth: 400, innerHeight: 600, setTimeout: (f: () => void, ms: number) => window.setTimeout(f, ms), getComputedStyle: window.getComputedStyle.bind(window),
