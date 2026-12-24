@@ -50,6 +50,13 @@ describe("what is different", () => {
     expect(d.added).toEqual(["Price €24 for adults", "Buy tickets"]);
     expect(diffLines(prose, [...prose, "Buy tickets"])).toMatchObject({ added: ["Buy tickets"], worth: false });
   });
+  it("one short line in the place of another is news, as it is for a page snoozed until it changes", () => {
+    expect(diffLines([...prose, "Sold out", "Price: $40"], [...prose, "Buy tickets", "Price: $40"])).toEqual({ added: ["Buy tickets"], gone: ["Sold out"], worth: true, quote: "Buy tickets" });
+    expect(diffLines([...prose, "Sold out"], [...prose, "Buy tickets"]).worth).toBe(true);
+    // Gone here and new there is two small things, and a counter in its place is none.
+    expect(diffLines(["Menu", ...prose, "Terms"], [...prose, "Terms", "Help"]).worth).toBe(false);
+    expect(diffLines([...prose, "12 views"], [...prose, "31 views"]).worth).toBe(false);
+  });
   it("a sentence that no longer stands there is true only without the words", () => {
     const rule = { kind: "says", words: "Sold out", not: true } as const;
     expect(judge(rule, page(["Sold out"]), undefined)).toEqual({ met: false });

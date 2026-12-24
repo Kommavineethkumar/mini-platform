@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, ComponentType, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, pointerKind, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, pointerKind, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
@@ -277,15 +277,18 @@ export function StartScreen(p: StartScreenProps) {
         {p.origin && p.sketch}
         {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
         {p.seed?.card}
-        {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
+        {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.</p>}
         <div class="bd-start-box" ref={boxRef} onPaste={sheet.onPaste}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text, p.seed?.offers)}</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{!noModel ? startHint(text, p.seed?.offers) : text.trim() ? "Connect a model first. Your words stay here." : ""}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            {/* The button says what a press does: with no model, that is connecting one. It leads once there are words waiting for it. */}
+            {noModel && onChooseModel
+              ? <Button kind={text.trim() && !sheet.step && !own.step ? "primary" : ""} size="sm" onClick={onChooseModel}>Connect a model</Button>
+              : <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>}
           </div>
         </div>
         {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
@@ -524,7 +527,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
           </span>
           <span class="bd-app-meta muted small">
-            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+            {a.id === openId ? <><span class="bd-app-now">Last open</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
             {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
             <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
           </span>

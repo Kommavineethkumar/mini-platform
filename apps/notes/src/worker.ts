@@ -38,7 +38,8 @@ import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
 import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
-import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
+import { exportAll, importAdd, importCheck, importUndo, recordOf, type BringStore } from "./bring/serve";
+import { addWorks, checkWorks } from "./highlights/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Open to-dos of a team's shared meeting notes that go to Schedule at once, and how much of each. */
@@ -645,7 +646,9 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const way = wayOfCreate(input, ctx.actor);
     if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
     await publishSidebar(ctx);
-    return { id: note.id, note: view(note), undo: undoCreate(note) };
+    // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
+    const undo = undoCreate(note);
+    return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } } };
   },
   // endregion
 
@@ -763,7 +766,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (id === undefined) {
       const made = await worker["notes.create.v1"]({ text: newRunningNote(ask), kind: "note", ...guard }, ctx);
       // More may be added to it and taken out again: then it reads as it was made, and its undo still knows it by that.
-      return { id: made.id, created: true, note: made.note, ...(made.undo ? { undo: { ...made.undo, input: { ...made.undo.input, expectedMark: markOf(made.note.text) } } } : {}) };
+      return { id: made.id, created: true, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
     }
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
@@ -1121,6 +1124,9 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   "notes.import.check.v1": (input, ctx) => importCheck(input, ctx, bringStore(ctx)),
   "notes.import.add.v1": (input, ctx) => importAdd(input, ctx, bringStore(ctx)),
   "notes.import.undo.v1": (input, ctx) => importUndo(input, ctx, bringStore(ctx)),
+  // Highlights from a Kindle, Readwise and others (highlights/): one note for each book, which grows with the next import.
+  "notes.highlights.check.v1": (input, ctx) => checkWorks(input, ctx, bringStore(ctx)),
+  "notes.highlights.add.v1": (input, ctx) => addWorks(input, ctx, bringStore(ctx), recordOf),
   "notes.export.all.v1": (input, ctx) => exportAll(input, bringStore(ctx)),
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is

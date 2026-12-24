@@ -91,7 +91,7 @@ export function FilteredList({ rows, places, added, above, held, openId, ...on }
       </div>}
       <p class="sr-only" role="status">{(query.trim() || here || mineOnly) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
       {shown.length === 0
-        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : "No chores fit"} action={{ label: "Show all", onClick: all }} />
+        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : query.trim() ? `No chores fit “${query.trim()}”` : "No chores fit"} action={{ label: "Show all", onClick: all }} />
         : <ChoreList rows={shown} view={`${here}${mineOnly ? "/turns" : ""}`} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
     </>
   );

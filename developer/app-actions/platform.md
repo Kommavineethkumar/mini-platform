@@ -227,6 +227,7 @@ It takes nothing.
 | `reminders[].repeats` | string |  |
 | `reminders[].day` | integer |  |
 | `reminders[].timeZone` | string |  |
+| `reminders[].skipped` | boolean |  |
 | `reminders[].about` | object |  |
 | `reminders[].about.app` | string |  |
 | `reminders[].about.view` | string |  |
@@ -1544,6 +1545,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 | `repeats` | "month", "year" | With at, the first time: again every month or every year, on the same day at the same time. |
 | `day` | integer | With repeats: the day of the month, when the first month is too short for it. 31 is the last day of every month. Leave out for the day of at. 1 to 31. |
 | `timeZone` | string | With repeats: the person's time zone, such as "Asia/Kolkata", so the time stays when the clocks change. At most 64 characters. |
+| `skip` | boolean | With every, daily or repeats month: leave out only its next time and go on as before after it. To skip one that is set, give its id and what it has now, with this. Set again without it, the next time is back. |
 | `about` | object | What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address. |
 | `about.app` | string | The id of the app that shows it. At most 100 characters. |
 | `about.view` | string | At most 128 characters. |
@@ -1566,6 +1568,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 | `repeats` | string |  |
 | `day` | integer |  |
 | `timeZone` | string |  |
+| `skipped` | boolean |  |
 | `about` | object |  |
 | `about.app` | string |  |
 | `about.view` | string |  |

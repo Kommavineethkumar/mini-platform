@@ -1352,6 +1352,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
 | `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. For an agent: left out, a watch for one moment tells right away and one for any change waits for the summary; quiet is refused. |
+| `answer` | "each", "different" | The words name one thing wanted from the page, not something to wait for: bring what the page says each time, or only when it is different. Not for an agent. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `ref` | string | A name of your own for what this is about, given back with each event. At most 120 characters. |
 | `call` | string | For an app: one of its own actions, run with { event } on a match. |
@@ -1398,6 +1399,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
 | `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. An agent cannot set quiet. |
+| `answer` | "each", "different" | The words name one thing wanted from the page, not something to wait for: bring what the page says each time, or only when it is different. Not for an agent. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |

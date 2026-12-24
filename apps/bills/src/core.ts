@@ -353,15 +353,18 @@ function scheduled(b: Bill, i: BillInput, today: string): Bill {
   const at = standsAt(b, today), date = at?.date ?? today, term = termNow(b, date);
   const { every, unit, once } = i.howOften === undefined ? term : parseRhythm(i.howOften);
   const start = i.next === undefined ? date : givenDay(i.next, "The next date");
-  const monthly = unit === "month" || unit === "year";
-  const meant = start === date && i.lastDayOfMonth === undefined ? term.day ?? dayOfMonth(term.start) : i.lastDayOfMonth && start === lastDayOf(monthOf(start)) ? 31 : dayOfMonth(start);
+  const monthly = unit === "month" || unit === "year", wasMonthly = term.unit === "month" || term.unit === "year";
+  // Only a bill paid by the month means a day of it: the first day of a weekly one says nothing about the months.
+  const meant = start === date && wasMonthly && i.lastDayOfMonth === undefined ? term.day ?? dayOfMonth(term.start) : i.lastDayOfMonth && start === lastDayOf(monthOf(start)) ? 31 : dayOfMonth(start);
   const day = monthly && meant > dayOfMonth(start) ? meant : undefined;
   if (start === date && every === term.every && unit === term.unit && !once === !term.once && (!monthly || meant === (term.day ?? dayOfMonth(term.start)))) return b;
   const from = [start, date].sort()[0] ?? date;
-  const fresh: Term = { from, start, ...(day === undefined ? {} : { day }), every, unit, ...(once ? { once } : {}), amount: at?.amount ?? term.amount };
+  const fresh: Term = { from, start, ...(day === undefined ? {} : { day }), every, unit, ...(once ? { once } : {}), amount: b.varies || term.once ? at?.amount ?? term.amount : term.amount };
+  // What this one payment came to is no price: it goes with the payment when that moves, and the ones after it cost what was agreed.
+  const { [date]: own, ...others } = b.log, log = !b.varies && !term.once && start !== date && own?.amount !== undefined && !own.paid ? { ...others, [start]: own } : b.log;
   // A price that is already known to change later still does.
   const later = prices(b).filter((p) => p.from > date);
-  const next = { ...b, terms: tidy([...b.terms.filter((t) => t.from < from), fresh]), ...(b.manual !== undefined && start < b.manual ? { manual: start } : {}) };
+  const next = { ...b, log, terms: tidy([...b.terms.filter((t) => t.from < from), fresh]), ...(b.manual !== undefined && start < b.manual ? { manual: start } : {}) };
   return later.reduce((bill, p) => priced(bill, p.amount, p.from), next);
 }
 

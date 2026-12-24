@@ -70,6 +70,15 @@ describe("a habit that ticks itself", () => {
     expect(await now(h.id)).toMatchObject({ state: "open" });
     answers("Verbs", 5); expect(await follow()).toHaveLength(1);
   });
+  it("keeps a tick that was taken back off, also when its app did not answer while another one did", async () => {
+    const spanish = await add({ name: "Spanish", ticksWith: { app: "flashcards" } });
+    await add({ name: "Write", ticksWith: { app: "focus" } });
+    answers("Verbs", 4); await follow();
+    await run("habits.tick.v1", { id: spanish.id, done: false });
+    down = true; block("Chapter two", 25); expect(await follow()).toMatchObject([{ name: "Write" }]);
+    down = false; expect(await follow()).toEqual([]);
+    expect(await now(spanish.id)).toMatchObject({ state: "open" });
+  });
   it("puts right the days Habits was not opened, but none before it was set, and none that is paused", async () => {
     answers("Verbs", 9); at(26, 9);
     const h = await add({ name: "Spanish", from: "2026-12-01", ticksWith: { app: "flashcards" } }), p = await add({ name: "Paused", ticksWith: { app: "flashcards" } });
