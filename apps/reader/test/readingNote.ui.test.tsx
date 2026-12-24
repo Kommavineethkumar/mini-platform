@@ -5,10 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const sdk = vi.hoisted(() => ({ from: null as null | ((s: { editable: boolean }) => unknown), handlers: new Map<string, () => Promise<unknown>>(), call: vi.fn(), ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn() } }));
+const sdk = vi.hoisted(() => ({ workspace: "w", from: null as null | ((s: { editable: boolean }) => unknown), handlers: new Map<string, () => Promise<unknown>>(), call: vi.fn(), ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn() } }));
 vi.mock("@mini/sdk", async (real) => ({
   ...(await real<typeof import("@mini/sdk")>()),
-  mini: { call: sdk.call, on: () => () => {}, handle: (n: string, fn: () => Promise<unknown>) => { sdk.handlers.set(n, fn); return () => {}; }, ui: { ...sdk.ui, selectionFrom: (fn: typeof sdk.from) => { sdk.from = fn; return () => { sdk.from = null; }; } } },
+  mini: { get context() { return { workspace: sdk.workspace }; }, call: sdk.call, on: () => () => {}, handle: (n: string, fn: () => Promise<unknown>) => { sdk.handlers.set(n, fn); return () => {}; }, ui: { ...sdk.ui, selectionFrom: (fn: typeof sdk.from) => { sdk.from = fn; return () => { sdk.from = null; }; } } },
 }));
 import { SELECTION_ADD } from "@mini/sdk";
 import { paragraphsOf, readingFor, useReadingNote, type Chosen, type ReadingDoc, type ReadingNoteRows } from "../src/notebook/useReadingNote";
@@ -43,6 +43,13 @@ it("names the note, and that it is shared, for words of the PDF and nothing else
 it("asks for a menu that is open on selected words", async () => {
   menu = true; await mount(DOC);
   expect(rows.add?.words).toBe("Add to “Harbour” (shared)");
+});
+it("says nothing in another workspace of what was chosen in the last one", async () => {
+  menu = true; await mount(DOC);
+  expect(rows.add).toBeDefined();
+  sdk.workspace = "other"; sdk.call.mockResolvedValue({ keys: [] }); menu = false;
+  await mount(DOC);
+  expect(rows.add).toBeUndefined();
 });
 it("hands over the selected words in paragraphs, with the page they are on", async () => {
   await mount(DOC);

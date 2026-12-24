@@ -18,6 +18,8 @@ export const paragraphsOf = (text: string): string => text.slice(0, MAX_SHARED_T
 /** The PDF as Notes takes it, at `page`. Null without a path. Pure. */
 export const readingFor = (d: ReadingDoc, page = d.page): Reading | null => (d.path ? { path: d.path, page, title: d.title.slice(0, 200), ...(d.web ? { web: d.web } : {}) } : null);
 
+const contextKey = (): string => { const c = (mini as Partial<typeof mini>).context; return JSON.stringify([c?.account, c?.workspace, c?.project]); };
+
 export interface ReadingNoteRows { /** Open the note beside the PDF. */ open?: () => void; /** The words now selected can go in this note. */ add?: { words: string; run(): void } }
 
 /** `wanted`: a menu is open that would show the row for the words. */
@@ -29,6 +31,10 @@ export function useReadingNote(doc: ReadingDoc, chosen: () => Chosen | null, wan
     // Words may be selected already: the card beside them is told of the note the same way as of a new selection.
     document.dispatchEvent(new Event("selectionchange"));
   }), []);
+  // Another workspace or project has notes of its own: what was heard in the last one is not said here.
+  const where = useRef(contextKey());
+  const here = () => { const k = contextKey(); if (k !== where.current) { where.current = k; notes.forget(); } };
+  here();
   const add = async (): Promise<{ ok: boolean }> => {
     const { doc: d, chosen: pick } = last.current, at = pick(), words = at && paragraphsOf(at.text), r = at && readingFor(d, at.from);
     if (!r || !words) return { ok: false };
@@ -38,14 +44,14 @@ export function useReadingNote(doc: ReadingDoc, chosen: () => Chosen | null, wan
     const m = mini as Partial<typeof mini>;
     const offFrom = m.ui?.selectionFrom?.(({ editable }) => {
       const { doc: d, chosen: pick } = last.current;
+      here();
       // Only words of the PDF itself: not a name in the sidebar, a comment or a search.
       if (editable || !d.path || !pick()) return null;
       const note = notes.at(readingFor(d));
       return note ? { addTo: { name: note.title || "Untitled", ...(note.team ? { shared: true } : {}) } } : null;
     });
     const offAdd = m.handle?.(SELECTION_ADD, () => add());
-    const offCtx = m.on?.("context", () => { notes.forget(); draw((n) => n + 1); });
-    return () => { offFrom?.(); offAdd?.(); offCtx?.(); notes.stop(); };
+    return () => { offFrom?.(); offAdd?.(); notes.stop(); };
   }, []);
   // Notes is asked only once words are selected, or the menu is open on some: opening a PDF tells it nothing.
   useEffect(() => { if (wanted && doc.path) void notes.look(readingFor(last.current.doc)); }, [doc.path, wanted]);
