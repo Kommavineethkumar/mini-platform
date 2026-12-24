@@ -98,6 +98,9 @@ button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* The list of a workspace's discussions. */
 .idisc-decw { color: var(--ink); }
+.idisc-find { display: flex; align-items: center; gap: var(--sp-15); padding-inline: var(--sp-15); }
+.idisc-find .inp { flex: 1; min-width: 0; }
+.idisc-find .btn { flex: none; margin-inline-start: auto; }
 .mini-sheet .idisc-list { padding: var(--sp-15); gap: var(--sp-2); }
 .idisc-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--sys-accent); }
 /* How many of "Yours" have comments not read yet: a number in the accent, no badge. */

@@ -317,6 +317,14 @@ picked. Nobody is added until the person presses the form's own button, so anybo
 the list is read. It is the list as it is now: somebody who joins the project later is not added by it, and somebody who sees the project
 only through the workspace or the organisation is not on it. A list that arrives after another place was picked is left out.
 
+### Renaming a channel
+
+The pencil beside a channel's name gives it another one, for everybody. It is there for whoever started the channel and for an
+organisation admin, who also change who is in it. Everyone who has it open sees the new name at once, in the list, over the
+conversation and on the project's Home (`conversation.renamed`); it tells nobody and leaves nothing unread. A channel that apps and
+people join by its name (`open`), an item's discussion among them, keeps it: another name would have the next one who asks start it
+again. On an older Portal the form says that it cannot rename channels yet.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -516,7 +524,7 @@ Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with th
 - **One in the place of another.** With something decided already, a comment's menu has "Replace the decision" too, or "Replace a decision…", which asks which one. The new one stands in its place and says what it was before: "Before: ship on Friday (Priya, 24 Dec)", also in the list. The earlier comment says "Replaced by a newer decision". Undo gives the place back, unless somebody took the new one off in the meantime. `was` in the entry holds the earlier one, with the same fields and the same checks; what that one had replaced is not kept. This also works where five are kept already. When the earlier one was taken off while this person chose, the new one is a decision like any other.
 - **The message is what is true.** The sheet shows the comment's own words, not the line in the entry. A comment older than the page on screen is read by its seq. When the discussion has no such message, the decision is not shown, and the next person with write access who opens it takes it out of the entry. Where the comment cannot be read (no connection, or a viewer nobody has mentioned yet), the line in the entry is shown and says it is a note.
 - **Who sees them.** Everyone who can see the workspace or project, a viewer too, also of a discussion they are not in yet. The menu says so before the press.
-- **All of them.** The list "Discussions" has a third choice, "Decisions", once there is one: by item, the newest decision first, resolved items too. A row opens the item with its discussion. Its lines are the ones in the index: no conversation is read for a list.
+- **All of them.** The list "Discussions" has a third choice, "Decisions", once there is one: by item, the newest decision first, resolved items too. A row opens the item with its discussion. Its lines are the ones in the index: no conversation is read for a list. With more than six items, a field above it finds a decision by its words, by what it was before, by who marked it or by its item. "Copy all", or "Copy 2" while looking for something, puts them on the clipboard as plain text, by item, with everyone's name and every day in full.
 - **A task** is made by a small form in the composer's place: the comment as its title, and "No one yet" or somebody the board can give work to. Nothing is written before "Make task". It goes on the Portal's board of the item's workspace or project by the route Team Board uses (`POST /workspaces|projects/{id}/tasks`), as the person who pressed. Its description says which item it came from, has the whole comment when the title is not all of it, and ends with the link to the item. It is offered only where Team Board is on.
 - **Known limits.** "Task made" under a comment, with "Open", is remembered by the window that made the task and no longer; nobody else sees it. Team Board shows the link in a description as text, to be pasted in Mini's search. An answer that is lost on the way back is said as that, because the Portal cannot tell a second try from a second task. A Mini from before this drops `decided` when it writes the entry, and one from before replacing drops `was`: the decision stays, without what it was before. An agent sees and marks decisions, and cannot replace one. `by` proves nothing, as in the rest of the entry.
 

@@ -1024,6 +1024,12 @@ The event `message.reacted` has `{conversation, message, seq}` for whoever may r
 
 The answer of the `GET` also has `canChange`: whether the caller may correct or take back what they wrote there (below).
 
+## Rename a channel
+
+`PATCH /orgs/{org}/conversations/{id} {title}` gives a channel another name and returns `{conversation}`. Whoever may change who is in it may: the person who started it, while they may still write in its workspace or project, or an org admin (anyone else in it `403 not_allowed`). It tells nobody and leaves nothing unread; the audit log has `conversation.renamed`, without the names. A direct message and mail keep theirs, and so does a channel started with `open`, which people and apps join by asking for its title.
+
+The event `conversation.renamed` has `{conversation}` for everyone in it: it says that the name changed, and the name is read with the `GET`.
+
 ## Pin a message
 
 `POST /orgs/{org}/conversations/{id}/messages/{message}/pin {on}` pins a message to the top of its conversation for everyone in it, or unpins it, and returns `{conversation, pins}` as they are then. Anyone who may write there does either. `on` says which way, so the same request twice changes nothing. It tells nobody, moves no read mark and does not bring the conversation up. Ten at most are pinned; an eleventh is refused, and so is a notice from the portal, a message that was taken back, and any in a conversation with someone on another portal or in another org.
