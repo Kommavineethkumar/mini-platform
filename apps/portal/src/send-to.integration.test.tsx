@@ -68,9 +68,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
 
     // Ben finds it where he looks first, opens the conversation and takes it. The reference is not shown as text.
     page = await portal(b, ben.account, { section: "home" });
-    await page.says("1 unread from Asha");
-    await page.says("Here is the shared item “Launch prices”. Check row two");
-    await page.press("Open messages from Asha");
+    await page.says("Asha sent you a direct message");
+    await page.says("Here is the shared item “Launch prices”.\nCheck row two");
+    expect(document.body.textContent).not.toContain("mini-item:");
+    await page.press("Open message from Asha");
     await page.says("Check row two");
     expect(document.body.textContent).not.toContain("mini-item:");
     expect(page.has("Open shared item")).toBe(true);
@@ -80,8 +81,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
     await over();
 
     page = await portal(a, asha.account, { section: "home" });
-    await page.says("1 unread from Ben");
-    await page.press("Open messages from Ben");
+    await page.says("Ben sent you a direct message");
+    await page.press("Open message from Ben");
     await page.says("Ben has this");
     await until("the conversation to be read", async () => (await A("GET", `/orgs/${t.org}/conversations`)).conversations.every((c: { unread: number }) => !c.unread));
     await over();

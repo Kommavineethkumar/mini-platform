@@ -91,7 +91,7 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it",
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?, finishOnBoard?}; doneColumn only on a board with a review, readOnly when you may not change it, finishOnBoard when only the person can move a task to the last column, on the board itself",
             "properties": {
               "columns": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}}
             }
