@@ -1249,7 +1249,7 @@ backlog is offered beside the Board's tasks. Nothing is written to the Board or 
   the person asked to change gets another time, and one whose task is done comes off.
 - **What it never moves**: only a block with `plan`, without people, that does not repeat can be moved or taken off (`isPlanBlock`).
   Meetings, other events and time the person set aside in Schedule or Board themselves are refused by the save too, not only left out
-  of the plan. `plan` is dropped when the event gets copied, shared or people.
+  of the plan. A copy, or an event moved to a shared schedule, has no `plan`.
 - **Focus**: the plan names what `focus.session.start.v1` takes for the block that is on. The reminder of a plan's block has "Start
   focus" (`focusCard.ts`), and "Start what you planned" in Focus sees these blocks as any other.
 
