@@ -29266,14 +29266,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.12.0",
-    "sha256": "18b35ca708bb4a0eb75a47ae4b5b4ecd83755d49675ceb18326219f1799eb3eb",
-    "size": 228519,
+    "version": "0.14.0",
+    "sha256": "26f39f646741632ea141b0f9752c52e189f039e00093e2b184907fe40b8bf746",
+    "size": 222099,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.12.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29311,11 +29311,11 @@
         },
         {
           "id": "shell.views",
-          "reason": "Return to Capital"
+          "reason": "Return to Capital, and open a page that waited for you in the Browser"
         },
         {
           "id": "actions.invoke",
-          "reason": "See what is next on your Schedule, list your Board tasks, and move a task to done when you press for it"
+          "reason": "See what is next on your Schedule, list your Board tasks, and move a task to done or tick a to-do in its note when you press for it"
         },
         {
           "id": "schedule",
@@ -29628,6 +29628,10 @@
                 "minimum": 1,
                 "maximum": 90
               },
+              "asIs": {
+                "type": "boolean",
+                "description": "Only read: a block whose time is up is not ended and counted first."
+              },
               "expectedWorkspace": {
                 "type": "string"
               }
@@ -29786,6 +29790,69 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.sites.now.v1",
+          "title": "Which sites wait now",
+          "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "waits": {
+                "type": "object"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.sites.keep.v1",
+          "title": "Keep a page for later",
+          "description": "Mini's Browser hands over the address and title of a page that waited during your focus block, or takes it back once you opened it. Focus keeps them on this device for a day at most. It takes them only from the Browser, never from an agent or another app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "One time you reached for a page."
+              },
+              "url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "opened": {
+                "type": "boolean",
+                "description": "You opened it after all, so it is no longer kept."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kept": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
           "handler": "worker"
         }
       ],
@@ -29961,7 +30028,7 @@
           "key": "labsPlannedNext",
           "type": "boolean",
           "title": "Labs: Start what you planned",
-          "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
+          "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. After a block for to-dos from your notes, each can be ticked in its note with one press, with an undo, or opened there. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -43882,14 +43949,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.16.0",
-    "sha256": "8e0441261317522b9d6c7343ad3dd4d32e8d6d9c4ca17e467cfb84d5d30f8286",
-    "size": 323163,
+    "version": "0.17.0",
+    "sha256": "636babd54863af0ba772e625c4edd5fdb339f4a9a52d67065407339577f5e91b",
+    "size": 315458,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43920,7 +43987,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
+          "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
         },
         {
           "id": "shell.views",
@@ -44214,7 +44281,7 @@
         {
           "id": "schedule.blocks.list.v1",
           "title": "Read my time blocks",
-          "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
+          "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. Focus and the person are also told of blocks made for to-dos in Notes, with each to-do's note and words. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
           "input": {
             "type": "object",
             "properties": {
@@ -44256,7 +44323,22 @@
                     },
                     "taskId": {
                       "type": "string",
-                      "description": "the Board task it was made for; left out for held focus time"
+                      "description": "the Board task it was made for; left out for held focus time and for to-dos in Notes"
+                    },
+                    "todos": {
+                      "type": "array",
+                      "description": "only for Focus and the person: the to-dos in Notes it was made for, when it was",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "noteId": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -44816,7 +44898,7 @@
           "key": "labsFitTasks",
           "type": "boolean",
           "title": "Labs: Fit my tasks into the week",
-          "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board is only read. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
+          "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick, and for each to-do in your notes with a date in that week or up to two weeks past: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. A to-do gets 15 minutes, and up to four quick ones share one block. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board and Notes are only read, unless you press Tick it off on a to-do in its block. Notes is read only while the panel is open or a block for one of its to-dos is on your schedule. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
