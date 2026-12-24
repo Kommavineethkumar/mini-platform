@@ -668,7 +668,7 @@ export function NextVersion(p: NextVersionProps) {
         {p.draft?.status === "drafting" && (
           <p class="chat-note review-drafting" role="status"><Spinner /> Mini is drawing the next version from {plural(p.open, "comment")}…</p>
         )}
-        {p.draft?.status === "problem" && <p class="chat-note" role="alert">{p.draft.problem}</p>}
+        {p.draft?.status === "problem" && <ErrorNote error={p.draft.problem} />}
         {ready ? (
           <>
             {ready.proposal.summary && <p class="review-summary">{ready.proposal.summary}</p>}
