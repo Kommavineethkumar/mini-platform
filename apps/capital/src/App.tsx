@@ -172,6 +172,19 @@ export function App() {
     // Leaving Today ends a hand-off: coming back must not open that close-out again.
     if (tab !== "Today") setCloseHourId(null);
   }, [tab]);
+  // In a narrow pane the sections scroll sideways: the open one is always whole in view, however it was opened.
+  const sections = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const show = () => {
+      const bar = sections.current, open = bar?.querySelector<HTMLElement>("[aria-current]");
+      if (!bar || !open) return;
+      const all = bar.getBoundingClientRect(), one = open.getBoundingClientRect();
+      bar.scrollLeft += one.left + one.width / 2 - (all.left + all.width / 2);
+    };
+    show();
+    window.addEventListener("resize", show);
+    return () => window.removeEventListener("resize", show);
+  }, [tab]);
   const shortcuts = useShortcutKeys(TABS, pickTab);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
   // another workspace never count: until this one is read again, Capital says it can't tell.
@@ -189,7 +202,7 @@ export function App() {
     {shell
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
+    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
@@ -197,7 +210,7 @@ export function App() {
     {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
-    {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
+    {tab === "History & backup" && <BackupView onToday={toToday} hours={hours} call={call} act={act} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
     {undoable && <ToastStack label="Last change" center items={[{ id: `undo-${undoable.at}`, icon: "check", text: undoable.text, duration: 8000,

@@ -6,7 +6,7 @@
 .ch-hist-key { position: absolute; right: var(--sp-3); top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); font-size: var(--fs-meta); pointer-events: none; }
 .ch-hist-day { display: flex; align-items: baseline; margin: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ch-hist-day-count { margin-left: var(--sp-2); color: var(--faint); font-weight: normal; }
-.ch-hist-cat { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+.ch-hist-cat { display: inline-block; margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .ch-hist-summary { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
 .ch-hist-summary strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .ch-hist-found { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
