@@ -95,11 +95,14 @@ const LEAD = /^(?:my\s+day|(?:my\s+)?agenda|what(?:['’]?s|\s+is)\s+(?:on|due)|
 /** Three letters are as likely the start of another word ("sun", "mon"). */
 const SHORT = /^(?:mon|tue|wed|thu|fri|sat|sun)$/i;
 
-/** The days a phrase names: one day, or the rest of this week or all of the next. A week starts on Monday, as in quick add. */
-function daysOf(words: string, r: Reading): { from: number; to: number; week: "this" | "next" | null } | null {
-  const today = startOfDay(r.now), toSunday = (7 - new Date(today).getDay()) % 7;
-  if (/^this\s+week$/i.test(words)) return { from: today, to: addDays(today, toSunday), week: "this" };
-  if (/^next\s+week$/i.test(words)) return { from: addDays(today, toSunday + 1), to: addDays(today, toSunday + 7), week: "next" };
+/** How a question is read. `weekStart`: the first day of this person's week, 0 for Sunday, as finding by time has it (byTime.ts `readingAt`); Monday when left out. */
+export type GlanceReading = Reading & { weekStart?: number };
+
+/** The days a phrase names: one day, or the rest of this week or all of the next. */
+function daysOf(words: string, r: GlanceReading): { from: number; to: number; week: "this" | "next" | null } | null {
+  const today = startOfDay(r.now), toEnd = ((r.weekStart ?? 1) + 13 - new Date(today).getDay()) % 7;
+  if (/^this\s+week$/i.test(words)) return { from: today, to: addDays(today, toEnd), week: "this" };
+  if (/^next\s+week$/i.test(words)) return { from: addDays(today, toEnd + 1), to: addDays(today, toEnd + 7), week: "next" };
   // "3/4" is as well a sum.
   if (SHORT.test(words) || /^\d+\/\d+$/.test(words)) return null;
   const day = dayAlone(words, r);
@@ -107,7 +110,7 @@ function daysOf(words: string, r: Reading): { from: number; to: number; week: "t
 }
 
 /** What a typed line asks about the days ahead, or null when it is a search like any other. */
-export function readGlance(typed: string, r: Reading): Glance | null {
+export function readGlance(typed: string, r: GlanceReading): Glance | null {
   const line = typed.trim().replace(/\s+/g, " ").replace(/\s?\?$/, "");
   if (line.length < 3 || line.length > 60) return null;
   if (NEXT.test(line)) return { ask: "next" };
