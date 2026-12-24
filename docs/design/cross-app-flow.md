@@ -289,6 +289,22 @@ private tabs out before it builds anything.
 | `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
 | `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
 
+### Cards from your other apps, on a board
+
+Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added
+and to show the cards on the open board, only while the board is in sight, and it writes nothing to them.
+
+| Comes in (action) | When | What is kept | What is left out | Tests |
+|---|---|---|---|---|
+| Board, `teamboard.tasks.list.v1` | the picker; a task's card | the task's id and title, on the shape | the notes and everything else of the task; its column, holder and due day are shown and not kept | `apps/canvas/test/thingReads.test.ts`, `things.ui.test.tsx` |
+| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept | the same |
+| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; who is invited, notes and links | the same |
+| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, which are never read; blocked files | the same |
+
+| Exit (file) | Entry points | What is sent | To | Left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; nothing for a thing that is gone | Board, Notes, Schedule, and Files, Tables or Reader | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+
 ### Run a recipe on this
 
 | Exit (file:line) | What is sent | To whom | What is left out | Test |
