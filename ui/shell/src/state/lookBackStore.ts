@@ -7,7 +7,8 @@ import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, PARTS, lastTime, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
 import { goalLine, workOf, type Task } from "@mini/types/teamGoals";
 import { api } from "../api/client";
-import { askedNews, askedRoom, nameIn, readAskedAgain, withName, writeAsked, type AskedRoom } from "./askedRoom";
+import { AWAY, freshAsked } from "./askedFresh";
+import { askedNews, askedRoom, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -82,20 +83,13 @@ export const draftLines = (d: Draft): number => PARTS.reduce((n, p) => n + lines
 
 // ------------------------------------------------------------------ writing
 
-const AWAY = "Mini cannot reach your team right now. Try again when you are connected.";
 const MOVED = "This was changed in another window. Look at it again, then try once more.";
 const GONE = "This look back is not here any more.";
 const OVER = "This look back is closed, so nothing can be added.";
 const FULL = `${LOOKS_MAX} look backs are the most at one time. One has to close first.`;
-async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-  await readAskedAgain(scope);
-  const r = askedRoom.peek();
-  if (r?.scope.key !== scope.key || r.status !== "ready") throw new NotKept(AWAY);
-  return r.entries;
-}
 const oneOf = (entries: ReadonlyMap<string, CoreEntry>, id: string): Looked | undefined => { const l = looksOf(entries.values(), Date.now()); return [...l.open, ...l.over].find((x) => x.look.id === id); };
 async function openOne(scope: CollabScope, id: string): Promise<{ l: Looked; entries: ReadonlyMap<string, CoreEntry> }> {
-  const entries = await fresh(scope), l = oneOf(entries, id);
+  const entries = await freshAsked(scope), l = oneOf(entries, id);
   if (!l) throw new NotKept(GONE);
   if (!l.open) throw new NotKept(OVER);
   return { l, entries };
@@ -110,7 +104,7 @@ export async function startLook(scope: CollabScope, about: string, name: string,
   const words = goalLine(about, ABOUT_MAX), me = scope.self?.id, id = randomWord(12);
   if (!words || !me) throw new NotKept("Say what you want to look back on.");
   await keep(scope, async () => {
-    const entries = await fresh(scope), t = Date.now();
+    const entries = await freshAsked(scope), t = Date.now();
     if (looksOf(entries.values(), t).open.length >= LOOKS_MAX) throw new NotKept(FULL);
     // What nobody reads any more goes first. It is no reason not to start.
     await writeAsked(scope, tidyLooks(entries.values(), t)).catch(() => {});
@@ -170,7 +164,7 @@ export function pressToo(scope: CollabScope, id: string, ref: string): Promise<s
 
 /** Write over a look back of one's own as it is on the Portal now. */
 const change = (scope: CollabScope, id: string, to: (l: LookBack, entries: ReadonlyMap<string, CoreEntry>) => unknown): Promise<void> => keep(scope, async () => {
-  const entries = await fresh(scope), l = oneOf(entries, id)?.look;
+  const entries = await freshAsked(scope), l = oneOf(entries, id)?.look;
   if (!l || l.by !== scope.self?.id) throw new NotKept(GONE);
   return [{ op: "set", id: l.key, value: to(l, entries), ifSeq: l.seq }];
 });

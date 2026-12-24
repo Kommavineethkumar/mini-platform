@@ -5,7 +5,8 @@ import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { cleanAnswer, myPicks, readyQuestion, winnerOf, withMine } from "@mini/types/itemQuestion";
 import { POLLS_MAX, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
-import { askedNews, askedRoom, nameIn, readAskedAgain, withName, writeAsked, type AskedRoom } from "./askedRoom";
+import { AWAY, freshAsked } from "./askedFresh";
+import { askedNews, askedRoom, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -72,20 +73,13 @@ export const YES_NO = ["Yes", "No"];
 
 // ------------------------------------------------------------------ writing
 
-const AWAY = "Mini cannot reach your team right now. Try again when you are connected.";
 const MOVED = "This poll was changed in another window. Look at it again, then try once more.";
-async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-  await readAskedAgain(scope);
-  const r = askedRoom.peek();
-  if (r?.scope.key !== scope.key || r.status !== "ready") throw new NotKept(AWAY);
-  return r.entries;
-}
 /** Ask everybody here. Gives the key of the poll. Throws `NotKept` with the reason. */
 export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "answers" | "several">, name: string, until?: number): Promise<string> {
   const ready = readyQuestion(d.text, d.answers.map(cleanAnswer), d.several), me = scope.self?.id;
   if (!("question" in ready) || !me) throw new NotKept(("why" in ready && ready.why) || "Write a question and at least two answers.");
   try {
-    const entries = await fresh(scope), t = Date.now();
+    const entries = await freshAsked(scope), t = Date.now();
     if (pollsOf(entries.values(), t).open.length >= POLLS_MAX) throw new NotKept(`${POLLS_MAX} polls are the most at one time. One has to close first.`);
     const id = randomWord(12), key = pollKey(id, me);
     // What nobody reads any more goes first. It is no reason not to ask.
@@ -120,7 +114,7 @@ export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[]
 /** Write over a poll of one's own as it is on the Portal now. */
 async function change(scope: CollabScope, key: string, to: (poll: Poll, entries: ReadonlyMap<string, CoreEntry>) => Promise<unknown>): Promise<void> {
   try {
-    const entries = await fresh(scope), e = entries.get(key), poll = e && parsePoll(e);
+    const entries = await freshAsked(scope), e = entries.get(key), poll = e && parsePoll(e);
     if (!poll || poll.by !== scope.self?.id) throw new NotKept("This poll is not here any more.");
     const value = await to(poll, entries);
     if (!(await writeAsked(scope, [value === null ? { op: "del", id: key, ifSeq: poll.seq } : { op: "set", id: key, value, ifSeq: poll.seq }])).size) throw new NotKept(MOVED);

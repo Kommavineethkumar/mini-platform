@@ -8,6 +8,7 @@
 import type { CoreEntry } from "@mini/types/coreRoom";
 import type { DiscussionEntry } from "@mini/types/discussionIndex";
 import { winnerOf } from "@mini/types/itemQuestion";
+import { oneLine as line } from "@mini/types/oneLine";
 import { pollsOf } from "@mini/types/teamPolls";
 import { farOf, farWords, isLate, type Goal, type Work } from "./goals";
 import { leftProblem, type Outcome } from "../../../../apps/schedule/src/cameOfIt";
@@ -33,7 +34,6 @@ export interface RecapWords { words: string; lines: Lines }
 export interface Recap extends RecapWords { /** Its Monday, "2026-12-21". */ week: string; /** Who shared it. */ by: string; at: number; seq: number; value: unknown }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const linesOf = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v.slice(0, LINES_MAX * 2) : []).map((x) => line(x, LINE)).filter(Boolean))].slice(0, LINES_MAX);
 /** Line breaks stay in a person's own words; nothing else that cannot be seen does. */
 const wordsOf = (v: unknown): string => (typeof v === "string" ? [...v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/(?!\n)[\p{Cc}\p{Cf}]/gu, "").replace(/\n{3,}/g, "\n\n").trim()].slice(0, RECAP_WORDS).join("").trim() : "");
