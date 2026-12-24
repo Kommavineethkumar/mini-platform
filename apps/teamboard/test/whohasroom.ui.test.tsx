@@ -6,9 +6,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Task } from "../src/core";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, params: {} as object, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
+  view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
   kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
@@ -35,6 +35,7 @@ const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
+  h.params = {};
   h.schedule = null; h.call.mockReset(); h.call.mockImplementation(async () => { if (!h.schedule) throw new Error("refused"); return h.schedule; });
   h.settings = { labsWhoHasRoom: true }; write = true; others = null; patches.length = 0;
   tasks = [task("free", null), task("free2", null, { order: 1 }), task("z1", "zoe", { column: "doing", labels: ["blocked"], due: "2020-01-01" }), task("z2", "zoe")];
@@ -242,4 +243,21 @@ it("counts what people have on the other boards the reader can open, on their da
   expect(list?.querySelector(".mini-listbox")).toBeNull(); // it is handed on where it lives
   await press(list?.querySelector("button"));
   expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "w1" }, context: expect.objectContaining({ project: "prj_2" }), beside: true }));
+});
+
+const asked = async (args: object) => { await act(async () => { for (const fn of h.on.get("command") ?? []) fn({ args }); }); await settle(); };
+it("opens when it is asked for from outside, as the board opens and while it is open, and says why when it cannot", async () => {
+  h.params = { show: "room" };
+  await mount(); await vi.waitFor(() => expect(view()).toBeTruthy());
+  await act(() => render(null, root)); h.params = {};
+  await mount(); expect(view()).toBeNull();
+  await asked({ show: "room" }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  await act(() => render(null, root)); h.settings = { labsWhoHasRoom: false };
+  await mount(); await asked({ show: "room" });
+  expect(view()).toBeNull();
+  expect(root.textContent).toContain("Who has room is off");
+  await press(byText("Open Labs"));
+  expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } });
+  await setSettings({ labsWhoHasRoom: true }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  expect(root.textContent).not.toContain("Who has room is off");
 });
