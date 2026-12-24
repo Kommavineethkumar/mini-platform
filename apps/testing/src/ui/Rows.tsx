@@ -28,7 +28,7 @@ export function RowsDialog({ m, set, onClose }: { m: Tests; set: Collection; onC
   };
   const use = () => { if (read?.ok) m.rows.use(set.id, read.table); m.showRun(set.id); onClose(); };
   return (
-    <Dialog title="Run once for each row" sub="Give this collection a table of values. The first row names them, and Run all goes through every request once for each row under it." width={620} onClose={onClose}
+    <Dialog title="Run once for each row" sub="Give this collection a table of values. The first row names them, and Run all goes through every request once for each row under it." width={620} typed={[text]} onClose={onClose}
       footer={<>{had && !read && <Button kind="ghost" icon="trash" onClick={() => { m.rows.drop(set.id); onClose(); }}>Take the table away</Button>}<span class="ts-gap" /><Button onClick={onClose}>{had && !read ? "Close" : "Cancel"}</Button><Button kind="primary" disabled={!read?.ok} onClick={use}>{read?.ok ? `Use ${rowsWord(read.table.rows.length)}` : "Use these rows"}</Button></>}>
       <div class="ts-open">
         <TextArea label={had ? "Paste other cells to replace the table" : "Paste cells from a spreadsheet"} value={from ? "" : text} rows={from || had ? 2 : 5} mono placeholder={"email\trole\texpected\nada@example.com\tadmin\t200\ngrace@example.com\tguest\t403"} onInput={(v) => { setFrom(undefined); setFile(""); setFailed(null); setText(v); }} />
