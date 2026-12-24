@@ -43,6 +43,10 @@ body { background: var(--ground); color: var(--ink); }
 .rows .mini-lr-title { font-size: var(--fs-title); font-weight: var(--fw-medium); }
 .sentinel { height: 1px; }
 
+/* Who would like one of the team's dishes, or when it comes. One's own wish stands out in weight, not only in colour. */
+.wished { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; margin-top: var(--sp-05); color: var(--ink2); font-size: var(--fs-sm); }
+.wished[data-mine] { font-weight: var(--fw-semibold); }
+
 /* ---------------------------------------------------------------- one dish */
 .about { display: grid; margin-top: calc(-1 * var(--sp-2)); }
 .from { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; white-space: nowrap; }
@@ -119,6 +123,7 @@ body { background: var(--ground); color: var(--ink); }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
+.ticks.options { padding: var(--sp-05) var(--sp-2); }
 .options { max-height: min(280px, calc(38 * var(--dvh))); overflow-y: auto; margin-inline: calc(-1 * var(--sp-2)); }
 .picked { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 
