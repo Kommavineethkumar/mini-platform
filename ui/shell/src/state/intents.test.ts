@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IntentHandler } from "@mini/types";
-import { choiceNoun, defaultKey, fitting, handlerApp, linkChoices, linkKind, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceNoun, defaultKey, fitting, handlerApp, linkAddress, linkChoices, linkKind, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -47,6 +47,12 @@ describe("intent chooser logic", () => {
     expect(summarize("open.url", { url: "file:///tmp/my%20file.rs" })).toBe("/tmp/my file.rs");
     expect(summarize("ask.agent", { prompt: "Why\n does   it fail?" })).toBe("Why does it fail?");
     expect(summarize("create.note", { text: "x".repeat(200) }).length).toBe(90);
+  });
+  it("gives the whole address of a web link being opened, and of nothing else", () => {
+    expect(linkAddress("open.url", { url: "https://Example.com/a?note=my%20secret" })).toBe("https://example.com/a?note=my%20secret");
+    expect(linkAddress("open.url", { url: "file:///tmp/a.rs" })).toBeNull();
+    expect(linkAddress("open.url", { url: "https://" })).toBeNull();
+    expect(linkAddress("share.url", { url: "https://example.com/a" })).toBeNull();
   });
   it("reads ⌘1–9", () => {
     expect(pickIndex({ key: "1", metaKey: true })).toBe(0);
