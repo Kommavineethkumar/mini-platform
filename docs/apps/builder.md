@@ -25,7 +25,8 @@ shortcuts` are at the foot of the page. An app this Mini has installed says `In 
 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
 comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there,
-and in a copy `Suggest to <maker>…` gives them your version to try and use
+and in a copy `Suggest to <maker>…` gives them your version to try and use.
+When they show a newer version, your copy says so and can take it in together with what you changed
 ([Builder: showing an app to the team](../design/builder-team-apps.md)).
 
 ## The working screen

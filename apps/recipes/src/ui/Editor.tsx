@@ -288,7 +288,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               <div class="rc-edit-row">
                 <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
                 <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
-                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }]} />
+                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }, { value: "task", label: "Board task" }, { value: "event", label: "Event" }]} />
                 <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
               </div>
               {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}

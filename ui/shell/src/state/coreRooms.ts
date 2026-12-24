@@ -3,7 +3,7 @@
 // teammate's shell can write them, so whoever reads an entry or a heartbeat checks it as someone else's word.
 import type { CollabScope } from "@mini/types";
 import { parseCoreDoc, type CoreAnswer, type CoreDoc, type CoreEntry, type CoreOp, type CoreRoom } from "@mini/types/coreRoom";
-import { req } from "../api/client";
+import { HostError, req } from "../api/client";
 import { CORE } from "./layout";
 
 export { parseCoreDoc, type CoreAnswer, type CoreDoc, type CoreEntry, type CoreOp, type CoreRoom } from "@mini/types/coreRoom";
@@ -27,6 +27,9 @@ export async function readCoreRoom(scope: CollabScope, room: CoreRoom, since = 0
   const path = coreRoomPath(scope, room, "", since ? { since: String(since) } : {});
   return path ? parseCoreDoc(await req<unknown>("GET", path)) : null;
 }
+
+/** The room is not this person's to see, or no longer, or the Portal has none. Any other error is a Portal that did not answer. */
+export const roomClosed = (e: unknown): boolean => e instanceof HostError && (e.status === 403 || e.status === 404);
 
 /** Writes entries. Conflicts (`ifSeq`) come back in `rejected`; a viewer or guest gets the Portal's 403 as a thrown error. */
 export async function writeCoreRoom(scope: CollabScope, room: CoreRoom, session: string, ops: CoreOp[]): Promise<CoreAnswer | null> {
