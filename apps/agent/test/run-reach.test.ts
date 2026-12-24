@@ -37,6 +37,22 @@ describe("stepReach", () => {
   });
 });
 
+describe("the run's own upkeep", () => {
+  it("counts the checklist, plan and goal steps as the loop's own, by its mark or an older record's bare name", () => {
+    for (const s of [step({ title: "Update the checklist", virtualKind: "upkeep" }), step({ title: "todo" }), step({ title: "todo_update" }), step({ title: "goal_update" })]) expect(stepReach(s), s.title).toBe("loop");
+    const run = [step({ action: "notes.search.v1", risk: "read" }), step({ title: "todo" }), step({ action: "notes.create.v1", risk: "write_local" }), step({ title: "Update the checklist", virtualKind: "upkeep" })];
+    const t = runReach(run);
+    expect(reachLine(t)).toBe("1 read · 1 write in Mini");
+    expect(runReversibility({ status: "done", checkpointId: "cp" }, t).label).toBe("Reversible");
+  });
+  it("still cannot tell for anything that may have changed something, or that only calls itself upkeep", () => {
+    for (const s of [step({ title: "bash_background" }), step({ title: "Run a command in the background" }), step({ title: "agent_send" }), step({ title: "bot_state_set" }), step({ title: "board_draw" }), step({ title: "Update the checklist" })]) expect(stepReach(s), s.title).toBe("unclassified");
+    expect(stepReach(step({ kind: "agent", action: "local_agent.plan", title: "todo" }))).toBe("unclassified");
+    // A real action is classed by what it does, whatever it is titled.
+    expect(stepReach(step({ action: "mail.send.v1", risk: "send_publish", title: "todo" }))).toBe("outside");
+  });
+});
+
 describe("runReach and reachLine", () => {
   it("says only the counts there are: 3 reads, 1 write in Mini", () => {
     const t = runReach([

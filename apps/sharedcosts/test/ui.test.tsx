@@ -397,6 +397,21 @@ describe("asked for a trip's costs", () => {
     expect(page()).toContain("Lisbon");
   });
 
+  it("splits a cost between those it was for, or everyone when one of them is not in the group", async () => {
+    await run("group.add", { name: "Lisbon", people: ["Ben", "Dana"], currency: "EUR", trip: "trip1" });
+    await open();
+    const between = async (splitBetween: unknown): Promise<string[]> => {
+      await act(async () => { for (const f of shell.heard.get("params") ?? []) f({ forTrip: { ...lisbon, cost: { what: "Flight", splitBetween } } }); });
+      await settle();
+      const on = all('[data-at="for"] button[aria-pressed="true"]').map(nameOf);
+      await press("Cancel");
+      return on;
+    };
+    expect(await between(["me", "dana"])).toEqual(["Me", "Dana"]);
+    expect(await between(["me", "Vic"])).toEqual(["Me", "Ben", "Dana"]);
+    expect(await between("Ben")).toEqual(["Me", "Ben", "Dana"]);
+  });
+
   it("can keep them in a group there is already, and take that back", async () => {
     const id = await goa();
     await open({ forTrip: lisbon });

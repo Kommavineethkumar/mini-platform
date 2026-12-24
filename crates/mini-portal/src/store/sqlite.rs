@@ -1551,6 +1551,8 @@ CREATE TABLE IF NOT EXISTS listing_notices(
   UNIQUE(listing_id, kind, recipient_id));
 CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, recipient_id, created_at DESC);
 "# },
+    // What somebody gave their teammates, for the inbox's "Waiting on others".
+    Migration { name: "tasks_given", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS tasks_org_giver_created ON tasks(org_id, assigned_by, created_at DESC, id) WHERE assigned_by IS NOT NULL;" },
 ];
 
 fn listing_people_column(c: &Connection) -> MiniResult<()> {
@@ -3420,6 +3422,9 @@ fn org_task_sql(org_id: &str, q: &OrgTaskQuery) -> (String, Vec<rusqlite::types:
     }
     if let Some(a) = &q.assignee_like {
         arg(&mut sql, " AND assignee LIKE ?", V::Text(a.clone()));
+    }
+    if let Some(a) = &q.given_by {
+        arg(&mut sql, " AND assigned_by = ? AND assignee LIKE 'user:%' AND assignee <> ?", V::Text(a.clone()));
     }
     if q.unassigned {
         sql.push_str(" AND assignee IS NULL AND assignee_label IS NULL");
@@ -5619,6 +5624,24 @@ impl SqliteTx<'_> {
         self.one("SELECT task_id,state FROM org_notifications
                   WHERE org_id=?1 AND recipient_id=?2 AND id=?3 AND kind=?4",
             params![org,recipient,id,kind], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+    /// When `holder` was given the task they have now.
+    pub fn task_given_at(&mut self, task_id: &str, holder: &str) -> MiniResult<Option<i64>> {
+        self.one(
+            "SELECT created_at FROM org_notifications WHERE kind = 'task_assigned' AND task_id = ?1 AND recipient_id = ?2",
+            params![task_id, holder],
+            |r| r.get(0),
+        )
+    }
+    /// The newest `limit` comments of a task from `since` on, oldest first.
+    pub fn task_comments_since(&mut self, task_id: &str, since: i64, limit: usize) -> MiniResult<Vec<TaskComment>> {
+        let mut rows = self.many(
+            "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 AND created_at >= ?2 ORDER BY created_at DESC, id DESC LIMIT ?3",
+            params![task_id, since, limit as i64],
+            comment_row,
+        )?;
+        rows.reverse();
+        Ok(rows)
     }
     pub fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
@@ -9263,6 +9286,11 @@ mod tests {
             q.limit = Some(51);
         });
         assert!(my_page.contains("tasks_org_assignee_created (org_id=? AND assignee=? AND created_at<?)"), "{my_page}");
+        let given = q(|q| {
+            q.given_by = Some("user:u".into());
+            q.limit = Some(300);
+        });
+        assert!(given.contains("tasks_org_giver_created (org_id=? AND assigned_by=?)") && !given.contains("TEMP B-TREE"), "{given}");
         let filtered = q(|q| {
             q.bots = true;
             q.column = Some("doing".into());
