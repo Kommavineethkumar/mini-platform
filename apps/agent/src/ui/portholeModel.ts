@@ -60,7 +60,7 @@ export function statusLine(run: Run): string {
   if (run.pause) return "Paused at its token budget";
   if (run.paused) return "Paused";
   const waiting = [...steps].reverse().find((s) => s.status === "waiting");
-  if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Waiting for you to allow ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
+  if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Asking to ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
   const going = [...steps].reverse().find((s) => s.status === "running" && s.kind !== "model");
   if (going?.virtual === "delegate") {
     // Crew: a split across sub-agents says how many are at work, as the crew card in the thread does.

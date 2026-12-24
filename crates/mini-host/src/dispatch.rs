@@ -1851,8 +1851,14 @@ fn check_required(schema: &Value, obj: &serde_json::Map<String, Value>, id: &str
     Ok(())
 }
 
+/// The request's one line, as its card, the island and a notification show it. An agent is named without its run's id:
+/// the request keeps the actor itself, and the id says nothing to the person.
 fn summarize(app: &InstalledApp, def: &ActionDef, actor: &Actor) -> String {
-    format!("{} wants to {} ({})", actor.label(), def.title.to_lowercase(), app.manifest.name)
+    let who = match actor {
+        Actor::Agent { .. } => "Agent".to_string(),
+        other => other.label(),
+    };
+    format!("{who} wants to {} ({})", def.title.to_lowercase(), app.manifest.name)
 }
 
 pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {

@@ -64,7 +64,7 @@ describe("Porthole: what the card says", () => {
     expect(phaseOf(run([step({ id: "w", status: "waiting" })]))).toBe("waiting");
     expect(phaseOf(run([], { status: "error" }))).toBe("failed");
     expect(statusLine(run([step({ id: "t", action: "terminal.run.v1", title: "Run · ls", status: "running" })]))).toBe("Running a command");
-    expect(statusLine(run([step({ id: "w", title: "Send mail · to x", status: "waiting" })]))).toBe("Waiting for you to allow send mail");
+    expect(statusLine(run([step({ id: "w", title: "Send mail · to x", status: "waiting" })]))).toBe("Asking to send mail");
     expect(statusLine(run([step({ id: "q", virtual: "ask", status: "waiting" })]))).toBe("Asking you something");
     expect(statusLine(run([step({ id: "m", kind: "model", status: "running" })]))).toBe("Thinking");
     expect(statusLine(run([step({ id: "a" }), step({ id: "b" })], { status: "done" }))).toBe("Done in 2 steps");
