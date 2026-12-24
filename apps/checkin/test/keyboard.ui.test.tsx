@@ -44,7 +44,7 @@ it("goes to the next sign-off when one is removed, and to the field when none is
   await press(button("Remove QA"));
   expect(name(document.activeElement)).toBe("Remove Docs");
   await press(button("Remove Docs"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]');
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Checked on a phone"]');
   if (!field) throw new Error("Missing the sign-off field");
   await act(async () => { field.value = "Smoke"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await press(button("Add sign-off"));
