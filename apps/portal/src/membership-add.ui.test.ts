@@ -74,7 +74,7 @@ it("keeps the role list and Remove within reach in a narrow pane, and a role sti
     const role = root.querySelector<HTMLSelectElement>(`td:first-child select[aria-label="Alice's role"]`);
     if (!role) throw new Error("Missing role list under the name");
     await act(() => { role.value = "admin"; role.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "alice", "admin");
+    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "alice", "admin", "member");
     expect(root.querySelector('button[aria-label="Remove Alice"]')).not.toBeNull();
   } finally {
     box.mockRestore();
