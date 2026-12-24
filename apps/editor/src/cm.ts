@@ -11,6 +11,7 @@ import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
 import { matchCount } from "./matchCount";
+import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
@@ -195,6 +196,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     problemsSlot.of([]),
     guidesSlot.of([]),
     runSlot.of([]),
+    namesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
