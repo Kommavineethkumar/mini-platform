@@ -84,6 +84,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .creative-undo-float > .creative-undo-slot { pointer-events: auto; }
 .creative-app .creative-undo-float > * > * { margin: 0; background: var(--raised); box-shadow: var(--card-lift); }
 .creative-app .work:has(> :is(.picked-bar, .thumb-dock)) + .creative-undo-float > * { margin-bottom: calc(var(--sp-10) + var(--sp-8)); }
+/* Its words take their own width, so a short notice and its button stand on one line. */
+.creative-app .creative-undo-float .mini-banner[data-controls] > .mini-banner-text { flex-basis: auto; }
 @media (forced-colors: active) { .creative-app .creative-undo-float > * > * { outline: 1px solid CanvasText; outline-offset: -1px; } }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
