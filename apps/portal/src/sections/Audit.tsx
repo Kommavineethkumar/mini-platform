@@ -130,7 +130,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={shownOnly ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
         <Select ariaLabel="Who" width={150} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
-        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" />
+        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" page />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Filter by name or email" />
         <Select ariaLabel="Time range" width={140} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
       </div>

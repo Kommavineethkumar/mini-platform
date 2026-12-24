@@ -23,6 +23,7 @@ import {
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
+import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
@@ -396,6 +397,7 @@ export function Messages() {
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const slash = usePageSearch(searchRef);
   const retryInitialList = (event: MouseEvent) => {
     const search = searchRef.current;
     const doc = search?.ownerDocument;
@@ -548,7 +550,7 @@ export function Messages() {
       </div>
       <div class="msg-list-tools" role="search">
         <div class="msg-search-row">
-          <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" title="Search by title or member" placeholder="Title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></span>
+          <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" title="Search by title or member" placeholder="Title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />{slash && q === "" && <SlashHint what="search conversations" within />}</span>
           {brief && <TriageMenu t={triage} bots={bots} convs={convs} kind={kind} onKind={setKind} onPlace={() => { setAttention("all"); setKind("all"); }} />}
           {!brief && <Button size="sm" pressed={unreadOnly}
             onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>}

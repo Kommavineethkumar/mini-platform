@@ -125,7 +125,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
         {(items) => (
           <div class="adm-list-detail">
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
-            {(items.length >= FIND_FROM || q !== "") && <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" /></search>}
+            {(items.length >= FIND_FROM || q !== "") && <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" page /></search>}
             {found.length === 0 && <p class="muted" aria-live="polite" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>No workspace or project matches “{q.trim()}”.</p>}
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
             <Rows keys={found.map((h) => h.ws.id)} class="portal-list gap" aria-label="Workspaces">

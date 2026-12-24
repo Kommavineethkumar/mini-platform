@@ -128,7 +128,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
-        <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
+        <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
       </div>
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}

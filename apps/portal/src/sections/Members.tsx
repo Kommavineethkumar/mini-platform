@@ -233,7 +233,7 @@ export function Members() {
           ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
           ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
         {tab === "active" && <>
-          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
+          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />
           <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
