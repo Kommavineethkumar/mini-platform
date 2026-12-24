@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 // Several cards at once: picked with Shift, Ctrl or X, then moved, labelled, copied or deleted from one bar, each with one Undo.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +72,15 @@ const inBar = (name: string) => click(named(name, bar() ?? undefined));
 const lane = (id: string) => el(id).closest("section.lane")?.getAttribute("aria-label");
 const undoText = () => root.querySelector(".creative-undo")?.textContent ?? "";
 const undo = () => click(named("Undo"));
+
+describe("a selected card's look", () => {
+  const css = readFileSync(resolve(__dirname, "../src/picked.css"), "utf8");
+  it("is quieter than the focus ring, which stays the only outline a card draws", () => {
+    for (const rule of css.match(/\.card\.picked \{[^}]*\}/g) ?? []) expect(rule).not.toContain("outline");
+    expect(css).toMatch(/\.card\.picked \{ border-color: var\(--hair3\);[^}]*var\(--sel\)/);
+    expect(css).toMatch(/forced-colors: active\) \{ \.creative-app \.card\.picked \{ border-color: Highlight; \}/);
+  });
+});
 
 describe("which cards are picked", () => {
   const board = boardOf([card("a", 1), card("b", 2), card("c", 3), card("d", 4, "decided")], "brainstorm", "me");

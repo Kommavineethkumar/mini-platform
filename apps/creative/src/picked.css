@@ -1,7 +1,8 @@
 /* Several cards at once (picked.ts, PickedBar.tsx). */
-/* A selected card (picked.ts): the selection's own neutral wash and an ink edge, and the word Selected in its foot. */
-.creative-app .card.picked { border-color: var(--ink); background-image: linear-gradient(var(--sel), var(--sel)); }
-.creative-app .picked-mark { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; }
+/* A selected card (picked.ts): the selection's own neutral wash, an edge one step stronger than a resting card's, and the word Selected
+   with its tick in the foot. The focus ring is two pixels of the accent over it, so the two never read as one. */
+.creative-app .card.picked { border-color: var(--hair3); background-image: linear-gradient(var(--sel), var(--sel)); }
+.creative-app .picked-mark { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
 /* Several selected cards dragged at once: the picture under the pointer says how many go. */
 .creative-app .card:where(.lifting) { position: relative; }
 .creative-app .drag-count { position: absolute; top: var(--sp-1); inset-inline-end: var(--sp-1); z-index: 2; /* style-ok: local stacking, over the card's own marks in the drag picture */ padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
@@ -17,4 +18,4 @@
 @media (pointer: coarse) { .creative-app .picked-bar :is(.btn, .ib) { min-height: 44px; min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .picked-bar { animation: none; } }
 :root[data-motion="reduced"] .creative-app .picked-bar { animation: none; }
-@media (forced-colors: active) { .creative-app .card.picked { outline: 2px solid Highlight; outline-offset: -3px; } .creative-app .picked-bar { outline: 1px solid CanvasText; outline-offset: -1px; } }
+@media (forced-colors: active) { .creative-app .card.picked { border-color: Highlight; } .creative-app .picked-mark { color: Highlight; } .creative-app .picked-bar { outline: 1px solid CanvasText; outline-offset: -1px; } }
