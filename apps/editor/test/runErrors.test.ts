@@ -2,7 +2,7 @@
 import { expect, it, vi } from "vitest";
 import type { LastRun } from "@mini/sdk/last-run";
 import { fitLastRun, parseLastRun } from "@mini/sdk/last-run";
-import { aboutHere, askFiles, errorsIn, listNote, nextError, rootOf, runAsk, runWords, sameCommand, type RunError } from "../src/runerrors/model";
+import { aboutHere, askFiles, type DeskRun, errorsIn, listNote, nextError, rootOf, runAsk, runWords, sameCommand, type RunError, whoseRun } from "../src/runerrors/model";
 
 const run = (o: Partial<LastRun> = {}): LastRun => ({
   id: "r-1", command: "npm run typecheck", folder: "/home/pat/shop", endedAt: 10_000, took: 1000, exit: 2, errors: 2, warnings: 0, left: null, tries: 1, running: false,
@@ -50,6 +50,22 @@ it("knows a command Run and fix started, so it is marked once", () => {
   expect(sameCommand(run({ command: null }), "")).toBe(false);
   const long = `npx tsc ${"--strict ".repeat(60)}`;
   expect(sameCommand(fitLastRun(run({ command: long })).run as LastRun, long)).toBe(true);
+});
+
+it("beside Run and fix, the run that finished last is the one to show", () => {
+  const mine = run({ command: "npm test", endedAt: 10_000, took: 2_000 });
+  const desk = (o: object): DeskRun => ({ phase: "failed", what: { command: "npm test" }, startedAt: 7_900, ms: 2_300, result: {}, ...o });
+  expect(whoseRun(mine, null)).toBe("ours");
+  expect(whoseRun(mine, desk({}))).toBe("theirs"); // that very run, told twice
+  expect(whoseRun({ ...mine, endedAt: 10_250 }, desk({}))).toBe("theirs"); // … though told with a slower clock
+  expect(whoseRun({ ...mine, endedAt: 20_000 }, desk({}))).toBe("ours"); // by hand, later
+  expect(whoseRun({ ...mine, command: "npx eslint .", endedAt: 10_300 }, desk({}))).toBe("ours");
+  expect(whoseRun({ ...mine, command: "npx eslint .", endedAt: 9_000 }, desk({}))).toBe("theirs");
+  expect(whoseRun({ ...mine, endedAt: 5_000 }, desk({ phase: "passed", result: null }))).toBe("theirs");
+  expect(whoseRun({ ...mine, endedAt: 5_000 }, desk({ phase: "running", ms: 0, result: null }))).toBe("marks");
+  expect(whoseRun({ ...mine, endedAt: 5_000 }, desk({ phase: "refused", ms: 1, result: null }))).toBe("marks"); // nothing ran
+  expect(whoseRun(mine, desk({ phase: "running", ms: 0, result: null }))).toBe("theirs"); // its end was told here first
+  expect(whoseRun(mine, desk({ phase: "idle", what: null, result: null }))).toBe("ours");
 });
 
 it("says how the run stands", () => {

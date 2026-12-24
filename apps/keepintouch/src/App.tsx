@@ -62,7 +62,6 @@ export function App() {
   const [circle, setCircle] = useState("");
   const [allCircles, setAllCircles] = useState(false);
   const toastId = useRef(0), lists = useRef<HTMLDivElement>(null);
-  useKeepFocus(lists);
 
   useEffect(() => mini.on("params", (p) => { const id = personOf(p); if (id) setOpenId(id); }), []);
   useEffect(() => {
@@ -82,8 +81,13 @@ export function App() {
   const coming = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.coming ?? []).filter((c) => ids.has(c.id)); }, [home, inCircle]);
   const passed = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.passed ?? []).filter((p) => ids.has(p.id)); }, [home, inCircle]);
   const open = people.find((r) => r.id === openId);
+  // The page opens after the whole list, so a person opened with the keyboard takes it along; Escape brings it back.
+  const beside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [openId]);
   // The list moves aside for the person opened beside it, and back; the first person takes the place of the empty page.
   const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
+  // On what is there from the first render: the lists are not.
+  useKeepFocus(all);
   useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", ready: !!home });
   useListMotion(first, NONE, { view: people.length ? "" : "none", ready: !!home });
   useListMotion(lists, [...comingKeys(coming), ...passed.map((p) => `passed ${p.id}`), ...hello.map((r) => `hello ${r.id}`), ...found.map((r) => `all ${r.id}`)], { view: `${query}|${here}` });
@@ -211,7 +215,7 @@ export function App() {
     <main ref={all} class="mini-root keepintouch" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!home ? (error ? <ErrorNote error={error} /> : <div class="kt-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div ref={first} class="kt-main">
+        : <div ref={first} class="kt-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {people.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Keep their birthdays, when you last talked, and the small things worth remembering. It stays on this device, and nothing is sent to anyone."
@@ -245,7 +249,7 @@ export function App() {
         </div>}
       {wide && open && (
         // Escape puts the person away, as it does the sheet a narrow pane shows them in.
-        <aside class="kt-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+        <aside ref={beside} tabIndex={-1} class="kt-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) close(); }}>
           <BesideCard id={open.id}><header class="kt-beside-head"><Avatar name={open.name} size={36} /><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {page}</BesideCard>
         </aside>
