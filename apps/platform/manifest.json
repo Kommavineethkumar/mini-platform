@@ -1882,6 +1882,39 @@
             "type": "string",
             "maxLength": 64,
             "description": "With repeats: the person's time zone, such as \"Asia/Kolkata\", so the time stays when the clocks change."
+          },
+          "about": {
+            "type": "object",
+            "description": "What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address.",
+            "properties": {
+              "app": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The id of the app that shows it."
+              },
+              "view": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "params": {
+                "type": "object",
+                "description": "The view params that show exactly it."
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "A web page, in place of params."
+              },
+              "workspace": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The workspace it is kept in."
+              }
+            },
+            "required": [
+              "app"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1927,6 +1960,26 @@
           },
           "timeZone": {
             "type": "string"
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "url": {
+                "type": "string"
+              },
+              "workspace": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -1989,6 +2042,26 @@
                 },
                 "timeZone": {
                   "type": "string"
+                },
+                "about": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "workspace": {
+                      "type": "string"
+                    }
+                  }
                 }
               },
               "required": [
