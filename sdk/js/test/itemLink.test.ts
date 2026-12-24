@@ -88,5 +88,6 @@ it("is called by the item's name, or only by its app", () => {
   expect(itemLinkWords("Fix the login", "Board", "task:t1").words).toBe("Fix the login · Board");
   for (const key of ["t1", "constructor:x", "board:b1", ""]) expect(itemLinkWords(null, "Board", key).words, key).toBe("An item in Board");
   expect(withoutItemLinks(`Look: ${LINK}!`)).toBe("Look: an item in Canvas!");
+  expect(withoutItemLinks("About this: mini://open?app=dev.mini.portal&item=message%3Ac7%2Fm9&ws=ws_1")).toBe("About this: a message in Portal");
   expect(previewText(`@{user:bea} see ${LINK}`, { "user:bea": "Bea" })).toBe("@Bea see an item in Canvas");
 });

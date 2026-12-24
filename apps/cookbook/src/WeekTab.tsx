@@ -94,7 +94,7 @@ export function WeekTab({ week, onPick, shared, side, onSide, dishes, rows, away
       {leaving && <LeaveOutDialog was={week.avoid ?? []} desk={desk} onClose={() => setLeaving(false)} />}
       {repeating && shared?.plan && <AgainDialog week={shared.plan.week} shared={shared} desk={desk} onClose={() => setRepeating(false)} onPlanned={(from) => onWeek(between(desk.today, from) / WEEK)} />}
       {eating && eaters && <NotEatenDialog eaters={eaters} desk={desk} onClose={() => setEating(false)} />}
-      {asking && <RemindDialog was={reminder} team={!!shared} onClose={() => setAsking(false)} onSave={async (next) => { await setReminder(next); setAsking(false); desk.tell(next.on ? `Reminder on, at ${clock(next.at)}.` : "Reminder off."); }} />}
+      {asking && <RemindDialog was={reminder} team={!!shared && shared.plan?.mayWrite !== false} onClose={() => setAsking(false)} onSave={async (next) => { await setReminder(next); setAsking(false); desk.tell(next.on ? `Reminder on, at ${clock(next.at)}.` : "Reminder off."); }} />}
       {moving && shared && <MoveDialog meals={movable} shared={shared} onMove={move} onClose={() => setMoving(false)} />}
     </>
   );

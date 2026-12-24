@@ -196,6 +196,25 @@ export function useKeepFocus(ref: RefObject<HTMLElement>): void {
   useEffect(() => (ref.current ? keepFocusIn(ref.current) : undefined), []);
 }
 
+/**
+ * A dialog whose body is still being read has nothing there to stop on, so it opens on its footer, and for a form that means on
+ * Cancel. Once what was awaited is there, `go` puts the keyboard where it would have started. Only as long as the person has
+ * done nothing yet: the first key or press, or focus that moved by itself, settles it. Returns the function that stops.
+ */
+export function startOnceRead(root: HTMLElement, waiting: () => boolean, go: () => void): () => void {
+  const from = document.activeElement;
+  if (typeof MutationObserver === "undefined" || !from || !root.contains(from) || !waiting()) return () => {};
+  const watch = new MutationObserver(() => {
+    if (document.activeElement !== from || !document.hasFocus()) { stop(); return; }
+    if (waiting()) return;
+    stop(); go();
+  });
+  const stop = () => { watch.disconnect(); for (const e of ["keydown", "pointerdown"]) document.removeEventListener(e, stop, true); };
+  for (const e of ["keydown", "pointerdown"]) document.addEventListener(e, stop, true);
+  watch.observe(root, { childList: true, subtree: true });
+  return stop;
+}
+
 /** How long after an overlay closed its opener may still leave (the delete the overlay asked for has to reach the server first). */
 const LEAVES_WITHIN_MS = 10_000;
 

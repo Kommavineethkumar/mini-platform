@@ -3,6 +3,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Segmented, Skeleton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
@@ -59,7 +60,12 @@ export function App() {
   /** A shared chore the widget, the launcher or a teammate's link asked for, until the list is here. */
   const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
   useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
-  useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
+  /** One of the person's own chores, from what it is linked to in another app, until the list is here. */
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen((key) => {
+    const id = mineId(key);
+    setSide(id === null ? "shared" : "yours"); setWanted(id === null ? key : null); setLinked(id);
+  }), []);
   // A file chosen in Mini's "Bring something in" opens the import of the person's own list; something half written stays.
   const [brought, setBrought] = useState<BroughtFile[] | null>(null);
   useBrought((take) => onBroughtFiles(mini, take), (files) => {
@@ -73,11 +79,11 @@ export function App() {
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
     ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} own={own.list?.chores ?? []} onShareOwn={(rows) => shareOwn(rows, shared, own.reload)} wanted={wanted} onWanted={() => setWanted(null)} />
-    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} brought={brought} onBrought={() => setBrought(null)} />;
+    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} linked={linked} onLinked={() => setLinked(null)} brought={brought} onBrought={() => setBrought(null)} />;
 }
 
-function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, brought, onBrought }: {
-  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; brought: BroughtFile[] | null; onBrought: () => void;
+function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, linked, onLinked, brought, onBrought }: {
+  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; linked: string | null; onLinked: () => void; brought: BroughtFile[] | null; onBrought: () => void;
 }) {
   const wide = useWide();
   const [openId, setOpenId] = useState(asked);
@@ -98,6 +104,11 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
 
   useEffect(() => { if (brought) { setDialog({ kind: "import", brought }); onBrought(); } }, [brought]);
   useEffect(() => { if (asked) { setOpenId(asked); onAsked(); } }, [asked]);
+  useEffect(() => {
+    if (linked === null || !list) return;
+    onLinked();
+    if (list.chores.some((c) => c.id === linked)) setOpenId(linked); else failed(new Error("That chore is not there any more."));
+  }, [linked, list]);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, !list.chores.length ? undefined : list.due ? `${list.due} due` : "Nothing due"); }, [list]);
   // Nothing of a person's own list has a name for anyone else.
   useEffect(() => { mini.shared?.show(null); }, []);
@@ -111,6 +122,8 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const rows = list?.chores ?? [];
   const today = list?.today ?? "";
   const open = rows.find((r) => r.id === openId);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  useEffect(() => () => mini.shared?.linkable?.(null), []);
 
   function done(row: ChoreRow) {
     if (held.has(row.id)) return;
