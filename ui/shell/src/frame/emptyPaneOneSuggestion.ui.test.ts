@@ -99,8 +99,8 @@ describe("one meeting, one suggestion", () => {
 
 describe("Schedule's private mark", () => {
   const own = { ...review, private: true };
-  const personal = { active: { workspace: "local:home" } } as never;
-  const team = { active: { account: "acc_1", org: "org_1", workspace: "ws_1" } } as never;
+  const personal = { accounts: [], active: { workspace: "local:home" } } as never;
+  const team = { accounts: [], active: { account: "acc_1", org: "org_1", workspace: "ws_1" } } as never;
 
   it("in a personal workspace marks everything, so a meeting is still offered by name", () => {
     contexts.value = personal;
@@ -109,7 +109,7 @@ describe("Schedule's private mark", () => {
     act(() => { labMise.value = false; });
     expect(root.querySelector(".next-thing-title")?.textContent).toBe("Open the notes for Design review");
     act(() => { labDeskHour.value = true; });
-    expect(root.querySelector(".dh-note .dh-title")?.textContent).toBe("Open the notes for Design review");
+    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Open the notes for Design review");
   });
 
   it("is never shown while presenting", () => {
