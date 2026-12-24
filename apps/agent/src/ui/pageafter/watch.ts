@@ -6,28 +6,41 @@ import { LOOK_HOLD, LOOK_LINK, LOOK_PICTURE, LOOK_RANGE, LOOK_SHOW, LOOK_TURN, t
 import type { SitePicture } from "@mini/sdk/site";
 import { useEffect, useState } from "preact/hooks";
 import { readSettings } from "../../core/settings";
-import { latestChange } from "../afterChanges";
+import { fileCopyOf } from "../../core/stain-copies";
+import type { Run } from "../../core/types";
 import type { Controller, UiState } from "../controller";
 
-const PLACE = /^\$\{[^}]+\}\//;
-/** A path as the page's server may name it: without the marker of the workspace folder. */
-const named = (file: string): string => file.replace(PLACE, "");
 /** As many as one call may carry (4 KB); the page only has to use one of them. */
 export function filesFor(files: readonly string[]): string[] {
   const out: string[] = [];
   let used = 0;
-  for (const f of files.map(named)) { used += f.length + 4; if (used > 3000) break; out.push(f); }
+  for (const f of files) { used += f.length + 4; if (used > 3000) break; out.push(f); }
   return out;
 }
-/** The chats that are at work now. */
-const atWork = (s: UiState): Set<string> => new Set([...Object.entries(s.sessions).filter(([, x]) => x.running).map(([id]) => id), ...(s.session.running && s.session.conversationId ? [s.session.conversationId] : [])]);
+/** What a run may have changed: the files it is known to have written, or null when it only read and talked. Whether the page took any of it in is the Browser's to see. */
+export function wroteIn(run: Pick<Run, "steps">): string[] | null {
+  let acted = false;
+  const files = new Set<string>();
+  for (const step of run.steps) {
+    // A local agent or a helper works by itself, and does not say which files.
+    const other = step.kind === "agent" || step.virtual === "delegate";
+    if (step.status !== "ok" && !(other && step.status === "stopped")) continue;
+    if (step.risk === "read" || (!other && (!step.action || !step.risk || step.action.startsWith("browser.")))) continue;
+    acted = true;
+    const file = fileCopyOf(step)?.path;
+    if (file) files.add(file);
+  }
+  return acted ? [...files] : null;
+}
+/** The runs that are at work now. */
+const atWork = (s: UiState): string[] => [s.session, ...Object.values(s.sessions)].flatMap((x) => (x.running && x.runId ? [x.runId] : []));
 
 export class PageWatch {
   looks: Look[] = [];
   private link: LinkConsumer | null = null;
-  private busy = new Set<string>();
-  /** Chats whose run began while the Browser was there, and when. */
-  private readonly held = new Map<string, number>();
+  /** Runs that began while the Browser was there, until the page was looked at again. */
+  private readonly held = new Set<string>();
+  private readonly begun = new Set<string>();
   private readonly told = new Set<() => void>();
   private readonly off: () => void;
 
@@ -40,22 +53,21 @@ export class PageWatch {
     const s = this.c.state, on = readSettings(this.c.mini.settings ?? undefined).labsPageAfter;
     if (on && !this.link) this.open(); else if (!on && this.link) this.shut();
     if (!this.link) return;
-    const now = atWork(s), before = this.busy;
-    this.busy = now;
-    for (const id of now) if (!before.has(id)) this.hold(id);
-    // The chat's own list of what was changed is there only while the chat is open: one that ends out of sight is looked at when it is opened.
-    const { conv } = s, since = conv && this.held.get(conv.id);
-    if (!conv || since === undefined || now.has(conv.id) || conv.worktree) return;
-    const change = latestChange(conv);
-    if (!change?.files.length || change.at < since) return;
-    this.held.delete(conv.id);
-    void this.link.call(LOOK_TURN, { key: conv.id, files: filesFor(change.files) }).catch(() => { /* the Browser went away: nothing is said */ });
+    const now = new Set(atWork(s));
+    for (const id of now) if (!this.begun.has(id)) this.hold(id);
+    for (const id of this.held) {
+      // The steps of a run in a chat that is not open are not here: it is looked at once the chat is.
+      const run = now.has(id) ? undefined : s.runs[id];
+      if (!run?.endedAt) continue;
+      this.held.delete(id);
+      const files = s.conv?.id === run.conversationId && s.conv.worktree ? null : wroteIn(run);
+      if (files) void this.link.call(LOOK_TURN, { key: id, files: filesFor(files) }).catch(() => { /* the Browser went away: nothing is said */ });
+    }
   }
 
-  private hold(chat: string): void {
-    const at = Date.now();
-    this.held.delete(chat);
-    void this.link?.call(LOOK_HOLD, { key: chat }).then((r) => { if ((r as { ok?: unknown } | null)?.ok === true) { this.held.set(chat, at); this.follow(); } }, () => { /* no Browser open: there is no page to speak of */ });
+  private hold(run: string): void {
+    this.begun.add(run);
+    void this.link?.call(LOOK_HOLD, { key: run }).then((r) => { if ((r as { ok?: unknown } | null)?.ok === true) { this.held.add(run); this.follow(); } }, () => { /* no Browser open: there is no page to speak of */ });
   }
 
   private open(): void {
@@ -66,12 +78,12 @@ export class PageWatch {
     link.on("state", (v) => set(parseLooks(v)));
     link.on("status", (s) => { if (s.state !== "up") { this.held.clear(); set([]); } });
   }
-  private shut(): void { this.link?.close(); this.link = null; this.busy.clear(); this.held.clear(); this.looks = []; for (const fn of this.told) fn(); }
+  private shut(): void { this.link?.close(); this.link = null; this.held.clear(); this.looks = []; for (const fn of this.told) fn(); }
 
-  /** What to say under the run that changed files at `changed`; nothing of an earlier run's. */
-  of(chat: string, changed: number): Look | undefined { return this.looks.find((l) => l.key === chat && l.at >= changed); }
-  async picture(chat: string): Promise<SitePicture | null> { return this.link ? this.link.call(LOOK_PICTURE, { key: chat }).then(parseLookPicture, () => null) : null; }
-  show(chat: string): void { void this.link?.call(LOOK_SHOW, { key: chat }).catch(() => { /* it was closed */ }); }
+  /** What to say under a run. */
+  of(run: string): Look | undefined { return this.looks.find((l) => l.key === run); }
+  async picture(run: string): Promise<SitePicture | null> { return this.link ? this.link.call(LOOK_PICTURE, { key: run }).then(parseLookPicture, () => null) : null; }
+  show(run: string): void { void this.link?.call(LOOK_SHOW, { key: run }).catch(() => { /* it was closed */ }); }
   listen(fn: () => void): () => void { this.told.add(fn); return () => { this.told.delete(fn); }; }
   close(): void { this.off(); this.shut(); }
 }
@@ -80,14 +92,14 @@ let watch: PageWatch | null = null;
 /** Once per view that has a chat. */
 export function installPageWatch(c: Controller): void { watch?.close(); watch = c.mini.link ? new PageWatch(c) : null; }
 
-export function usePageLook(chat: string, changed: number): { look: Look; picture: SitePicture | null; show(): void } | null {
+export function usePageLook(run: string): { look: Look; picture: SitePicture | null; show(): void } | null {
   const [, again] = useState(0), [got, setGot] = useState<{ at: number; picture: SitePicture | null } | null>(null);
   useEffect(() => watch?.listen(() => again((n) => n + 1)), []);
-  const look = watch?.of(chat, changed), at = look?.look === "changed" ? look.at : 0;
+  const look = watch?.of(run), at = look?.look === "changed" ? look.at : 0;
   useEffect(() => {
     let on = true;
-    if (at) void watch?.picture(chat).then((picture) => { if (on) setGot({ at, picture }); });
+    if (at) void watch?.picture(run).then((picture) => { if (on) setGot({ at, picture }); });
     return () => { on = false; };
-  }, [chat, at]);
-  return look ? { look, picture: at && got?.at === at ? got.picture : null, show: () => watch?.show(chat) } : null;
+  }, [run, at]);
+  return look ? { look, picture: at && got?.at === at ? got.picture : null, show: () => watch?.show(run) } : null;
 }

@@ -13,10 +13,10 @@ import { type Picture, pictureOf, type Seen, type Shot } from "./shots";
 
 /** How many pages are kept for one key: the one being built, and perhaps the one beside it. */
 const PAGES = 2;
-const POLL_MS = 150, LOAD_MS = 8000, TWICE_MS = 1500;
+const POLL_MS = 150, LOAD_MS = 8000;
 
 interface Kept { id: string; wvId: string; url: string; at: number; shot: Shot }
-interface Entry { at: number; kept: Promise<Kept[]>; /** Being looked at again. */ busy?: true; told?: Told; seen?: Seen; page?: string }
+interface Entry { kept: Promise<Kept[]>; /** Being looked at again. */ busy?: true; told?: Told; seen?: Seen; page?: string }
 
 export interface LooksDeps { publish(state: LooksState): void; now?(): number; sleep?(ms: number): Promise<void> }
 
@@ -31,23 +31,24 @@ export class Looks {
 
   /** The Agent begins: how the pages look now. */
   hold(key: string): void {
-    const at = this.now(), before = this.by.get(key);
     // The Agent's window and its side panel both say it when the same chat is in both.
-    if (before && !before.busy && !before.told && at - before.at < TWICE_MS) return;
+    if (this.by.has(key)) return;
+    const at = this.now();
     const kept = Promise.all(ownPages(PAGES).map(async (t): Promise<Kept | null> => {
       const wvId = pages.peek()[t.id]?.wvId, shot = wvId ? await shotOf(t.id, wvId) : null;
       return wvId && shot ? { id: t.id, wvId, url: t.url, at, shot } : null;
     })).then((all) => all.filter((k) => k !== null), () => []);
-    this.by.delete(key);
-    this.by.set(key, { kept, at });
-    for (const k of [...this.by.keys()].slice(0, -LOOK_KEYS)) this.by.delete(k);
+    // The oldest goes first, and before those the ones that came to nothing.
+    const old = [...this.by].sort((a, b) => Number(!!a[1].told) - Number(!!b[1].told)).filter(([, e]) => !e.busy);
+    for (const [k] of old.slice(0, Math.max(0, this.by.size + 1 - LOOK_KEYS))) this.by.delete(k);
+    this.by.set(key, { kept });
     this.tell();
   }
 
   /** It ended, and wrote these files. Of the pages that took them in, the first that looks otherwise, else the first. */
   async turn(key: string, files: readonly string[]): Promise<void> {
     const e = this.by.get(key);
-    if (!e || e.busy) return;
+    if (!e || e.busy || e.told) return;
     e.busy = true;
     try { await this.compare(key, e, files); } finally { delete e.busy; }
   }

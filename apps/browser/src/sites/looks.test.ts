@@ -32,7 +32,9 @@ describe("what became of the page after a run", () => {
     expect(heard.at(-1)).toMatchObject([{ key: "c1", address: "localhost:5173", look: "changed", errors: 1 }]);
     expect(l.picture("c1")).toMatchObject({ before: "b", after: "a" }); expect(l.picture("other")).toBeNull();
     expect(l.show("c1")).toBe(true); expect(h.dispatch).toHaveBeenCalledWith(expect.objectContaining({ id: "t1" }));
-    l.hold("c1"); expect(heard.at(-1)).toEqual([]);
+    // Said twice, and runs that only talked: what was seen stays.
+    l.hold("c1"); await l.turn("c1", ["src/a.js"]); for (let i = 0; i < 9; i++) l.hold(`talk-${i}`);
+    expect(heard.at(-1)).toMatchObject([{ key: "c1", look: "changed" }]);
   });
 
   it("says when it looks the same, and nothing of a page that did not take the code in", async () => {
@@ -46,7 +48,7 @@ describe("what became of the page after a run", () => {
     page({ live: false }); const l = make(); l.hold("c1");
     h.dirty = true; await l.turn("c1", ["index.html"]); expect(h.reload).not.toHaveBeenCalled();
     h.dirty = false; h.reload.mockImplementation(async () => { page({ live: false, born: now }); h.looks = "new"; });
-    now += 5000; l.hold("c1"); await l.turn("c1", ["index.html"]);
+    l.hold("c2"); await l.turn("c2", ["index.html"]);
     expect(h.reload).toHaveBeenCalledTimes(1); expect(heard.at(-1)).toMatchObject([{ look: "changed" }]);
   });
 

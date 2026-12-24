@@ -2,10 +2,10 @@
 // link relayed by the shell: the Browser provides, the Agent consumes, for the person's eyes: nothing it carries is for a model.
 //
 //   // the consumer, as a run begins, and once it ended and had changed files
-//   await link.call(LOOK_HOLD, { key: chat });
-//   await link.call(LOOK_TURN, { key: chat, files: ["src/App.tsx"] });
-//   link.on("state", (v) => parseLooks(v).find((l) => l.key === chat));
-//   parseLookPicture(await link.call(LOOK_PICTURE, { key: chat }));
+//   await link.call(LOOK_HOLD, { key: run });
+//   await link.call(LOOK_TURN, { key: run, files: ["src/App.tsx"] });
+//   link.on("state", (v) => parseLooks(v).find((l) => l.key === run));
+//   parseLookPicture(await link.call(LOOK_PICTURE, { key: run }));
 //
 // `hold` keeps how the pages from this computer that are open in the Browser look, in memory. `turn` looks at them again. The state
 // says for each key which page it is about and whether it looks otherwise, never what is on it: that is in the picture, which only

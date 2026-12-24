@@ -11,7 +11,6 @@ import { toastError } from "./common";
 import type { Controller, UiState } from "./controller";
 import { shownMasked } from "./numbersShown";
 import { isAbsolute } from "./openPlace";
-import { PageAfter } from "./pageafter/PageAfter";
 import { PUT_TIP, putInTerminal, useTerminalHere } from "./toTerminal";
 
 const EDITOR = "dev.mini.editor";
@@ -102,9 +101,9 @@ export function CheckAgain({ c, conv, change }: { c: Controller; conv: Conversat
   );
 }
 
-/** All of it, for the side panel, whose thread has no receipt row. `runIds`: the runs of the turn it stands under. */
+/** Both, for the side panel, whose thread has no receipt row. `runIds`: the runs of the turn it stands under. */
 export function AfterChanges({ c, s, runIds }: { c: Controller; s: UiState; runIds: readonly string[] }) {
   const conv = s.conv, change = latestChange(conv);
   if (!conv || !change || !runIds.includes(change.runId) || s.sessions[conv.id]?.running || s.session.running) return null;
-  return <><SeeChanges c={c} s={s} conv={conv} change={change} /><PageAfter chat={conv.id} changed={change.at} /><CheckAgain c={c} conv={conv} change={change} /></>;
+  return <><SeeChanges c={c} s={s} conv={conv} change={change} /><CheckAgain c={c} conv={conv} change={change} /></>;
 }

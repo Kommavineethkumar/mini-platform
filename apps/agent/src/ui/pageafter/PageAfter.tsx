@@ -10,8 +10,8 @@ import "./pageafter.css";
 export const WAS_MS = 900;
 const errorsOn = (n: number): string => `${n} ${n === 1 ? "error" : "errors"} on your page now`;
 
-export function PageAfter({ chat, changed }: { chat: string; changed: number }) {
-  const at = usePageLook(chat, changed), id = useId();
+export function PageAfter({ run }: { run: string }) {
+  const at = usePageLook(run), id = useId();
   const [open, setOpen] = useState(false), [side, setSide] = useState<PageShotSide>("was");
   useEffect(() => {
     if (!open) return;
