@@ -36,11 +36,12 @@ what Mini will do (`means`).
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
 | `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/pageDetails.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
+| `posts` | "when there are new posts", "new jobs", "a new episode" | The site's own feed, or the list of headlines on the page, against the posts that are known ([new-posts.md](new-posts.md)) |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
 | `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
 
-A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`, `details` and `posts`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
 When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
@@ -232,6 +233,7 @@ other words beside them.
 | `never_kept` | The list of sites whose pages Mini never keeps, asked of the watch's own address before anything is loaded, and of the address the page ends up at. A sign-in address there is `sign_in` | yes |
 | `blocked` | The organisation's policy (`core/orgRules.ts`), asked before the page is, and again before each address a redirect leads to | yes |
 | `not_allowed`, `no_model` | The person or a rule took a permission away; no model is set up | yes |
+| `no_posts` | For watches of new posts: no feed and no list of posts on the page | no |
 | `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
 | `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
 | `no_connection` | Two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
@@ -280,6 +282,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.t
 | Setup and managing screens | [The screens](#the-screens) |
 | Watching one part of a page | Done: [One part of a page](#one-part-of-a-page) |
 | Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader gets that part's lines alone |
+| New posts of a site | Done: `posts/`, [new-posts.md](new-posts.md) |
 | Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | Built: [page-updates.md](page-updates.md) |

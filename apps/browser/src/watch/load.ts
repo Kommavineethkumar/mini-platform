@@ -26,6 +26,8 @@ const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, applic
 let closedAt: number | undefined;
 /** How far down a page is looked for a part that comes only then. */
 const SCREENS_MAX = 12;
+/** A page as its script has drawn it. */
+export const HTML_SCRIPT = `(() => { try { return document.documentElement.outerHTML.slice(0, ${HTML_MAX}); } catch (e) { return null; } })()`;
 const OUTLINE_SCRIPT = outlineScript();
 /** One screen further. False at the end of the page. A page nobody sees may not be told that it was scrolled, so it is told here. */
 export const DOWN_SCRIPT = `(() => { try { var r = document.scrollingElement || document.documentElement, was = r.scrollTop; r.scrollTop = was + innerHeight * 0.9; document.dispatchEvent(new Event("scroll", { bubbles: true })); return r.scrollTop > was + 1; } catch (e) { return false; } })()`;
@@ -34,7 +36,7 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }
 
 /** What Mini asks of every address a page leads to: may it be asked for at all, and may anything of it be read. */
-interface Rules { blocked: (url: string) => boolean; /** On the list of sites whose pages Mini never keeps. */ never: (url: string) => ProblemCode | undefined }
+export interface Rules { blocked: (url: string) => boolean; /** On the list of sites whose pages Mini never keeps. */ never: (url: string) => ProblemCode | undefined }
 
 /** Where an answer sends the request on to, or undefined when it is the page. */
 function onward(a: Answer, from: string): string | undefined {
@@ -42,13 +44,15 @@ function onward(a: Answer, from: string): string | undefined {
   try { return to ? new URL(to, from).href : undefined; } catch { return undefined; }
 }
 
-async function fetched(ctx: LoadCtx, url: string, { blocked, never }: Rules): Promise<Loaded> {
+export type Asked = { ok: true; at: string; kind: string; headers: Record<string, string>; text: string; bytes: number; /** The site says that nothing is different from what `headers` named. */ unchanged?: true } | Extract<Loaded, { ok: false }>;
+/** One plain request, as text, within the rules every page is read by. `headers`: what is asked with beside the usual. */
+export async function askedFor(ctx: LoadCtx, url: string, { blocked, never }: Rules, extra: Record<string, string> = {}): Promise<Asked> {
   let a: Answer, at = url, bytes = 0;
   const until = Date.now() + FETCH_MS;
   // Mini goes on to each address by itself, so that a site the organisation blocks is not even asked. The host refuses the person's own network.
   for (let hop = 0; ; hop++) {
     try {
-      a = await ctx.cap("net.fetch", "request", { method: "GET", url: at, headers: { accept: ACCEPT, "cache-control": "no-cache" }, timeoutMs: Math.max(1000, until - Date.now()), followRedirects: false });
+      a = await ctx.cap("net.fetch", "request", { method: "GET", url: at, headers: { accept: ACCEPT, "cache-control": "no-cache", ...extra }, timeoutMs: Math.max(1000, until - Date.now()), followRedirects: false });
     } catch (e) {
       return { ok: false, problem: errorProblem(e as { code?: string; message?: string; detail?: { reason?: string } }), bytes };
     }
@@ -62,6 +66,7 @@ async function fetched(ctx: LoadCtx, url: string, { blocked, never }: Rules): Pr
   }
   const headers = a.headers ?? {}, kept = never(at);
   if (kept) return { ok: false, problem: kept, bytes };
+  if (a.status === 304 && (extra["if-none-match"] || extra["if-modified-since"])) return { ok: true, at, kind: "", headers, text: "", bytes, unchanged: true };
   const bad = statusProblem(a.status);
   if (bad && (bad === "refused" || bad === "sign_in" || bad === "slow_down" || bad === "site_error") && checkIn((a.body ?? "").slice(0, HTML_MAX))) return { ok: false, problem: "human_check", bytes };
   if (bad) return { ok: false, problem: bad, bytes, ...(bad === "slow_down" || bad === "site_error" ? { retryAfter: retryAfterMs(headers["retry-after"], Date.now()) } : {}) };
@@ -69,12 +74,19 @@ async function fetched(ctx: LoadCtx, url: string, { blocked, never }: Rules): Pr
   if (kind && !/^text\/(html|plain|xml|markdown|csv)$|^application\/(xhtml\+xml|xml|json|ld\+json)$|\+(xml|json)$/.test(kind)) return { ok: false, problem: "not_a_page", bytes };
   const text = typeof a.body === "string" ? a.body : decodeText(fromBase64(a.bodyBase64 ?? "", 6_000_000), headers["content-type"]);
   if (text === undefined) return { ok: false, problem: "not_a_page", bytes };
+  return { ok: true, at, kind, headers, text, bytes };
+}
+
+async function fetched(ctx: LoadCtx, url: string, rules: Rules): Promise<Loaded> {
+  const a = await askedFor(ctx, url, rules);
+  if (!a.ok) return a;
+  const { kind, text, at, bytes } = a;
   const html = /^text\/(plain|markdown|csv)$|json$/.test(kind) ? `<pre>${text.slice(0, HTML_MAX).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\r?\n/g, "<br>")}</pre>` : text.slice(0, HTML_MAX);
   return { ok: true, reading: readHtml(html, at), bytes, html };
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef; waiting?: boolean; drawn?: (r: Reading) => boolean; rules: Rules }): Promise<Loaded | null> {
+export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; /** Its markup too, as it stands once it is drawn. */ html?: boolean; part?: PartRef; waiting?: boolean; drawn?: (r: Reading) => boolean; rules: Rules }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const rest = want.waiting ? 0 : restBefore(closedAt, Date.now());
   if (rest) await wait(rest);
@@ -86,7 +98,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, only: Reading | null = null, no: ProblemCode | undefined;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, html: unknown, only: Reading | null = null, no: ProblemCode | undefined;
   const { part } = want;
   /** A page's own script can lead anywhere, also to the person's own network. Such a page is closed at once and nothing of it is read. */
   const astray = (at: string): ProblemCode | undefined => (want.rules.blocked(at) ? "blocked" : watchUrl(at) ? undefined : "not_public");
@@ -126,6 +138,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     }
     // A price is read as in an open tab, where the page itself says what is struck through and which sizes can be chosen.
     if (want.shop && last && !no) sold = shopPage(await ask(shopScript()), last.url);
+    if (want.html && last && !no) html = await ask(HTML_SCRIPT);
   } finally {
     await wv("close", { id }).catch(() => {});
     if (id.startsWith("cr_")) closedAt = Date.now(); // CONTRACT § 3.6: the ids of an off-screen Chromium's pages
@@ -136,7 +149,13 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;
   if (part && !readingProblem(reading, url)) return only ? { ok: true, reading: { ...only, via: "page" }, bytes } : { ok: false, problem: "part_gone", bytes };
   const { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
-  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes };
+  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes, ...(typeof html === "string" ? { html } : {}) };
+}
+
+/** What is asked of every address that the page at `url` leads to. */
+export async function rulesFor(ctx: LoadCtx, url: string, blocked: (url: string) => boolean = () => false): Promise<Rules> {
+  const own = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
+  return { blocked, never: (at) => (!onNeverList(at, own) ? undefined : at !== url && looksSignedIn(at) && !looksSignedIn(url) ? "sign_in" : "never_kept") };
 }
 
 /**
@@ -151,11 +170,10 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
-  const own = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
-  if (onNeverList(url, own)) return { ok: false, problem: "never_kept", bytes: 0 };
-  const never = (at: string): ProblemCode | undefined => (!onNeverList(at, own) ? undefined : looksSignedIn(at) && !looksSignedIn(url) ? "sign_in" : "never_kept");
-  const rules: Rules = { blocked: o.blocked ?? (() => false), never }, plain = await fetched(ctx, url, rules);
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; html?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
+  const rules = await rulesFor(ctx, url, o.blocked);
+  if (rules.never(url)) return { ok: false, problem: "never_kept", bytes: 0 };
+  const plain = await fetched(ctx, url, rules);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
   const thin = plain.ok && !problem && !o.part && ((!!o.enough && !o.enough(plain.reading)) || (!!o.drawn && !o.drawn(plain.reading)));
   const held = o.part && plain.ok && !problem ? onlyPart(plain.reading, treeOfHtml(plain.html ?? ""), o.part) : null;
@@ -163,7 +181,7 @@ export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowe
     if (held?.lines.length && o.via !== "page" && (o.via || saysAsPicked(held, o.part))) return { ok: true, reading: held, bytes: plain.bytes };
   } else if (plain.ok && !problem && !thin && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, rules, ...(o.part ? { part: o.part } : { shop: !!o.enough, ...(o.drawn ? { drawn: o.drawn } : {}) }) });
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, rules, ...(o.html ? { html: true } : {}), ...(o.part ? { part: o.part } : { shop: !!o.enough, ...(o.drawn ? { drawn: o.drawn } : {}) }) });
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = page.reading.part ? null : readingProblem(page.reading, url);

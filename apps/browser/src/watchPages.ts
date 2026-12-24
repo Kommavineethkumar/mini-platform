@@ -10,7 +10,7 @@ import { quietToast } from "./live";
 import { tabs } from "./state";
 import { activate, openToolTab } from "./tabActions";
 import { mini } from "./mini";
-import type { PageNow } from "./watch/core/ask";
+import type { PageNow, PostsNow } from "./watch/core/ask";
 import { watchOffer } from "./watchOfferNow";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
@@ -110,6 +110,8 @@ export interface Tried {
   means: string; title: string; met: boolean | null; quote?: string;
   problem?: { code: ProblemCode; says: string; lasting: boolean };
   page?: PageNow;
+  /** Asked for new posts: the ones that are there now. */
+  posts?: PostsNow;
 }
 /** What a check would find now. The site is asked once. */
 export const tryWatch = (input: { url: string; ask?: string; allowModel?: boolean; tabId?: string }): Promise<Tried> => call("try", input, 125_000);

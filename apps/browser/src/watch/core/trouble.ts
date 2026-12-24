@@ -51,6 +51,7 @@ const WORDS: Record<ProblemCode, Words> = {
   no_price: ["Mini can’t tell which price it is", "Mini doesn’t find the price, or finds more than one that could be it.", LOOK, "open"],
   no_stock: ["Mini can’t tell if it can be bought", "The page doesn’t say whether it can be bought.", LOOK, "open"],
   other_money: ["{site} shows another currency", "The shop shows its price in another currency now, so Mini can’t compare it.", LOOK, "open"],
+  no_posts: ["Mini finds no posts here", "Mini finds no list of posts on this page, and no feed.", "Mini keeps trying. Open the page to see where its posts are now.", "open"],
   model_failed: ["Your AI service did not answer", "Your AI service did not answer.", KEEPS, "again"],
 };
 /** One sentence for a person, and for an agent that tells them. */
