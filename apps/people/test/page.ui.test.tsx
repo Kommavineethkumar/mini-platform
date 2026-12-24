@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// A person's page: copying, editing in place, a card that changed elsewhere, About, tags, when to talk again, and removing.
+// A person's page: copying, editing in place, a card that changed elsewhere, About, tags, and removing.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../src/ui/TogetherSection", () => ({ TogetherSection: () => null }));
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./uiHarness")).mini }));
@@ -87,25 +87,6 @@ it("adds and takes off a tag, and stars", async () => {
   expect(root.querySelector(".pp-letter")?.textContent).toBe("Starred");
   await press("Starred. Take the star off");
   expect(first()?.starred).toBeUndefined();
-});
-
-it("sets when to talk again, moves it on after a talk, and clears it", async () => {
-  await open();
-  await press("Choose when");
-  await press("Every month");
-  expect(first()?.keepUp).toEqual({ by: "2027-01-23", everyDays: 30 });
-  expect(root.querySelector(".pp-talk")?.textContent).toContain("Talk again by 23 January");
-  await press("We talked today");
-  expect(call).toHaveBeenCalledWith("people.talked.v1", { id: first()?.id, on: "2026-12-24" });
-  expect(root.querySelector(".pp-talk")?.textContent).toContain("Last talked today");
-  await press("Change when to talk again");
-  await press("Pick a day…");
-  await type("The day to talk again by", "2027-02-01");
-  await press("Set day");
-  expect(first()?.keepUp).toEqual({ by: "2027-02-01", lastTalked: "2026-12-24" });
-  await press("Change when to talk again");
-  await press("Clear");
-  expect(first()?.keepUp).toBeUndefined();
 });
 
 it("removes without asking, and brings the card back with Undo or Mod+Z", async () => {

@@ -4,7 +4,7 @@ import type { Contact, SamePair, TypedRead } from "../src/types";
 import { choose, fixedDraft, kindsFor, piecesOf } from "../src/ui/typedFix";
 import { mailLink, safeLink } from "../src/ui/device";
 import { groupPeople, importButton, leftSaid, planSaid, sameSaid, tagsInSight, knownTags } from "../src/ui/words";
-import { howSoon, keepUpFrom } from "../src/ui/days";
+import { dayOf, howSoon } from "../src/ui/days";
 
 const none = { emails: [], phones: [], links: [], addresses: [], tags: [], dates: [] };
 const card = (name: string, more: Partial<Contact> = {}): Contact => ({ id: name, name, ...none, createdAt: 0, updatedAt: 0, ...more });
@@ -51,10 +51,9 @@ it("opens only addresses of the web and of mail", () => {
   expect(safeLink("asha.example/a")).toBe("https://asha.example/a");
   expect(mailLink("a@b.org?bcc=c@d.org")).toBeNull();
 });
-it("counts the day to talk again across a year, and says how soon a day is", () => {
-  expect(keepUpFrom({ days: 30, every: true }, "2026-12-24")).toEqual({ by: "2027-01-23", everyDays: 30 });
+it("says how soon a day is, and names a day with its year only when it could be another one's", () => {
   expect([0, 1, -1, -3, 12, 130].map(howSoon)).toEqual(["today", "tomorrow", "yesterday", "3 days ago", "in 12 days", "in 4 months"]);
-  expect(keepUpFrom({ days: 7 }, "2026-12-24", { by: "2026-01-01", everyDays: 30, lastTalked: "2026-12-01" })).toEqual({ by: "2026-12-31", lastTalked: "2026-12-01" });
+  expect(["2026-12-05", "2025-12-05", "2027-01-04"].map((d) => dayOf(d, "2026-12-24"))).toEqual(["5 December", "5 December 2025", "4 January"]);
 });
 
 it("writes a tag as it is written already", () => {

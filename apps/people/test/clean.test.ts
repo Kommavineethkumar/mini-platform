@@ -12,12 +12,12 @@ describe("cleanDraft", () => {
       emails: [{ value: " asha@example.com ", label: " work " }, { value: "" }, { value: "asha@example.com" }], phones: [{ value: "\u202a+91 98765 43210\u202c", label: "" }],
       links: [], addresses: [{ value: "12 MG Road,\nPune 411001\n" }], tags: ["#friend", "Friend", " book  club ", "#"],
       birthday: { month: 2, day: 29 }, dates: [{ month: 6, day: 12, year: 2015, label: "Wedding day" }, { month: 6, day: 12, year: 2015, label: "Wedding day" }, { month: 1, day: 1, label: "" }],
-      keepUp: { by: "2027-01-04", everyDays: 30 }, starred: false, from: { kind: "file", name: "contacts.vcf", path: "/x" }, id: "c_1", createdAt: 1, extra: true,
+      starred: false, from: { kind: "file", name: "contacts.vcf", path: "/x" }, id: "c_1", createdAt: 1, extra: true,
     })).toEqual({
       name: "Asha Rao", company: "Northwind Traders", about: "Likes tea.\nTwo kids.",
       emails: [{ value: "asha@example.com", label: "work" }], phones: [{ value: "+91 98765 43210" }], links: [], addresses: [{ value: "12 MG Road, Pune 411001" }], tags: ["friend", "book club"],
       birthday: { month: 2, day: 29 }, dates: [{ month: 6, day: 12, year: 2015, label: "Wedding day" }, { month: 1, day: 1, label: "Date" }],
-      keepUp: { by: "2027-01-04", everyDays: 30 }, from: { kind: "file", name: "contacts.vcf" },
+      from: { kind: "file", name: "contacts.vcf" },
     });
   });
   it("changes nothing the second time", () => {
@@ -38,9 +38,6 @@ describe("cleanDraft", () => {
     fails({ birthday: { month: "5", day: 4 } }, "That birthday is not a day in the calendar.");
     fails({ birthday: "4 May" }, "That birthday is not a day in the calendar.");
     fails({ dates: [{ month: 4, day: 31, label: "x" }] }, "That day to remember is not a day in the calendar.");
-    fails({ keepUp: { by: "2026-02-30" } }, "The day to talk again is not a day in the calendar.");
-    fails({ keepUp: { by: "2026-02-20", lastTalked: "soon" } }, "The day you last talked is not a day in the calendar.");
-    for (const everyDays of [0, 731, 1.5, "30"]) fails({ keepUp: { by: "2026-02-20", everyDays } }, "every 1 to 730 days");
   });
   it("holds every field to its limit", () => {
     fails({ name: "a".repeat(LIMITS.name + 1) }, "The name is too long. Keep it to 200 characters.");

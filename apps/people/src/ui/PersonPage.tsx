@@ -1,15 +1,15 @@
-// One person: who they are, how to reach them, the days that matter, when to talk again, and the person's own words about
-// them. A press on a detail copies it. Edit puts the fields in the same place; there is no second screen for it.
+// One person: who they are, how to reach them, the days that matter, and the person's own words about them.
+// A press on a detail copies it. Edit puts the fields in the same place; there is no second screen for it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Chip, ChipGroup, ErrorNote, formatShortcut, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, useSettle, SETTLE_SM } from "@mini/kit";
 import { cleanDraft } from "../core/clean";
 import { coming, dayWords } from "../core/days";
 import { explain, isConflict } from "../client";
-import { LIMITS, type Contact, type Draft, type KeepUp } from "../types";
+import { LIMITS, type Contact, type Draft } from "../types";
 import { IsThisYou } from "./CardCode";
 import { copyText, mailLink, safeLink } from "./device";
-import { daysBetween, dayOf, everyWords, howSoon, keepUpFrom, TALK_CHOICES } from "./days";
+import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
 import { StarMark } from "./PeopleList";
 import { TogetherSection } from "./TogetherSection";
@@ -27,7 +27,6 @@ export interface PersonPageProps {
   /** Reads the cards again: this one changed somewhere else. */
   onReload: () => Promise<void>;
   onRemove: () => void;
-  onTalked: () => Promise<void>;
   onSaveFile: () => void;
   /** This is the person's own card. `onMine` puts the mark on or takes it off. */
   mine: boolean;
@@ -88,7 +87,6 @@ export function PersonPage(p: PersonPageProps) {
       {error && <ErrorNote error={error} />}
       {p.onYes && <IsThisYou onYes={p.onYes} />}
       <TagRow tags={c.tags} all={p.tags} onTags={(tags, said) => change({ tags }, said)} />
-      {!p.mine && <TalkAgain contact={c} today={today} onChange={(keepUp, said) => void change({ keepUp }, said)} onTalked={p.onTalked} />}
       <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
       <TogetherSection contact={c} />
@@ -157,56 +155,6 @@ function CopyRow({ label, sub, value, href, open, num }: { label: string; sub?: 
       {href && <a class="ib mini-ib" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${open} ${value}`} title={`${open} ${value}`}><Icon name={open === "Write to" ? "mail" : "popout"} size={15} /></a>}
       <span class="sr-only" role="status">{said}</span>
     </li>
-  );
-}
-
-// ---------------------------------------------------------------- talk again
-function TalkAgain({ contact: c, today, onChange, onTalked }: { contact: Contact; today: string; onChange: (k: KeepUp | undefined, said: string) => void; onTalked: () => Promise<void> }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const k = c.keepUp;
-  const row = useRef<HTMLElement>(null);
-  const openMenu = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); };
-  const pick = (next: KeepUp) => { setMenu(null); setPicking(false); onChange(next, `Talk again by ${dayOf(next.by, today)}`); };
-  const talked = async () => { if (busy) return; setBusy(true); try { await onTalked(); } finally { setBusy(false); } };
-  const late = k ? daysBetween(k.by, today) : 0;
-  const under = k && [k.everyDays ? everyWords(k.everyDays) : "", k.lastTalked ? `Last talked ${k.lastTalked === today ? "today" : dayOf(k.lastTalked, today)}` : ""].filter(Boolean).join(". ");
-  return (
-    <section class="pp-talk" ref={row} aria-label="Talk again" data-set={k ? "" : undefined}>
-      <span class="pp-talk-mark" aria-hidden="true"><Icon name="chat" size={15} /></span>
-      <div class="pp-talk-text">
-        {k ? <span class="pp-talk-by">{late > 0 ? `You wanted to talk by ${dayOf(k.by, today)}` : late === 0 ? "Talk again today" : `Talk again by ${dayOf(k.by, today)}`}</span> : <span class="pp-talk-off">No day set to talk again</span>}
-        {under && <span class="pp-quiet">{under}</span>}
-      </div>
-      {picking ? <PickDay today={today} start={k?.by} onPick={(by) => pick({ by, ...(k?.lastTalked ? { lastTalked: k.lastTalked } : {}) })} onClose={() => { setPicking(false); requestAnimationFrame(() => row.current?.querySelector<HTMLElement>("button")?.focus()); }} />
-        : k ? <>
-            <Button size="sm" onClick={() => void talked()} disabled={busy}>We talked today</Button>
-            <IconButton icon="more" label="Change when to talk again" haspopup="menu" expanded={!!menu} onClick={openMenu} />
-          </>
-          : <Button size="sm" haspopup="menu" expanded={!!menu} onClick={openMenu}>Choose when</Button>}
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={200} label="Talk again" onClose={() => setMenu(null)}>
-          {TALK_CHOICES.map((x) => <MenuItem key={x.label} check={!!k?.everyDays && x.every && x.days === k.everyDays} onClick={() => pick(keepUpFrom(x, today, k))}>{x.label}</MenuItem>)}
-          <MenuItem onClick={() => { setMenu(null); setPicking(true); }}>Pick a day…</MenuItem>
-          {k && <><MenuSep /><MenuItem onClick={() => { setMenu(null); onChange(undefined, "No day set to talk again"); }}>Clear</MenuItem></>}
-        </Popover>
-      )}
-    </section>
-  );
-}
-
-function PickDay({ today, start, onPick, onClose }: { today: string; start?: string; onPick: (iso: string) => void; onClose: () => void }) {
-  const [day, setDay] = useState(start && start >= today ? start : "");
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => { box.current?.focus(); }, []);
-  const ok = /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= today;
-  return (
-    <form class="pp-pick" onSubmit={(e) => { e.preventDefault(); if (ok) onPick(day); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onClose(); } }}>
-      <input ref={box} class="inp mini-datetime" type="date" aria-label="The day to talk again by" min={today} value={day} data-empty={day ? undefined : ""} onInput={(e) => setDay(e.currentTarget.value)} />
-      <Button size="sm" type="submit" disabled={!ok}>Set day</Button>
-      <Button size="sm" kind="ghost" onClick={onClose}>Cancel</Button>
-    </form>
   );
 }
 

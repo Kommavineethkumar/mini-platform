@@ -1,8 +1,8 @@
 // "Find a person" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher screens"): the contacts as
 // rows, each opening the person's page or copying a way to reach them. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types/launcher";
+import { nameOf, oneLine } from "./core/named";
 import type { Contact, Detail } from "./types";
-import { nameOf, oneLine } from "./widget";
 
 /** People on the screen: the best are first, and one more word finds the rest. */
 export const LAUNCHER_PEOPLE = 40;

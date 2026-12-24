@@ -49,11 +49,11 @@ describe("samePairs", () => {
 describe("mergeOf", () => {
   const keep = person("Asha Rao", {
     emails: [{ value: "asha@example.com", label: "home" }], phones: ["98765 43210"], links: ["https://www.example.com/Asha/"], addresses: ["12 MG Road, Pune"], company: "Contoso", tags: ["Friend"],
-    birthday: { month: 5, day: 4 }, about: "Likes tea.", dates: [{ month: 6, day: 12, label: "Wedding day" }], keepUp: { by: "2027-01-04", everyDays: 30, lastTalked: "2026-11-01" }, from: { kind: "typed" },
+    birthday: { month: 5, day: 4 }, about: "Likes tea.", dates: [{ month: 6, day: 12, label: "Wedding day" }], from: { kind: "typed" },
   });
   const drop = person("Asha R. Rao", {
     emails: [{ value: "Asha@Example.com", label: "work" }, "asha@example.org"], phones: [{ value: "+91 98765 43210", label: "mobile" }, "022 5550 1234"], links: ["example.com/Asha"], addresses: ["12, MG Road, Pune"], company: "Northwind", role: "Designer", nickname: "Ash",
-    tags: ["friend", "book club"], birthday: { month: 5, day: 4, year: 1990 }, about: "Two kids.", dates: [{ month: 6, day: 12, year: 2015, label: "wedding day" }], keepUp: { by: "2027-02-01", lastTalked: "2026-12-01" }, starred: true,
+    tags: ["friend", "book club"], birthday: { month: 5, day: 4, year: 1990 }, about: "Two kids.", dates: [{ month: 6, day: 12, year: 2015, label: "wedding day" }], starred: true,
   });
   it("joins lists without repeats and keeps every label", () => {
     const m = mergeOf(keep, drop);
@@ -67,17 +67,15 @@ describe("mergeOf", () => {
   });
   it("keeps the first card's single values, fills its gaps, and writes down what was not taken", () => {
     const m = mergeOf(keep, drop);
-    expect(m).toMatchObject({ name: "Asha Rao", nickname: "Ash", company: "Contoso", role: "Designer", birthday: { month: 5, day: 4, year: 1990 }, keepUp: { by: "2027-01-04", everyDays: 30, lastTalked: "2026-12-01" } });
-    expect(m.about).toBe("Likes tea.\n\nTwo kids.\n\nEarlier name: Asha R. Rao\nEarlier company: Northwind\nEarlier reminder: talk again by 1 February 2027");
+    expect(m).toMatchObject({ name: "Asha Rao", nickname: "Ash", company: "Contoso", role: "Designer", birthday: { month: 5, day: 4, year: 1990 } });
+    expect(m.about).toBe("Likes tea.\n\nTwo kids.\n\nEarlier name: Asha R. Rao\nEarlier company: Northwind");
   });
   it("lists what the two disagree on, and takes the person's choice", () => {
     expect(differs(keep, drop)).toEqual([
       { field: "name", keep: "Asha Rao", drop: "Asha R. Rao" }, { field: "company", keep: "Contoso", drop: "Northwind" },
-      { field: "keepUp", keep: "talk again by 4 January 2027, every 30 days", drop: "talk again by 1 February 2027" },
     ]);
-    const m = mergeOf(keep, drop, { company: "drop", keepUp: "drop" });
+    const m = mergeOf(keep, drop, { company: "drop" });
     expect(m.company).toBe("Northwind");
-    expect(m.keepUp).toEqual({ by: "2027-02-01", lastTalked: "2026-12-01" });
     expect(m.about).toContain("Earlier company: Contoso");
     expect(m.about).not.toContain("Earlier company: Northwind");
   });

@@ -10,7 +10,7 @@ const id = (n: number) => `c_${String(n).padStart(16, "0")}`;
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(T0); });
 afterEach(() => { vi.useRealTimers(); });
 
-/** A host that already keeps these people, `day/` records left out. */
+/** A host that already keeps these people. */
 function keeping(people: Contact[], options = {}) {
   const h = fakeHost(worker, options);
   for (const p of people) h.store.set(`p/${p.id}`, p);
@@ -248,7 +248,6 @@ describe("merging, and keeping apart", () => {
     expect([...h.contacts().keys()]).toEqual([a.id]);
     expect(await h.run("people.undo.v1", { change: change.id })).toEqual({ undone: 2, kept: 0 });
     expect(h.contacts()).toEqual(new Map([[a.id, a], [b.id, b]]));
-    expect(h.store.has(`day/${b.id}`)).toBe(true);
   });
 
   it("needs two cards that are there", async () => {
@@ -347,26 +346,6 @@ describe("undo and recent changes", () => {
     const h = keeping([], { onWrite: (op: string) => { if (op === "delete") throw new Error("busy"); } });
     for (let i = 0; i < 12; i++) { await h.run("people.save.v1", { contact: draft(`P${i}`) }); tick(); }
     expect(h.contacts().size).toBe(12);
-  });
-});
-
-describe("we talked", () => {
-  it("moves the next day on, and Undo puts it back", async () => {
-    const p = contact(id(1), "Asha Rao", { keepUp: { by: "2026-12-20", everyDays: 30 } });
-    const h = keeping([p]);
-    const { contact: c, change } = await h.run("people.talked.v1", { id: p.id, on: "2026-12-24" });
-    expect(c.keepUp).toMatchObject({ by: "2027-01-23", everyDays: 30, lastTalked: "2026-12-24" });
-    expect(change.label).toBe("Talked with Asha Rao");
-    await h.run("people.undo.v1", { change: change.id });
-    expect(h.contacts().get(p.id)).toEqual(p);
-  });
-
-  it("ends a reminder that does not repeat, and needs one and a real day", async () => {
-    const h = keeping([contact(id(1), "Asha", { keepUp: { by: "2026-12-20" } })]);
-    for (const on of ["2026-02-30", "24/12/2026", undefined]) expect((await thrown(h.run("people.talked.v1", { id: id(1), on } as never))).code).toBe("invalid_input");
-    const { contact: c } = await h.run("people.talked.v1", { id: id(1), on: "2026-12-24" });
-    expect(c).not.toHaveProperty("keepUp");
-    expect((await thrown(h.run("people.talked.v1", { id: id(1), on: "2026-12-24" }))).message).toMatch(/^There is no reminder to talk with Asha again/);
   });
 });
 

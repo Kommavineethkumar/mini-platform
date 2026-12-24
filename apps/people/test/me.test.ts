@@ -86,13 +86,3 @@ it("goes when adding the card is undone", async () => {
   await h.undo(added);
   expect(h.store.has("me")).toBe(false);
 });
-
-it("is never someone to talk with again in the widget, and keeps its birthday", async () => {
-  const h = host();
-  const own = await h.run("people.save.v1", { contact: draft("Asha", { keepUp: { by: "2026-12-26" }, birthday: { month: 12, day: 28 } }) });
-  await h.run("people.save.v1", { contact: draft("Tomas", { keepUp: { by: "2026-12-27" } }) });
-  const rows = async () => ((await h.run("people.widget.soon.v1", { today: "2026-12-24" })) as { items: { title: string; icon: string }[] }).items.map((i) => `${i.title} ${i.icon}`);
-  expect(await rows()).toEqual(["Asha clock", "Tomas clock", "Asha star"]);
-  await h.run("people.me.set.v1", { me: { id: own.contact.id } });
-  expect(await rows()).toEqual(["Tomas clock", "Asha star"]);
-});

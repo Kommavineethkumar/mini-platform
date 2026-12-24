@@ -1,6 +1,5 @@
 // Who may use People's actions. Contacts are the person's own, so there are three callers and no more: People itself (its
-// view, its worker, its widget: the host runs a widget as the app), the person (the shell draws the launcher's screens and the
-// CLI asks as them), and Mini. An agent, another app or an outside program is refused by every action, and so is any of the
+// view and its worker), the person (the shell draws the launcher's screen and the CLI asks as them), and Mini. An agent, another app or an outside program is refused by every action, and so is any of the
 // three while an agent run is behind the call (`task`). docs/design/people.md, rule 3. Pure: no SDK, no DOM.
 import { PEOPLE_APP } from "./types";
 

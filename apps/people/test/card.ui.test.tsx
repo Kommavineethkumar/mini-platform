@@ -7,7 +7,7 @@ import { App } from "../src/ui/App";
 import { button, call, flush, maybe, mount, person, press, reset, root, says, store, tell } from "./uiHarness";
 
 const LONG = `${"Long Street ".repeat(12)}Chennai`;
-const asha = () => person("Asha Rao", { about: "Met at the book fair.", phones: [{ value: "+91 98400 12345" }], emails: [{ value: "asha@example.com" }], addresses: [{ value: LONG }], birthday: { month: 5, day: 4 }, keepUp: { by: "2026-12-26" } });
+const asha = () => person("Asha Rao", { about: "Met at the book fair.", phones: [{ value: "+91 98400 12345" }], emails: [{ value: "asha@example.com" }], addresses: [{ value: LONG }], birthday: { month: 5, day: 4 } });
 const box = (name: string) => { const b = [...document.querySelectorAll<HTMLLabelElement>(".mini-dialog label")].find((l) => l.textContent?.startsWith(name))?.querySelector("input"); if (!b) throw new Error(`No box ${name}`); return b; };
 const ticked = () => [...document.querySelectorAll<HTMLInputElement>(".mini-dialog label input:checked")].map((b) => b.closest("label")?.querySelector("bdi")?.textContent);
 const code = () => document.querySelector(".mini-dialog svg.pp-code path")?.getAttribute("d");
@@ -66,12 +66,8 @@ it("marks one card as yours, shows it from the list, remembers what was ticked, 
   await press("More");
   expect(maybe("Show my card…")).toBeUndefined();
   await press("Import contacts…");
-  expect(root.querySelector(".pp-talk")).toBeTruthy();
-  expect(says()).toContain("Asha Rao: talk again");
   await pageMore("This is me");
   expect(root.querySelector("main h1")?.textContent).toContain("You");
-  expect(root.querySelector(".pp-talk")).toBeNull();
-  expect(says()).not.toContain("Asha Rao: talk again");
   await more("Show my card…");
   expect(title()).toBe("Your card");
   box("4 May").click(); await flush();

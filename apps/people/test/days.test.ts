@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, coming, dayWords, isRealDay, nextTalk, readDay, whenWords } from "../src/core/days";
+import { coming, dayWords, isRealDay, readDay } from "../src/core/days";
 import type { Contact } from "../src/types";
 
 const person = (id: string, more: Partial<Contact>): Contact => ({ id, name: id, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: 0, updatedAt: 0, ...more });
@@ -13,11 +13,6 @@ describe("days of the calendar", () => {
     expect([{ month: 4, day: 31 }, { month: 13, day: 1 }, { month: 0, day: 1 }, { month: 5, day: 0 }, { month: 5, day: 1.5 }, { month: 5, day: 4, year: 90 }].some(isRealDay)).toBe(false);
     expect(readDay("2026-02-29")).toBeNull();
     expect(readDay("2026-2-9")).toBeNull();
-  });
-  it("counts over the ends of months and years", () => {
-    expect(addDays("2026-12-24", 14)).toBe("2027-01-07");
-    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
-    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
   });
 });
 
@@ -37,33 +32,13 @@ describe("coming", () => {
     const dates = [{ label: "Wedding day", month: 12, day: 30, year: 2015 }, { label: "Moves house", month: 12, day: 30, year: 2028 }];
     expect(of([person("Asha", { dates })])).toEqual([["Asha", "2026-12-30", 6, "Wedding day"]]);
   });
-  it("always lists a talk that is overdue, the oldest first, then by day and name", () => {
-    const talk = (by: string) => ({ keepUp: { by } });
-    expect(of([person("Zed", born(12, 24)), person("Bea", talk("2026-12-20")), person("Ada", born(12, 24)), person("Old", talk("2026-01-01")), person("Later", talk("2027-06-01"))], "2026-12-24", 0))
-      .toEqual([["Old", "2026-01-01", -357, "Talk again"], ["Bea", "2026-12-20", -4, "Talk again"], ["Ada", "2026-12-24", 0, "Birthday"], ["Zed", "2026-12-24", 0, "Birthday"]]);
+  it("lists by day and then by name, and only what is within reach", () => {
+    expect(of([person("Zed", born(12, 24)), person("Bea", born(12, 25)), person("Ada", born(12, 24)), person("Late", born(12, 26))], "2026-12-24", 1).map((r) => r[0])).toEqual(["Ada", "Zed", "Bea"]);
   });
   it("refuses a day that is not one", () => expect(() => coming([], "24/12/2026", 7)).toThrow("not a day in the calendar"));
 });
 
-describe("words", () => {
-  const when = (day: string, inDays: number) => whenWords({ id: "a", name: "A", kind: "date", label: "", day, inDays });
-  it("says a day", () => {
-    expect(dayWords({ month: 5, day: 4 })).toBe("4 May");
-    expect(dayWords({ month: 5, day: 4, year: 1990 })).toBe("4 May 1990");
-  });
-  it("says when", () => {
-    expect([when("2026-12-24", 0), when("2026-12-25", 1), when("2026-12-29", 5), when("2026-12-31", 7), when("2027-05-04", 131), when("2028-05-04", 497)]).toEqual(["Today", "Tomorrow", "In 5 days", "In 7 days", "4 May", "4 May 2028"]);
-    expect([when("2026-12-23", -1), when("2026-12-22", -2)]).toEqual(["Yesterday", "2 days ago"]);
-  });
-  it("says how far past a day to talk again is", () => {
-    expect([-1, -4, 0].map((inDays) => whenWords({ id: "a", name: "A", kind: "talk", label: "Talk again", day: "2026-12-20", inDays }))).toEqual(["1 day past", "4 days past", "Today"]);
-  });
-});
-
-describe("nextTalk", () => {
-  it("moves the day on when it repeats, and lets the reminder go when it does not", () => {
-    expect(nextTalk({ by: "2026-12-01", everyDays: 30 }, "2026-12-24")).toEqual({ by: "2027-01-23", everyDays: 30, lastTalked: "2026-12-24" });
-    expect(nextTalk({ by: "2026-12-01" }, "2026-12-24")).toBeUndefined();
-    expect(nextTalk(undefined, "2026-12-24")).toBeUndefined();
-  });
+it("says a day, with its year when it is known", () => {
+  expect(dayWords({ month: 5, day: 4 })).toBe("4 May");
+  expect(dayWords({ month: 5, day: 4, year: 1990 })).toBe("4 May 1990");
 });

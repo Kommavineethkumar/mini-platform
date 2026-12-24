@@ -1,7 +1,7 @@
 // The one gate a card goes through before it is kept: every field checked, tidied and held to the limits. What cannot be kept
 // is refused in a sentence for the person. Nothing here is guessed: an odd phone number or email is kept as it was typed.
-import { LIMITS, type Contact, type Detail, type Draft, type KeepUp, type NamedDay, type YearDay } from "../types";
-import { isRealDay, readDay } from "./days";
+import { LIMITS, type Contact, type Detail, type Draft, type NamedDay, type YearDay } from "../types";
+import { isRealDay } from "./days";
 import { fold } from "./keys";
 
 /** Control characters, and the invisible marks a number copied from another app carries. The joiners inside words stay. */
@@ -80,20 +80,6 @@ function namedDays(v: unknown): NamedDay[] {
   return atMost([...kept.values()], "days to remember", LIMITS.dates);
 }
 
-/** A longest repeat of two years: longer than that is a date, not a habit. */
-export const MAX_EVERY_DAYS = 730;
-
-function keepUpOf(v: unknown): KeepUp {
-  const bag: Bag = isBag(v) ? v : {};
-  const by = own(bag, "by"), last = own(bag, "lastTalked"), every = own(bag, "everyDays");
-  if (typeof by !== "string" || !readDay(by)) throw new Error("The day to talk again is not a day in the calendar.");
-  if (last !== undefined && (typeof last !== "string" || !readDay(last))) throw new Error("The day you last talked is not a day in the calendar.");
-  if (every !== undefined && (typeof every !== "number" || !Number.isInteger(every) || every < 1 || every > MAX_EVERY_DAYS)) {
-    throw new Error(`Talk again can repeat every 1 to ${MAX_EVERY_DAYS} days.`);
-  }
-  return { by, ...(every === undefined ? {} : { everyDays: every }), ...(last === undefined ? {} : { lastTalked: last }) };
-}
-
 function fromOf(v: unknown): NonNullable<Contact["from"]> {
   const kind = isBag(v) ? own(v, "kind") : undefined;
   if (kind === "typed") return { kind };
@@ -127,7 +113,7 @@ export function cleanDraft(value: unknown): Draft {
   const nickname = words(get("nickname"), "nickname", LIMITS.short);
   const role = words(get("role"), "role", LIMITS.short);
   const about = words(get("about"), "note about them", LIMITS.about, (s) => unhidden(s).trim());
-  const birthday = get("birthday"), keepUp = get("keepUp"), starred = get("starred"), from = get("from");
+  const birthday = get("birthday"), starred = get("starred"), from = get("from");
   if (starred !== undefined && typeof starred !== "boolean") throw new Error("The star is either on or off.");
   return {
     name,
@@ -141,7 +127,6 @@ export function cleanDraft(value: unknown): Draft {
     tags: tagsOf(get("tags")),
     ...(birthday === undefined ? {} : { birthday: yearDay(birthday, "birthday") }),
     dates: namedDays(get("dates")),
-    ...(keepUp === undefined ? {} : { keepUp: keepUpOf(keepUp) }),
     ...(starred ? { starred } : {}),
     ...(from === undefined ? {} : { from: fromOf(from) }),
   };

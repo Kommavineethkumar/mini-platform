@@ -140,8 +140,7 @@ export function App() {
   const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : groupPeople(found)), [found, wanted]);
   const pairs = useMemo(() => samePairs(all, apart), [people, apart]);
   const mine = me ? all.find((c) => c.id === me.id) : undefined;
-  // Nobody has to be reminded to talk with themselves.
-  const soon = useMemo(() => coming(all, today, COMING_DAYS).filter((c) => c.kind !== "talk" || c.id !== me?.id), [people, today, me?.id]);
+  const soon = useMemo(() => coming(all, today, COMING_DAYS), [people, today]);
   const near = useMemo(() => soon.filter((c) => c.inDays <= SOON), [soon]);
   const openId = place.at === "person" ? place.id : null;
   const contact = openId ? all.find((c) => c.id === openId) : undefined;
@@ -281,13 +280,6 @@ export function App() {
     if (await copyText(values.join(", "))) say(copiedSaid(kind, values.length, none));
     else say("Mini could not copy that from here.", { kind: "danger" });
   };
-  const talked = async (c: Contact) => {
-    try {
-      const r = await call("people.talked.v1", { id: c.id, on: today });
-      put(r.contact);
-      say(r.contact.keepUp ? "Moved on to the next time" : "Marked. No day set to talk again", { change: r.change });
-    } catch (e) { say(explain(e), { kind: "danger" }); }
-  };
 
   // ---- the person's own card
   const markMe = async (next: Mine | null, said: string) => {
@@ -389,7 +381,7 @@ export function App() {
     onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
   else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
-    onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)} onTalked={() => talked(contact)}
+    onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)}
     onLost={(name, text) => say(`What you wrote about ${name} was not saved`, { kind: "danger", actions: [{ label: "Copy it", run: () => copyText(text) }] })}
     onSaveFile={() => saveOne(contact)} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
     onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}

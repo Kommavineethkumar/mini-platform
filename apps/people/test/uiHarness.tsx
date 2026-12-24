@@ -52,12 +52,6 @@ const actions: Record<string, (input: never) => unknown> = {
   },
   "people.notsame.v1": ({ a, b }: { a: string; b: string }) => { state.apart = [...state.apart, [a, b].sort().join("|")]; return { ok: true }; },
   "people.undo.v1": ({ change }: { change: string }) => { const c = state.log.find((x) => x.id === change); if (c) { state.people = c.before; state.log = state.log.filter((x) => x !== c); } return { undone: 1, kept: 0 }; },
-  "people.talked.v1": ({ id, on }: { id: string; on: string }) => {
-    const before = copy(state.people), c = { ...(state.people.find((x) => x.id === id) as Contact), updatedAt: ++state.clock };
-    if (c.keepUp?.everyDays) c.keepUp = { ...c.keepUp, by: "2027-01-23", lastTalked: on }; else delete c.keepUp;
-    state.people = state.people.map((x) => (x.id === id ? c : x));
-    return { contact: c, change: mark("Talked", 1, before) };
-  },
 };
 export const call = vi.fn(async (action: string, input: unknown): Promise<unknown> => {
   const no = state.fail.get(action);

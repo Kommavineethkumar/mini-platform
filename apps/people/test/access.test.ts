@@ -42,7 +42,6 @@ describe("who may ask", () => {
       const caller = { actor: { kind } } as never;
       expect((await h.run("people.list.v1", {}, caller)).people).toEqual([contact]);
       expect(await h.run("people.launcher.find.v1", { query: "asha" }, caller)).toMatchObject({ screen: "list", items: [{ id: contact.id }] });
-      expect(await h.run("people.widget.soon.v1", undefined, caller)).toMatchObject({ kind: "empty" });
     }
   });
 });

@@ -8,18 +8,14 @@ import { howSoon } from "./days";
 export const COMING_DAYS = 30;
 const MOST = 12;
 const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
-const what = (c: Coming) => (c.kind === "talk" ? "Talk again" : c.label);
 export const dayShown = (c: Coming): string => { const [, month, day] = c.day.split("-").map(Number) as [number, number, number]; return dayWords({ month, day }); };
-
-/** A "talk again by" that has passed says how far past it is: nothing happened that day. */
-const soon = (c: Coming): string => (c.kind === "talk" && c.inDays < 0 ? (c.inDays === -1 ? "1 day past" : `${-c.inDays} days past`) : howSoon(c.inDays));
 
 /** "Asha Rao, birthday tomorrow": the first of what comes, for the row in the list. */
 export function soonSaid(list: Coming[]): string {
   const c = list[0];
   if (!c) return "";
   const more = list.length - 1;
-  return `${c.name}: ${what(c).charAt(0).toLocaleLowerCase()}${what(c).slice(1)}${c.kind === "talk" && c.inDays < 0 ? "," : ""} ${soon(c)}${more ? `, and ${more} more` : ""}`;
+  return `${c.name}: ${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)} ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`;
 }
 
 export function ComingUp({ list, onOpen, back }: { list: Coming[]; onOpen: (id: string) => void; back?: ComponentChildren }) {
@@ -34,8 +30,8 @@ export function ComingUp({ list, onOpen, back }: { list: Coming[]; onOpen: (id: 
               <li key={`${c.id}-${c.kind}-${c.label}`}>
                 <button type="button" class="pp-soon-row" onClick={() => onOpen(c.id)}>
                   <Avatar name={c.name} size={36} />
-                  <span class="pp-soon-text"><bdi class="pp-row-name">{c.name}</bdi><span class="pp-row-under"><bdi>{what(c)}</bdi></span></span>
-                  <span class="pp-soon-when"><span data-near={c.inDays <= 1 ? "" : undefined}>{capital(soon(c))}</span><span class="pp-quiet">{dayShown(c)}</span></span>
+                  <span class="pp-soon-text"><bdi class="pp-row-name">{c.name}</bdi><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>
+                  <span class="pp-soon-when"><span data-near={c.inDays <= 1 ? "" : undefined}>{capital(howSoon(c.inDays))}</span><span class="pp-quiet">{dayShown(c)}</span></span>
                 </button>
               </li>
             ))}

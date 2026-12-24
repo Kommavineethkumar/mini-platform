@@ -16,7 +16,7 @@ const contact = (o: Partial<Contact> = {}): Contact => ({
   id: "c_0000000000000000", name: "Asha Rao", emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: 1, updatedAt: 1, ...o,
 });
 /** What a file can carry of a contact: all but the id, the times and Mini's own notes to the person. */
-const carried = ({ id: _i, createdAt: _c, updatedAt: _u, keepUp: _k, starred: _s, ...draft }: Contact): Draft => ({ ...draft, from: { kind: "file", name: "contacts.vcf" } });
+const carried = ({ id: _i, createdAt: _c, updatedAt: _u, starred: _s, ...draft }: Contact): Draft => ({ ...draft, from: { kind: "file", name: "contacts.vcf" } });
 
 describe("reading a card from Apple Contacts (3.0)", () => {
   const out = read(card(
@@ -181,7 +181,7 @@ describe("writing", () => {
       addresses: [{ value: "12, Lake Road; Flat 4, Pune 411001", label: "home" }, { value: "1 Main St", label: "Summer" }],
       about: "Line one\nLine two, with a comma; a semicolon and a back\\slash\\n.\n\n\tBEGIN:VCARD\nEND:VCARD\n= =3D 😀", tags: ["Book, tea", "a;b", "café"],
       birthday: { month: 2, day: 29 }, dates: [{ month: 6, day: 12, year: 2010, label: "Anniversary" }, { month: 1, day: 1, label: "anniversary" }, { month: 12, day: 31, year: 1999, label: "Wedding, day" }],
-      starred: true, keepUp: { by: "2030-01-01" },
+      starred: true,
     }),
     contact({ name: `${"ஆஷா ராவ் ".repeat(12)}😀`.trim(), about: "👩‍👩‍👧‍👦 குடும்பம் ".repeat(30).trim(), birthday: { month: 5, day: 4, year: 1985 } }),
     contact({ name: "आशा राव", company: "उदाहरण" }), contact({ name: "عائشة راو", nickname: "عيش" }), contact({ name: "王小明", emails: [{ value: "ming@example.com", label: "学校" }] }), contact({ name: "山田　花子" }),
@@ -198,8 +198,8 @@ describe("writing", () => {
     for (const l of lines) { expect(bytes(l)).toBeLessThanOrEqual(75); expect(l).not.toMatch(/[\uD800-\uDBFF]$|^ ?[\uDC00-\uDFFF]/); }
     expect(text.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
   });
-  it("writes 3.0 the way Apple and Google read it, and keeps the person's private notes out", () => {
-    expect(writeVcard([contact({ emails: [{ value: "a@example.com", label: "Book club" }], birthday: { month: 5, day: 4 }, starred: true, keepUp: { by: "2030-01-01", everyDays: 30 } })])).toBe([
+  it("writes 3.0 the way Apple and Google read it, and keeps the person's own star out", () => {
+    expect(writeVcard([contact({ emails: [{ value: "a@example.com", label: "Book club" }], birthday: { month: 5, day: 4 }, starred: true })])).toBe([
       "BEGIN:VCARD", "VERSION:3.0", "PRODID:-//Mini//People//EN", "N:;Asha Rao;;;", "FN:Asha Rao", "item1.EMAIL;TYPE=INTERNET:a@example.com", "item1.X-ABLabel:Book club", "BDAY;X-APPLE-OMIT-YEAR=1604:1604-05-04", "END:VCARD", "",
     ].join("\r\n"));
     expect(writeVcard([])).toBe("");

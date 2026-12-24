@@ -95,11 +95,9 @@ export function importButton(add: number, fill: number): string {
 }
 
 // ---------------------------------------------------------------- a card as rows
-export type FactKind = "nickname" | "role" | "company" | "phone" | "email" | "birthday" | "date" | "address" | "link" | "tag" | "about" | "keepUp";
+export type FactKind = "nickname" | "role" | "company" | "phone" | "email" | "birthday" | "date" | "address" | "link" | "tag" | "about";
 export interface Fact { kind: FactKind; label: string; value: string }
 export const KIND_WORD: Record<TypedKind, string> = { name: "Name", nickname: "Nickname", email: "Email", phone: "Phone", link: "Link", address: "Address", company: "Company", role: "Role", birthday: "Birthday", tag: "Tag", about: "About" };
-
-const byDay = (iso: string) => { const [year, month, day] = iso.split("-").map(Number) as [number, number, number]; return dayWords({ year, month, day }); };
 
 /** Everything on a card but its name, in the order a card is read. */
 export function factsOf(c: Draft): Fact[] {
@@ -114,7 +112,6 @@ export function factsOf(c: Draft): Fact[] {
   for (const d of c.dates) one("date", d.label || "Date", dayWords(d));
   for (const d of c.addresses) one("address", "Address", d.value);
   for (const d of c.links) one("link", "Link", d.value);
-  if (c.keepUp) one("keepUp", "Talk again", byDay(c.keepUp.by));
   if (c.tags.length) one("tag", c.tags.length === 1 ? "Tag" : "Tags", c.tags.join(", "));
   one("about", "About", c.about);
   return out;

@@ -2,7 +2,7 @@
 // would do. Pure, and close to linear: cards meet through maps of what they share, never by comparing each with each.
 import { LIMITS, type Contact, type Detail, type Draft, type ImportPlan, type NamedDay, type SamePair, type SameReason } from "../types";
 import { joinLabels, oneLine } from "./clean";
-import { dayWords, readDay } from "./days";
+import { dayWords } from "./days";
 import { emailKey, fold, isFullName, nameKey, nameWords, phoneCountry, phoneKey, samePhone } from "./keys";
 
 /** The key a "these are two people" answer is kept under: the same for a, b and b, a. */
@@ -69,19 +69,15 @@ export function samePairs(people: readonly Contact[], notSame: readonly string[]
 // ---------------------------------------------------------------- joining two cards
 
 /** The parts of a card that hold one value, so two cards can disagree on them. */
-export type SingleField = "name" | "nickname" | "company" | "role" | "birthday" | "keepUp";
-const SINGLE: SingleField[] = ["name", "nickname", "company", "role", "birthday", "keepUp"];
-const FIELD_WORD: Record<SingleField, string> = { name: "name", nickname: "nickname", company: "company", role: "role", birthday: "birthday", keepUp: "reminder" };
+export type SingleField = "name" | "nickname" | "company" | "role" | "birthday";
+const SINGLE: SingleField[] = ["name", "nickname", "company", "role", "birthday"];
+const FIELD_WORD: Record<SingleField, string> = { name: "name", nickname: "nickname", company: "company", role: "role", birthday: "birthday" };
 /** A value two cards disagree on, in words. */
 export interface Differing { field: SingleField; keep: string; drop: string }
 export type MergeChoice = Partial<Record<SingleField, "keep" | "drop">>;
 
 function inWords(d: Draft, field: SingleField): string {
   if (field === "birthday") return d.birthday ? dayWords(d.birthday) : "";
-  if (field === "keepUp") {
-    const by = d.keepUp && readDay(d.keepUp.by);
-    return d.keepUp ? `talk again by ${by ? dayWords(by) : d.keepUp.by}${d.keepUp.everyDays ? `, every ${d.keepUp.everyDays} days` : ""}` : "";
-  }
   return oneLine(d[field] ?? "");
 }
 
@@ -161,7 +157,7 @@ type Gains = Map<string, number>;
 const GAIN_WORDS: Record<string, [string, string]> = {
   name: ["a name", ""], nickname: ["a nickname", ""], emails: ["an email", "emails"], phones: ["a phone number", "phone numbers"], codes: ["a country code", "country codes"],
   links: ["a link", "links"], addresses: ["an address", "addresses"], company: ["a company", ""], role: ["a role", ""], birthday: ["a birthday", ""], year: ["a birth year", ""],
-  dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], keepUp: ["a reminder", ""], starred: ["a star", ""],
+  dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], starred: ["a star", ""],
 };
 const gainWords = (gains: Gains): string[] => [...Object.keys(GAIN_WORDS), ...SINGLE.map((f) => `other ${f}`)].flatMap((key) => {
   const n = gains.get(key) ?? 0;
@@ -200,10 +196,6 @@ function join(a: Draft, b: Draft, { choice = {}, word, bothLabels, worth = () =>
       gain("year");
     }
   }
-  // Whichever reminder stays, the last talk is the later of the two.
-  const last = [a.keepUp?.lastTalked, b.keepUp?.lastTalked].filter((d) => d !== undefined).sort().pop();
-  if (next.keepUp && last) next.keepUp = { ...next.keepUp, lastTalked: last };
-
   const emails = joinDetails(a.emails, b.emails, emailKey, bothLabels), phones = joinDetails(a.phones, b.phones, (s) => phoneKey(s) || s, bothLabels, true);
   const links = joinDetails(a.links, b.links, linkKey, bothLabels), addresses = joinDetails(a.addresses, b.addresses, (s) => addressKey(s) || s, bothLabels);
   const dates = joinDays(a.dates, b.dates);
@@ -264,7 +256,7 @@ const shareEmail = (a: Draft, b: Draft): boolean => { const keys = emailKeys(b);
 const FILE_JOIN: JoinHow = {
   word: "Another", bothLabels: false,
   // A file that says less ("Asha" for "Asha Rao") has nothing new to tell.
-  worth: (d) => d.field === "birthday" || d.field === "keepUp" || !wordsWithin(nameWords(d.drop), nameWords(d.keep)),
+  worth: (d) => d.field === "birthday" || !wordsWithin(nameWords(d.drop), nameWords(d.keep)),
 };
 
 /** The same person twice in one file: one name, and an email or a number in common or nothing against it. */

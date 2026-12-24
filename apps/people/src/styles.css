@@ -98,14 +98,11 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-days dd { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
 .pp-soon { color: var(--muted); }
 
-.pp-talk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background: var(--wash); }
-.pp-talk-mark { display: flex; color: var(--muted); }
-.pp-talk-text { flex: 1; min-width: 0; display: grid; line-height: var(--lh); }
-.pp-talk-by { font-weight: var(--fw-medium); }
-.pp-talk-off { color: var(--muted); }
-.pp-talk > .btn { flex: none; }
-.pp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
-.pp-pick .inp { width: 150px; }
+/* One quiet line on the page with its button at the end. */
+.pp-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background: var(--wash); }
+.pp-strip-mark { display: flex; color: var(--muted); }
+.pp-strip-text { flex: 1; min-width: 0; line-height: var(--lh); }
+.pp-strip > .btn { flex: none; }
 
 .pp-h2 { color: var(--ink); font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); letter-spacing: 0; line-height: var(--lh); }
 .pp-about { display: grid; gap: var(--sp-05); }

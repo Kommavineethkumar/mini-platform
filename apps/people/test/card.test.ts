@@ -23,7 +23,7 @@ const asha = (more: Partial<Contact> = {}): Contact => contact("c_00000000000000
   nickname: "Ashu", role: "Editor", company: "Northlight", about: "Owes me a call", tags: ["family"], starred: true,
   phones: [{ value: "+91 98400 12345", label: "mobile" }, { value: "+91 44 4000 1234", label: "Studio" }], emails: [{ value: "asha@example.com", label: "work" }],
   links: [{ value: "https://asha.example" }], addresses: [{ value: "4 Lake Road\nChennai", label: "home" }],
-  birthday: { month: 5, day: 4, year: 1990 }, dates: [{ label: "Wedding", month: 2, day: 9 }], keepUp: { by: "2027-01-05" }, from: { kind: "file", name: "import.vcf" }, ...more,
+  birthday: { month: 5, day: 4, year: 1990 }, dates: [{ label: "Wedding", month: 2, day: 9 }], from: { kind: "file", name: "import.vcf" }, ...more,
 });
 const every = (c: Contact) => new Set(partsOf(c).map((p) => p.key));
 const back = (text: string) => { const r = readVcard(text, "scan"); expect([r.drafts.length, r.left, r.shortened]).toEqual([1, {}, 0]); return r.drafts[0]; };
@@ -53,7 +53,7 @@ describe("what goes in", () => {
   });
 
   it("never holds private things, whatever is asked for", () => {
-    const on = new Set([...every(asha()), "about", "tags", "keepUp", "nickname", "dates", "about:Owes me a call"]);
+    const on = new Set([...every(asha()), "about", "tags", "nickname", "dates", "about:Owes me a call"]);
     for (const text of [codeText(asha(), on), cardText(asha(), on), JSON.stringify({ ...pickCard(asha(), on), id: "" })]) {
       for (const s of SECRETS) expect(text).not.toContain(s);
       expect(text).not.toMatch(/PRODID|REV|UID|PHOTO|NOTE|CATEGORIES|NICKNAME/);

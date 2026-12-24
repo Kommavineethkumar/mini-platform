@@ -70,7 +70,7 @@ export function CardCode({ contact, mine, show, onShow, onSaveFile, onClose }: C
           <legend class="pp-h2">What is in it</legend>
           <Checkbox checked disabled label={<bdi>{name}</bdi>} sub="Name, always in" />
           {parts.map((p) => <Checkbox key={p.key} checked={on.has(p.key)} onChange={(yes) => tick(p.key, yes)} label={<bdi>{p.value}</bdi>} sub={<bdi>{p.label}</bdi>} />)}
-          <p class="pp-quiet">What you wrote under About, tags and days to talk again never go in.</p>
+          <p class="pp-quiet">What you wrote under About and your tags never go in.</p>
         </fieldset>
       </div>
       <span class="sr-only" role="status">{problem ?? said}</span>
@@ -81,9 +81,9 @@ export function CardCode({ contact, mine, show, onShow, onSaveFile, onClose }: C
 /** On a page, after "Show my card" was asked for and no card is marked yet. */
 export function IsThisYou({ onYes }: { onYes: () => void }) {
   return (
-    <section class="pp-talk" aria-label="Your own card">
-      <span class="pp-talk-mark" aria-hidden="true"><Icon name="user" size={15} /></span>
-      <div class="pp-talk-text"><span class="pp-talk-by">Is this your own card?</span></div>
+    <section class="pp-strip" aria-label="Your own card">
+      <span class="pp-strip-mark" aria-hidden="true"><Icon name="user" size={15} /></span>
+      <p class="pp-strip-text">Is this your own card?</p>
       <Button size="sm" onClick={onYes}>This is me</Button>
     </section>
   );

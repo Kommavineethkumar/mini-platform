@@ -10,8 +10,7 @@
 // The whole name goes in the "given" part of N. Splitting "Asha Rao" into family and given names would be a guess, and a
 // wrong one for many people; apps that show N still show the name as the person wrote it.
 //
-// Not written: `keepUp` ("talk again by") and `starred`. They are the person's private notes to themselves in Mini, and a
-// contacts file is made to be handed on. The card's id and times stay here too.
+// Not written: `starred`. It is the person's private mark in Mini, and a contacts file is made to be handed on. The card's id and times stay here too.
 import { LIMITS, type Contact, type Detail, type Draft, type FileRead, type NamedDay, type YearDay } from "../types";
 
 // ------------------------------------------------------------------ text and limits
@@ -492,7 +491,7 @@ const PHONE_TYPES = new Map([...TYPES, ["mobile", "CELL"], ["fax", "FAX"]]);
 const APPLE_WORDS = new Map([["other", "_$!<Other>!$_"], ["Anniversary", "_$!<Anniversary>!$_"]]);
 
 /**
- * The people as one vCard 3.0 file. Reading it back gives the same cards, but for `keepUp` and `starred` (see the top).
+ * The people as one vCard 3.0 file. Reading it back gives the same cards, but for `starred` (see the top).
  * `short` is for a code to scan, where every byte makes the squares smaller: no PRODID, no folded lines, and a label only
  * when the format has a word for it.
  */

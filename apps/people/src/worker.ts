@@ -1,9 +1,8 @@
 // People's worker: the person's contacts in `storage.person`, every change kept with what was there before so that it can be
-// taken back, and the two places outside the app that show them (a widget, a launcher screen). docs/design/people.md.
+// taken back, and the screen of Mini's launcher that shows them. docs/design/people.md.
 //
 // Keys:
 //   p/<id>            one contact
-//   day/<id>          the days of a contact that has some (widget.ts `DayCard`), written and removed with it
 //   notsame           pair keys of cards the person said are two people
 //   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
 //   change/<id>       one change: its words, the `updatedAt` each contact got, and what was there before
@@ -16,20 +15,18 @@
 import { defineWorker, type WorkerActions, type WorkerCtx } from "@mini/sdk/worker";
 import { callerOf, failed, problem, refused } from "./access";
 import { cleanDraft, cleanTag, newId } from "./core/clean";
-import { nextTalk } from "./core/days";
 import { findPeople } from "./core/find";
 import { fold } from "./core/keys";
+import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
 import { findScreen } from "./launcherScreen";
 import { LIMITS, type Change, type Contact, type Draft, type Mine, type PeopleActions } from "./types";
-import { type DayCard, dayCardOf, isDay, localDay, nameOf, oneLine, soonWidget } from "./widget";
 
 /** The contract as a plain object type: an interface has no index signature, which `defineWorker` asks for. */
 type Actions = { [K in keyof PeopleActions]: PeopleActions[K] };
 
 const STORE = "storage.person";
 const PERSON = "p/";
-const DAY = "day/";
 const NOTSAME = "notsame";
 const ME = "me";
 const CHANGE = "change/";
@@ -120,12 +117,9 @@ async function everyone(ctx: WorkerCtx): Promise<Contact[]> {
   return all;
 }
 
-/** Writes a contact, or removes it, and its days with it. */
-async function put(ctx: WorkerCtx, id: string, next: Contact | null, was: Contact | null): Promise<void> {
+/** Writes a contact, or removes it. */
+async function put(ctx: WorkerCtx, id: string, next: Contact | null): Promise<void> {
   await (next ? write(ctx, PERSON + id, next) : erase(ctx, PERSON + id));
-  const days = next && dayCardOf(next);
-  if (days) await write(ctx, DAY + id, days);
-  else if (was && dayCardOf(was)) await erase(ctx, DAY + id);
 }
 
 const pairsOf = async (ctx: WorkerCtx): Promise<string[]> => {
@@ -210,11 +204,11 @@ async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], 
   try {
     if (kept.parts) for (const [n, part] of parts.entries()) await write(ctx, `${BEFORE}${change.id}/${n}`, part);
     await write(ctx, CHANGE + change.id, kept);
-    await pool(steps, async (s) => { started.push(s); await put(ctx, s.id, s.next, s.before); });
+    await pool(steps, async (s) => { started.push(s); await put(ctx, s.id, s.next); });
   } catch (e) {
     ctx.log("a change was taken back", String((e as Error)?.message ?? e));
     try {
-      await pool(started, (s) => put(ctx, s.id, s.before, s.next));
+      await pool(started, (s) => put(ctx, s.id, s.before));
     } catch {
       throw problem("internal", "Mini could not finish this, and could not take back all of it. Open Recent changes in People and press Undo.", "half_done");
     }
@@ -258,7 +252,7 @@ async function undo(ctx: WorkerCtx, id: unknown): Promise<{ undone: number; kept
   const more = steps.filter((s) => !s.before).length - steps.filter((s) => !s.next).length;
   if (more > 0) await room(ctx, more);
   try {
-    await pool(steps, async (s) => { await put(ctx, s.id, s.next, s.before); undone++; });
+    await pool(steps, async (s) => { await put(ctx, s.id, s.next); undone++; });
   } catch (e) {
     ctx.log("undo stopped", String((e as Error)?.message ?? e));
     throw failed("Undo stopped half way, and can still finish.", e, "half_done");
@@ -442,18 +436,6 @@ const actions: WorkerActions<Actions> = {
     return { changes: keys.flatMap((k) => { const kept = got.get(k) as Kept | undefined; return kept?.change ? [kept.change] : []; }) };
   },
 
-  async "people.talked.v1"(input, ctx) {
-    if (!isDay(input?.on)) throw problem("invalid_input", "The day must look like 2026-12-24.");
-    const old = await contactOf(ctx, input.id);
-    const name = nameOf(old);
-    const { keepUp, ...rest } = old;
-    if (!keepUp) throw problem("invalid_input", `There is no reminder to talk with ${name} again. Set one on their page first.`);
-    const next = nextTalk(keepUp, input.on);
-    const at = timeAfter(old);
-    const contact: Contact = { ...rest, ...(next ? { keepUp: next } : {}), updatedAt: at };
-    return { contact, change: await commit(ctx, at, `Talked with ${name}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED) };
-  },
-
   async "people.me.v1"(_input, ctx) {
     const me = await mineOf(ctx);
     return { me: me && (await contactsOf(ctx, [me.id])).size ? me : null };
@@ -469,16 +451,6 @@ const actions: WorkerActions<Actions> = {
     const me: Mine = { id, ...(show ? { show } : {}) };
     try { await write(ctx, ME, me); } catch (e) { throw failed(NOT_SAVED, e, "nothing_kept"); }
     return { me };
-  },
-
-  async "people.widget.soon.v1"(input, ctx) {
-    const keys = await keysOf(ctx, DAY);
-    const me = keys.length ? await mineOf(ctx) : null;
-    const cards = [...(await readMany(ctx, keys)).values()].filter((c): c is DayCard => isRecord(c) && typeof c.id === "string" && Array.isArray(c.dates))
-      // Nobody has to be reminded to talk with themselves.
-      .map((c) => { if (c.id !== me?.id) return c; const { keepUp: _own, ...rest } = c; return rest; });
-    const any = cards.length > 0 || (await keysOf(ctx, PERSON)).length > 0;
-    return soonWidget(cards, isDay(input?.today) ? input.today : localDay(new Date()), Date.now(), any);
   },
 
   async "people.launcher.find.v1"(input, ctx) {

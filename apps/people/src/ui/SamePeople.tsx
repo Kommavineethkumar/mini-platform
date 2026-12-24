@@ -14,7 +14,7 @@ import { cardsSaid, detailCount, detailsSaid, type Fact, factsOf, shownName } fr
 type Side = "keep" | "drop";
 type Choice = Partial<Record<string, Side>>;
 const WHY: Record<SameReason, string> = { email: "Same email", phone: "Same phone number", name: "Same name" };
-const FIELD: Record<string, string> = { name: "Name", nickname: "Nickname", role: "Role", company: "Company", birthday: "Birthday", keepUp: "Day to talk again" };
+const FIELD: Record<string, string> = { name: "Name", nickname: "Nickname", role: "Role", company: "Company", birthday: "Birthday" };
 /** Rows of a sheet before "and 2 more". */
 const ROWS = 6;
 

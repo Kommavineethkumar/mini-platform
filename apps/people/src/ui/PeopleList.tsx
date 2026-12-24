@@ -113,7 +113,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     },
     scrollTop: () => box.current?.scrollTop ?? 0,
   }));
-  // Opening someone from elsewhere (a widget, the launcher, a day to remember) brings their row into sight.
+  // Opening someone from elsewhere (the launcher, a day to remember) brings their row into sight.
   useEffect(() => { if (openId) reveal(index.get(openId) ?? -1); }, [openId]);
 
   const onKey = (e: KeyboardEvent) => {

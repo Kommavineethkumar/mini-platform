@@ -1,6 +1,6 @@
 // A card to hand to someone in the room: which of its details go in, the vCard a phone reads from a code, and the same as
 // plain text. Pure. What may go in is written out here, one kind at a time, so that nothing else can: not what the person
-// wrote about someone, not tags, not days to talk again, not the nickname they use, not where the card came from.
+// wrote about someone, not tags, not the nickname they use, not where the card came from.
 import type { Contact, Detail } from "../types";
 import { dayWords } from "./days";
 import { oneLine, writeVcard } from "./vcard";

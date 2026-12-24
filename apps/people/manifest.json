@@ -288,35 +288,6 @@
       "handler": "worker"
     },
     {
-      "id": "people.talked.v1",
-      "title": "Mark that you talked",
-      "description": "Sets the last day you talked with someone and moves the next one on. For People itself and the person: an agent or another app is refused.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "on": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "on"
-        ]
-      },
-      "output": {
-        "type": "object"
-      },
-      "sideEffect": "local",
-      "preview": {
-        "kind": "text",
-        "template": "Marks that you talked on {on}; Undo puts the day back"
-      },
-      "handler": "worker"
-    },
-    {
       "id": "people.me.v1",
       "title": "Your own card",
       "description": "Which contact you marked as yourself, and what you last chose to show of it. For People itself and the person: an agent or another app is refused.",
@@ -356,24 +327,6 @@
         "kind": "text",
         "template": "Marks the contact as your own card on this device"
       },
-      "handler": "worker"
-    },
-    {
-      "id": "people.widget.soon.v1",
-      "title": "Coming days widget",
-      "description": "Birthdays, dates and people to talk with again in the next days, for a widget of your own. For People itself and the person: an agent or another app is refused.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "today": {
-            "type": "string"
-          }
-        }
-      },
-      "output": {
-        "type": "object"
-      },
-      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -465,67 +418,6 @@
       }
     ]
   },
-  "widgets": [
-    {
-      "id": "soon",
-      "title": "Days to remember",
-      "description": "Birthdays, dates and people to talk with again",
-      "action": "people.widget.soon.v1",
-      "sizes": [
-        "s",
-        "m"
-      ],
-      "defaultSize": "s",
-      "refreshSec": 3600,
-      "placements": [
-        "sidebar",
-        "dashboard"
-      ],
-      "privacy": "private",
-      "needs": [
-        "storage.person"
-      ],
-      "preview": {
-        "kind": "list",
-        "title": "Days to remember",
-        "updatedAt": 1794400000000,
-        "glance": {
-          "text": "2 days this week",
-          "icon": "users"
-        },
-        "items": [
-          {
-            "id": "p1",
-            "title": "Asha Rao",
-            "subtitle": "Birthday · tomorrow",
-            "icon": "star",
-            "private": true,
-            "open": {
-              "app": "dev.mini.people",
-              "view": "main",
-              "params": {
-                "person": "p1"
-              }
-            }
-          },
-          {
-            "id": "p2",
-            "title": "Tomas Lind",
-            "subtitle": "Talk again · in 3 days",
-            "icon": "clock",
-            "private": true,
-            "open": {
-              "app": "dev.mini.people",
-              "view": "main",
-              "params": {
-                "person": "p2"
-              }
-            }
-          }
-        ]
-      }
-    }
-  ],
   "capabilities": [
     {
       "id": "storage.person",

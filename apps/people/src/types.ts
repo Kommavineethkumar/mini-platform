@@ -13,16 +13,6 @@ export interface Detail { value: string; label?: string }
 export interface YearDay { month: number; day: number; year?: number }
 export interface NamedDay extends YearDay { label: string }
 
-/** "Talk again by". Set only by the person: nothing is worked out from messages or meetings. */
-export interface KeepUp {
-  /** The day to talk again by, YYYY-MM-DD, local. */
-  by: string;
-  /** Repeat: once they have talked, the next day is this many days on. */
-  everyDays?: number;
-  /** The day the person last pressed "We talked", YYYY-MM-DD. */
-  lastTalked?: string;
-}
-
 export interface Contact {
   /** "c_" and 16 characters of a-z0-9. */
   id: string;
@@ -40,7 +30,6 @@ export interface Contact {
   tags: string[];
   birthday?: YearDay;
   dates: NamedDay[];
-  keepUp?: KeepUp;
   starred?: boolean;
   /** Where the card came from: typed here, or a file by name. */
   from?: { kind: "typed" } | { kind: "file"; name: string };
@@ -90,12 +79,12 @@ export interface TypedRead { draft: Draft; parts: TypedPart[] }
 // ---------------------------------------------------------------- days to remember (core/days.ts)
 export interface Coming {
   id: string; name: string;
-  kind: "birthday" | "date" | "talk";
+  kind: "birthday" | "date";
   /** YYYY-MM-DD, local. */
   day: string;
-  /** Days from today: 0 today, 1 tomorrow; negative for a "talk again by" that has passed. */
+  /** Days from today: 0 today, 1 tomorrow. */
   inDays: number;
-  /** "Birthday", "Turns 40", "Wedding day", "Talk again". */
+  /** "Birthday", "Turns 40", "Wedding day". */
   label: string;
 }
 
@@ -124,14 +113,10 @@ export interface PeopleActions {
   /** Takes a change back. A contact edited since is left as it is and counted in `kept`. */
   "people.undo.v1": { input: { change: string }; output: { undone: number; kept: number } };
   "people.changes.v1": { input: Record<string, never> | undefined; output: { changes: Change[] } };
-  /** "We talked": today is the last time, and the next day follows from `everyDays` (without it, the reminder goes). */
-  "people.talked.v1": { input: { id: string; on: string }; output: { contact: Contact; change: Change } };
   /** The card the person marked as their own, or null. */
   "people.me.v1": { input: Record<string, never> | undefined; output: { me: Mine | null } };
   /** Marks one card as the person's own in place of any other; null takes the mark off. */
   "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
-  /** The coming days for a widget of the person's own. */
-  "people.widget.soon.v1": { input: { today?: string } | undefined; output: Record<string, unknown> };
   "people.launcher.find.v1": { input: { query?: string } | undefined; output: Record<string, unknown> };
 }
 
