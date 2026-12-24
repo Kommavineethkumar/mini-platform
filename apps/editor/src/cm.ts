@@ -9,6 +9,7 @@ import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
+import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 
 export const langCompartment = new Compartment();
@@ -102,6 +103,8 @@ export interface EditorCallbacks {
   onSelection(view: EditorView): void;
   onSave(): void;
   onQuickOpen(): void;
+  /** Tab was switched between leaving the code (`leaves`) and indenting, from the keyboard. */
+  onTabOut?(leaves: boolean): void;
   /** Format document (Alt+Shift+F). */
   onFormat?(): void;
 }
@@ -129,6 +132,32 @@ const searchPhrases = EditorState.phrases.of({
   "Go to line": "Go to line", go: "Go",
 });
 
+/** The views where Tab leaves the code (`toggleTabOut`) instead of indenting. */
+const tabOut = new WeakSet<EditorView>();
+export const tabLeaves = (view: EditorView): boolean => tabOut.has(view);
+/** Switch Tab between indenting and leaving the code. Escape and then Tab leaves it once either way (CodeMirror's own rule). */
+export function toggleTabOut(view: EditorView): boolean {
+  const on = !tabOut.has(view);
+  if (on) tabOut.add(view); else tabOut.delete(view);
+  view.setTabFocusMode(on);
+  return on;
+}
+
+/**
+ * A text that is only read, beside the one being edited (Labs, twofiles/): the same look, find and go-to-line, and no edits.
+ * It takes the focus, so it scrolls, selects and copies from the keyboard.
+ */
+export function readExtensions(label: string, opts: { wrap?: boolean } = {}): Extension[] {
+  return [
+    lineNumbers(), highlightSpecialChars(), foldGutter({ markerDOM: foldMarker }), drawSelection(), EditorState.allowMultipleSelections.of(true),
+    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, EditorState.tabSize.of(2), theme,
+    EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": label, "aria-readonly": "true" }),
+    langCompartment.of([]), wrapCompartment.of(wrapExtension(!!opts.wrap)),
+    Prec.highest(keymap.of([{ key: "Mod-g", run: gotoLine, preventDefault: true }])),
+    keymap.of([...defaultKeymap, ...searchKeymap, ...foldKeymap]),
+  ];
+}
+
 /** The fold arrow, drawn as the kit's chevron: the font's own ▾ and ▸ came out small and soft at 1x. */
 function foldMarker(open: boolean): HTMLElement {
   const el = document.createElement("span");
@@ -153,15 +182,18 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     EditorState.tabSize.of(2),
     theme, sideScrolled,
+    EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
+    problemsSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
       { key: "Mod-s", run: () => { cb.onSave(); return true; }, preventDefault: true },
       { key: "Mod-p", run: () => { cb.onQuickOpen(); return true; }, preventDefault: true },
       { key: "Mod-g", run: gotoLine, preventDefault: true },
+      { key: "Ctrl-m", mac: "Shift-Alt-m", run: (v) => { cb.onTabOut?.(toggleTabOut(v)); return true; }, preventDefault: true },
       { key: "Shift-Alt-f", run: () => { if (!cb.onFormat) return false; cb.onFormat(); return true; }, preventDefault: true },
     ])),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),

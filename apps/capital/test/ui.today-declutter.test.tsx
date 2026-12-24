@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Today keeps one short form and one action per row at rest; every moved field and action stays one press away.
+import { formatShortcut } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +38,7 @@ describe("Capital Today, decluttered", () => {
     // The visible form is Intention, Start time, More options, Plan hour.
     expect(disc.contains(plan.querySelector("#intention"))).toBe(false);
     expect(labelled(plan, "Intention")?.textContent).toBe("Intention");
-    expect(plan.querySelector("#intention")?.getAttribute("title")).toBe("Shortcut: Ctrl/⌘+Shift+K");
+    expect(plan.querySelector("#intention")?.getAttribute("title")).toBe(`Shortcut: ${formatShortcut("Mod+Shift+K")}`);
     expect(plan.querySelector("#intention")?.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+K Meta+Shift+K");
     const summary = disc.querySelector("summary");
     expect(summary?.textContent).toBe("More options");
@@ -68,10 +69,10 @@ describe("Capital Today, decluttered", () => {
     const reminders = labelled(host, "Gentle close-out reminders")?.querySelector("input");
     if (!reminders) throw new Error("Expected the reminders checkbox");
     await act(() => { reminders.click(); });
-    expect(host.querySelectorAll('[role="status"]')).toHaveLength(1);
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("An hour has ended");
+    expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
+    expect(host.querySelector('p[role="status"]')?.textContent).toContain("An hour has ended");
     await act(async () => { button("Start Focus timer")?.click(); });
-    const notes = host.querySelectorAll('[role="status"]');
+    const notes = host.querySelectorAll('p[role="status"]');
     expect(notes).toHaveLength(1);
     expect(notes[0].textContent).toBe("Focus start cancelled.");
   });

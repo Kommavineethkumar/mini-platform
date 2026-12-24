@@ -54,3 +54,21 @@ it("cuts a long picture name in the middle, so its end and kind stay", () => {
   expect(shortName(name)).toMatch(/^A very long .*….*\(2\)\.png$/);
   expect(shortName("tide.png")).toBe("tide.png");
 });
+
+describe("terms and their meanings", () => {
+  const box = document.createElement("div");
+  const show = (text: string) => { render(<Markdown text={text} />, box); return box; };
+  it("shows a term with its meaning under it, without the colon that marks it", () => {
+    const el = show("Tern\n: The small boat, no bikes\n\nGannet\n: Takes bikes\n: Runs in most weather\n\nAfter.");
+    expect([...el.querySelectorAll("dt")].map((x) => x.textContent)).toEqual(["Tern", "Gannet"]);
+    expect([...el.querySelectorAll("dd")].map((x) => x.textContent)).toEqual(["The small boat, no bikes", "Takes bikes", "Runs in most weather"]);
+    expect(el.textContent).toContain("After.");
+    render(null, box);
+  });
+  it("leaves a line that only holds a colon, a time or an emoji code as written", () => {
+    const el = show("Doors at\n:30 past the hour\n\nNote: bring cash");
+    expect(el.querySelector("dl")).toBeNull();
+    expect(el.textContent).toContain(":30 past the hour");
+    render(null, box);
+  });
+});

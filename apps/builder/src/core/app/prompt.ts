@@ -14,6 +14,7 @@ import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
 import { SAMPLES_BUILD_TEXT } from "./samples";
+import { WIDGET_TEXT } from "./surfaces";
 import { TOOLS_BUILD_TEXT } from "./tools";
 
 /** One chat message, the shape `mini.models` takes. */
@@ -99,7 +100,7 @@ OUTPUT FORMAT
 - Optionally first one line: @@SAY <one short sentence for the person about what you made or changed>
 - Then the header block, exactly:
 @@APP
-{"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, note, book, star, clock, tag, folder, kanban, bell, mail, flag, zap, box>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
+{"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
 - Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
@@ -124,7 +125,7 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
 - Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
-- Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
+- Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader for an import; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
 
@@ -161,7 +162,7 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list. Either line can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
 
 Change: `;
 
@@ -264,11 +265,14 @@ export function createMessages(request: string, notes?: readonly string[], brief
 /** How the page structure is introduced to the builder model, at the end of the build prompt. */
 export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for this app; the base styles for these classes are already loaded)";
 
+/** How an app shows a picture (draw/pictureArt.ts): Mini draws it, in the app's own colours, so the writer only says where and which. */
+export const ART_TEXT = 'Pictures: Mini draws what <svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg> shows, for this app. Put exactly that in the empty state of the main list, and draw no picture of your own there. Only when the request asks for another picture, show it the same way under a name that says what it is, like #art-herb-garden.';
+
 /** The one page structure the style resolves to (look.ts `frameFor`): its markup with occupied slots and the helpers the app may call. */
 export function pageText(style: Style): string {
   const { markup, helpers } = frameFor(style);
   const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
-  return `${PAGE_INTRO}\n${markup.trim()}${calls}`;
+  return `${PAGE_INTRO}\n${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
 }
 
 /** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */
@@ -355,7 +359,7 @@ export function fitBrief(brief: string, used: number, budget: number = BUILD_PRO
 export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
-  const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
+  const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
   const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is

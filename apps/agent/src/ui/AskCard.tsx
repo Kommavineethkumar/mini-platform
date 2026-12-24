@@ -9,6 +9,7 @@ import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionR
 import { openRequests, openView, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
@@ -222,6 +223,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     deciding.current = true;
     return true;
   };
+  // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith("Deny & steer")) ?? messageBox(),
+    { only: ".ask-text, .req" });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
     const field = steerField.current;
@@ -277,7 +282,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const title = card?.title ?? stepTitle.split(" · ")[0];
   const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
-    <div class="req-thread req-card">
+    <div ref={root} class="req-thread req-card">
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
@@ -483,6 +488,9 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string; unconfirmed?: { message: string; choice?: string } }>({});
   const submitted = useRef(false);
   const canEdit = () => current() && !submitted.current;
+  // An answered question has nothing left to press: the keyboard goes on in the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, messageBox);
   const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ text: "", picks: {}, texts: {}, composing: false });
   const [composing, setComposing] = useState(false);
   const compose = (on: boolean) => {
@@ -564,7 +572,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   const prompt = ask?.prompt === undefined ? undefined : numbersMasked(ask.prompt);
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
+    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>

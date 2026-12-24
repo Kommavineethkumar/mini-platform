@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, Toggle } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, Toggle, useListMotion } from "@mini/kit";
 import type { ExampleRow, ExampleStatus } from "../core/examples";
 import { listPages } from "../pages";
 import type { SurfaceProps } from "../services";
@@ -47,6 +47,9 @@ export function Examples(p: SurfaceProps) {
     return sort ? [...list].sort((a, b) => (value(a) < value(b) ? -sort.dir : value(a) > value(b) ? sort.dir : 0)) : list;
   }, [rows, failedOnly, sort, pageOf, query]);
 
+  // Sorted or filtered another way, the rows settle as a whole.
+  useListMotion(body, shown.map((r) => r.name), { view: `${failedOnly}/${sort?.key ?? ""}/${sort?.dir ?? ""}` });
+
   if (!rows.length) return <div class="sf sf-center"><Empty icon="check" title="No examples yet. Add one from a notebook page." /></div>;
 
   const summary = failed.length ? `${failed.length} failed. First: ${failed[0].name} — ${failed[0].error}.`
@@ -63,7 +66,7 @@ export function Examples(p: SurfaceProps) {
           <Icon name="search" size={13} />
           <input ref={search} type="search" value={query} placeholder="Find examples" aria-label="Find examples"
             onInput={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); e.currentTarget.blur(); } }} />
+            onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
           {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={11} /></button>
             : <kbd aria-hidden="true">/</kbd>}
         </label>
@@ -84,7 +87,7 @@ export function Examples(p: SurfaceProps) {
           </thead>
           <tbody ref={body}>
             {shown.map((r) => (
-              <tr key={r.name} aria-current={r.name === current ? "true" : undefined}>
+              <tr key={r.name} data-flip-key={r.name} aria-current={r.name === current ? "true" : undefined}>
                 <td><StatusPill status={r.status} /></td>
                 <td>{r.name}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
                 <td class="sf-num">{r.ms === undefined ? "" : `${Math.round(r.ms)} ms`}</td>

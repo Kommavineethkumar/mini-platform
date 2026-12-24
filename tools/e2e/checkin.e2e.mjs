@@ -133,7 +133,7 @@ try {
 
   await check("Weekly check in a personal workspace explains that it needs a project in an organisation", async () => {
     await frame.getByRole("tab", { name: "Weekly check" }).click();
-    await frame.getByText(/needs a project in an organisation workspace/).waitFor({ timeout: 10000 });
+    await frame.getByText(/needs a project in a team workspace/).waitFor({ timeout: 10000 });
     await snap(page, "checkin-weekly");
   });
 

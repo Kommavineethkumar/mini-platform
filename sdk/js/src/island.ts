@@ -36,6 +36,8 @@ export interface IslandModeEvent {
   stage: IslandRect;
   /** Pixels at the bar's left edge that the window's own controls (traffic lights) cover. */
   safeLeft: number;
+  /** Pixels at the bar's right edge that the window's own buttons cover (Windows; absent elsewhere). */
+  safeRight?: number;
   /** The shell draws "Mic in use" in the bar: keep `[right, right + width]` px from the bar's right edge free. */
   chip: { right: number; width: number };
   /** True when this message was not an answer to a request (`re` absent), e.g. the shell's sync after a reload. */
@@ -54,7 +56,7 @@ export function parseIslandModeEvent(m: Record<string, unknown>): IslandModeEven
   const chip = isRecord(m.chip) && finite(m.chip.right) && finite(m.chip.width) ? { right: m.chip.right as number, width: m.chip.width as number } : { right: 0, width: 0 };
   return {
     mode: m.mode, from: m.from, phase: m.phase, reason: typeof m.reason === "string" ? m.reason : undefined,
-    durationMs: Math.max(0, m.durationMs as number), reduceMotion: m.reduceMotion === true, bar, stage, safeLeft: m.safeLeft as number, chip,
+    durationMs: Math.max(0, m.durationMs as number), reduceMotion: m.reduceMotion === true, bar, stage, safeLeft: m.safeLeft as number, ...(finite(m.safeRight) && (m.safeRight as number) > 0 ? { safeRight: m.safeRight as number } : {}), chip,
     unsolicited: typeof m.re !== "string",
   };
 }

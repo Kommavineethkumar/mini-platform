@@ -5,7 +5,7 @@ import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
-import { useMemo } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { AnswerLink } from "./AnswerLink";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
@@ -51,6 +51,7 @@ function mathOf(t: string): ComponentChildren[] | undefined {
 // ---------------------------------------------------------------- footnotes
 
 const NOTE_LINE = /^\s{0,3}\[\^([^\]\s]+)\]:\s*(.*)$/;
+const MEANING = /^ {0,3}:\s+(?=\S)/;
 type Notes = ReadonlyMap<string, { n: number; text: string }>;
 const NO_NOTES: Notes = new Map();
 /** The footnotes of the answer being read now: set by `Block` for the length of its parse, which is synchronous. */
@@ -369,6 +370,28 @@ function copyTable(e: MouseEvent): Promise<boolean> | false {
   return table ? copyText(tableTsv(table)) : false;
 }
 
+/**
+ * A code block's text. Wider than its column it scrolls sideways: it then takes a Tab stop, so the arrow keys can scroll it
+ * (WebKit gives a scroller none by itself). Code that fits takes none.
+ */
+function CodeText({ lang, code }: { lang?: string | undefined; code: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const wide = el.scrollWidth > el.clientWidth;
+      for (const [name, value] of [["tabindex", "0"], ["role", "region"], ["aria-label", lang ? `${lang} code` : "Code"]] as const) if (wide) el.setAttribute(name, value); else el.removeAttribute(name);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [code, lang]);
+  return <pre ref={ref} class="md-pre" data-lang={lang}><code>{code}</code></pre>;
+}
+
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
   let i = 0;
@@ -384,8 +407,9 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i++;
       const code = body.join("\n");
       blocks.push(
-        <div key={k++} class="md-pre-wrap">
-          <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
+        // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+        <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
+          <CodeText lang={lang || undefined} code={code} />
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
             <CodeCallOpen code={code} />
@@ -427,7 +451,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table">
+          <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
                 <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>
@@ -475,6 +499,20 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
     }
     if (!line.trim()) {
       i++;
+      continue;
+    }
+    // "Term" with ": its meaning" on the lines right under it.
+    if (MEANING.test(lines[i + 1] ?? "")) {
+      const rows: ComponentChildren[] = [];
+      while (i < lines.length && lines[i].trim() && MEANING.test(lines[i + 1] ?? "")) {
+        rows.push(<dt key={rows.length}>{inline(lines[i++].trim())}</dt>);
+        while (i < lines.length && MEANING.test(lines[i])) rows.push(<dd key={rows.length}>{inline(lines[i++].replace(MEANING, ""))}</dd>);
+        // A blank line between two terms does not end the list of them.
+        let j = i;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j < lines.length && MEANING.test(lines[j + 1] ?? "") && !startsBlock(lines, j)) i = j;
+      }
+      blocks.push(<dl key={k++} class="md-terms">{rows}</dl>);
       continue;
     }
     const para: string[] = [lines[i++]];

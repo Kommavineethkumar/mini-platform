@@ -5327,14 +5327,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.13.0",
-    "sha256": "2661e98c5b0dbe619ea6c54e259e03064938e131dc8092bad43f8a85f472b7a4",
-    "size": 1034782,
+    "version": "1.15.0",
+    "sha256": "739b995f441879790f747a20d209dd7299bce129ee37ec4b6eb25496e5ca0ebf",
+    "size": 1174277,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.13.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8683,6 +8683,55 @@
           "handler": "ui"
         },
         {
+          "id": "browser.launcher.tabs.v1",
+          "title": "Switch tabs in the launcher",
+          "description": "The open tabs as a screen of Mini's launcher. To read tabs, use browser.tabs.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.launcher.pages.v1",
+          "title": "Search bookmarks and history in the launcher",
+          "description": "Bookmarks and visited pages as a screen of Mini's launcher. To read them, use browser.bookmarks.list.v1 and browser.history.search.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
           "id": "browser.kept.list.v1",
           "title": "List kept things",
           "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
@@ -8784,6 +8833,60 @@
           "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "tabs",
+            "title": "Switch to a tab",
+            "subtitle": "Find an open tab and go to it",
+            "icon": "globe",
+            "keywords": [
+              "open tabs",
+              "search tabs",
+              "browser"
+            ],
+            "mode": "screen",
+            "action": "browser.launcher.tabs.v1"
+          },
+          {
+            "id": "pages",
+            "title": "Search bookmarks and history",
+            "subtitle": "Find a page you saved or visited",
+            "icon": "bookmark",
+            "keywords": [
+              "find page",
+              "visited",
+              "favourites",
+              "recent pages"
+            ],
+            "mode": "screen",
+            "action": "browser.launcher.pages.v1"
+          },
+          {
+            "id": "bookmark",
+            "title": "Bookmark a link",
+            "icon": "plus",
+            "keywords": [
+              "save link",
+              "add bookmark"
+            ],
+            "mode": "run",
+            "action": "browser.bookmark.add.v1",
+            "arguments": [
+              {
+                "name": "url",
+                "title": "Link",
+                "required": true
+              },
+              {
+                "name": "folder",
+                "title": "Folder"
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
       "widgets": [
         {
           "id": "tabs",
@@ -9223,13 +9326,6 @@
           "default": false
         },
         {
-          "key": "labsLens",
-          "type": "boolean",
-          "title": "Labs: Engine as a lens",
-          "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsExtHole",
           "type": "boolean",
           "title": "Labs: The extension-shaped hole",
@@ -9321,7 +9417,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates."
+          "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file."
         },
         {
           "id": "portal.api",
@@ -9571,7 +9667,7 @@
           "type": "boolean",
           "title": "Labs: No-code view",
           "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
-          "default": false
+          "default": true
         },
         {
           "key": "labsFirstLook",
@@ -9732,6 +9828,13 @@
           "type": "boolean",
           "title": "Labs: Build together from Creative",
           "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. When you press Finish there, the app keeps who made it together. Only words are shared, never the app's code or your other apps.",
+          "default": false
+        },
+        {
+          "key": "labsBoardKits",
+          "type": "boolean",
+          "title": "Labs: Board kits",
+          "description": "New offers Board kit: your own colours, words, small objects and starting boards for the boards the Agent draws in Canvas. Describe an object or a scene and your model draws it. Use a kit on your boards on this device, save it as a file, or, when Builder is open in a team workspace or project, press Share to put it there for everyone with this switch on. Turning this off keeps the kits you made; while one is in use, New still offers Board kit so that you can stop using it.",
           "default": false
         }
       ],
@@ -10260,6 +10363,170 @@
             },
             "required": [
               "forgotten"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.save.v1",
+          "title": "Keep a board kit",
+          "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kit": {
+                "type": "object",
+                "description": "The kit: v (1), id and name, and any of colors, words, objects and scenes."
+              },
+              "use": {
+                "type": "boolean",
+                "description": "true: draw boards with it from now on."
+              }
+            },
+            "required": [
+              "kit"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "saved": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "saved"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.list.v1",
+          "title": "List the board kits",
+          "description": "The board kits on this device, and the id of the one that boards are drawn with now (null: Mini's own).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "inUse": {
+                "type": "boolean",
+                "description": "true: only the one in use."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kits": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "using": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "broken": {
+                "type": "array",
+                "description": "Kits that this version cannot read. They can be removed.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kits",
+              "using"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.use.v1",
+          "title": "Choose the board kit",
+          "description": "Chooses the kit that boards are drawn with from now on. Without an id: Mini's own look and objects. Boards that are already drawn keep theirs.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "using": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "using"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.remove.v1",
+          "title": "Remove a board kit",
+          "description": "Takes a board kit off this device. Boards drawn with it stay as they are.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
             ]
           },
           "sideEffect": "destructive",
@@ -18351,14 +18618,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "sha256": "0f6afbfc65cf6989360ab438833f370664beb44779af0164d6379cd36e38a2e6",
     "size": 862179,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19068,7 +19335,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show the PDFs you pin in Mini's sidebar",
+          "create": "Open a PDF",
+          "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -19121,20 +19389,27 @@
           "title": "Labs: Copy a table as cells",
           "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsReferences",
+          "type": "boolean",
+          "title": "Labs: See what a reference points to",
+          "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20337,7 +20612,7 @@
         },
         {
           "id": "activity.read",
-          "reason": "Summarise yesterday's activity for the standup recipe."
+          "reason": "Summarise yesterday's activity for the standup recipe. If you turn on Ideas from what you repeat in Labs, also find actions you repeat in the last two weeks."
         },
         {
           "id": "notify",
@@ -20353,7 +20628,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show your running and recently run recipes in Mini's sidebar",
+          "create": "New recipe",
+          "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -20403,6 +20679,13 @@
           "type": "boolean",
           "title": "Labs: When a step fails",
           "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRecipeIdeas",
+          "type": "boolean",
+          "title": "Labs: Ideas from what you repeat",
+          "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -20758,14 +21041,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.5.0",
-    "sha256": "66a86ad65a0aa20d0c4fcf5a03fc2598514b662c5873c4c3cf1209d1f379e40b",
-    "size": 237724,
+    "version": "0.7.0",
+    "sha256": "6817aac99fe29f41321931e524a033217a0d7a3a42f689bf76842f382374a38a",
+    "size": 248254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.5.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20964,7 +21247,46 @@
               "events": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "string",
+                      "description": "local time, YYYY-MM-DDTHH:mm"
+                    },
+                    "end": {
+                      "type": "string",
+                      "description": "local time, YYYY-MM-DDTHH:mm"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "link": {
+                      "type": "string"
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "true for a private event"
+                    }
+                  }
                 }
               },
               "from": {
@@ -21073,8 +21395,92 @@
           },
           "sideEffect": "local",
           "handler": "ui"
+        },
+        {
+          "id": "schedule.launcher.next.v1",
+          "title": "Show what's next in the launcher",
+          "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "next",
+            "title": "Show what's next",
+            "subtitle": "Your next two weeks, with Join on what is starting",
+            "icon": "cal",
+            "keywords": [
+              "calendar",
+              "agenda",
+              "upcoming",
+              "meetings",
+              "today"
+            ],
+            "mode": "screen",
+            "action": "schedule.launcher.next.v1"
+          },
+          {
+            "id": "join",
+            "title": "Join my next meeting",
+            "icon": "present",
+            "keywords": [
+              "call",
+              "meeting",
+              "join"
+            ],
+            "mode": "run",
+            "action": "schedule.event.join.v1"
+          },
+          {
+            "id": "add",
+            "title": "Add an event",
+            "subtitle": "Only you see it",
+            "icon": "plus",
+            "keywords": [
+              "new event",
+              "calendar",
+              "reminder",
+              "block time"
+            ],
+            "mode": "run",
+            "action": "schedule.event.create.v1",
+            "arguments": [
+              {
+                "name": "title",
+                "title": "Event",
+                "required": true
+              },
+              {
+                "name": "date",
+                "title": "Day, like 2026-12-31",
+                "required": true
+              },
+              {
+                "name": "time",
+                "title": "Time, like 14:30",
+                "required": true
+              }
+            ]
+          }
+        ]
+      },
       "widgets": [
         {
           "id": "next",
@@ -21089,6 +21495,7 @@
           "refreshSec": 60,
           "placements": [
             "sidebar",
+            "menubar",
             "dashboard"
           ],
           "privacy": "private",
@@ -21186,6 +21593,20 @@
           "type": "boolean",
           "title": "Labs: End a little early",
           "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsShareFree",
+          "type": "boolean",
+          "title": "Labs: Share when you are free",
+          "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsEveryonesDay",
+          "type": "boolean",
+          "title": "Labs: Everyone's day",
+          "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule count; other calendars are not visible to it. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22632,14 +23053,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23393,6 +23814,7 @@
         },
         {
           "id": "shell.sidebar",
+          "create": "New session",
           "reason": "List your running shells in Mini's sidebar",
           "privacy": "private"
         }
@@ -23579,6 +24001,13 @@
           "type": "boolean",
           "title": "Labs: Cover secrets on screen",
           "description": "For when you share your screen: values in the terminal that look like keys, tokens or passwords are covered by a solid block. Press a block to show that value for 10 seconds, or use Secrets covered in More to stop in one session. This is a help, not a guarantee: it can miss a secret, and it does not cover Chat view, tab names, command history or anything outside Terminal. Copying still copies the real text. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSetups",
+          "type": "boolean",
+          "title": "Labs: Project set-ups",
+          "description": "Save the tabs, splits, folders and names you have open as a set-up, and open them again together from More. New tabs are added beside the ones you have, and nothing is closed. You can keep a command with a tab: it is put at the prompt and never runs until you press Enter. Set-ups stay on this computer, and commands that look like they hold a secret are never kept. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

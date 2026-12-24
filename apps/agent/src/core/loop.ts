@@ -1,3 +1,4 @@
+import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
@@ -1582,6 +1583,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const board = opts.liveBoard && !isSub
     ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider) }, onSide(opts.liveBoard, conv.canvas))
     : undefined;
+  await board?.readKit();
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
@@ -2890,7 +2892,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const readBefore = async (actionId: string, callInput: unknown): Promise<Before | undefined> => {
     const target = writePath(actionId, callInput);
     if (target) {
-      const b: Before = { kind: "path", path: target, title: target.split("/").pop() || target, existed: true };
+      const b: Before = { kind: "path", path: target, title: pathName(target) || target, existed: true };
       if (!canRead("editor.read.v1")) return b;
       try {
         const r = await p.invoke("editor.read.v1", { path: target }, runId, guard.mode, runContext);

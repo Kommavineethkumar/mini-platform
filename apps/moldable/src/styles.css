@@ -12,7 +12,7 @@
 /* shell */
 .mo-nav { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); flex: none; }
 .mo-nav .mini-tabs { box-shadow: none; }
-.mo-nav .mini-tabs > button { min-height: 36px; padding: 0 var(--sp-05); }
+.mo-nav .mini-tabs > button { min-height: max(36px, var(--hit-sm)); padding: 0 var(--sp-05); }
 .mo-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .mo-body { position: relative; flex: 1; min-height: 0; display: flex; }
 .mo-body[data-layout="bottom"] { flex-direction: column; }

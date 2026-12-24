@@ -398,6 +398,9 @@ impl HostEnv for NarrowedEnv {
     fn workspace_folder(&self, context: &Context) -> Option<std::path::PathBuf> {
         self.inner.workspace_folder(context)
     }
+    fn personal_workspace_unbound(&self, context: &Context) -> bool {
+        self.inner.personal_workspace_unbound(context)
+    }
     fn emit(&self, event: Event) {
         self.inner.emit(event)
     }

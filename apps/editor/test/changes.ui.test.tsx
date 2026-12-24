@@ -27,7 +27,7 @@ const open = async (name: string) => {
   const row = () => root.querySelector<HTMLElement>(`.trow[title="${name}"]`);
   await vi.waitFor(() => expect(row()).not.toBeNull());
   await act(async () => { row()?.click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
   // happy-dom reports a selection change in the middle of a CodeMirror update, which a focused editor refuses.
   await new Promise((r) => { requestAnimationFrame(r); });
   root.querySelector<HTMLElement>(".cm-content")?.blur();

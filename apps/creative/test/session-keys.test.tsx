@@ -240,3 +240,17 @@ describe("keyboard on cards", () => {
     expect(line()).toBeNull();
   });
 });
+
+describe("cards for a screen reader", () => {
+  it("are a named list in each lane, and a card just added is said", async () => {
+    const room = await open(board());
+    const cards = must(lane("Ideas").querySelector('ul[role="list"][aria-label="Cards in Ideas"]'), "card list");
+    expect(cards.querySelectorAll(".card")).toHaveLength(3);
+    const field = must(lane("Ideas").querySelector<HTMLTextAreaElement | HTMLInputElement>("form textarea, form input"), "add field");
+    await act(() => { field.value = "Fourth idea"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { must(field.closest("form"), "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(room.update).toHaveBeenCalled();
+    expect([...root.querySelectorAll('.sr-only[role="status"]')].map(e => e.textContent)).toContain("Added Fourth idea");
+  });
+});

@@ -20,7 +20,7 @@ describe("workspace path policy", () => {
     expect(() => normalizePath("src\0/app.ts", "/work/demo")).toThrow(/NUL/);
   });
   it("marks credential, token, keychain, environment and private key locations blocked", () => {
-    for (const p of [".ssh/id_ed25519", "home/.aws/credentials", ".gnupg/private-keys-v1.d/key", ".kube/config", ".config/gcloud/application_default_credentials.json", "Library/Keychains/login.keychain-db", "Application Support/Mini/token", ".local/share/mini/state", "secrets/.env.local", "certs/server.pem", "keys/signing.key", "tokens/access.json"]) {
+    for (const p of [".ssh/id_ed25519", "home/.aws/credentials", ".gnupg/private-keys-v1.d/key", ".kube/config", ".config/gcloud/application_default_credentials.json", "Library/Keychains/login.keychain-db", "Application Support/Mini/token", "AppData/Roaming/Mini/state.db", ".local/share/mini/state", "secrets/.env.local", "certs/server.pem", "keys/signing.key", "tokens/access.json"]) {
       expect(pathSafety(p).blocked, p).toBe(true);
       expect(() => requireSafePath(p, "/work/demo"), p).toThrow(/blocked/);
     }

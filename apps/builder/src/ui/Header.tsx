@@ -1,7 +1,8 @@
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, shortcutTitle } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { MAX_NAME } from "../core/draftCreate";
+import { useState } from "preact/hooks";
+import type { AppFace } from "../core/appIcon";
+import { FaceTile } from "./AppFace";
 import type { Pane } from "./App";
 
 /** What decides which More rows apply to the draft that is open. */
@@ -72,7 +73,10 @@ const MENU_WIDTH = 240;
 
 export interface HeaderProps {
   name: string;
-  onRename: (name: string) => void;
+  /** The app's icon, beside its name. Absent before there is an app. */
+  face?: AppFace;
+  /** Opens Name and icon (NameIcon.tsx). */
+  onName: () => void;
   /** Which version is on screen, in words ("Version 3"). Absent before there is one. */
   version?: string;
   canUndo: boolean;
@@ -108,7 +112,7 @@ export function Header(p: HeaderProps) {
     <header class="bd-work-head">
       <Button kind="ghost" size="sm" class="bd-work-apps" label="Apps" title="Your apps, and a new one" onClick={pick("start")}><Icon name="left" size={14} /><span class="bd-work-apps-word">Apps</span></Button>
       <span class="bd-work-id">
-        <AppName name={p.name} onRename={p.onRename} />
+        <AppName name={p.name} {...(p.face ? { face: p.face } : {})} onName={p.onName} />
         {p.version && <span class="bd-work-version muted num">{p.version}</span>}
       </span>
       <span class="grow" />
@@ -152,46 +156,14 @@ export function Header(p: HeaderProps) {
   );
 }
 
-/** The app name as a button; pressing it turns it into a field. Enter or leaving the field keeps the name, Escape drops it. */
-function AppName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  // Enter (or Escape) closes the field, and a browser may then send blur as well: only the first close counts.
-  const editState = useRef<"closed" | "editing" | "restore">("closed");
-  useEffect(() => {
-    if (!editing) return;
-    editState.current = "editing";
-    field.current?.focus();
-    field.current?.select();
-  }, [editing]);
-  const close = (keep: boolean, fromKey = false) => {
-    if (editState.current !== "editing") return;
-    editState.current = fromKey ? "restore" : "closed";
-    const next = field.current?.value.trim() ?? "";
-    setEditing(false);
-    if (keep && next && next !== name) onRename(next);
-  };
-  if (editing) {
-    return (
-      <input ref={field} class="inp bd-work-name bd-work-name-in" aria-label="App name" defaultValue={name} maxLength={MAX_NAME}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); close(true, true); }
-          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false, true); }
-        }}
-        onBlur={() => close(true)} />
-    );
-  }
+/** The app's icon and name as one button, which opens Name and icon. */
+function AppName({ name, face, onName }: { name: string; face?: AppFace; onName: () => void }) {
   // The name is the screen's heading and its own label, so a screen reader says which app is open.
   return (
     <h1 class="bd-work-h">
-      <button type="button" ref={(button) => {
-        // Only the keyboard close owns focus. A click or Tab away keeps its own destination.
-        if (button && editState.current === "restore") {
-          editState.current = "closed";
-          button.focus({ preventScroll: true });
-        }
-      }} class="bd-work-name ell" title={`Rename ${name}`} onClick={() => setEditing(true)}>
-        {name}
+      <button type="button" class="bd-work-name" title="Change the name and icon" aria-haspopup="dialog" onClick={onName}>
+        {face && <FaceTile face={face} size={22} />}
+        <span class="ell">{name}</span>
       </button>
     </h1>
   );

@@ -38,7 +38,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
           {log.byMember.length === 0 ? (
             <EmptyState icon="users" title="Nobody has used the organisation’s AI models this month" />
           ) : (
-            <Table rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
+            <Table label="Budget used by person" rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
               { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },
               { key: "s", title: "Spent", width: 110, align: "right", render: (m) => <span class="num">{formatUsd(m.spentMicros)}</span> },
               { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (m) => <span class="num muted">{formatTokens(m.inputTokens)} / {formatTokens(m.outputTokens)}</span> },
@@ -71,7 +71,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
 
 function RequestTable({ rows, showUser, onReview }: { rows: GatewayRequest[]; showUser: boolean; onReview?: (requestId: string) => void }) {
   return (
-    <Table rows={rows.map((r) => ({ key: r.id, r }))} columns={[
+    <Table label="AI model requests" rows={rows.map((r) => ({ key: r.id, r }))} columns={[
       { key: "w", title: "When", width: 130, render: ({ r }) => <span class="muted">{fmtTime(r.at)}</span> },
       ...(showUser ? [{ key: "u", title: "Member", width: 140, render: ({ r }: { r: GatewayRequest }) => <span>{r.user?.name ?? r.user?.email ?? "—"}</span> }] : []),
       { key: "s", title: "Decision", width: 150, render: ({ r }) => { const v = r.reason === "usage_hold_released" ? verdictView("released") : requestStateView(r.state); return <Pill kind={v.kind}>{v.label}</Pill>; } },

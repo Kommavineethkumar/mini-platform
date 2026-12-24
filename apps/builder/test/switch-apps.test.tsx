@@ -147,14 +147,17 @@ describe("while a change runs", () => {
     await until(() => model.calls === 1, "the change to run");
     await act(async () => { root.querySelector<HTMLButtonElement>("h1 > .bd-work-name")!.click(); });
     await act(async () => {
-      const f = root.querySelector<HTMLInputElement>("input.bd-work-name-in")!;
+      const f = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
       f.value = "My tally";
-      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      f.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("as soon as the change that is running is done");
+    await click("Save");
+    expect(name()).toBe("Alpha");
     model.release();
     await until(() => root.textContent!.includes("Made Alpha two."), "the change");
-    expect(name()).toBe("My tally");
-    await until(async () => (await store.project(ids.a)).name === "My tally" && (await store.project(ids.a)).app?.turns.length === 2, "both kept");
+    await until(() => name() === "My tally", "the new name");
+    await until(async () => (await store.project(ids.a)).name === "My tally" && (await store.project(ids.a)).app?.turns.length === 3, "both kept");
   });
 
   it("opens a hand-off in another view, so the change goes on", async () => {

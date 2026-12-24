@@ -81,26 +81,6 @@ export interface ToolbarChanges {
   open?: boolean;
 }
 
-/**
- * Which engine draws this page, as a ring on the address (the Browser's Engine as a lens, which rings its own address field). While
- * the band carries the bar it rings the address pill in the engine's colour and shows its mark: `name` on it, `label` as its name
- * and tooltip; a press sends `toolbar.item {id}` and the app opens its own panel. Absent: no ring. A shell that does not know the
- * field draws nothing for it; an app that never sets it gets no ring in a new shell.
- */
-export type ToolbarLensKind = "builtin" | "webkit" | "chromium";
-export interface ToolbarLens {
-  /** The `toolbar.item` id the app handles. Never one of the band's own: back, forward, reload, stop. */
-  id: string;
-  /** Which colour: green built-in, blue WebKit, orange Chromium. Never the only sign: `name` is always drawn beside it. */
-  kind: ToolbarLensKind;
-  /** The engine's short name ("Chromium"). */
-  name: string;
-  /** The whole sentence ("Engine lens: Chromium. This tab uses the engine you chose in Settings."). */
-  label: string;
-  /** The engine is remembered for this site. */
-  site?: boolean;
-}
-
 export interface ToolbarState {
   v: 1;
   /** Exact active tab for hosted address actions; null means no tab. Older apps omit it. */
@@ -135,8 +115,6 @@ export interface ToolbarState {
   reload?: ToolbarReload;
   /** Changes since the person last looked (see ToolbarChanges). Shown only on a web page that is not loading. */
   changes?: ToolbarChanges;
-  /** The engine that draws this page (see ToolbarLens). Shown only on a web page. */
-  lens?: ToolbarLens;
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
@@ -209,18 +187,6 @@ function parseChanges(raw: unknown): ToolbarChanges | undefined {
   return out;
 }
 
-const LENS_KINDS: readonly string[] = ["builtin", "webkit", "chromium"];
-function parseLens(raw: unknown): ToolbarLens | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as Record<string, unknown>;
-  const id = str(r.id, TOOLBAR_LIMITS.id), name = str(r.name, 40), label = str(r.label, TOOLBAR_LIMITS.text);
-  if (!id || !ID.test(id) || NAV_IDS.includes(id) || !name?.trim() || !label?.trim()) return undefined;
-  if (typeof r.kind !== "string" || !LENS_KINDS.includes(r.kind)) return undefined;
-  const out: ToolbarLens = { id, kind: r.kind as ToolbarLensKind, name, label };
-  if (r.site === true) out.site = true;
-  return out;
-}
-
 function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -267,7 +233,6 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   if (r.tabStrip === "auto" || r.tabStrip === "always" || r.tabStrip === "never") state.tabStrip = r.tabStrip;
   const reload = parseReload(r.reload); if (reload) state.reload = reload;
   const changes = parseChanges(r.changes); if (changes) state.changes = changes;
-  const lens = parseLens(r.lens); if (lens) state.lens = lens;
   return state;
 }
 

@@ -110,7 +110,7 @@ it("switch off: Files starts as before and reads nothing more", async () => {
   await mount(FILES, false);
   expect(note()).toBeNull();
   // Files opens the first file by itself, as it always did, and reads only that.
-  expect(root.querySelector(".preview-title strong")?.textContent).toBe("Budget.csv");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("Budget.csv");
   expect(buttonIn(root, "Add a note about this folder")).toBeNull();
   expect(reads()).toBe(1);
 });
@@ -124,13 +124,13 @@ it("lays out the folder's README as a page; a chosen file puts it away; Open ope
   await act(() => render(null, root)); await act(() => render(<App />, root)); await settle();
   await press(buttonIn(note(), "Open")); await settle();
   expect(note()).toBeNull();
-  expect(root.querySelector(".preview-title strong")?.textContent).toBe("README.md");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("README.md");
 });
 
 it("a link in the note opens the file, and a plain text note is shown as text", async () => {
   await mount();
   await press(buttonIn(note(), "the plan")); await settle();
-  expect(root.querySelector(".preview-title strong")?.textContent).toBe("Plan.md");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("Plan.md");
   await press(row("Workshop")); await settle(); await settle();
   expect(note()?.querySelector(".note-plain")?.textContent).toBe("Bring the keys back.");
   // Going up with a file of this folder still open: it gives way to the note of the folder that is shown now.

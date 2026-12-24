@@ -3,15 +3,17 @@
    the built page links in its head, so it is there for that frame too.
 
    One clock for everything: each part runs the same length (--uf-t) with keyframes in percent of it, so the parts stay in
-   step on a slow machine. The story, in percent of --uf-t:
-     0-32   the glass flower rises from the screen's lower edge (where the Dock is) to the screen's middle, small and tilted at
-            first, its layers trailing one behind the other the way jelly lags behind a spoon;
+   step on a slow machine. The story, in percent of --uf-t (the same as the desktop's, unfold_dock.rs, in one window):
+     0-8    a warm light wells up at the window's lower edge and a few grains of pollen rise: something is about to happen;
+     8-32   the flower leaps from there to the window's middle, pushing a ring of light ahead of it, its eyes on where it
+            goes and its layers trailing one behind the other the way jelly lags behind a spoon;
      32-56  it lands: overshoots, squashes, and the layers catch up and settle; the eyes blink once;
-     56-63  it draws a breath: the petals part a little and the warm centre gathers;
-     63-84  the centre, the deepest warm layer, grows into the whole window while the petals fly outward and melt;
-     82-100 the warm layer and the frosted veil under it clear, and Mini is there.
+     56-63  it draws a breath: the petals draw in and the warm centre gathers;
+     63-84  it shuts its eyes and the centre, the deepest warm layer, opens over it into the whole window: the flower is seen
+            through the glass, like something in amber;
+     82-100 the warm layer and the light blur under it clear, and Mini is there.
    index.html sets the geometry in px: --uf-cx/--uf-cy (where the flower lands), --uf-dx/--uf-dy (where it starts, from
-   there), --uf-s (its size), --uf-w/--uf-h (the window), --uf-far (how far a petal flies), --uf-r (the window's corner).
+   there), --uf-s (its size), --uf-w/--uf-h (the window), --uf-r (the window's corner).
 
    A theme pack (yours, or one your company publishes through the portal) can colour the warm layer with its own token
    `x-unfold` (state/themePack.ts); the veil is the pack's own ground, so the opening is always in the theme. */
@@ -21,7 +23,7 @@
   position: fixed; inset: 0; z-index: 2147483000; /* style-ok: the opening covers everything, the boot stand-in and the "Connecting" panel included */
   overflow: hidden; pointer-events: auto; cursor: default; contain: strict;
 }
-.unfold > *, .unfold i, .unfold b, .uf-y, .uf-body { position: absolute; display: block; }
+.unfold > *, .unfold i, .unfold b, .unfold u, .uf-y, .uf-body { position: absolute; display: block; }
 /* Held at the first keyframe until the window is really on screen (index.html), so a window that opens a moment late
    still sees the flight from its start. */
 .unfold[data-wait], .unfold[data-wait] *, .unfold[data-wait] *::after { animation-play-state: paused !important; }
@@ -46,7 +48,7 @@
     radial-gradient(circle at var(--uf-cx) var(--uf-cy), color-mix(in srgb, var(--uf-warm) 92%, #fff) 0, var(--uf-warm) calc(var(--uf-R) * 1.1), color-mix(in srgb, var(--uf-warm) 55%, #ffe489) 70%, color-mix(in srgb, var(--uf-warm) 30%, #fff3c4) 100%); /* style-ok: the Mini mark's own glass and warm colours and the window's corner (assets/brand/mini), not theme tokens */
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.55), inset 0 1px 0 rgba(255,255,255,.8), inset 0 0 80px rgba(255,246,214,.55); /* style-ok: the Mini mark's own glass and warm colours and the window's corner (assets/brand/mini), not theme tokens */
   clip-path: inset(calc(var(--uf-cy) - var(--uf-R)) calc(var(--uf-w) - var(--uf-cx) - var(--uf-R)) calc(var(--uf-h) - var(--uf-cy) - var(--uf-R)) calc(var(--uf-cx) - var(--uf-R)) round var(--uf-R));
-  animation: uf-sheet var(--uf-t) linear both;
+  animation: uf-sheet var(--uf-t) linear both, uf-sheet-in var(--uf-t) linear both;
   will-change: clip-path, opacity;
 }
 /* Lighter as it grows: the deep orange of the centre warms to the petals' yellow by the time it fills the window. */
@@ -56,43 +58,83 @@
   animation: uf-sheet-light var(--uf-t) linear both;
 }
 @keyframes uf-sheet {
-  0%, 62.5% { opacity: 0; }
-  63% {
-    opacity: 1; animation-timing-function: cubic-bezier(.55,0,.1,1);
+  0%, 63% {
     clip-path: inset(calc(var(--uf-cy) - var(--uf-R)) calc(var(--uf-w) - var(--uf-cx) - var(--uf-R)) calc(var(--uf-h) - var(--uf-cy) - var(--uf-R)) calc(var(--uf-cx) - var(--uf-R)) round var(--uf-R));
+    animation-timing-function: cubic-bezier(.55,0,.1,1);
   }
-  84% { opacity: 1; clip-path: inset(0 0 0 0 round var(--uf-r)); animation-timing-function: cubic-bezier(.4,0,.6,1); }
-  100% { opacity: 0; clip-path: inset(0 0 0 0 round var(--uf-r)); }
+  84%, 100% { clip-path: inset(0 0 0 0 round var(--uf-r)); }
+}
+/* Over the eyes once they have shut; a little see-through until it fills the window. */
+@keyframes uf-sheet-in {
+  0%, 64.5% { opacity: 0; }
+  68% { opacity: .88; }
+  84% { opacity: 1; animation-timing-function: cubic-bezier(.4,0,.6,1); }
+  100% { opacity: 0; }
 }
 @keyframes uf-sheet-light { 0%, 66% { opacity: 0; } 84% { opacity: .82; } 100% { opacity: .82; } }
+
+/* The light at the window's lower edge, the ring of it the leap pushes out, and the pollen: all pale, clear in the middle,
+   so the page is never covered. --mx/--my is where a grain rises to, --ms its size, --md when it leaves (percent of the clock). */
+.uf-glow {
+  left: calc(var(--uf-cx) - var(--uf-s) * 1.6); top: calc(var(--uf-h) - var(--uf-s) * .6); width: calc(var(--uf-s) * 3.2); height: calc(var(--uf-s) * 1.2);
+  background: radial-gradient(closest-side, #fff0b8, rgba(255,228,137,.6) 30%, color-mix(in srgb, var(--uf-warm) 22%, transparent) 65%, transparent); /* style-ok: the Mini mark's own glass and warm colours and the window's corner (assets/brand/mini), not theme tokens */
+  animation: uf-glow var(--uf-t) linear both;
+}
+@keyframes uf-glow {
+  0% { opacity: 0; transform: scale(.5); animation-timing-function: cubic-bezier(.3,0,.3,1); }
+  7%, 12% { opacity: .85; transform: none; }
+  46%, 100% { opacity: 0; transform: none; }
+}
+.uf-ring {
+  left: calc(var(--uf-cx) - var(--uf-h) * .55); top: calc(var(--uf-h) * .45); width: calc(var(--uf-h) * 1.1); height: calc(var(--uf-h) * 1.1);
+  background: radial-gradient(closest-side, transparent 80%, rgba(255,228,137,.3) 88%, rgba(255,243,206,.95) 94%, rgba(255,250,232,.4) 97%, transparent); /* style-ok: the Mini mark's own glass and warm colours and the window's corner (assets/brand/mini), not theme tokens */
+  animation: uf-ring var(--uf-t) linear both;
+}
+@keyframes uf-ring {
+  0%, 8% { opacity: 0; transform: scale(.08); animation-timing-function: cubic-bezier(.15,.6,.35,1); }
+  12% { opacity: .6; }
+  50%, 100% { opacity: 0; transform: none; }
+}
+.unfold u {
+  left: var(--uf-cx); top: var(--uf-h); width: calc(var(--uf-u) * 2.2 * var(--ms)); height: calc(var(--uf-u) * 2.2 * var(--ms)); border-radius: 50%; /* style-ok: a round grain of pollen, not a theme radius */
+  background: #fff0b8; /* style-ok: the Mini mark's own glass and warm colours and the window's corner (assets/brand/mini), not theme tokens */
+  animation: uf-mote var(--uf-t) calc(var(--uf-t) * var(--md)) cubic-bezier(.1,.5,.4,1) both;
+}
+@keyframes uf-mote {
+  0% { opacity: 0; transform: translateX(calc(var(--uf-s) * var(--mx) * .6)); }
+  16% { opacity: .9; }
+  60%, 100% { opacity: 0; transform: translate(calc(var(--uf-s) * var(--mx)), calc(var(--uf-s) * var(--my) * -1)); }
+}
 
 /* The flight: x and y on two boxes with their own easing, so the path bends (it rises fast and drifts in sideways). */
 .uf-x { left: var(--uf-cx); top: var(--uf-cy); width: 0; height: 0; animation: uf-x var(--uf-t) linear both; }
 .uf-y { left: 0; top: 0; width: 0; height: 0; animation: uf-y var(--uf-t) linear both; }
 @keyframes uf-x {
-  0% { transform: translateX(var(--uf-dx)); animation-timing-function: cubic-bezier(.42,0,.22,1); }
+  0%, 8% { transform: translateX(var(--uf-dx)); animation-timing-function: cubic-bezier(.42,0,.22,1); }
   34%, 100% { transform: none; }
 }
 @keyframes uf-y {
-  0% { transform: translateY(var(--uf-dy)); animation-timing-function: cubic-bezier(.16,.84,.3,1); }
+  0%, 8% { transform: translateY(var(--uf-dy)); animation-timing-function: cubic-bezier(.16,.84,.3,1); }
   32% { transform: translateY(calc(var(--uf-u) * -3)); animation-timing-function: cubic-bezier(.4,0,.5,1); }
   42% { transform: translateY(calc(var(--uf-u) * .8)); animation-timing-function: cubic-bezier(.4,0,.5,1); }
   50%, 100% { transform: none; }
 }
 
-/* The flower itself: grows from Dock size as it rises, leans into the climb, then squashes on landing and springs back. */
+/* The flower itself: grows from Dock size as it rises, leans into the climb, then squashes on landing and springs back. It is gone
+   behind the glass once that fills the window. */
 .uf-body {
   width: var(--uf-s); height: var(--uf-s); left: calc(var(--uf-s) / -2); top: calc(var(--uf-s) / -2);
   animation: uf-body var(--uf-t) linear both;
 }
 @keyframes uf-body {
-  0% { opacity: 0; transform: scale(.34) rotate(-12deg); animation-timing-function: cubic-bezier(.2,.7,.3,1); }
-  7% { opacity: 1; }
-  32% { transform: scale(1.03) rotate(1.5deg); animation-timing-function: cubic-bezier(.3,0,.4,1); }
-  40% { transform: scale(1.07, .92); animation-timing-function: cubic-bezier(.3,0,.4,1); }
-  46% { transform: scale(.97, 1.04); animation-timing-function: cubic-bezier(.3,0,.4,1); }
-  52% { transform: scale(1.012, .99); animation-timing-function: cubic-bezier(.3,0,.4,1); }
-  56%, 100% { opacity: 1; transform: none; }
+  0%, 8% { transform: scale(.34, .3) rotate(-4deg); animation-timing-function: cubic-bezier(.3,.2,.5,1); }
+  17% { transform: scale(.56, .84) rotate(-3deg); animation-timing-function: cubic-bezier(.4,0,.6,1); }
+  32% { transform: scale(1.2, .84); animation-timing-function: cubic-bezier(.3,0,.4,1); }
+  38% { transform: scale(.95, 1.06); animation-timing-function: cubic-bezier(.3,0,.4,1); }
+  45% { transform: scale(1.03, .98); animation-timing-function: cubic-bezier(.3,0,.4,1); }
+  54%, 66% { transform: none; animation-timing-function: cubic-bezier(.4,0,.2,1); }
+  84% { visibility: visible; transform: scale(.7); }
+  85%, 100% { visibility: hidden; transform: scale(.7); }
 }
 
 /* A warm glow under the flower: far below it while it flies (it is high above the window), right under it once it lands. */
@@ -121,8 +163,8 @@
   33% { transform: translateY(calc(var(--uf-u) * -1.6 * var(--lag))); animation-timing-function: cubic-bezier(.4,0,.5,1); }
   45% { transform: translateY(calc(var(--uf-u) * .5 * var(--lag))); animation-timing-function: cubic-bezier(.4,0,.5,1); }
   54% { transform: none; animation-timing-function: cubic-bezier(.4,0,.2,1); }
-  61% { opacity: 1; filter: none; transform: translate(calc(var(--ox) * var(--uf-u) * 3.5), calc(var(--oy) * var(--uf-u) * 3.5)); animation-timing-function: cubic-bezier(.5,0,.2,1); }
-  86%, 100% { opacity: 0; filter: blur(calc(var(--uf-u) * 3)); transform: translate(calc(var(--ox) * var(--uf-far)), calc(var(--oy) * var(--uf-far))) scale(2.8); }
+  62%, 66% { transform: translate(calc(var(--ox) * var(--uf-u) * -1.6), calc(var(--oy) * var(--uf-u) * -1.6)) scale(1.08); }
+  84%, 100% { transform: none; }
 }
 
 /* The centre: the mark's flat warm circle. It gathers (a breath in) just before it becomes the window. */
@@ -137,29 +179,27 @@
   45% { transform: translateY(calc(var(--uf-u) * .3)); animation-timing-function: cubic-bezier(.4,0,.5,1); }
   54%, 57% { transform: none; animation-timing-function: cubic-bezier(.4,0,.6,1); }
   61% { transform: scale(.92); animation-timing-function: cubic-bezier(.3,0,.3,1); }
-  63% { opacity: 1; transform: none; }
-  65%, 100% { opacity: 0; transform: none; }
+  63%, 100% { transform: none; }
 }
 
-/* The eyes lead the flight (the front layer trails least), blink once after landing, and close as the window opens. */
+/* The eyes look where it goes, blink once after landing, and shut as the window opens over them. */
 .uf-eyes { left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% calc(31 / 64 * 100%); animation: uf-eyes var(--uf-t) linear both; }
 .uf-eyes b { top: calc(var(--uf-u) * 27); width: calc(var(--uf-u) * 8); height: calc(var(--uf-u) * 8); border-radius: 50%; background: #211742; } /* style-ok: the Mini mark's own glass and warm colours and the window's corner (assets/brand/mini), not theme tokens */
 .uf-eyes b:first-child { left: calc(var(--uf-u) * 22); }
 .uf-eyes b:last-child { left: calc(var(--uf-u) * 34); }
 @keyframes uf-eyes {
-  0% { transform: translateY(calc(var(--uf-u) * 1)); animation-timing-function: cubic-bezier(.2,.75,.3,1); }
-  33% { transform: translateY(calc(var(--uf-u) * -.3)); }
+  0%, 8% { transform: none; animation-timing-function: cubic-bezier(.2,.75,.3,1); }
+  16% { transform: translateY(calc(var(--uf-u) * -2.4)); animation-timing-function: cubic-bezier(.4,0,.5,1); }
   45%, 47% { transform: none; animation-timing-function: cubic-bezier(.5,0,.5,1); }
   49.5% { transform: scaleY(.08); animation-timing-function: cubic-bezier(.5,0,.5,1); }
-  52% { opacity: 1; transform: none; }
-  63% { opacity: 1; transform: none; }
-  67%, 100% { opacity: 0; transform: scale(1.3); }
+  52%, 63% { transform: none; animation-timing-function: cubic-bezier(.5,0,.5,1); }
+  66%, 100% { transform: scaleY(.08); }
 }
 
 /* Reduced motion: nothing travels or grows. The flower is simply there in the middle, and the veil clears to Mini. */
 .unfold.calm { --uf-t: 900ms; }
 .unfold.calm .uf-x, .unfold.calm .uf-y, .unfold.calm .uf-p, .unfold.calm .uf-core, .unfold.calm .uf-eyes, .unfold.calm .uf-shadow { animation: none; }
-.unfold.calm .uf-sheet { display: none; }
+.unfold.calm .uf-sheet, .unfold.calm .uf-glow, .unfold.calm .uf-ring, .unfold.calm u { display: none; }
 .unfold.calm .uf-body { animation: uf-calm var(--uf-t) linear both; }
 .unfold.calm .uf-veil { animation: uf-calm-veil var(--uf-t) linear both; }
 @keyframes uf-calm { 0% { opacity: 0; } 22%, 62% { opacity: 1; } 100% { opacity: 0; } }

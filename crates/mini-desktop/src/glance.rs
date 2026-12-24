@@ -30,8 +30,8 @@ pub enum TrayMark {
     Urgent,
 }
 
-/// What Mini's face on the tray icon says. It is the face of the menu bar window (ui/shell MiniFace.tsx), still: a menu bar is no
-/// place for motion.
+/// What Mini's face on the tray icon says. It is the face of the menu bar window (ui/shell MiniFace.tsx). Each is a still picture; how the
+/// icon gets from one to the next is `crate::tray_motion`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrayFace {
     /// Two open eyes.

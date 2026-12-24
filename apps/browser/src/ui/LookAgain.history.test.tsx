@@ -10,6 +10,8 @@ import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
 
+// The keys a tooltip names, as this platform calls them.
+
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
 const ready = signal(true);
@@ -20,9 +22,9 @@ vi.mock("../state", () => ({
   settings, tabs, ready, history, allHistory, bookmarks, bm: () => bookmarks.value,
   clearHistory: async () => true, loadHostHistory: async () => {}, hostHistoryStatus: signal(undefined), mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
 }));
-vi.mock("../mini", () => ({ mini: { kv: {} } }));
+vi.mock("../mini", () => ({ standalone: false, isVisible: () => true, mini: { kv: {} } }));
 vi.mock("../peekLink", () => ({ peekFromIntent: async () => false }));
-vi.mock("./common", () => ({ SiteTile: () => null, SiteBadge: () => null }));
+vi.mock("./common", async (original) => ({ ...await original<typeof import("./common")>(), SiteTile: () => null, SiteBadge: () => null }));
 
 const { HistoryPage } = await import("./Pages");
 const L = await import("../lookAgain");
@@ -112,7 +114,7 @@ describe("History's change chips", () => {
     await unseenChanges();
     await show();
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
-    expect(row("Harbour story").title).toMatch(/Click opens the page at the change; Option-click opens it as it is now\.$/);
+    expect(row("Harbour story").title).toMatch(/Click opens the page at the change; (?:Option|Alt)-click opens it as it is now\.$/);
     expect(row("Other start").title).toBe(OTHER);
     await click(row("Harbour story"));
     expect(onOpenAtChange).toHaveBeenCalledWith(STORY, undefined);

@@ -5,11 +5,12 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const tok = { ground: "#fff", raised: "#fff", field: "#eee", wash: "#f5f5f5", hair: "#ddd", ink: "#111", muted: "#555", faint: "#999", accent: "#c2410c", "on-accent": "#fff" };
-const theme = { name: "Warm paper", radius: 8, light: tok, dark: tok };
+const theme = { name: "Warm paper", radius: 2, light: tok, dark: tok };
 vi.mock("../src/core/themeMake", () => ({
   makeTheme: vi.fn(async () => ({ ok: true, theme })),
   toPackFile: (t: unknown) => ({ kind: "pack", theme: t }),
   defaultFetchPage: vi.fn(),
+  paintedOf: (t: object) => ({ ...t, side: "#eee" }),
 }));
 import { ThemeMaker } from "../src/ui/ThemeMaker";
 
@@ -32,8 +33,17 @@ describe("ThemeMaker", () => {
   it("shows a preview and, outside Mini, says to open Builder inside Mini", async () => {
     await made();
     expect(root.querySelector("[data-testid=theme-preview]")?.textContent).toContain("Warm paper");
+    const picture = root.querySelector<HTMLImageElement>("img.tm-preview");
+    expect(picture?.alt).toBe("A small Mini window in Warm paper, light");
+    expect(decodeURIComponent(picture?.src ?? "")).toContain('fill="#c2410c"');
     await act(async () => { btn("Apply to Mini")!.click(); });
     expect(root.textContent).toContain("Open Builder inside Mini to apply it.");
+  });
+
+  it("draws the preview with the theme's roundness, which is a scale and not pixels", async () => {
+    await made();
+const corners = () => [...decodeURIComponent(root.querySelector<HTMLImageElement>("img.tm-preview")?.src ?? "").matchAll(/ rx="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(Math.max(...corners())).toBe(18); // a card's corner, 9, at a roundness of 2
   });
 
   it("posts the pack to the shell and shows the plain result", async () => {

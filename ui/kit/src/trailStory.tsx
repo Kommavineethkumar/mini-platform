@@ -204,7 +204,8 @@ export function TrailStory(p: TrailStoryProps) {
         <span>{TRAIL_STORY_TITLE}</span>
       </button>
       {open && (
-        <ol id={listId} class="mini-trail-story-list" aria-label={TRAIL_STORY_LIST}>
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+        <ol role="list" id={listId} class="mini-trail-story-list" aria-label={TRAIL_STORY_LIST}>
           {steps.map((s, i) => {
             const older = steps[i + 1];
             const ago = trailAgo(s.at, now, locale);

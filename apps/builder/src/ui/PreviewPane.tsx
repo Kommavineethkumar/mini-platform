@@ -1,7 +1,7 @@
 import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs } from "@mini/kit";
+import { Button, Chip, frameHidden, Icon, IconButton, ListRow, motionLevel, Segmented, Tabs, formatShortcut } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
@@ -521,7 +521,7 @@ function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; v
     <div class="stage pad">
       <div class="palette" role="group" aria-label="Command palette">
         <div class="pal-in"><Icon name="search" size={14} /><span class="muted">Type a command</span></div>
-        <ListRow icon="zap" title={a.title} meta={<><span class="mono">{a.id}</span> <kbd class="kbd">↵</kbd></>} onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`} />
+        <ListRow icon="zap" title={a.title} meta={<><span class="mono">{a.id}</span> <kbd class="kbd">{formatShortcut("Enter")}</kbd></>} onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`} />
       </div>
       {!view && <p class="muted">The command runs in the main view, which is off.</p>}
       {res && (res.ok ? <p class="ok" role="status"><Icon name="check" size={13} /> {JSON.stringify(res.output)}</p> : <p class="danger" role="alert">{res.error?.message}</p>)}
@@ -583,10 +583,15 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   const line = useRef<HTMLDivElement>(null);
   const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
+    // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
+    const opener = document.activeElement;
     line.current?.focus({ preventScroll: true });
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      if (box.current?.contains(document.activeElement) && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
   const at = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();

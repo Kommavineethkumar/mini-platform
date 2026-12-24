@@ -17,6 +17,7 @@ import { isRowMenuKey } from "../palette/pins";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { askingOf } from "../../state/askPulse";
+import { engineLine } from "../../state/rowFacts";
 import { pinAccent } from "../../state/pinAccent";
 import { openPlace, PlacesSection } from "./Places";
 import { TilePage, tileSpotOf } from "./PinSpot";
@@ -190,7 +191,7 @@ export function PinButton({ e, tab, onMenu }: { e: ReturnType<typeof usePins>[nu
   // of the row's state as the row would say it.
   const meta = [away ? `away from ${away.place}` : "", spot ? spot.said : ""].filter(Boolean).join(", ");
   const name = tileLabel(e, { ...rowShow.value, badge: true, agent: true }, { asking: ask, meta: meta || undefined });
-  const tip = away ? `${e.title}\nAway from ${away.place}` : e.title;
+  const tip = [e.title, away ? `Away from ${away.place}` : "", engineLine(e)].filter(Boolean).join("\n");
   const wrapped = !!(away || spot);
   // The site's colour on the tile you are on: a soft tint and a thin ring, only while it is selected and only when the site has one.
   const acc = e.selected && !e.private && !e.redacted ? pinAccent(e.accent) : null;

@@ -50,7 +50,7 @@ fn pkg(version: &str, alerts_on: Option<&str>, bg_every: Option<u64>) -> Vec<u8>
             ("manifest.json", m.to_string().into_bytes()),
             ("ui/index.html", b"<!doctype html>".to_vec()),
             ("worker.js", b"export default {}".to_vec()),
-            ("icon.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec()),
+            ("icon.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke=\"currentColor\"><path d=\"M5 12h14\"/></svg>".to_vec()),
         ] {
             zip.start_file(name, opts).unwrap();
             zip.write_all(&body).unwrap();
@@ -188,4 +188,14 @@ fn mini_own_apps_are_never_asked_about_their_alerts_or_background_work() {
         // The only reason left is a permission the app asks for; those are the same as in the first install.
         assert!(parsed.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())), "a review for Terminal needs a real permission behind it: {r}");
     }
+}
+
+/// The app under review is not installed, so its icon address has nothing to serve: the review brings the picture itself, the same
+/// one the address gives once the app is added.
+#[test]
+fn a_review_brings_the_icon_the_app_will_have() {
+    let (_dir, host) = host();
+    let review = review_of(begin(&host.state, pkg("1.0.0", None, Some(600))));
+    let icon = review["icon"].as_str().unwrap();
+    assert!(icon.starts_with("<svg") && icon.contains("M5 12h14") && icon.contains("color=\"#ffffff\""), "{icon}");
 }

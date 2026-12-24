@@ -172,7 +172,7 @@ describe("step rows", () => {
 
 describe("failed run box", () => {
   it("lets the box under the artwork carry the only danger wash (the kit's ErrorNote paints its own inline, so the stack showed a seam at Retry)", () => {
-    expect(css).toMatch(/\.ag-art-thread \.run-failed > \[role="alert"\] \{ background: transparent !important; \}/);
+    expect(css).toMatch(/\.ag-art-thread \.run-failed > :first-child \{ background: transparent !important; \}/);
   });
 });
 

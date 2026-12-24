@@ -1,5 +1,6 @@
 import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TeamLook, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
+import { nameShiftTab } from "@mini/types/shiftTab";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
 import { makeCondense } from "./condense";
@@ -220,6 +221,7 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
+  nameShiftTab(); // an app without the kit, too: Shift+Tab is "Tab" for every key listener it adds after this
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
   /** Living seams: `mini.seam`, and the drops the SDK reports by itself (`watchDrops`, installed with the handshake). */

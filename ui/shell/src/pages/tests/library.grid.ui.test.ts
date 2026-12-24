@@ -11,7 +11,7 @@ import { CatalogGrid, LibraryPage } from "../library";
 import { api, HostError } from "../../api/client";
 import { apps, catalogVersion, refreshApps } from "../../state";
 import { contexts, loadContext } from "../../state/store";
-import { updateFailures, updateOffers } from "../../state/updates";
+import { recentUpdates, updateFailures, updateOffers } from "../../state/updates";
 import { entryByline, type RichEntry } from "../library/logic";
 import { contextKey, mergeSave, SAVED_KEY, writeSaved } from "../library/savedCatalog";
 
@@ -28,7 +28,7 @@ const calls: string[] = [];
 beforeEach(() => {
   // An installed app's icon is fetched from the host; none runs here.
   vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
-  root = document.createElement("div"); document.body.appendChild(root); calls.length = 0;
+  root = document.createElement("div"); document.body.appendChild(root); calls.length = 0; recentUpdates.value = {};
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
