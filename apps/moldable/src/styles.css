@@ -79,8 +79,8 @@
 .mo-crumb:focus-visible, .mo-tabs [role="tab"]:focus-visible { outline-offset: -2px; }
 .mo-crumb[aria-current] { color: var(--ink); font-weight: var(--fw-semibold); }
 .mo-panes { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
-.mo-pane { flex: 0 0 400px; min-width: 320px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--ground); border-top: 2px solid transparent; border-left: 1px solid var(--hair); scroll-snap-align: start; animation: mo-in var(--dur-fast) ease-out; }
-.mo-pane:last-child { flex: 1 0 400px; }
+.mo-pane { flex: 0 0 min(400px, 100%); min-width: min(320px, 100%); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--ground); border-top: 2px solid transparent; border-left: 1px solid var(--hair); scroll-snap-align: start; animation: mo-in var(--dur-fast) ease-out; }
+.mo-pane:last-child { flex: 1 0 min(400px, 100%); }
 .mo-pane:focus-within, .mo-pane:focus { background: var(--raised); border-top-color: var(--accent); }
 .mo-pane:focus-visible { outline-offset: -2px; }
 .mo-pane-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) 0 var(--sp-3); }

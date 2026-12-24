@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import type { EditorView } from "@codemirror/view";
 import type { InProject, SeeValueDesk } from "./desk";
 import { SEE_KEY } from "./key";

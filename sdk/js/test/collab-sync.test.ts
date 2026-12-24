@@ -182,7 +182,7 @@ describe("sync", () => {
     const h = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
     const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
     expect(room.status).toBe("offline");
-    const status: string[] = [], conflicts: any[] = [];
+    const status: string[] = [], conflicts: unknown[] = [];
     room.subscribe("status", (e) => status.push(e.status));
     room.subscribe("conflict", (e) => conflicts.push(e));
 
@@ -324,7 +324,7 @@ describe("sync", () => {
     portal.reject = () => ({ code: "forbidden" });
     const again = await createCollabRoom<Card>(fakeCollabHost(teamScope("member"), { kv, request: portal.request }).host, "board", { presenceMs: 0 });
     await vi.waitFor(() => expect(again.get("a")).toMatchObject({ value: { title: "one" } }));
-    const told: any[] = [];
+    const told: unknown[] = [];
     again.subscribe("refused", (e) => told.push(e));
     await vi.waitFor(() => expect(told).toHaveLength(1));
     expect(told[0]).toMatchObject({ writes: [{ id: "a", value: { title: "mine" }, code: "forbidden" }], message: "A change you made offline could not be saved: you can only look here now. It said “mine”." });
@@ -1130,7 +1130,7 @@ describe("sync", () => {
     const h = fakeCollabHost(teamScope("member"));
     const d = fakeCollabDriver({ c1: { title: "one" } });
     const room = await createCollabRoom<Card, string[]>(h.host, "board", { driver: d.factory, presenceMs: 0 });
-    const changes: any[] = [];
+    const changes: unknown[] = [];
     room.subscribe("change", (e) => changes.push(e));
     expect(d.state.loads).toBe(1);
     d.doc.entries.c2 = { value: { title: "missed" }, seq: ++d.doc.head, by: "u2", at: 1 };
