@@ -212,7 +212,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   if (v && page) {
     return (
       <div class="vbody debrief">
-        <HandoffPage key={page.key} at={page.key} v={v} listen={said?.listen} speech={said?.speech ?? NO_SPEECH} handoff={page.handoff} point={page.point} answer={page.answer} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
+        <HandoffPage key={page.key} at={page.key} v={v} people={said?.people ?? NOBODY} listen={said?.listen} speech={said?.speech ?? NO_SPEECH} handoff={page.handoff} point={page.point} answer={page.answer} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
         {player(false, true)}
       </div>
     );

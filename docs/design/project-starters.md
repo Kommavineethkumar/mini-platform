@@ -148,6 +148,9 @@ The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what i
 A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
 started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
 
+It comes sooner when Ben has done all of the first steps: "Ben has done the first steps in Atlas". That is the moment to choose what comes
+next, so there is no second line after the week. Somebody who had done them before the hello is not named.
+
 * **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
   ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
   the person. Ben is not told that somebody looks, and nothing is counted or kept.
@@ -203,7 +206,8 @@ last row of "Here now" › More, name nine everyday jobs in three groups, each o
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
-* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
+* **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
+  bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
 
 ## First steps
 
@@ -406,9 +410,11 @@ writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a go
 A short recap of a week that a person shares with everyone in the place (`frame/WeekDialog.tsx`, "How the week went…" in the command bar and in
 "Goals"). Mini finds the lines and a person decides which ones to say, so that nobody has to write it from nothing and nothing is said by itself.
 
-* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was marked as decided in
-  the comments, with the item it is about; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
+* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was decided; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
   already shared here. A board keeps no list of when a task was finished, so one counts in the week it last changed, and can be unticked.
+* **What was decided comes from three places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
+  the meeting (Schedule's room `schedule-talk`); and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
+  once it says when it was decided, came from a workshop, or is in the last column. Until then it is a question, and stays an open task.
 * **Nothing is sent by itself.** Every line can be taken out, and there is a field for a person's own words. Nobody sees any of it before "Share recap".
 * **It is about the work, not about people.** No line says who did a thing, and nothing is counted for a person.
 * **This week or the last one.** On a Monday or Tuesday it opens at the week that is over. Earlier weeks are in the same list when they have a recap.
