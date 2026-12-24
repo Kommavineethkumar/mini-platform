@@ -441,6 +441,22 @@ describe("a link to an item in a comment", () => {
 });
 
 describe("live", () => {
+  it("settles what you just sent, and leaves a teammate's comment and the first ones it reads where they are", async () => {
+    const played: Element[] = [], proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    proto.animate = function (this: HTMLElement) { played.push(this); return { cancel() {}, finish() {} }; };
+    try {
+      const comments = () => played.filter((el) => el.matches(".idisc-msg")).map((el) => el.querySelector(".idisc-text")?.textContent);
+      const c = talk("launch", ["Hi"]);
+      await show(); await open();
+      const m = say(c, "user:u_dev", "From Dev");
+      await act(async () => { spoke(c, m); }); await flush(); await flush();
+      expect(comments()).toEqual([]);
+      await type(box(), "Thanks");
+      await press(box(), "Enter");
+      expect(comments()).toEqual(["Thanks"]);
+    } finally { delete proto.animate; }
+  });
+
   it("shows a teammate's comment as it comes, once, and names the writer", async () => {
     const c = talk("launch", ["Hi"]);
     await show(); await open();
@@ -954,7 +970,8 @@ describe("asking for a look", () => {
     expect(top()).toEqual(["Waiting for Priya and Dev."]);
     await wrote("u_priya", pickId(m.id, "u_priya"), pickValue(m, [0]));
     expect(top()).toEqual(["Looks good to Priya. Waiting for Dev."]);
-    expect(sheet().querySelector(".idisc-q")?.textContent).toContain("Waiting for Dev.");
+    // Said once: the line at the top has it, so the question under it does not say it again.
+    expect(sheet().querySelector(".idisc-q")?.textContent).not.toContain("Waiting for");
     // Reminding writes the comment and leaves sending it to the person.
     await click(button("Remind Dev…", sheet()));
     expect([box().value, document.activeElement]).toEqual(["@Dev Can you take a look?", box()]);

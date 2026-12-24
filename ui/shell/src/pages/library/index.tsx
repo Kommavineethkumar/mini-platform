@@ -257,8 +257,8 @@ export function LibraryPage(props: PageProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
-  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, purpose, scope, sort].join("|"));
+  // A chip, a scope, another order, or cards that become a list put other things in the same places, so the panel settles for those too; a search never moves it.
+  useSettleSm(panel, (tab === "installed" ? [tab, growView] : [tab, streetMode, kind, purpose, scope, sort, view]).join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
