@@ -1647,7 +1647,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               </span>
             </div>
           ))}
-          <div data-flip-key="new" style={{ marginTop: "var(--sp-2)" }}>
+          <div data-flip-key="new" class="bm-new">
             <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
               onCompositionStart={() => { folderComposing.current = true; }}
               onCompositionEnd={(committed) => { setName(committed); folderComposing.current = false; }}

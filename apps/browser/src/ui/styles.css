@@ -302,11 +302,15 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .bm-layout { display: flex; gap: var(--sp-6); align-items: flex-start; }
 .bm-folder { display: flex; align-items: center; }
 .bm-folders { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+.bm-new { margin-top: var(--sp-2); }
 .bm-tools { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .bm-search { max-width: 320px; flex: 1; min-width: 0; }
 @container bookmark-manager (max-width: 640px) {
   .bm-layout { flex-direction: column; gap: var(--sp-4); align-items: stretch; }
-  .bm-folders { width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
+  /* Side by side where two fit, so the bookmarks are not pushed half a screen down. */
+  .bm-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); gap: var(--sp-05) var(--sp-2); align-items: center; width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
+  .bm-folders > .renaming { grid-column: 1 / -1; }
+  .bm-new { margin-top: 0; }
   .bm-tools { flex-wrap: wrap; }
   .bm-search { flex-basis: min(10rem, 100%); }
 }
@@ -330,7 +334,7 @@ mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); col
 .said > span { min-width: 0; overflow-wrap: anywhere; }
 .said > .btn { flex: none; }
 /* A line under New folder: small, and lined up with the words in the rows above it. */
-.bm-folders p[role] { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.bm-new > p { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
