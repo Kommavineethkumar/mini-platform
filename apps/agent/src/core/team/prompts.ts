@@ -33,7 +33,7 @@ export function promptsOf(rows: readonly Row[]): TeamPrompt[] {
 }
 
 /** Workspace owners and admins may take down what someone else shared. In a project they are its managers. */
-export const mayRemove = (prompt: TeamPrompt, me: string | undefined, role: string | undefined): boolean =>
+export const mayRemove = (prompt: Pick<TeamPrompt, "by">, me: string | undefined, role: string | undefined): boolean =>
   prompt.by.id === me || role === "owner" || role === "admin" || role === "manager";
 
 const slug = (words: string) => words.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[a-z0-9]+/g)?.join("-").slice(0, 34).replace(/-+$/, "") || "team-prompt";

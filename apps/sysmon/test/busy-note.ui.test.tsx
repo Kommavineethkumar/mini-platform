@@ -39,8 +39,9 @@ it("names the part and what helps, opens the page for it, and then says what it 
   expect(note()?.textContent).toContain("Mini is back to normal.");
   expect(note()?.textContent).toContain("1.8 GB less than at its highest");
   expect(note()?.textContent).not.toContain("Close panes");
-  await act(() => { button("Close this note").click(); });
+  await act(() => { button("Close this note").focus(); button("Close this note").click(); });
   expect(note()).toBeNull();
+  expect(document.activeElement).toBe(button("Copy diagnostics"));
 });
 
 it("closed, it stays closed at the next reading", async () => {
