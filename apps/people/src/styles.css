@@ -323,7 +323,8 @@ button.pp-line[aria-current] { background: var(--sel); }
 }
 @media (prefers-contrast: more) { .pp-row[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); } }
 @media (forced-colors: active) {
-  .pp-row[aria-current="true"], .pp-pick-one[aria-pressed="true"], .pp-sheet-facts > li[data-lit] { outline: var(--bw) solid Highlight; }
+  .pp-card, .pp-paper, .pp-sheet, .pp-same-bar, .pp-place-list { border: var(--bw) solid CanvasText; }
+  :is(.pp-row, .pp-line)[aria-current="true"], .pp-pick-one[aria-pressed="true"], .pp-sheet-facts > li[data-lit] { outline: var(--bw) solid Highlight; }
   .pp-typed-under > mark { outline: var(--bw) solid Highlight; }
 }
 /* A finger has no hover: the copy mark is there from the start. */
